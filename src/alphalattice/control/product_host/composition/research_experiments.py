@@ -3977,25 +3977,28 @@ class ResearchExperimentApplication:
 
     @contextmanager
     def _fit_threads(self, program_hash: str) -> Iterator[LightGBMThreads]:
-        """The workspace's CPU budget, as the threads of one Alpha run's LightGBM fits.
+        """Set one Alpha run's LightGBM fit width and record what the numerical libraries use.
 
-        The fits run one at a time, so the run takes the budget's cores; LightGBM proves
-        its sealed canary at that count first and refuses by name when it differs. What
-        the fits used is appended to the workspace's execution log, beside the result and
-        never in it, with the thread counts of the numerical libraries the
-        fits and the fold metrics run at, which can move a metric's last bits (PA3, V68).
+        A solo run uses the operator's budget behind the sealed canary. A Task admitted
+        to share uses the sealed width for the whole run, including if a sibling ends.
+        The counts are recorded beside the result since they can move a metric's last bits
+        (PA3, V68).
         """
 
         store = CpuBudgetStore(self.session.workspace / "runtime")
-        machine = machine_load()
-        budget = store.read()
-        # The Task's lease when it holds one: Tasks running at once share the budget.
-        leased = TASK_LEASES.current()
-        cores, reason = (
-            (leased, f"the Task's lease of {leased} cores")
-            if leased is not None
-            else budget_cores(budget, machine)
-        )
+        policy = TASK_LEASES.current_policy()
+        if policy is None:
+            budget, machine = store.read(), machine_load()
+            cores, reason = budget_cores(budget, machine)
+        else:
+            budget, machine, shared = policy
+            if shared:
+                cores, reason = 1, "sealed fit width for a Task admitted to share"
+            else:
+                cores, reason = budget_cores(budget, machine, polite=True)
+                if cores > TASK_LEASES.capacity:
+                    cores = TASK_LEASES.capacity
+                    reason += f"; {cores} within the active Host's ceiling"
         with lightgbm_threads(cores) as used:
             store.record(
                 ModelFitExecution(

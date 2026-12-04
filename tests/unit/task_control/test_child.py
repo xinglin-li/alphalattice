@@ -217,7 +217,7 @@ def test_a_failed_task_worker_stop_leaves_only_that_pool_owned(monkeypatch):
     first = object()
     second = SimpleNamespace(shutdown=lambda **options: stopped.append(options))
     lease = object()
-    monkeypatch.setattr(child, "current_resource_lease", lambda: lease)
+    monkeypatch.setattr(child, "task_resource_owner", lambda: lease)
 
     def stop(pool, *, deadline):
         assert deadline > 0

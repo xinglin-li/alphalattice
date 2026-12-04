@@ -95,6 +95,7 @@ from alphalattice.kernel.resources import (
     task_has_parallel_policy,
     task_parallel_width,
     task_resource_lifetime,
+    task_resource_owner,
     use_resource_lease,
     worker_resource_lease,
     worker_width,
@@ -1158,13 +1159,13 @@ def _failed_call(error: BaseException) -> dict[str, Any]:
 def _kept_workers(worker: _WorkerKey = 0) -> dict[_WorkerKey, ProcessPoolExecutor]:
     if not isinstance(worker, int):
         return _WORKERS
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     owned = _TASK_WORKERS.get(lease) if lease is not None else None
     return _WORKERS if owned is None else owned.pools
 
 
 def _task_owns_pool(pool: ProcessPoolExecutor) -> bool:
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     if lease is None:
         return False
     with _WORKER_LOCK:
@@ -1175,7 +1176,7 @@ def _task_owns_pool(pool: ProcessPoolExecutor) -> bool:
 def spare_task_workers() -> None:
     """At a finished Task's end, before its workers are joined (`stop_task_workers`), hand its idle
     healthy ones to the Host as spares (`_hand_back`)."""
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     with _WORKER_LOCK:
         owned = _TASK_WORKERS.get(lease) if lease is not None else None
     if owned is not None:
@@ -1184,7 +1185,7 @@ def spare_task_workers() -> None:
 
 def stop_task_workers() -> None:
     """Join this Task's workers before a terminal outcome can release its running place."""
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     with _WORKER_LOCK:
         owned = _TASK_WORKERS.get(lease) if lease is not None else None
         if owned is None:
@@ -1223,7 +1224,7 @@ def stop_task_workers() -> None:
 
 def warm_task_workers() -> None:
     """Consume the current Task's warm start once, including after a deferred decision."""
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     with _WORKER_LOCK:
         owned = _TASK_WORKERS.get(lease) if lease is not None else None
         if owned is None or owned.start is None:
@@ -1240,7 +1241,7 @@ def warm_child_workers(workers: int, *, modules: tuple[str, ...]) -> Iterator[Ca
     """Hold a Task's kept workers and give its runner the startup after claim."""
     from alphalattice.foundation.data_layer.root import DATA_ROOT_ENV  # lazy: the data layer
 
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     assert lease is not None
 
     def start() -> None:

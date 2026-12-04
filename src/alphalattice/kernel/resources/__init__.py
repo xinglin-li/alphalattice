@@ -46,6 +46,7 @@ __all__ = [
     "task_has_parallel_policy",
     "task_parallel_width",
     "task_resource_lifetime",
+    "task_resource_owner",
     "use_resource_lease",
     "worker_resource_lease",
     "worker_width",
@@ -293,6 +294,12 @@ def current_resource_lease() -> ResourceLease | None:
     return _CURRENT.get()
 
 
+def task_resource_owner() -> ResourceLease | None:
+    """Keep the Task's original owner when its grant grows between work items."""
+    scope = _TASK_RESOURCES.get()
+    return current_resource_lease() if scope is None else scope.lease
+
+
 def worker_width(requested: int | None = None) -> int:
     """Size the current operation's worker pool within the holder's grant.
 
@@ -440,6 +447,11 @@ class ResourceLeases:
         with self._lock:
             return max((lease.amounts.cpu for lease in self._leases.values()), default=None)
 
+    def held(self, holder: str | UUID) -> ResourceLease | None:
+        """Read the holder's current grant under the same lock that debits it."""
+        with self._lock:
+            return self._leases.get(holder)
+
     def grant(self, holder: str | UUID, request: ResourceAmounts) -> ResourceLease:
         """Debit all seven quantities atomically without consulting existing grants."""
         _validate(request)
@@ -456,6 +468,32 @@ class ResourceLeases:
             self._leases[holder] = lease
             self._available = remaining
             return lease
+
+    def widen(self, lease: ResourceLease, request: ResourceAmounts) -> ResourceLease:
+        """Replace the current grant at a work boundary without changing issued grants."""
+        _validate(request)
+        with self._lock:
+            if self._leases.get(lease.holder) is not lease:
+                raise ResourceRefused("resources.holder_lease_changed")
+            if any(wanted < prior for wanted, prior in zip(request, lease.amounts, strict=True)):
+                raise ResourceRefused("resources.widen_reduces_grant")
+            remaining = ResourceAmounts(
+                *(
+                    free + prior - wanted
+                    for free, prior, wanted in zip(
+                        self._available, lease.amounts, request, strict=True
+                    )
+                )
+            )
+            for name, left in zip(ResourceAmounts._fields, remaining, strict=True):
+                if left < 0:
+                    raise ResourceRefused(f"resources.capacity_exceeded:{name}")
+            replacement = ResourceLease(lease.holder, request)
+            self._leases[lease.holder] = replacement
+            self._available = remaining
+        if _CURRENT.get() is lease:
+            _CURRENT.set(replacement)
+        return replacement
 
     def release(self, lease: ResourceLease) -> None:
         """Credit only the current grant; repeated or stale releases are harmless."""

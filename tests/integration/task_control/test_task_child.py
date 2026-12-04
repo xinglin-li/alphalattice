@@ -502,18 +502,16 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
         _check_invoke_refusal(tmp_path, monkeypatch, case, code, name)
         return
     if case == "live-width":
-        from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
         from alphalattice.kernel.resources import task_resource_lifetime
 
         width = 1
-        leases = TaskCpuLeases()
+        grant = ResourceLease(uuid4(), ResourceAmounts(cpu=1, workers=3))
         with (
-            leases.lease(uuid4(), 1, 3, workers=3),
+            use_resource_lease(grant),
             task_resource_lifetime(strict=True, parallel_width=lambda: width),
             child.warm_child_workers(0, modules=()),
             child_calls(f"{HERE}:sized", workers=3) as calls,
         ):
-            assert leases.current() == 1
             for value in range(4):
                 if value == 2:
                     width = 2
@@ -549,7 +547,6 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
 
 
 def _check_falling_child_width(monkeypatch) -> None:
-    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
     from alphalattice.kernel.resources import task_resource_lifetime
 
     width = 1
@@ -589,9 +586,9 @@ def _check_falling_child_width(monkeypatch) -> None:
             pass
 
     monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
-    leases = TaskCpuLeases()
+    grant = ResourceLease(uuid4(), ResourceAmounts(cpu=1, workers=3))
     with (
-        leases.lease(uuid4(), 1, 3, workers=3),
+        use_resource_lease(grant),
         task_resource_lifetime(strict=True, parallel_width=lambda: width),
         child.warm_child_workers(0, modules=()),
         child_calls(f"{HERE}:sized", workers=3) as calls,

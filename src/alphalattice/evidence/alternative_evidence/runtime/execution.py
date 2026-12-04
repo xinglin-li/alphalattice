@@ -11,8 +11,8 @@ session's threads: the book's first unit runs alone on up to `MAXIMUM_SESSION_TH
 (S2 measured 1.6-1.8x at 8-16), then the later units share the cores at each safe width.
 What each preparation used, and why, is appended to
 `runtime/execution/preparations.jsonl`: a receipt, never identity. An Alpha study fits
-one model at a time on the budget's cores, behind LightGBM's sealed canary
-(`alpha_modeling.runtime.lightgbm_threads`); what its fits used is appended to
+one model at a time. A solo study uses the operator's budget behind the LightGBM canary.
+A study admitted to share uses the canary's sealed width. What its fits used is appended to
 `runtime/execution/model-fits.jsonl`. Each Task the Host starts reads
 DuckDB and Arrow on the budget's cores (`workspace_runtime.reader_threads`); what it started
 with is appended to `runtime/execution/tasks.jsonl`; Tasks that run at once
@@ -31,8 +31,10 @@ import logging
 import os
 import platform
 import time
+from collections import deque
 from collections.abc import Callable, Hashable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from threading import Condition, Lock
@@ -597,51 +599,151 @@ def first_unit_settled(state: Callable[[], object], subject: Hashable) -> bool:
     raise RuntimeError("alternative_evidence.first_unit_wait_expired")
 
 
+@dataclass(slots=True)
+class _TaskCpuAdmission:
+    requested: ResourceAmounts
+    last_release: int
+    budget: CpuBudget
+    machine: MachineLoad
+    shared: bool
+
+
 class TaskCpuLeases:
     """The cores the Tasks of this process hold at once, never more than the budget's.
 
-    A Task takes its cores before it starts and gives them back when it ends; one that would
-    take the total past the budget waits for cores rather than run narrower. A lease sets only
-    a Task's width (its work items at once, its reads, LightGBM's canary-proven threads); a
-    kernel's own thread count is its sealed one, so no number moves with a lease.
+    A Task takes its share before work starts. After a sibling returns its share, an admitted
+    Task can widen at its next work-item boundary. Issued worker grants keep their widths.
     """
 
     def __init__(self) -> None:
-        """Begin with no cores held until the Host supplies its policy."""
+        """Prepare the wait queue and let the first admitted group establish its grant."""
         self._leases = ResourceLeases(ResourceAmounts())
         self._turn = Condition()
+        self._waiting: deque[object] = deque()
+        self._requests: dict[UUID, _TaskCpuAdmission] = {}
+        self._policy: tuple[CpuBudget, MachineLoad, str] | None = None
+        self._released = 0
+
+    @property
+    def capacity(self) -> int:
+        """Read the grant held through this group of admitted and waiting Tasks."""
+        return self._leases.capacity.cpu
+
+    @property
+    def admitted_policy(self) -> tuple[CpuBudget, MachineLoad, str]:
+        """Read the policy and sample that set the active group's capacity."""
+        assert self._policy is not None
+        return self._policy
+
+    def current_policy(self) -> tuple[CpuBudget, MachineLoad, bool] | None:
+        """Read this Task's starting policy and whether it was admitted to share."""
+        lease = current_resource_lease()
+        if lease is None or not isinstance(lease.holder, UUID):
+            return None
+        with self._turn:
+            admission = self._requests.get(lease.holder)
+            if admission is None:
+                return None
+            return admission.budget, admission.machine, admission.shared
+
+    def _share(self, request: ResourceAmounts, places: int) -> ResourceAmounts:
+        ceiling = self._leases.capacity.cpu
+        share = max(1, ceiling // places)
+        return ResourceAmounts(cpu=min(request.cpu, share), workers=min(request.workers, share))
 
     @contextmanager
     def lease(
-        self, task_id: UUID, cores: int, ceiling: int, *, workers: int | None = None
+        self,
+        task_id: UUID,
+        cores: int,
+        places: int = 1,
+        *,
+        policy: tuple[CpuBudget, MachineLoad],
+        workers: int | None = None,
+        alone: bool = False,
+        live_workers: bool = False,
     ) -> Iterator[int]:
         """Hold the reader grant and a ceiling for eligible workers until the Task ends."""
-        budget = ResourceAmounts(cpu=ceiling, workers=ceiling)
         request = ResourceAmounts(cpu=cores, workers=cores if workers is None else workers)
+        ticket = object()
         with self._turn:
-            if budget != self._leases.capacity:
-                self._leases.configure(budget)
-                self._turn.notify_all()
-            if cores > 0:
-                self._turn.wait_for(
-                    lambda: (
-                        request.cpu > self._leases.capacity.cpu
-                        or request.workers > self._leases.capacity.workers
-                        or (
-                            self._leases.available.cpu >= request.cpu
-                            and self._leases.available.workers >= request.workers
-                        )
-                    )
+            if not self._leases and not self._waiting:
+                budget, machine = policy
+                grant, reason = budget_cores(budget, machine, polite=True)
+                capacity = min(grant, max(1, machine.processors - 1))
+                if capacity < grant:
+                    reason += f"; {capacity} after keeping a processor for foreground work"
+                self._leases.configure(ResourceAmounts(cpu=capacity, workers=capacity))
+                self._policy = budget, machine, reason
+            self._waiting.append(ticket)
+
+            def wanted(others: int) -> ResourceAmounts:
+                # Reserve room on the first arrival. A joiner's denominator is the live group.
+                return self._share(request, others + 1 if others else places)
+
+            def own_turn() -> bool:
+                if self._waiting[0] is not ticket:
+                    return False
+                others = len(self._leases)
+                if not others:
+                    return True
+                if alone or live_workers:
+                    return False
+                amount = wanted(others)
+                free = self._leases.available
+                return amount.cpu <= free.cpu and amount.workers <= free.workers
+
+            try:
+                self._turn.wait_for(own_turn)
+                others = len(self._leases)
+                amount = wanted(others)
+                if not others:
+                    ceiling = self._leases.capacity
+                    worker_ceiling = ceiling.cpu
+                    if live_workers:
+                        # The solo Task's live inlet narrows this ceiling before each submission.
+                        worker_ceiling = max(worker_ceiling, request.workers)
+                        amount = amount._replace(workers=request.workers)
+                    if worker_ceiling != ceiling.workers:
+                        self._leases.configure(ceiling._replace(workers=worker_ceiling))
+                granted = self._leases.grant(task_id, amount)
+                self._requests[task_id] = _TaskCpuAdmission(
+                    request, self._released, *policy, shared=places > 1 or bool(others)
                 )
-            others = len(self._leases)
-            granted = self._leases.grant(task_id, request)
+            finally:
+                self._waiting.remove(ticket)
+                self._turn.notify_all()
         try:
             with use_resource_lease(granted):
                 yield others
         finally:
             with self._turn:
-                self._leases.release(granted)
+                self._leases.release(self._leases.held(task_id) or granted)
+                del self._requests[task_id]
+                self._released += 1
                 self._turn.notify_all()
+
+    def widen_at_work_item(self) -> bool:
+        """Give a surviving Task its new share after a sibling leaves and waiters go first."""
+        lease = current_resource_lease()
+        if lease is None or not isinstance(lease.holder, UUID):
+            return False
+        with self._turn:
+            state = self._requests.get(lease.holder)
+            if state is None or state.last_release == self._released or self._waiting:
+                return False
+            state.last_release = self._released
+            share = self._share(state.requested, len(self._leases))
+            free = self._leases.available
+            previous = lease.amounts
+            widened = ResourceAmounts(
+                cpu=max(previous.cpu, min(share.cpu, previous.cpu + free.cpu)),
+                workers=max(previous.workers, min(share.workers, previous.workers + free.workers)),
+            )
+            if widened == previous:
+                return False
+            self._leases.widen(lease, widened)
+            return True
 
     def current(self) -> int | None:
         """The cores the Task running here holds, if it holds a lease."""

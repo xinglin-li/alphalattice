@@ -86,7 +86,6 @@ from alphalattice.interface.local_application.thin_cli import (
     host_abort_path,
     host_ended,
 )
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
 from alphalattice.kernel.resources import (
@@ -151,13 +150,6 @@ def _memory_refusal() -> str | None:
     if budget is not None and held + _JOINING_STUDY_BYTES > budget:
         return f"the Host's tree holds {held} of its {budget} bytes"
     return None
-
-
-def _risk_study(task: TaskRecord) -> bool:
-    """Whether a Task is a Risk study, whose estimates and evaluations run at one thread in its
-    own process (`risk_handoff.develop_risk_in_child`)."""
-    plan = task.input.payload.get("plan")
-    return isinstance(plan, dict) and plan.get("program", {}).get("kind") == RISK_EXPERIMENT_KIND
 
 
 def _finish_task_readers() -> None:
@@ -358,6 +350,8 @@ class WorkspaceApplicationSession:
         def stage_gate(record: TaskRecord) -> str | None:
             nonlocal start
             refused = gate.stage_refusal(record)
+            if refused is None and TASK_LEASES.widen_at_work_item():
+                _apply_task_reader_policy()
             if refused is None and start is not None:
                 # The runner has claimed the Task and owns child-start recovery here.
                 decision = True if warm_workers is None else warm_workers(record)
@@ -393,12 +387,9 @@ class WorkspaceApplicationSession:
         """The CPU budget's cores this Task holds while it runs: its reads' threads and the work
         items it runs at once.
 
-        A Task that may run beside others takes its share of the budget over the running places.
-        A Risk study's share is one core, the width its computation runs at; an Alpha study that
-        starts beside Risk studies takes the cores they leave. The leases of the Tasks running at
-        once stay within the budget (`TASK_LEASES`), so a Task whose share does not fit, or that
-        memory admits no room beside the running ones for (`_memory_refusal`), waits for them: it
-        runs after them, as one running alone does, and its record names why.
+        A Task that may run beside others takes its share of the Host's polite CPU grant over
+        the running places. `TASK_LEASES` admits its share when it fits and records that grant.
+        The count controls resource admission. Each kernel uses its own sealed thread count.
         What it ran with is recorded beside it in the workspace's execution log; the reads give
         the same bytes at any count, and a Task's work items answer in their
         order whatever the width (`_WorkPool`).
@@ -419,7 +410,7 @@ class WorkspaceApplicationSession:
         preparation = task.task_kind == "workspace_preparation"
         automatic = budget.cpu_budget == "auto"
         machine = machine_load(sample_busy=automatic)  # every Task leaves the foreground room
-        cores, reason = budget_cores(budget, machine, polite=True)
+        cores, _ = budget_cores(budget, machine, polite=True)
         processor_ids = current_allowed_logical_processors() if preparation and automatic else ()
         workers = cores
         if processor_ids:
@@ -435,35 +426,40 @@ class WorkspaceApplicationSession:
             available, _ = budget_cores(budget, load, polite=True)
             return min(workers, available)
 
-        ceiling = (
-            machine.processors
-            if budget.cpu_budget == "auto"
-            else min(budget.cpu_budget, machine.processors)
-        )
         if shares:
-            if _risk_study(task):
-                room = 1
-            elif self.task_control_registry.overlapping(task):
-                room = ceiling // places
-            else:  # beside Risk studies only (`runs_beside`), each holding one core
-                room = ceiling - others
-            cores = max(1, min(cores, room))
-            workers = max(1, min(workers, room))
-            reason += f"; its share of {places} running places"
-        if refused is not None:
-            reason += f"; after the Tasks running, as memory admits none beside them: {refused}"
-        if processor_ids:
-            reason += f"; independent units share up to {workers} cores as load changes"
+            cores = workers = machine.processors
         with (
             ExitStack() as after_release,
             own_task_scratch(self.workspace, task.task_id, self.scratch_epoch),
-            TASK_LEASES.lease(task.task_id, cores, ceiling, workers=workers) as beside,
-            below_normal_thread() if beside else nullcontext(False) as lowered,
+            TASK_LEASES.lease(
+                task.task_id,
+                cores,
+                places if shares else 1,
+                workers=workers,
+                alone=refused is not None,
+                live_workers=bool(processor_ids) and not shares,
+                policy=(budget, machine),
+            ) as beside,
+            below_normal_thread() if shares or beside else nullcontext(False) as lowered,
             task_resource_lifetime(
                 strict=installation() == "checkout",
                 parallel_width=live_width if preparation else None,
             ),
         ):
+            grant = current_resource_lease()
+            assert grant is not None
+            admitted_budget, admitted_machine, reason = TASK_LEASES.admitted_policy
+            if shares:
+                reason += f"; its share of {beside + 1 if beside else places} running places"
+            elif cores < TASK_LEASES.capacity:
+                reason += f"; its reader request is {cores} cores"
+            if refused is not None:
+                reason += f"; after the Tasks running, as memory admits none beside them: {refused}"
+            if processor_ids:
+                reason += (
+                    f"; independent units share up to {grant.amounts.workers} cores as load changes"
+                )
+            cores = grant.amounts.cpu
             # Last, once the Task has released everything: what the Host's tree still holds.
             after_release.callback(
                 lambda: store.record_memory(
@@ -476,15 +472,15 @@ class WorkspaceApplicationSession:
                 TaskReaderExecution(
                     task_id=task.task_id,
                     task_kind=task.task_kind,
-                    cpu_budget=budget.cpu_budget,
+                    cpu_budget=admitted_budget.cpu_budget,
                     cores=cores,
                     reader_threads=reader_threads,
                     reason=reason,
-                    machine=machine,
+                    machine=admitted_machine,
                     started_at=clock(),
                     platform=platform_identity(processor=self.processor),
                     running_beside=beside,
-                    cpu_ceiling=ceiling,
+                    cpu_ceiling=TASK_LEASES.capacity,
                     # A Task beside another runs below normal, whatever the process runs at.
                     priority=f"{process_priority()}{', thread below_normal' if lowered else ''}",
                 )

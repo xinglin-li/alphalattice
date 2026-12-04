@@ -149,61 +149,101 @@ def test_arrow_allocates_from_the_system_unless_the_operator_chose(monkeypatch, 
 
 
 @pytest.mark.proves("alternative_evidence.task_cpu_leases_wait_within_budget")
-@pytest.mark.parametrize("shrink", [False, True])
-def test_a_lease_that_would_pass_the_budget_waits_for_cores(monkeypatch, shrink) -> None:
-    """Wait for a grant while it fits the current budget, then admit or refuse by name."""
-    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
-    from alphalattice.kernel.resources import ResourceRefused
+@pytest.mark.parametrize(
+    ("places", "joining"),
+    [(1, False), (2, False), (3, False), (3, True)],
+    ids=["over-capacity", "two-places", "three-places", "two-of-three-places"],
+)
+def test_a_lease_that_would_pass_the_budget_waits_for_cores(monkeypatch, places, joining) -> None:
+    """One Host grants fair shares, returns cores in order, and widens between work items."""
+    from contextlib import ExitStack
 
-    leases, taken, waiting, settled = TaskCpuLeases(), Event(), Event(), Event()
-    with (
-        pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:cpu$"),
-        leases.lease(UUID(int=4), 5, 4),
-    ):
-        pass
-    first, second, third = UUID(int=1), UUID(int=2), UUID(int=3)
-    refused = []
+    from alphalattice.evidence.alternative_evidence.runtime.execution import (
+        CpuBudget,
+        MachineLoad,
+        TaskCpuLeases,
+    )
+    from alphalattice.kernel.resources import (
+        task_resource_lifetime,
+        task_resource_owner,
+        use_resource_lease,
+    )
 
-    def hold() -> None:
-        try:
-            with leases.lease(third, 2, 8):
-                taken.set()
-        except ResourceRefused as error:
-            refused.append(str(error))
-        finally:
-            settled.set()
+    capacity = 12
+    leases = TaskCpuLeases()
+    quiet = MachineLoad(
+        processors=16,
+        busy_processors=0,
+        total_memory_bytes=0,
+        available_memory_bytes=0,
+        preparations_running=0,
+    )
+    budget = CpuBudget()
+    busy = quiet.model_copy(update={"busy_processors": 12})
+    request = capacity + 1
+    if places == 1:
+        queued, debits = [Event(), Event()], []
+        wait_for = leases._turn.wait_for
+        grant = leases._leases.grant
 
-    wait_for = leases._turn.wait_for
+        def mark_wait(predicate):
+            for event in queued:
+                if not event.is_set():
+                    event.set()
+                    break
+            return wait_for(predicate)
 
-    def mark_wait(predicate):
-        waiting.set()
-        return wait_for(predicate)
-
-    with leases.lease(first, 4, 16), leases.lease(second, 4, 16) as beside:
-        monkeypatch.setattr(leases._turn, "wait_for", mark_wait)
-        waiter = Thread(target=hold)
-        waiter.start()
-        assert waiting.wait(5)
-        assert beside == 1 and not taken.is_set() and leases.widest() == 4
-        if shrink:
-            with (
-                pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:cpu$"),
-                leases.lease(UUID(int=5), 2, 1),
-            ):
+        def wait_for_share(task):
+            with leases.lease(task, request, 2, policy=(budget, busy)):
                 pass
-            settled_while_held = settled.wait(5)
-        else:
-            settled_while_held = settled.is_set()
-    # Reset the budget after the scenario to let even a faulty waiter exit cleanly.
-    with leases.lease(UUID(int=6), 1, 16):
-        pass
-    waiter.join(5)
-    assert not waiter.is_alive() and leases.holders() == ()
-    if shrink:
-        assert settled_while_held, "a smaller policy must wake the old grant waiter"
-        assert refused == ["resources.capacity_exceeded:cpu"] and not taken.is_set()
+
+        def debit(task, amount):
+            admitted = grant(task, amount)
+            debits.append((task, admitted.amounts.cpu))
+            return admitted
+
+        waiters = [Thread(target=wait_for_share, args=(UUID(int=i),)) for i in (2, 3)]
+        with leases.lease(UUID(int=1), request, policy=(budget, quiet)):
+            assert leases.current() == capacity
+            monkeypatch.setattr(leases._turn, "wait_for", mark_wait)
+            monkeypatch.setattr(leases._leases, "grant", debit)
+            for waiter, event in zip(waiters, queued, strict=True):
+                waiter.start()
+                assert event.wait(5)
+            assert debits == []
+        for waiter in waiters:
+            waiter.join(5)
+            assert not waiter.is_alive()
+        assert debits == [(UUID(int=2), capacity // 2), (UUID(int=3), capacity // 2)]
+    elif joining:
+        with (
+            leases.lease(UUID(int=1), request, places, policy=(budget, quiet)),
+            leases.lease(UUID(int=2), request, places, policy=(budget, busy)) as beside,
+        ):
+            assert beside == 1
+            assert leases.current() == capacity // 2
     else:
-        assert not settled_while_held and taken.is_set() and not refused
+        share = capacity // places
+        with ExitStack() as survivors:
+            for i in range(1, places):
+                policy = (budget, quiet if i == 1 else busy)
+                beside = survivors.enter_context(
+                    leases.lease(UUID(int=i), request if i == 1 else share, places, policy=policy)
+                )
+                assert beside == i - 1 and leases.current() == share
+            previous = leases._leases.held(UUID(int=1))
+            assert previous is not None
+            with leases.lease(UUID(int=places), request, places, policy=(budget, busy)) as beside:
+                assert beside == places - 1 and leases.current() == share
+                assert leases._leases.available.cpu == 0
+                assert not leases.widen_at_work_item()
+            with use_resource_lease(previous), task_resource_lifetime(strict=True):
+                assert leases.widen_at_work_item()
+                assert leases.current() == capacity // (places - 1)
+                assert previous.amounts.cpu == share and task_resource_owner() is previous
+    assert leases.holders() == () and leases._leases.available.cpu == capacity
+    with leases.lease(UUID(int=4), request, policy=(budget, busy)):
+        assert leases.current() == leases.capacity == 2
 
 
 @pytest.mark.proves("alternative_evidence.memory_boundaries_are_kept_in_order")

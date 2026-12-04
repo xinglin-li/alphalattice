@@ -260,10 +260,18 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     """requirement: two Tasks that may run beside each other (a Risk study beside an Alpha study,
     never two Alpha studies) run at once within the CPU budget, one failing or cancelled leaves
     the other to finish, and when memory admits none beside, the second runs after the first."""
-    from alphalattice.control.product_host.composition import application_session
+    from alphalattice.capabilities.alpha_modeling.runtime.lightgbm_threads import (
+        lightgbm_fit_threads,
+    )
+    from alphalattice.control.product_host.composition import (
+        application_session,
+        research_experiments,
+    )
     from alphalattice.control.product_host.composition.local_web_session import runs_beside
+    from tests._support.identity_fixtures import fixture_digest
 
     case = request.node.callspec.id
+    expected_fit_threads = {"risk-beside-alpha": 1, "alpha-after-alpha": 4}.get(case)
     if held == "os":
         monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: True)
     if isinstance(held, int):  # 8.2 GB held leaves no room in 10 GB; pc1's 6.9 GB leaves it
@@ -294,6 +302,10 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
                 order.append(salt)
                 if at_once:
                     both.wait()  # each stage waits for the other Task's: they run at once
+                if expected_fit_threads is not None and salt.startswith("alpha"):
+                    application = research_experiments.ResearchExperimentApplication
+                    with application._fit_threads(fit, fixture_digest(salt)):
+                        fit_threads.append(lightgbm_fit_threads())
             elif ends[sent.index(task.task_id)] == "RECOVERY_REQUIRED":
                 raise RuntimeError("simulated process interruption")
             elif ends[sent.index(task.task_id)] == "CANCELLED":
@@ -315,8 +327,13 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
 
     monkeypatch.setattr(platform, "processor", processor)
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
+        fit = SimpleNamespace(session=session, clock=lambda: NOW)
+        fit_threads: list[int] = []
         assert len(processor_calls) == 1  # the persisted value is acquired at Host start
         monkeypatch.setattr(execution, "busy_logical_processors", sample_load)
+        monkeypatch.setattr(
+            research_experiments, "machine_load", lambda: execution.machine_load(sample_busy=False)
+        )
         events = []
         watching = [True]
 
@@ -354,7 +371,9 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     assert all(
         line["cpu_budget"] == 4 and line["machine"]["busy_processors"] is None for line in lines
     )
-    assert sorted(leased) == sorted(line["cores"] for line in lines)  # the fits' cores
+    assert sorted(leased) == sorted(line["cores"] for line in lines)
+    if expected_fit_threads is not None:
+        assert fit_threads == [expected_fit_threads] * kinds.count("alpha")
     if not at_once:  # the second starts once the first has ended, with the whole budget
         first, second = (f"{kind}-{index}" for index, kind in enumerate(kinds))
         assert order == [first, f"{first}:end", second, f"{second}:end"]
@@ -370,12 +389,10 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     # proves overlap, while each snapshot must stay within the two-place budget.
     assert sorted(line["running_beside"] for line in lines) in ([0, 1], [1, 1])
     assert sum(line["cores"] for line in lines) <= lines[0]["cpu_ceiling"]
-    if "risk" in kinds:  # the Risk study's one core; the Alpha study beside it, the rest
-        assert sorted(line["cores"] for line in lines) == [1, 3]
-    lowered = [
-        line["running_beside"] > 0 for line in lines if "thread below_normal" in line["priority"]
-    ]
-    assert all(lowered) and bool(lowered) == (sys.platform == "win32")
+    assert sorted(line["cores"] for line in lines) == [2, 2]
+    assert all(
+        ("thread below_normal" in line["priority"]) == (sys.platform == "win32") for line in lines
+    )
 
 
 @pytest.mark.parametrize(
@@ -631,6 +648,12 @@ def _dispatch_case(tmp_path: Path, *, width, extra, expected) -> None:
     begun = Barrier(width + 1, timeout=20)
     release, queued_started = Event(), Event()
     order: list[str] = []
+    lease = TASK_LEASES.lease
+
+    def request_one_core(task_id, _cores, places, **policy):
+        # These synthetic Tasks only hold their places while the dispatcher queues work.
+        policy["workers"] = 1
+        return lease(task_id, 1, places, **policy)
 
     class Held(FixtureTaskAdapter):
         def execute_stage(self, *, task, execution, work_item):
@@ -646,7 +669,11 @@ def _dispatch_case(tmp_path: Path, *, width, extra, expected) -> None:
                 order.append(task.input.payload["salt"])
             return super().execute_stage(task=task, execution=execution, work_item=work_item)
 
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with (
+        pytest.MonkeyPatch.context() as fixture,
+        WorkspaceApplicationSession.acquire(tmp_path) as session,
+    ):
+        fixture.setattr(TASK_LEASES, "lease", request_one_core)
         registry = session.task_control_registry
         registry.overlapping = lambda _task: True
         dispatcher = LocalBackgroundDispatcher(

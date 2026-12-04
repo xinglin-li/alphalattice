@@ -150,6 +150,7 @@ def owe(port: StorePort) -> dict:
 def _telemetry_during_task_admission(root, monkeypatch, rows):
     """Admit a Task while the Host's shared DuckLake instance is writing telemetry."""
     from alphalattice.control.product_host.composition import application_session
+    from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudget
     from alphalattice.foundation.data_layer import history
 
     workspace = root.parent / "workspace"
@@ -168,7 +169,8 @@ def _telemetry_during_task_admission(root, monkeypatch, rows):
         resume = threading.Event()
 
         def admit():
-            with application_session.TASK_LEASES.lease(uuid.uuid4(), 1, 1):
+            policy = (CpuBudget(cpu_budget=1), application_session.machine_load(sample_busy=False))
+            with application_session.TASK_LEASES.lease(uuid.uuid4(), 1, policy=policy):
                 return application_session._apply_task_reader_policy()
 
         with ThreadPoolExecutor(max_workers=1) as pool:
