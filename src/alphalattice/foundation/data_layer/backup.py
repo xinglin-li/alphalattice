@@ -320,7 +320,7 @@ def _catalog_paths(catalog: Path) -> set[str]:
     A refusal is raised only once the connection and its cursors are closed, so it leaves no
     open handle on the copied catalog (Windows cannot remove an open file). A file scheduled for
     deletion outside the data path belongs to the folder the catalog was moved from; it is not
-    one of this root's files and is never followed (``_relocate_catalog`` re-roots them)."""
+    one of this root's files and is never followed (``relocate_catalog`` re-roots them)."""
     found: set[str] = set()
     with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
         base = _catalog_data_path(con, catalog)
@@ -595,7 +595,7 @@ def _prune(repository: Path, kept: int) -> None:
             path.unlink()
 
 
-def _relocate_catalog(catalog: Path, data: Path) -> None:
+def relocate_catalog(catalog: Path, data: Path) -> None:
     """Relocate the restored catalog's global data path, and its files scheduled for deletion
     with it: DuckLake records those absolute, so one under the old data path is re-rooted as a
     path relative to the data path, and one outside it, a folder the catalog was moved from
@@ -628,6 +628,10 @@ def _relocate_catalog(catalog: Path, data: Path) -> None:
             "UPDATE ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
             (data.as_posix() + "/",),
         )
+
+
+# contract: removed once the harness reads the public name
+_relocate_catalog = relocate_catalog
 
 
 def _verified_manifest(
@@ -796,11 +800,11 @@ def restore_data_root(generation: Path, target: Path) -> Path:
                 [entry for entry in manifest["files"] if entry["path"] not in doors],
                 read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
             )
-        _relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")
+        relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")
         with HostLog.open(partial) as log:
             port = StorePort.open(partial, log)
             port.close()
-        _relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
+        relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
         if os.path.lexists(target):
             raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
         os.rename(partial, target)

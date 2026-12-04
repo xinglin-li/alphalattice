@@ -87,7 +87,7 @@ def validate_policy(value: Any) -> dict[str, Any]:
     _whole_tree_guards(value)
     _structural_fence(value)
     _limits(value)
-    _quarantine(value)
+    quarantine(value)
     _framework_fixtures(value)
     _unit_backends(value)
     _data_files(value)
@@ -364,7 +364,7 @@ def _classed(row: dict[str, Any]) -> bool:
     )
 
 
-def _quarantine(policy: dict[str, Any]) -> None:
+def quarantine(policy: dict[str, Any]) -> None:
     """Refuse a quarantined node without an owner, a reason or an until date; a classed row also
     names its class and, when given, the day it was first seen red, no later than its until, and
     the distinct hosts it was seen red on, so a red anywhere else is not taken for it."""
@@ -404,6 +404,10 @@ def _quarantine(policy: dict[str, Any]) -> None:
 # A Large rule's lane contract: nightly_only runs only in the nightly; release_only runs in the
 # release lane at promotion (it reads the release archives), and the nightly lists it skipped.
 SIZE_CONTRACTS = ("nightly_only", "release_only")
+
+
+# contract: removed once the harness reads the public name
+_quarantine = quarantine
 
 
 def _admission_limits(policy: dict[str, Any]) -> None:

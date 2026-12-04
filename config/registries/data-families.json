@@ -3912,7 +3912,7 @@
         "data_layer.root:sync_body",
         "data_layer.store:stage",
         "data_layer.backup:restore_data_root",
-        "data_layer.backup:_relocate_catalog",
+        "data_layer.backup:relocate_catalog",
         "data_layer.backup:_snapshot",
         "data_layer.experiences:_keep",
         "data_layer.arrays:_place",

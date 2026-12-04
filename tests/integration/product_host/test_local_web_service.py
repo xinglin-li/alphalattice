@@ -737,6 +737,24 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         assert submitting.result(timeout=20).disposition == "ADMITTED"
     dispatcher.drain_for_tests()
 
+    # A due pressure trim is not lost to an incidental read (a supervision pass) it meets.
+    read_held, finish_read = threading.Event(), threading.Event()
+
+    def incidental_read():
+        read_held.set()
+        assert finish_read.wait(20)
+
+    with ThreadPoolExecutor(max_workers=2) as calls:
+        observing = calls.submit(dispatcher.observe_while_awake, incidental_read)
+        try:
+            assert read_held.wait(20)
+            trimming = calls.submit(trim, memory_pressure=True)
+            wait((trimming,), timeout=2)
+        finally:
+            finish_read.set()
+        observing.result(timeout=20)
+        assert trimming.result(timeout=20)
+
     from alphalattice.interface.local_application import cli_contract
 
     ticks[0] += 901

@@ -1335,7 +1335,7 @@ class StorePort:
             if expiring:
                 run("CALL ducklake_expire_snapshots('lake', versions => ?)", (expiring,)).fetchall()
             # A file scheduled for deletion outside this root's data path belongs to the folder
-            # a restore moved the catalog from; it is never followed (backup._relocate_catalog).
+            # a restore moved the catalog from; it is never followed (backup.relocate_catalog).
             posix = r"replace({}, '\', '/')"
             run(
                 f"DELETE FROM {METADATA}.ducklake_files_scheduled_for_deletion"

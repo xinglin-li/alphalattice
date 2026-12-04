@@ -246,6 +246,9 @@ CANCEL_REAIM_LIMIT = 8
 """How many times a versionless cancel re-reads a moving Task's version and
 aims again before it keeps `False`: a running coverage Task moves its
 version at every stage boundary, several times a second."""
+INCIDENTAL_READ_WAIT_SECONDS = 10.0
+"""The longest a due trim waits for an incidental background read to finish (a supervision pass
+or a prewarm read), rather than lose the trim to it; past it the trim refuses as before."""
 
 
 @dataclass
@@ -299,6 +302,10 @@ class LocalBackgroundDispatcher:
     _lock: threading.Condition = field(default_factory=threading.Condition, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _admitting: int = field(default=0, init=False, repr=False)
+    _observing: int = field(default=0, init=False, repr=False)
+    """Incidental background reads among `_admitting` (`observe_while_awake`)."""
+    _trim_waiting: int = field(default=0, init=False, repr=False)
+    """Trims waiting for incidental reads to finish; a new incidental read waits for them."""
     _serving: int = field(default=0, init=False, repr=False)
     _foreground_wakes: list[Callable[[], None]] = field(
         default_factory=list, init=False, repr=False
@@ -354,9 +361,10 @@ class LocalBackgroundDispatcher:
                 self._serving -= 1
                 self._wake_if_idle()
 
-    def _release_admission(self, activity: bool) -> None:
+    def _release_admission(self, activity: bool, *, observing: bool = False) -> None:
         with self._lock:
             self._admitting -= 1
+            self._observing -= observing
             if activity:
                 self._last_needed = monotonic()
             self._lock.notify_all()
@@ -437,6 +445,7 @@ class LocalBackgroundDispatcher:
     ) -> bool:
         """Reserve a quiescent writer turn until suspension finishes."""
         with self._lock:
+            self._let_reads_finish(seconds, suspended=False)
             if (
                 not self._foreground_idle()
                 or self._idle_busy()
@@ -447,12 +456,39 @@ class LocalBackgroundDispatcher:
             suspend()
             return True
 
+    def _let_reads_finish(self, seconds: float, *, suspended: bool) -> None:
+        """Under the lock, before a due trim judges idleness: when incidental reads are all that
+        keep this dispatcher busy, wait on its Condition for them to finish (at most
+        INCIDENTAL_READ_WAIT_SECONDS), new ones held back meanwhile, so a trim is not lost to a
+        supervision pass. Any other work refuses the trim at once, as before."""
+        reading = self._observing and self._admitting == self._observing
+        others = (
+            self._closed
+            or (self._idle_resume is not None and not suspended)
+            or self._running
+            or self._waiting
+            or self._serving
+            or self._pending
+            or self._idle_again
+            or self._idle.locked()
+        )
+        if not reading or others or monotonic() < self._last_needed + seconds:
+            return
+        self._trim_waiting += 1
+        try:
+            self._lock.wait_for(lambda: not self._observing, INCIDENTAL_READ_WAIT_SECONDS)
+        finally:
+            self._trim_waiting -= 1
+            self._lock.notify_all()
+
     def deepen_when_idle(
         self, seconds: float, release: Callable[[], None], settled: Callable[[], None]
     ) -> bool:
         """Trim reusable resources with no admitted work, including during suspension; `settled`
         runs once they are released, before any work is admitted again."""
         with self._lock:
+            if not self._deep_trimmed:
+                self._let_reads_finish(seconds, suspended=True)
             if (
                 self._deep_trimmed
                 or not self._foreground_idle(suspended=True)
@@ -493,13 +529,15 @@ class LocalBackgroundDispatcher:
     def observe_while_awake(self, action: Callable[[], object]) -> None:
         """Reserve an incidental background read without reopening a suspended workspace."""
         with self._lock:
+            self._lock.wait_for(lambda: not self._trim_waiting)  # a waiting trim goes first
             if self._closed or self._idle_resume is not None:
                 return
             self._admitting += 1
+            self._observing += 1
         try:
             action()
         finally:
-            self._release_admission(activity=False)
+            self._release_admission(activity=False, observing=True)
 
     def foreground_idle(self) -> bool:
         """Observe an idle turn before beginning a non-writing slice."""

@@ -931,12 +931,16 @@ def pytest_unconfigure(config: Any) -> None:
             stream.close()
 
 
-def _required_selection(config: Any, items: list[Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def required_selection(config: Any, items: list[Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Refuse missing required families; a skipped or absent family is never passing evidence."""
     required, deselect = config.stash.get(REQUIRED, ((), ()))
     if any(not any(requirements.node_matches(i.nodeid, n) for i in items) for n in required):
         raise ValueError("test_size.required_selection_invalid")
     return required, deselect
+
+
+# contract: removed once the harness reads the public name
+_required_selection = required_selection
 
 
 def framework_fixtures(
@@ -1174,7 +1178,7 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
     families = frozenset(config.stash.get(SIZE_FAMILIES, ()))
     root = Path(__file__).resolve().parents[3]
     try:
-        required, deselect = _required_selection(config, items)
+        required, deselect = required_selection(config, items)
         policy, rows, counted = (
             load_policy(root),
             requirements.load(root),
