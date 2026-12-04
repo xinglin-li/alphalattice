@@ -19,7 +19,7 @@ from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from threading import Event
-from typing import Final, Literal, Protocol
+from typing import Final, Protocol
 from uuid import UUID, uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -70,12 +70,14 @@ from .contracts import (
     TaskExecution,
     TaskExecutionCompatibility,
     TaskHeartbeatSignal,
+    TaskLastSeen,
     TaskLifecycle,
     TaskRecord,
     TaskSafeProjection,
     TaskStageReceipt,
     WorkItemDefinition,
     WorkItemLifecycle,
+    task_last_seen,
 )
 from .registry import DuckDbTaskControlRegistry, TaskTransitionRejected
 from .scratch import carry_task_scratch
@@ -437,31 +439,6 @@ class TaskHeartbeatReadout:
 
     signals: tuple[TaskHeartbeatSignal, ...]
     unreadable: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class TaskLastSeen:
-    """When an execution was last seen alive, which of its two heartbeats says so, and how
-    long ago."""
-
-    at: datetime
-    source: Literal["OPERATIONAL_SIGNAL", "DURABLE_TIMESTAMP"]
-    age_seconds: float
-
-
-def task_last_seen(
-    durable: datetime | None, operational: datetime | None, now: datetime
-) -> TaskLastSeen | None:
-    """The one liveness rule: the later of Task Control's durable timestamp (a stage boundary)
-    and the runner's operational signal, the signal on a tie, aged from `now` and never below
-    zero; None when neither is recorded. Which signal counts for an execution is its reader's."""
-    if durable is not None and (operational is None or durable > operational):
-        return TaskLastSeen(durable, "DURABLE_TIMESTAMP", max(0.0, (now - durable).total_seconds()))
-    if operational is not None:
-        return TaskLastSeen(
-            operational, "OPERATIONAL_SIGNAL", max(0.0, (now - operational).total_seconds())
-        )
-    return None
 
 
 class TaskHeartbeatReader:

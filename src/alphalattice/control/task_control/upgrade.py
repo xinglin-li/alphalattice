@@ -32,13 +32,13 @@ from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename, record_sealed
 
 from .contracts import (
-    STALE_HEARTBEAT_SECONDS,
     TaskExecution,
     TaskHeartbeatSignal,
     TaskLifecycle,
     TaskRecord,
     WorkItemLifecycle,
     WorkItemState,
+    task_heartbeat_lease_times,
 )
 from .ledger import REQUESTS_DIRECTORY, SubmittingAgent, TaskAdmissionRequest, read_frozen
 
@@ -762,7 +762,7 @@ def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
             log.record(
                 "wait.resolved", ("wait", previous[0]), workspace=row[0], node="task_control"
             )
-        observed_us = int(signal.observed_at.timestamp() * 1_000_000)
+        observed_us, fires_us = task_heartbeat_lease_times(signal.observed_at)
         log.record(
             "wait.started",
             ("wait", uuid7()),
@@ -770,7 +770,7 @@ def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
                 "task_id": str(signal.task_id),
                 "kind": "time",
                 "purpose": "task.heartbeat",
-                "fires_us": observed_us + int(STALE_HEARTBEAT_SECONDS * 1_000_000),
+                "fires_us": fires_us,
                 "match": {"source": source, "signal": signal.model_dump(mode="json")},
             },
             workspace=row[0],

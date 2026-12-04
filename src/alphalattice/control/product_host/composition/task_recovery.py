@@ -59,7 +59,6 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.task_control.contracts import (
     PLAN_WORK_ITEM_LIMIT,
-    STALE_HEARTBEAT_SECONDS,
     StageFailureCause,
     TaskExecution,
     TaskHeartbeatSignal,
@@ -818,7 +817,7 @@ def _liveness(
     readout: TaskHeartbeatReadout,
     observed_at: datetime,
 ) -> LivenessFact:
-    """The fact the runner's rule (`task_last_seen`) reads from the durable timestamp and the
+    """The fact Task Control (`task_last_seen`) reads from the durable timestamp and the
     operational signal, the signal counted only when bound to this execution's identity.
     Availability and the source of the reported age are two facts: a bound signal older
     than the durable timestamp is available, reported at its own age, and not the source."""
@@ -838,13 +837,10 @@ def _liveness(
     )
     operational_at = signal.observed_at if signal is not None else None
     sequence = signal.sequence if signal is not None else None
-    operational_age = (
-        None if operational_at is None else max(0.0, (observed_at - operational_at).total_seconds())
-    )
     seen = task_last_seen(durable, operational_at, observed_at)
+    operational_age = seen.operational_age_seconds if seen is not None else None
     last_seen = seen.at if seen is not None else None
     last_source = seen.source if seen is not None else None
-    age = seen.age_seconds if seen is not None else None
     source = (
         f"the runner's heartbeat #{sequence}"
         if last_source == "OPERATIONAL_SIGNAL"
@@ -872,12 +868,12 @@ def _liveness(
             operational_age_seconds=operational_age,
             signal_sequence=sequence,
             durable_at=durable,
-            age_seconds=age,
+            age_seconds=seen.age_seconds if seen is not None else None,
             note=(
                 "The Task is not executing; its lifecycle, not a heartbeat, says where it stands."
             ),
         )
-    if age is None:
+    if seen is None:
         return LivenessFact(
             status="NOT_OBSERVED",
             telemetry=telemetry,
@@ -889,7 +885,8 @@ def _liveness(
                 "is running is unknown to this view; nothing is inferred from time alone."
             ),
         )
-    if age > STALE_HEARTBEAT_SECONDS:
+    age = seen.age_seconds
+    if seen.is_stale:
         return LivenessFact(
             status="NOT_RECENT",
             telemetry=telemetry,

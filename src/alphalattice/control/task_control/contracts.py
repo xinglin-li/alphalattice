@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
@@ -44,10 +45,6 @@ def _hash(value: object) -> str:
 
 FAILURE_CODE_MAX_LENGTH = 120
 """The longest failure code a Task or work item records."""
-
-STALE_HEARTBEAT_SECONDS = 30.0
-"""How long an executing Task may go unseen, by `runner.task_last_seen`'s age, before its
-liveness reads as not recent; the heartbeat wait's lease fires at the same age."""
 
 
 def failure_code_from(error: BaseException) -> str:
@@ -827,6 +824,57 @@ class TaskHeartbeatSignal(ContractModel):
         return cls(**identity, signal_hash=_hash(identity))
 
 
+@dataclass(frozen=True)
+class TaskLastSeen:
+    """The most recent heartbeat, its age and source, and the age of the operational signal."""
+
+    at: datetime
+    source: Literal["OPERATIONAL_SIGNAL", "DURABLE_TIMESTAMP"]
+    age_seconds: float
+    operational_age_seconds: float | None
+
+    @property
+    def is_stale(self) -> bool:
+        """Whether the latest heartbeat is strictly older than its freshness limit."""
+        return self.age_seconds > STALE_HEARTBEAT_SECONDS
+
+
+STALE_HEARTBEAT_SECONDS: Final = 30.0
+"""A heartbeat's age limit for freshness and the corresponding wait lease."""
+
+
+def task_last_seen(
+    durable: datetime | None, operational: datetime | None, now: datetime
+) -> TaskLastSeen | None:
+    """The one liveness rule: the later of Task Control's durable timestamp (a stage boundary)
+    and the runner's operational signal, the signal on a tie, aged from `now` and never below
+    zero; None when neither is recorded. Which signal counts for an execution is its reader's."""
+    operational_age = None
+    if operational is not None:
+        operational_age = max(0.0, (now - operational).total_seconds())
+        if durable is None or operational >= durable:
+            return TaskLastSeen(operational, "OPERATIONAL_SIGNAL", operational_age, operational_age)
+    if durable is not None:
+        return TaskLastSeen(
+            durable,
+            "DURABLE_TIMESTAMP",
+            max(0.0, (now - durable).total_seconds()),
+            operational_age,
+        )
+    return None
+
+
+def task_heartbeat_lease_times(observed_at: datetime) -> tuple[int, int]:
+    """Return the recorded heartbeat and its lease deadline in microseconds."""
+    observed_us = int(observed_at.timestamp() * 1_000_000)
+    return observed_us, observed_us + int(STALE_HEARTBEAT_SECONDS * 1_000_000)
+
+
+def task_last_activity(updated_at: datetime, durable: datetime | None) -> datetime:
+    """Project the later Task update or durable heartbeat, preserving the update on a tie."""
+    return max(updated_at, durable) if durable is not None else updated_at
+
+
 class TaskCommand(ContractModel):
     """Seal a task cancellation request against the task version the caller confirmed.
 
@@ -1020,7 +1068,6 @@ class TaskReplan(ContractModel):
 
 __all__ = [
     "FAILURE_CODE_MAX_LENGTH",
-    "STALE_HEARTBEAT_SECONDS",
     "ResearchGoal",
     "ResearchPlan",
     "StageFailureCause",
@@ -1031,6 +1078,7 @@ __all__ = [
     "TaskExecutionCompatibility",
     "TaskHeartbeatSignal",
     "TaskInputEnvelope",
+    "TaskLastSeen",
     "TaskLifecycle",
     "TaskRecord",
     "TaskRecoveryLink",
@@ -1041,4 +1089,7 @@ __all__ = [
     "WorkItemLifecycle",
     "WorkItemState",
     "failure_code_from",
+    "task_heartbeat_lease_times",
+    "task_last_activity",
+    "task_last_seen",
 ]

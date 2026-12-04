@@ -14,7 +14,6 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.task_control.contracts import (
-    STALE_HEARTBEAT_SECONDS,
     TaskHeartbeatSignal,
     TaskLifecycle,
     WorkItemLifecycle,
@@ -196,10 +195,10 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
         held = runner.heartbeat_signal(execution.execution_id)
         assert held is not None
         seen = task_last_seen(durable, held.observed_at, clock[0])
-        assert seen is not None and seen.age_seconds == STALE_HEARTBEAT_SECONDS  # not yet stale
+        assert seen is not None and seen.age_seconds == 30.0 and not seen.is_stale
         clock[0] += timedelta(microseconds=1)
         seen = task_last_seen(durable, held.observed_at, clock[0])
-        assert seen is not None and seen.age_seconds > STALE_HEARTBEAT_SECONDS
+        assert seen is not None and seen.is_stale
         assert runner.heartbeat_signal(execution.execution_id) == signal
         late_signal = TaskHeartbeatSignal.from_identity(
             task_id=task.task_id,

@@ -45,6 +45,7 @@ from .contracts import (
     TaskStageReceipt,
     WorkItemLifecycle,
     WorkItemState,
+    task_last_activity,
 )
 from .ledger import SubmittingAgent, TaskAdmissionRequest
 from .queue import active_same_work, read_queue_setting, running_places, waiting_places
@@ -2493,9 +2494,8 @@ class DuckDbTaskControlRegistry:
         artifact_refs = tuple(
             dict.fromkeys(item.reference for receipt in receipts for item in receipt.evidence)
         )[:16]
-        last_activity = max(
-            task.updated_at,
-            execution.last_heartbeat_at if execution else task.updated_at,
+        last_activity = task_last_activity(
+            task.updated_at, execution.last_heartbeat_at if execution else None
         )
         identity = {
             "task_id": task.task_id,

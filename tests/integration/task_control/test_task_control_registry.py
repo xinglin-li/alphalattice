@@ -27,7 +27,6 @@ from alphalattice.control.product_host.composition.task_recovery import (
 from alphalattice.control.task_control import child
 from alphalattice.control.task_control.contracts import (
     FAILURE_CODE_MAX_LENGTH,
-    STALE_HEARTBEAT_SECONDS,
     ResearchGoal,
     ResearchPlan,
     StageFailureCause,
@@ -1448,7 +1447,7 @@ def test_execution_refuses_a_heartbeat_that_outlives_its_scope(
     assert runner.heartbeat_signal(execution.execution_id) == first
     durable = registry.execution(execution.execution_id).last_heartbeat_at
     seen = task_last_seen(durable, first.observed_at, clock[0])
-    assert seen is not None and seen.age_seconds > STALE_HEARTBEAT_SECONDS
+    assert seen is not None and seen.is_stale
 
 
 def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(

@@ -767,7 +767,7 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
 _REPAIRS = {  # each held owner's repair, as its refusal names it
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
     "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
-    "heartbeat-age": "read a Task's age through task_control.runner.task_last_seen",
+    "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",
     "loopback-contact": "reach the Host through the contact owner, local_application.thin_cli",
@@ -910,6 +910,35 @@ _HELD_REFUSED = (  # (kind, form, the site's line, a module's source whose `keep
         2,
         "def keep(signal: TaskHeartbeatSignal, now):\n    return now - signal.observed_at\n",
     ),
+    (
+        "heartbeat-age",
+        "signal-deadline",
+        3,
+        "def keep(signal: TaskHeartbeatSignal, lease):\n"
+        "    at = signal.observed_at\n    return at + lease\n",
+    ),
+    (
+        "heartbeat-age",
+        "second-freshness-verdict",
+        5,
+        "from alphalattice.control.task_control.runner import task_last_seen as last_seen\n"
+        "def keep(durable, operational, now):\n    seen = last_seen(durable, operational, now)\n"
+        "    age = seen.age_seconds\n    return age > 30\n",
+    ),
+    (
+        "heartbeat-age",
+        "selected-heartbeat-timestamp",
+        5,
+        "from alphalattice.control.task_control.runner import task_last_seen as last_seen\n"
+        "def keep(durable, operational, now):\n    seen = last_seen(durable, operational, now)\n"
+        "    selected = seen.at\n    return (now - selected).total_seconds() > 30\n",
+    ),
+    (
+        "heartbeat-age",
+        "in-place-deadline",
+        3,
+        "def keep(e, lease):\n    at = e.last_heartbeat_at\n    at += lease\n    return at\n",
+    ),
 )
 _HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a lookalike
     (
@@ -953,7 +982,7 @@ _HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a looka
     ("npz", _STORE, "import numpy as np\ndef keep(p):\n    np.loadtxt(p)\n"),
     (
         "heartbeat-age",
-        "alphalattice.control.task_control.runner",
+        "alphalattice.control.task_control.contracts",
         "def keep(e, o):\n    return max(e.last_heartbeat_at, o)\n",
     ),
     (
@@ -992,6 +1021,13 @@ _HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a looka
         "loopback-contact",
         _STORE,
         "import http.client\ndef keep(e):\n    return isinstance(e, http.client.HTTPException)\n",
+    ),
+    (
+        "heartbeat-age",
+        _STORE,
+        "from alphalattice.control.task_control.runner import task_last_seen as last_seen\n"
+        "def keep(durable, operational, now):\n    seen = last_seen(durable, operational, now)\n"
+        "    selected = seen.at\n    return selected.isoformat()\n",
     ),
 )
 

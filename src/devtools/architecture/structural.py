@@ -1983,7 +1983,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             *_LAWFUL_BYPASSES["npz"],
         }
     ),
-    "heartbeat-age": frozenset({"alphalattice.control.task_control.runner"}),  # task_last_seen
+    "heartbeat-age": frozenset({"alphalattice.control.task_control.contracts"}),  # task_last_seen
     "attach-file": frozenset(
         {
             "alphalattice.control.workspace_runtime.database",  # the kept workspace instance
@@ -2033,7 +2033,7 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "memory-read": "read private bytes through kernel.telemetry (private_bytes or MemoryPeak)",
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
     "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
-    "heartbeat-age": "read a Task's age through task_control.runner.task_last_seen",
+    "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",
     "loopback-contact": "reach the Host through the contact owner, local_application.thin_cli",
@@ -2432,9 +2432,9 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     named to ``importlib.import_module``; a reference to a module above an owned name (``pyarrow``
     passed whole) is a site too, since its use cannot be classified. ``lake-file`` also takes a
     file method of ``_LAKE_METHODS`` on any receiver and SQL text that reads or writes Parquet.
-    ``heartbeat-age``: a subtraction, an ordering comparison or a ``max`` or ``min`` that reads
-    ``last_heartbeat_at`` or an operational ``TaskHeartbeatSignal``'s ``observed_at``, directly
-    or through a name bound to it. ``attach-file``: an ATTACH statement run as ``transaction``
+    ``heartbeat-age``: arithmetic, ordering or a min/max of a Task's heartbeat timestamp
+    or its ``TaskLastSeen`` timestamp or age, directly or through a name bound to it.
+    ``attach-file``: an ATTACH statement run as ``transaction``
     reads one, unless its target is ``':memory:'``, or a statement held in a name its innermost
     binding scope binds to SQL text and also otherwise (``heads``), which cannot be read and
     fails closed. Its limit: a statement that reaches ``execute`` only through a parameter or a
@@ -2646,7 +2646,8 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
 
     def ages(node: ast.AST) -> bool:  # an arithmetic, ordering or choice a time can take part in
         return (
-            (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub))
+            isinstance(node, ast.BinOp | ast.AugAssign)
+            or (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd | ast.USub))
             or (
                 isinstance(node, ast.Compare)
                 and any(isinstance(o, ast.Lt | ast.LtE | ast.Gt | ast.GtE) for o in node.ops)
@@ -2775,12 +2776,33 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
 
         signals = carried(signal, values) | typed
 
-        def beat_here(c: ast.AST, held: set[str] = signals) -> bool:  # a heartbeat time read
-            return beat(c) or (
-                isinstance(c, ast.Attribute)
-                and c.attr == "observed_at"
-                and holds(c.value, signal, held)
+        typed_seen = {
+            n.arg if isinstance(n, ast.arg) else ast.unparse(n.target)
+            for n in body
+            if isinstance(n, ast.arg | ast.AnnAssign)
+            and n.annotation is not None
+            and "TaskLastSeen" in ast.unparse(n.annotation)
+        }
+
+        def seen(c: ast.AST, named: set[str] = typed_seen) -> bool:
+            return (
+                c.id in named
+                if isinstance(c, ast.Name)
+                else isinstance(c, ast.Call)
+                and resolved(c).rpartition(".")[2] in {"TaskLastSeen", "task_last_seen"}
             )
+
+        freshness = carried(seen, values) | typed_seen
+
+        def beat_here(
+            c: ast.AST, held_signals: set[str] = signals, held_freshness: set[str] = freshness
+        ) -> bool:
+            if isinstance(c, ast.Attribute):
+                if c.attr == "observed_at":
+                    return holds(c.value, signal, held_signals)
+                if c.attr in {"at", "age_seconds", "operational_age_seconds"}:
+                    return holds(c.value, seen, held_freshness)
+            return beat(c)
 
         beats = carried(beat_here, values)
 
