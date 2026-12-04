@@ -34,23 +34,25 @@ PLAYPEN_SRC = PLAYPEN_ROOT / "src"
 if str(PLAYPEN_SRC) not in sys.path:
     sys.path.insert(0, str(PLAYPEN_SRC))
 
-# BLAS/OpenMP must be bounded before importing NumPy-bearing Desk modules; only when run as a
-# script, so a test importing this module keeps its own threads and network (W11).
-if __name__ == "__main__":
-    for _thread_variable in (
-        "OMP_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "BLIS_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-    ):
-        os.environ[_thread_variable] = "1"
+from alphalattice.kernel.resources import (
+    SINGLE_THREAD_NUMERICAL_WIDTH,
+    apply_process_affinity,
+    bound_native_fold_threads,
+)
+
+
+def _pin_numerical_threads() -> None:
     os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
+    bound_native_fold_threads(SINGLE_THREAD_NUMERICAL_WIDTH)
+
+
+# Only a script process sets its defaults before importing the numerical Desks.
+if __name__ == "__main__":
+    _pin_numerical_threads()
 
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     ResearchRuntimeRequest,
     RuntimeWorkload,
-    bind_process_logical_processors,
     resolve_runtime_capacity_plan,
     runtime_machine_capacity,
 )
@@ -198,18 +200,6 @@ _REPLAY_FAILURES = frozenset(
         "research_authoring.evidence_identity_conflict",
     }
 )
-
-
-def _pin_numerical_threads() -> None:
-    for name in (
-        "OMP_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "BLIS_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-    ):
-        os.environ[name] = "1"
-    os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
 
 
 def _exit_code(error: AuthoringError) -> int:
@@ -588,7 +578,7 @@ def _panel_runtime(
     if runtime_plan.admission != "ADMITTED":
         raise AuthoringError(runtime_plan.refusal_code or "research_authoring.runtime_not_admitted")
     try:
-        capacity_receipt = bind_process_logical_processors(
+        capacity_receipt = apply_process_affinity(
             runtime_plan.process_logical_processor_limit,
             library_thread_limit=runtime_plan.blas_threads,
         )

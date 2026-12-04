@@ -2895,10 +2895,11 @@
         "artifacts:runtime/execution"
       ],
       "authority_owners": [
-        "alternative_evidence.runtime.CpuBudgetStore"
+        "kernel_resources.cpu_budget.write_cpu_budget"
       ],
       "writers": [
-        "alternative_evidence.runtime.execution:CpuBudgetStore"
+        "alternative_evidence.runtime.execution:CpuBudgetStore",
+        "kernel_resources.cpu_budget:write_cpu_budget"
       ],
       "readers": [
         "alternative_evidence.runtime.service",

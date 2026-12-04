@@ -23,7 +23,6 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     busy_logical_processors,
-    current_allowed_logical_processors,
     resident_memory_pressure,
     worker_processes,
 )
@@ -66,7 +65,6 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
     CpuBudgetStore,
     TaskReaderExecution,
     below_normal_thread,
-    budget_cores,
     machine_load,
     memory_reading,
     platform_identity,
@@ -89,10 +87,13 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
 from alphalattice.kernel.resources import (
+    budget_cores,
     cpu_width,
+    current_allowed_logical_processors,
     current_resource_lease,
     task_resource_lifetime,
     worker_width,
+    workspace_cpu_ceiling,
 )
 from alphalattice.kernel.telemetry import tree_reading
 
@@ -311,8 +312,6 @@ class WorkspaceApplicationSession:
     def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
         """Open Host history with the workspace's network control at the export boundary: a
         loopback receiver asks the workspace's control alone, any other its whole network access."""
-        budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
-        processors = len(current_allowed_logical_processors()) or 1
         open_history(
             workspace_id,
             workspace.name,
@@ -323,7 +322,9 @@ class WorkspaceApplicationSession:
                 else network_access(workspace, now=clock()).allowed
             ),
             carried_checks=carried_result_checks(),
-            duckdb_threads=processors if budget == "auto" else min(processors, budget),
+            duckdb_threads=workspace_cpu_ceiling(
+                CpuBudgetStore(workspace / "runtime").read().cpu_budget
+            ),
         )
 
     def execute_admitted(

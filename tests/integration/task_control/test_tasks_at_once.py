@@ -601,7 +601,7 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
                 raise RuntimeError("numerical thread-pool module snapshot unavailable")
             return View()
 
-        owner = "alphalattice.capabilities.domain_contracts.environment"
+        owner = "alphalattice.kernel.resources.numerical"
         monkeypatch.setattr(f"{owner}._thread_pool_controller", read)
     if case == "refused-at-close":  # the close's discovery refuses: its setting is still undone
         with pytest.raises(RuntimeError, match="unavailable"), numerical_thread_limit(1):

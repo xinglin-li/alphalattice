@@ -23,9 +23,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.observation_runtime.telemetry.process_metrics import (
-    current_allowed_logical_processors,
-)
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -113,6 +110,7 @@ from alphalattice.kernel.identity import (
     is_blake3,
     record_sealed,
 )
+from alphalattice.kernel.resources import current_allowed_logical_processors
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResearchExperimentEnvelope,

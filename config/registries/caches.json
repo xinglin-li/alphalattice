@@ -720,12 +720,12 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches each distribution's installed version or absence until process restart."
     },
-    "src/alphalattice/capabilities/domain_contracts/environment.py::_module_lister::module-module-lister": {
-      "owner": "alphalattice.capabilities.domain_contracts",
+    "src/alphalattice/kernel/resources/numerical.py::_module_lister::module-module-lister": {
+      "owner": "alphalattice.kernel.resources",
       "defined_by": [
-        "src/alphalattice/capabilities/domain_contracts/environment.py::_module_lister"
+        "src/alphalattice/kernel/resources/numerical.py::_module_lister"
       ],
-      "definition_line": 118,
+      "definition_line": 40,
       "key": "unit key; installed module namespace",
       "dependency_coverage": "Yes for the process OS API handle; no mutable research input",
       "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",

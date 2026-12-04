@@ -70,7 +70,7 @@ WORD_CATALOGS = frozenset(
 # third-party data the package ships whole, never edited: tiktoken's cl100k encoding (NOTICE), kept
 # so a token count needs no download; its size is the upstream file's, checked by its SHA-256
 VENDORED_DATA = frozenset({"src/alphalattice/protocols/actor_execution/cl100k_base.tiktoken.gz"})
-CONTROL_OWNER = "src/alphalattice/capabilities/domain_contracts/environment.py"
+CONTROL_OWNER = "src/alphalattice/kernel/resources/numerical.py"
 WRITE = re.compile(
     r'\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+([\w."`]+)',
     re.I,

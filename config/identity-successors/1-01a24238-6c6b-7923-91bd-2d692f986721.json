@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:80370ca09003ce51f3888a2df0892d50910488d001bf7e59aeab1b58f147323e",
+   "successor": "blake3:e32983453273ff40289855cd9831d180cb178c3be6126770da3f74391b0d122c",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:696623284a3d76833720b69457487073746a67ab0bb8aac83426cadb29e73048",
+   "successor": "blake3:9ccd9429967246fbf5a06cf971689db4c7b647c4fd89536a2720a089582948ab",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:72bf784084b36141ecb26d26122f5c4a1321a715b78e9d8ec53576538bf5aa3f",
+   "successor": "blake3:0c1e78b8aaf940e4b5b0a2d5734a71d2a09ae28bcd61570abfbc2ca9ffb20d9f",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "risk_research.estimator.risk-covariance-diagonal-shrunk-ledoit-wolf",
+   "predecessor": "blake3:2bcffb523239bd90b0bdc3bbabed849ca6ac5610b0f6c891130aa19317bfb859",
+   "successor": "blake3:a0e3756862a14fc5bd409eb064629a6554b81acc2638a99af23586a2cabd8094",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "risk_research.estimator.risk-covariance-ewma-standardized-ledoit-wolf",
+   "predecessor": "blake3:956c987a536fe2b64a201b79625ee0279ef43b7f1386dbf3ce5d651b785b271a",
+   "successor": "blake3:dcca2bef35bb8f83594c0124a199895d4a70c6d18d782d75ee317affd977965d",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "risk_research.estimator.risk-covariance-fast-slow-ledoit-wolf",
+   "predecessor": "blake3:ea7b790a6ecbcb810727c1b3693435b2b8e900f5fc8337a5313210d66f386183",
+   "successor": "blake3:773dc246efbcb15462bc23f025c6a0a32b49be2b88406a936e204c91768b46ac",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "risk_research.estimator_catalog",
+   "predecessor": "blake3:c934fc2d397cc0d54aa9db21b9dac2a71ee27bc40a3e9f420a8f8e83584132d1",
+   "successor": "blake3:dc5019819568430caf4053a93ce8cf5d6d92573635685da1a62e1e4340e86cfd",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:95b5851089a4f0dc70879c4cb625f3f175bcd7ba55ad323c5935b8a90b18fdc6",
+   "successor": "blake3:c7d8fcce3831cf6be817336e5e87b9de037a567bab023f8fcc87f581f6fc5628",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "sector_research.forecast_catalog",
+   "predecessor": "blake3:2341d7d6e080b58d5419adeac3a3663ffdbe009679e78c7d56bf472b34ab30f8",
+   "successor": "blake3:908bd621fa5de6441afb1941bccf91f2a0d53d1b2e81b5fffd5784ff73ea3e74",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "sector_research.method.DISTRIBUTED_LAG_ELASTIC_NET",
+   "predecessor": "blake3:77fea2fb68feeab345ce2104f9f74274e952d97bffcf10d492650cf285cdf8cc",
+   "successor": "blake3:34e8a41215a8f1168aea5771719c1f547a950a6950d14d73a16d4ab78b453435",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "sector_research.method.EWMA_SECTOR_MEAN",
+   "predecessor": "blake3:82157ba52e90d3fabb616e228dd671742d641a60a888e7caba7aa5b8faa6a151",
+   "successor": "blake3:f619cda316194d2fb24acce7ec8ee1dc56ea77003e2c87251adf75fe5b278a0b",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "sector_research.method.SECTOR_RELATIVE_STRENGTH_126",
+   "predecessor": "blake3:799e2add62ddea400a86b9c7b5189844bd82ea1e336cfbd69fe9ac53eb7746c0",
+   "successor": "blake3:74d0be60b788506d0547f4ee60dc4e2f094cddd60ab4f65925a96ca337668918",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  },
+  {
+   "role": "sector_research.method.ZERO_SECTOR_FORECAST",
+   "predecessor": "blake3:7dfb551d1fca4c326a0638121a7560ba044525f0503600a97bfb046ab1cdd2ae",
+   "successor": "blake3:d7468770055588eb8d93b23f9e8f4af2ef4134d1743b9086395aaa57c1d5d22a",
+   "change": "Apply one CPU budget to processor allocation and numerical threads",
+   "reason": "Equal value: the 13 roles move because CPU grants, affinity and native thread limits are read and set through one owner; the full development replay matches 47,373 records in all 11 listing families with first use and next day OK and keyed seals equal, and a targeted comparison keeps 12 grant cases, 3 Risk estimates and 4 Sector forecasts equal; no stored form changes (carried across composition on 5a1042da6074cf9077c73eac26f823870f428064)"
+  }
+ ]
+}

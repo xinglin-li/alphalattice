@@ -26,15 +26,16 @@ from typing import Literal, Protocol, Self
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from alphalattice.capabilities.domain_contracts.environment import (
-    numerical_thread_limit,
-    numerical_thread_pools,
-)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.source_identity import (
     switched_source_identity,
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
+from alphalattice.kernel.resources import (
+    SINGLE_THREAD_NUMERICAL_WIDTH,
+    numerical_thread_limit,
+    numerical_thread_pools,
+)
 
 from ..contracts import FloatArray, SectorResearchError
 
@@ -118,7 +119,7 @@ SECTOR_PURE_NUMPY_STACK = "SINGLE_THREAD_PURE_NUMPY"
 SECTOR_SCIKIT_LEARN_STACK = "SINGLE_THREAD_NUMPY_SCIKIT_LEARN"
 """Adapters that fit through scikit-learn, whose bits depend on the thread count."""
 
-SECTOR_NUMERICAL_THREAD_LIMIT = 1
+SECTOR_NUMERICAL_THREAD_LIMIT = SINGLE_THREAD_NUMERICAL_WIDTH
 """The one thread every Sector fit runs under, applied and verified, not assumed."""
 
 

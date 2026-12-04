@@ -24,22 +24,16 @@ import time
 from datetime import date
 from pathlib import Path
 
-# Only when run as a script, before the NumPy-bearing imports below: a test importing this
-# module keeps its own threads and network (W11).
-if __name__ == "__main__":
-    os.environ.setdefault("ALPHALATTICE_NETWORK_DISABLED", "1")
-    for _variable in (
-        "OMP_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-        "VECLIB_MAXIMUM_THREADS",
-    ):
-        os.environ.setdefault(_variable, "1")
-
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 if str(PLAYPEN_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
+
+# The standalone command sets defaults before the numerical libraries load.
+if __name__ == "__main__":
+    os.environ.setdefault("ALPHALATTICE_NETWORK_DISABLED", "1")
+    from alphalattice.kernel.resources import initialize_script_numerical_threads
+
+    initialize_script_numerical_threads(preserve_inherited=True)
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver  # noqa: E402
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (  # noqa: E402

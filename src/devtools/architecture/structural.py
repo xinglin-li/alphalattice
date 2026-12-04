@@ -1145,9 +1145,50 @@ _SPAWN_OWNERS = (
     "/alphalattice/kernel/execution/linux_scope.py",
 )
 
+_CPU_SETTINGS = frozenset(
+    {
+        "cpu-budget.json",
+        "OPENBLAS_NUM_THREADS",
+        "OMP_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "BLIS_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+    }
+)
+_AFFINITY_OPERATORS = frozenset(
+    {"sched_getaffinity", "sched_setaffinity", "GetProcessAffinityMask", "SetProcessAffinityMask"}
+)
+_CPU_OWNER_NAMES = (
+    _CPU_SETTINGS
+    | _AFFINITY_OPERATORS
+    | {
+        "cpu_affinity",
+        "threadpoolctl.threadpool_limits",
+    }
+)
+
+
+def _cpu_resource_name(node: ast.AST, parent: ast.AST | None, call: str) -> str:
+    """Recognize runtime CPU settings and raw setters, excluding prose."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        if isinstance(parent, ast.Expr):
+            return ""
+        setting = node.value.replace("\\", "/").rsplit("/", 1)[-1]
+        return setting if setting in _CPU_SETTINGS or setting in _AFFINITY_OPERATORS else ""
+    if isinstance(node, ast.Attribute) and node.attr in _AFFINITY_OPERATORS:
+        return node.attr
+    if not isinstance(node, ast.Call):
+        return ""
+    if isinstance(node.func, ast.Name) and call in {"os.sched_getaffinity", "os.sched_setaffinity"}:
+        return call.rsplit(".", 1)[-1]
+    if isinstance(node.func, ast.Attribute) and node.func.attr == "cpu_affinity":
+        return "cpu_affinity" if node.args or node.keywords else ""
+    return call if call == "threadpoolctl.threadpool_limits" else ""
+
 
 def _resource_call_names(data: bytes) -> list[list[Any]]:
-    """Read constructor names and the specific thread sites through imported aliases."""
+    """Read CPU settings and resource constructors, resolving aliases and thread scopes."""
     tree = ast.parse(file_text(data))
     imports: dict[str, str] = {}
     for node in ast.walk(tree):
@@ -1192,10 +1233,13 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     rows: list[list[Any]] = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+        name = qualified(node.func) if isinstance(node, ast.Call) else ""
+        if isinstance(node, ast.expr) and (
+            cpu_name := _cpu_resource_name(node, parents.get(node), name)
+        ):
+            rows.append([node.lineno, cpu_name, ""])
             continue
-        name = qualified(node.func)
-        if name not in _RESOURCE_OPENERS:
+        if not isinstance(node, ast.Call) or name not in _RESOURCE_OPENERS:
             continue
         scope = []
         if name in _THREAD_OPENERS:
@@ -1209,15 +1253,15 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
 
 
 def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
-    """Refuse engine and worker constructors that bypass their registered owners."""
+    """Refuse resource settings and constructors outside their registered owners."""
     violations: list[str] = []
     this = sys.modules[__name__]
-    with kept_facts("task-resource-openers-v3", this):
+    with kept_facts("task-resource-openers-v4", this):
         for path in sorted(paths):
             filename = path.as_posix()
             rows = kept_fact(
                 this,
-                "task-resource-openers-v3",
+                "task-resource-openers-v4",
                 path.read_bytes(),
                 _resource_call_names,
                 lambda rows: (
@@ -1233,7 +1277,18 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
                 ),
             )
             for line, name, scope in sorted(rows):
-                if name == "duckdb.connect":
+                if name in _CPU_OWNER_NAMES:
+                    owned = (
+                        "/alphalattice/kernel/resources/" in filename
+                        or filename.endswith("/devtools/architecture/structural.py")
+                        or (
+                            name == "OMP_NUM_THREADS"
+                            and filename.endswith("/alphalattice/kernel/config/port.py")
+                        )
+                    )
+                elif "/scripts/" in filename:
+                    continue  # Script database access has its own access-mode check.
+                elif name == "duckdb.connect":
                     owned = filename.endswith(
                         "/alphalattice/control/workspace_runtime/reader_threads.py"
                     )

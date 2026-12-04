@@ -5503,7 +5503,6 @@
         "kernel_resources",
         "knowledge",
         "local_application",
-        "observation_runtime",
         "product_host",
         "task_control",
         "workspace_runtime"
@@ -5671,6 +5670,7 @@
     "port:kernel_resources": {
       "conformance_suite": [],
       "consumers": [
+        "alpha_research",
         "alternative_evidence",
         "causal_outcomes",
         "data_layer",
@@ -5683,6 +5683,8 @@
         "market_data_ops",
         "observation_runtime",
         "product_host",
+        "risk_research",
+        "sector_research",
         "storage",
         "task_control",
         "workspace_runtime"

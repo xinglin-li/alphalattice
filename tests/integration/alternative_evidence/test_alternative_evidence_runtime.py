@@ -602,6 +602,7 @@ def test_memory_is_read_by_each_platforms_own_measure(monkeypatch, system) -> No
     """requirement: macOS (no SC_AVPHYS_PAGES, no affinity) and Linux read total and available
     memory, page cache counted free; Windows keeps its own status whatever psutil says."""
     from alphalattice.control.observation_runtime.telemetry import process_metrics
+    from alphalattice.kernel.resources import cpu_budget
 
     gib = 2**30
     memory = SimpleNamespace(total=16 * gib + 1, available=9 * gib)
@@ -620,8 +621,10 @@ def test_memory_is_read_by_each_platforms_own_measure(monkeypatch, system) -> No
     if system == "linux":
         machine.sched_getaffinity = lambda _pid: {0, 1, 2, 3}
     monkeypatch.setattr(process_metrics, "os", machine)
-    monkeypatch.setattr(process_metrics, "sys", SimpleNamespace(platform=system))
     monkeypatch.setattr(process_metrics, "logical_cpu_count", lambda: 4)
+    monkeypatch.setattr(cpu_budget, "os", machine)
+    monkeypatch.setattr(cpu_budget, "sys", SimpleNamespace(platform=system))
+    monkeypatch.setattr(cpu_budget, "logical_cpu_count", lambda: 4)
     capacity = process_metrics.runtime_machine_capacity()
     assert (capacity.total_memory_bytes, capacity.available_memory_bytes) == (memory.total, 9 * gib)
     assert capacity.allowed_logical_processor_ids == (0, 1, 2, 3)

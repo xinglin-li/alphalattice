@@ -85,7 +85,12 @@ from alphalattice.interface.local_application.web import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, consume_secret, data_root
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import bound_native_threads, raise_open_file_limit
+from alphalattice.kernel.resources import (
+    bound_native_threads,
+    raise_open_file_limit,
+    safe_intra_op_threads,
+    workspace_cpu_ceiling,
+)
 
 from .process_job import ChildJob
 from .workspace_folder import holds_foreign_files
@@ -742,19 +747,12 @@ def _public_start_exit(outcome: HostStartOutcome) -> int:
 
 def prepare_native_threads(workspace: Path) -> None:
     """Resolve the workspace's startup CPU budget before loading runtime owners."""
-    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: CPU
-        current_allowed_logical_processors,
-    )
     from alphalattice.evidence.alternative_evidence.runtime.execution import (  # lazy: startup
         CpuBudgetStore,
-        safe_intra_op_threads,
     )
 
-    allowed = len(current_allowed_logical_processors()) or 1
     budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
-    bound_native_threads(
-        safe_intra_op_threads(allowed if budget == "auto" else min(allowed, budget))
-    )
+    bound_native_threads(safe_intra_op_threads(workspace_cpu_ceiling(budget)))
 
 
 @contextmanager

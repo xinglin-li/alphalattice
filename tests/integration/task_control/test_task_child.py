@@ -1200,9 +1200,10 @@ def test_a_fit_log_records_the_numerical_thread_counts(tmp_path: Path) -> None:
     probe = """import importlib
 import numpy
 import threadpoolctl
-from alphalattice.capabilities.domain_contracts import environment
+from alphalattice.kernel.resources import numerical as environment
+from alphalattice.kernel.resources import numerical_thread_limit
 # Fit loads its numerical libraries before reading their thread pools.
-with environment.numerical_thread_limit(1):
+with numerical_thread_limit(1):
     pass
 original = threadpoolctl.ThreadpoolController
 for kind, expected in (("transient", 2), ("persistent", 16), ("other", 1)):
@@ -1240,7 +1241,7 @@ class Controller:
 threadpoolctl.ThreadpoolController = Controller
 snapshots = iter([(101,)] + [(101, 202)] * 5)  # the close reads it once
 environment._loaded_module_handles = lambda: next(snapshots)
-with environment.numerical_thread_limit(1):
+with numerical_thread_limit(1):
     assert environment.numerical_thread_counts() == (("fixture", 2),)
 assert limited == [(2, 1)] and len(built) == 2
 
@@ -1254,7 +1255,7 @@ for caller in ("limit", "counts"):
     try:
         if caller == "counts": environment.numerical_thread_counts()
         else:
-            with environment.numerical_thread_limit(1):
+            with numerical_thread_limit(1):
                 raise AssertionError("unproved controller was applied")
     except RuntimeError as error:
         assert "module" in str(error).lower()
@@ -1336,19 +1337,20 @@ def test_the_host_publishes_its_ceiling_first_and_its_workers_stay_polite(monkey
         monkeypatch.setattr(child, "native_thread_ceiling", lambda held=ceiling: held)
         with using(Config({})), use_resource_lease(grant):  # no operator share narrows it
             assert child._native_width(threads) == width
-    from alphalattice.control.observation_runtime.telemetry import process_metrics
     from alphalattice.control.product_host.composition import web_launcher
     from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
+    from alphalattice.kernel.resources import cpu_budget
 
     sixteen, published = tuple(range(16)), []
-    monkeypatch.setattr(process_metrics, "current_allowed_logical_processors", lambda: sixteen)
+    monkeypatch.setattr(cpu_budget, "current_allowed_logical_processors", lambda: sixteen)
     monkeypatch.setattr(web_launcher, "bound_native_threads", published.append)
-    for budget in ("auto", 8, 2):  # an operator's budget publishes no ceiling past four
-        CpuBudgetStore(tmp_path / "runtime").write(
-            budget, chosen_by="HUMAN", chosen_at=datetime.now(UTC)
-        )
+    store = CpuBudgetStore(tmp_path / "runtime")
+    assert cpu_budget.workspace_cpu_ceiling(store.read().cpu_budget) == 16
+    for budget, allowed in (("auto", 16), (32, 16), (8, 8), (2, 2)):
+        store.write(budget, chosen_by="HUMAN", chosen_at=datetime.now(UTC))
+        assert cpu_budget.workspace_cpu_ceiling(store.read().cpu_budget) == allowed
         web_launcher.prepare_native_threads(tmp_path)
-    assert published == [4, 4, 2]
+    assert published == [4, 4, 4, 2]
     for name in NATIVE_THREAD_VARIABLES:
         monkeypatch.setenv(name, "2")
     parent = {name: os.environ.get(name) for name in NATIVE_THREAD_VARIABLES}

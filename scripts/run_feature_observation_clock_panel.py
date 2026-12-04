@@ -81,7 +81,6 @@ if str(SOURCE_ROOT) not in sys.path:
 import duckdb  # noqa: E402
 
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # noqa: E402
-    bind_process_logical_processors,
     process_cpu_seconds,
 )
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime  # noqa: E402
@@ -124,6 +123,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (  # noqa:
 from alphalattice.foundation.market_data_ops.storage.duckdb import (  # noqa: E402
     MarketDataRepository,
 )
+from alphalattice.kernel.resources import apply_process_affinity  # noqa: E402
 from alphalattice.kernel.telemetry import lifetime_peak_bytes  # noqa: E402
 
 WORKSPACE_OWNER_MARKER = ".successor-panel-workspace.json"
@@ -912,7 +912,7 @@ def main() -> int:
     # a run that could not hold its ceiling was then capped by hand, which is an
     # operator action rather than a property of the runner. This is the runner
     # holding itself, and it refuses rather than proceeding unbounded.
-    capacity = bind_process_logical_processors(args.logical_processors)
+    capacity = apply_process_affinity(args.logical_processors)
     started_cpu = process_cpu_seconds()
 
     if args.stage == "seed":

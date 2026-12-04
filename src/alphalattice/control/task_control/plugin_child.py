@@ -41,7 +41,7 @@ from alphalattice.capabilities.domain_contracts.waits import WaitStopped, WaitTi
 from alphalattice.control.task_control import plugin_guard
 from alphalattice.control.task_control.plugin_staging import StagingRefused
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import NATIVE_THREAD_VARIABLES
+from alphalattice.kernel.resources import native_worker_thread_settings
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
     ActionReceipt,
@@ -206,7 +206,7 @@ def _environment(home: Path, threads: int) -> dict[str, str]:
     inherited = process_config().child_environment()
     environment = {name: inherited[name] for name in _SYSTEM if name in inherited}
     environment.update(dict.fromkeys(plugin_guard.REDIRECTED, str(home)))
-    environment.update(dict.fromkeys(NATIVE_THREAD_VARIABLES, str(threads)))
+    environment.update(native_worker_thread_settings(threads))
     if sys.platform == "win32" and sys.prefix != sys.base_prefix:
         environment["__PYVENV_LAUNCHER__"] = sys.executable  # the venv the interpreter reads
     return environment

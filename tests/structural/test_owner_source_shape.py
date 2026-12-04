@@ -379,7 +379,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace_source_shape() -
         for index, node in enumerate(body)
         if any(
             isinstance(inner, ast.Call)
-            and getattr(inner.func, "id", "") == "bind_process_logical_processors"
+            and getattr(inner.func, "id", "") == "apply_process_affinity"
             for inner in ast.walk(node)
         )
     ]

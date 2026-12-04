@@ -314,6 +314,7 @@ module = [
     "sklearn.*",
     "statsmodels",
     "statsmodels.*",
+    "threadpoolctl",
     "scipy",
     "scipy.*",
     "osqp",

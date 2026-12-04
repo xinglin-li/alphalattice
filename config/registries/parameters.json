@@ -2279,17 +2279,17 @@
 "class": "LIMIT",
 "count": 2
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_MAXIMUM_SHARE::0.75": {
+"src/alphalattice/kernel/resources/cpu_budget.py::AUTO_FOREGROUND_MAXIMUM_SHARE::0.75": {
 "class": "EXECUTION",
 "count": 1,
 "description": "Auto gives parallel first-use work at most three quarters of allowed logical processors."
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_PROCESSORS_PER_CORE::8": {
+"src/alphalattice/kernel/resources/cpu_budget.py::AUTO_FOREGROUND_PROCESSORS_PER_CORE::8": {
 "class": "EXECUTION",
 "count": 1,
 "description": "Polite Auto with a load reading reserves one logical processor per eight allowed logical processors, rounded up."
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM::2": {
+"src/alphalattice/kernel/resources/cpu_budget.py::AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM::2": {
 "class": "EXECUTION",
 "count": 1,
 "description": "Polite Auto without a load reading reserves two logical processors before applying the share cap and one-core floor."
@@ -2299,14 +2299,15 @@
 "count": 1,
 "description": "The most threads one preparation unit is planned (S2 measured 1 to 16, identical)."
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::safe_intra_op_threads::4": {
+"src/alphalattice/kernel/resources/cpu_budget.py::safe_intra_op_threads::4": {
 "class": "EXECUTION",
 "count": 1,
 "description": "The desktop-safe threads of one unit when no CPU budget says otherwise."
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::MAXIMUM_CPU_BUDGET::1024": {
+"src/alphalattice/kernel/resources/cpu_budget.py::MAXIMUM_CPU_BUDGET::1024": {
 "class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "The largest explicit processor budget the workspace setting admits."
 },
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::_last::16384": {
 "class": "METHOD",
@@ -11690,15 +11691,15 @@
 "count": 1,
 "description": "The longest a short string identifier may be, in characters, after surrounding whitespace is stripped."
 },
-"src/alphalattice/capabilities/domain_contracts/environment.py::_loaded_module_handles::3": {
+"src/alphalattice/kernel/resources/numerical.py::_loaded_module_handles::3": {
 "class": "METHOD",
 "count": 1,
 "description": "The Windows flag 3 asks the process listing for both 32-bit and 64-bit loaded modules."
 },
-"src/alphalattice/capabilities/domain_contracts/environment.py::_thread_pool_controller::15": {
+"src/alphalattice/kernel/resources/numerical.py::_SNAPSHOT_ATTEMPTS::16": {
 "class": "EXECUTION",
-"count": 3,
-"description": "The last of the 16 discovery attempts, at index 15, gives up instead of retrying a changing module snapshot."
+"count": 1,
+"description": "The maximum number of attempts to size or discover a stable Windows numerical module snapshot."
 },
 "src/alphalattice/capabilities/domain_contracts/environment.py::_thread_pool_controller::16": {
 "class": "EXECUTION",

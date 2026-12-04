@@ -49,6 +49,7 @@ def test_a_later_unit_never_waits_without_end_on_the_first(monkeypatch):
         "release",
         "process-exit",
         "share-four-cores",
+        "dedicated-numerical-worker",
     ],
 )
 def test_resource_leases_keep_one_budget_and_reclaim_the_exact_holder(monkeypatch, case) -> None:
@@ -79,6 +80,20 @@ def test_resource_leases_keep_one_budget_and_reclaim_the_exact_holder(monkeypatc
         with pytest.raises(ResourceRefused, match=r"^resources.capacity_exceeded:spend$"):
             leases.grant("too-expensive", ResourceAmounts(cpu=1, spend=4))
         assert leases.available == request
+        return
+    if case == "dedicated-numerical-worker":
+        from alphalattice.kernel.config import Config, using
+        from alphalattice.kernel.resources import (
+            NATIVE_THREAD_VARIABLES,
+            SINGLE_THREAD_NUMERICAL_WIDTH,
+            native_worker_thread_settings,
+        )
+
+        with using(Config({})), use_resource_lease(first):
+            for requested, admitted in ((4, 2), (SINGLE_THREAD_NUMERICAL_WIDTH, 1)):
+                assert native_worker_thread_settings(cpu_width(requested)) == dict.fromkeys(
+                    NATIVE_THREAD_VARIABLES, str(admitted)
+                )
         return
     if case == "share-four-cores":
         from alphalattice.kernel import resources

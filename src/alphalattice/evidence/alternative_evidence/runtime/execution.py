@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
-import os
 import platform
 import time
 from collections import deque
@@ -53,42 +52,32 @@ from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecor
 from alphalattice.kernel.execution import EVENTS, EventDeadline, below_normal_thread
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.resources import (
+    CPU_BUDGET_FILE,
+    EXECUTION_DIRECTORY,
+    MAXIMUM_CPU_BUDGET,
     ResourceAmounts,
     ResourceLeases,
+    budget_cores,
     current_resource_lease,
-    logical_cpu_count,
+    parse_cpu_budget,
+    read_cpu_budget,
+    safe_intra_op_threads,
     use_resource_lease,
+    write_cpu_budget,
 )
 from alphalattice.kernel.telemetry import tree_reading
 
 _LOG = logging.getLogger(__name__)
-AUTO_FOREGROUND_PROCESSORS_PER_CORE = 8
-AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM = 2
-AUTO_FOREGROUND_MAXIMUM_SHARE = 0.75
-
 MAXIMUM_SESSION_THREADS = 16
 """The most threads one unit is planned (S2 measured 1-16, identical)."""
 
 
-def safe_intra_op_threads(cpu_count: int | None = None) -> int:
-    """The desktop-safe threads of one unit when no CPU budget says otherwise: the processors,
-    up to four (`logical_cpu_count()` when `cpu_count` is None)."""
-    detected = logical_cpu_count() if cpu_count is None else cpu_count
-    return max(1, min(4, detected or 1))
-
-
-EXECUTION_DIRECTORY = "execution"
-"""Under the workspace's `runtime/`, beside the Host's own state and outside the managed
-evidence roots: a setting and a log, not evidence."""
-CPU_BUDGET_FILE = "cpu-budget.json"
 PREPARATIONS_FILE = "preparations.jsonl"
 FIRST_UNIT_WAIT_SECONDS = 1800.0
 """The longest a later unit waits for its book's first unit (162 s on the median book)."""
 MODEL_FITS_FILE = "model-fits.jsonl"
 TASKS_FILE = "tasks.jsonl"
 MEMORY_FILE = "memory.jsonl"
-MAXIMUM_CPU_BUDGET = 1024
-
 Cores = Annotated[int, Field(ge=1, le=MAXIMUM_CPU_BUDGET, strict=True)]
 Chooser = Literal["DEFAULT", "HUMAN", "INSTALLED_AGENT", "EXTERNAL_AUTOMATION"]
 
@@ -275,17 +264,6 @@ class MemorySamples:
             store.record_memory(boundary, reading, at=at)
 
 
-def parse_cpu_budget(value: object) -> Literal["auto"] | int:
-    """`auto` or a whole number of cores from 1; anything else refused by name."""
-    if value == "auto":
-        return "auto"
-    if isinstance(value, str) and value.isdigit():
-        value = int(value)
-    if type(value) is not int or not 1 <= value <= MAXIMUM_CPU_BUDGET:
-        raise ValueError("execution.cpu_budget_invalid")
-    return value
-
-
 def machine_load(*, preparations_running: int = 0, sample_busy: bool = True) -> MachineLoad:
     """Read capacity, sampling load only when the caller needs it for its policy."""
     capacity = runtime_machine_capacity()
@@ -301,55 +279,6 @@ def machine_load(*, preparations_running: int = 0, sample_busy: bool = True) -> 
         available_memory_bytes=capacity.available_memory_bytes,
         preparations_running=preparations_running,
     )
-
-
-def budget_cores(
-    budget: CpuBudget,
-    machine: MachineLoad,
-    *,
-    floor: int = 1,
-    floor_reason: str = "one thread",
-    polite: bool = False,
-) -> tuple[int, str]:
-    """Return the cores available to one piece of work and the reason.
-
-    `auto` is the processors not in use (other preparations' work among what is in use),
-    never fewer than `floor`; a number of cores is held to the processors this process may
-    use and shared with the preparations already running. Polite work adds foreground
-    headroom to Auto while retaining its one-core minimum.
-    """
-    processors = machine.processors
-    others = machine.preparations_running
-    if budget.cpu_budget == "auto":
-        if machine.busy_processors is None:
-            idle = processors
-            reason = f"auto: the {processors} processors (the machine's load was not read)"
-        else:
-            idle = max(0, int(processors - machine.busy_processors))
-            reason = f"auto: {idle} of {processors} processors not in use"
-            if others:
-                reason += f", {others} other preparations running among the rest"
-        if polite:
-            processors_per_core = AUTO_FOREGROUND_PROCESSORS_PER_CORE
-            headroom = (
-                AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM
-                if machine.busy_processors is None
-                else (processors + processors_per_core - 1) // processors_per_core
-            )
-            cores = max(1, min(idle - headroom, int(processors * AUTO_FOREGROUND_MAXIMUM_SHARE)))
-            return cores, f"{reason}; {cores} after foreground headroom"
-        cores = max(floor, min(processors, idle))
-        if cores > idle:
-            reason += f"; never fewer than {floor_reason}"
-        return cores, reason
-    cores = min(budget.cpu_budget, processors)
-    reason = f"set to {budget.cpu_budget} cores"
-    if budget.cpu_budget > processors:
-        reason += f", held to the {processors} processors this process may use"
-    if others:
-        cores = max(1, cores // (others + 1))
-        reason += f"; shared with {others} other preparations running"
-    return cores, reason
 
 
 def plan_execution(
@@ -411,25 +340,16 @@ class CpuBudgetStore:
 
         Refuse an unreadable file by name so the operator can set it again.
         """
-        path = self.root / CPU_BUDGET_FILE
-        if not path.is_file():
-            return CpuBudget()
-        try:
-            return cast(CpuBudget, CpuBudget.model_validate_json(path.read_bytes()))
-        except (OSError, ValueError) as error:
-            raise ValueError("execution.cpu_budget_unreadable") from error
+        return read_cpu_budget(
+            self.root, CpuBudget, lambda raw: cast(CpuBudget, CpuBudget.model_validate_json(raw))
+        )
 
     def write(self, value: object, *, chosen_by: Chooser, chosen_at: datetime) -> CpuBudget:
         """Validate and atomically write the operator's CPU budget."""
         budget = CpuBudget(
             cpu_budget=parse_cpu_budget(value), chosen_by=chosen_by, chosen_at=chosen_at
         )
-        with self._lock:
-            self.root.mkdir(parents=True, exist_ok=True)
-            path = self.root / CPU_BUDGET_FILE
-            staged = path.with_name(path.name + ".partial")
-            staged.write_text(budget.model_dump_json(), encoding="utf-8")
-            os.replace(staged, path)
+        write_cpu_budget(self.root, budget.model_dump_json())
         return budget
 
     def record(
@@ -788,6 +708,7 @@ __all__ = [
     "RunningPreparations",
     "TaskCpuLeases",
     "below_normal_thread",
+    "budget_cores",
     "machine_load",
     "parse_cpu_budget",
     "plan_execution",
