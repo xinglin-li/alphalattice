@@ -13104,6 +13104,11 @@
 "count": 2,
 "description": "The default number of chunks a search returns, the best by similarity, unless a caller names a limit."
 },
+"src/alphalattice/foundation/data_layer/panel_catalog.py::_HASH_BATCH_ROWS::4096": {
+"class": "LIMIT",
+"count": 1,
+"description": "Hash the exact typed Panel contents in fixed-size Arrow batches so the digest never needs a second full part."
+},
 "src/alphalattice/foundation/data_layer/log.py::ATTRS_CHARACTERS::4096": {
 "class": "LIMIT",
 "count": 1,

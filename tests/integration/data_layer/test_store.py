@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import subprocess
@@ -1444,6 +1445,45 @@ def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
         }
 
 
+def _check_panel_part_admission_and_workspace_holds(root):
+    rows = pa.table(
+        {
+            "session_date": pa.array([date(2024, 1, 3), date(2024, 1, 2)], type=pa.date32()),
+            "listing_id": ["second", "first"],
+            "row_hash": ["sha-second", "sha-first"],
+            "not_lexical": [-0.0, None],
+            "another_factor": [None, 3.5],
+        }
+    ).replace_schema_metadata({b"semantic": b"original"})
+    content = "blake3:" + "a" * 64
+    with HostLog.open(root) as log, closing(StorePort.open(root, log)) as port:
+        for workspace in ("w1", "w2"):
+            log.record("workspace.created", ("workspace", workspace), {"name": workspace})
+        first = port.publish_panel_part(rows, content_hash=content, workspace="w1")
+        retry = port.publish_panel_part(rows, content_hash=content, workspace="w1")
+        held = port.publish_panel_part(rows, content_hash=content, workspace="w2")
+        assert first == retry == held
+        assert first.catalog_snapshot > 0
+        bodies = log.read("SELECT artifact_id FROM artifact WHERE content_digest = ?", (content,))
+        assert [row[0] for row in bodies] == [first.artifact_id]
+        holds = log.read(
+            "SELECT root_id FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace'"
+            " ORDER BY root_id",
+            (first.artifact_id,),
+        )
+        assert [row[0] for row in holds] == ["w1", "w2"]
+        restored = port.read_panel_part(first.artifact_id)
+        assert restored.equals(rows, check_metadata=True)
+        assert math.copysign(1.0, restored["not_lexical"][0].as_py()) == -1.0
+        with pytest.raises(DataError, match="Panel part commitment conflict"):
+            port.publish_panel_part(
+                rows.replace_schema_metadata({b"semantic": b"different"}),
+                content_hash=content,
+                workspace="w1",
+            )
+        assert port.read_panel_part(first.artifact_id).equals(rows, check_metadata=True)
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1454,6 +1494,7 @@ def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
         pytest.param(_legacy_rows_read_the_blocks_own_sessions, id="its-own-sessions"),
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
         pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
+        pytest.param(_check_panel_part_admission_and_workspace_holds, id="panel-holds"),
         pytest.param(
             partial(_check_arrow_results_publish_as_one_admission, dictionary=True),
             id="results-dictionary-arrow",
@@ -2200,7 +2241,8 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
     schemas = dict(tables)
     kept = ("superseded", "rewritten")  # the versions' own records, keyed by no fact
     assert sorted(WORLD_KEYS) == [table for table in schemas["world"] if table not in kept]
-    made_later = set(SURFACE_KINDS)  # a catalog gains these at its first surface admission
+    # The surface and Panel result tables are installed by their first admission.
+    made_later = set(SURFACE_KINDS) | {"panel_body", "panel_part"}
     assert set(RESULTS_KEYS) - made_later <= set(schemas["results"])
     assert made_later <= set(RESULTS_KEYS) and not made_later & set(schemas["results"])
     at = "TIMESTAMP WITH TIME ZONE"  # 0.2.7's types in its field order; only its doubles are null

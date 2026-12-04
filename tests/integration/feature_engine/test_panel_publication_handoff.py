@@ -23,7 +23,10 @@ could actually use.
 
 from __future__ import annotations
 
+import errno
+import os
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,6 +35,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import FeatureBuildStage
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
@@ -244,7 +248,9 @@ def test_the_closure_owner_decides_the_closure_half_of_the_stage(
     assert closure.expected_listing_ids == ("listing-a",)
 
 
-def test_an_active_snapshot_without_a_semantic_index_is_not_terminal(tmp_path: Path) -> None:
+def _check_an_active_snapshot_without_a_semantic_index_is_not_terminal(
+    tmp_path: Path, _monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An active snapshot without a semantic index is not terminal."""
 
     resolver = ArtifactResolver(tmp_path / "artifacts")
@@ -366,16 +372,268 @@ def test_recovery_respects_the_gate_that_withheld_the_index(tmp_path: Path) -> N
     assert index_owner.calls == [MANIFEST_URI]
 
 
+def _check_panel_part_reuse(
+    tmp_path: Path,
+    _monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pyarrow as pa
+
+    resolver = PanelArtifactResolver(tmp_path)
+    rows = pa.table(
+        {
+            "session_date": pa.array([date(2026, 1, 5)], type=pa.date32()),
+            "listing_id": ["listing-a"],
+            "row_hash": [_hash("row")],
+            "zeta": [-0.0],
+        }
+    )
+    digest = _hash("part")
+    metadata = {
+        "panel_binding_hash": _hash("binding"),
+        "calendar_year": "2026",
+        "schema_hash": _hash("schema"),
+    }
+
+    sealed = resolver.publish_feature_panel_chunk(
+        table=rows, content_hash=digest, metadata=metadata
+    )
+    body = resolver.resolve_feature_panel_chunk(sealed)
+    original = body.read_bytes()
+    assert (
+        resolver.publish_feature_panel_chunk(table=rows, content_hash=digest, metadata=metadata)
+        == sealed
+    )
+
+    with pytest.raises(ValueError, match=r"feature_panel\.chunk_commitment_conflict"):
+        resolver.publish_feature_panel_chunk(
+            table=rows,
+            content_hash=digest,
+            metadata=metadata | {"calendar_year": "2025"},
+        )
+    assert body.read_bytes() == original
+    assert list(body.parent.iterdir()) == [body]
+
+
+def _commit_compatibility_part(resolver, part):
+    from alphalattice.control.workspace_runtime.artifacts import feature_panel_manifest_identity
+
+    content = {
+        "kind": "FeaturePanelSnapshotManifest",
+        "chunks": [
+            {
+                "uri": part.uri,
+                "chunk_hash": part.content_hash,
+                "metadata_hash": part.metadata_hash,
+                "row_count": 1,
+            },
+        ],
+    }
+    snapshot = feature_panel_manifest_identity(content, ensure_ascii=False)
+    content["snapshot_hash"] = snapshot
+    return resolver.publish_feature_panel_manifest(payload=content, snapshot_hash=snapshot)
+
+
+def _check_committed_compatibility_part(tmp_path, monkeypatch, *, case: str) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.panel_catalog import PART_KIND
+
+    root, original, second = (tmp_path / name for name in ("data", "first", "second"))
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))
+    history.open_history("panel", "Panel", original, root)
+    try:
+        first = PanelArtifactResolver(original / "artifacts")
+        rows = pa.table({"session_date": pa.array([date(2026, 1, 5)], type=pa.date32())})
+        digest, metadata = _hash("shared chunk"), {"calendar_year": "2026"}
+        part = first.publish_feature_panel_chunk(table=rows, content_hash=digest, metadata=metadata)
+        _commit_compatibility_part(first, part)
+        first_path = first.resolve_feature_panel_chunk(part)
+        if case == "damaged":
+            sealed = pq.read_table(first_path)
+            replacement = sealed.set_column(0, "session_date", pa.array([date(2026, 1, 6)]))
+            pq.write_table(replacement, first_path)
+            with pytest.raises(ValueError, match=r"^feature_panel\.chunk_commitment_conflict$"):
+                first.open_feature_panel_chunk_ref(
+                    uri=part.uri, content_hash=part.content_hash, metadata_hash=part.metadata_hash
+                ).rows()
+        else:
+            second_id = history.workspace_on_log(second, "Second Panel")
+            other = PanelArtifactResolver(second / "artifacts")
+            cross_volume = case == "cross-volume"
+            link_sources = []
+
+            def refuse_cross_volume_link(source, _target):
+                link_sources.append(source)
+                raise OSError(errno.EXDEV, "different device")
+
+            with monkeypatch.context() as links:
+                if cross_volume:
+                    links.setattr(os, "link", refuse_cross_volume_link)
+                reused = other.publish_feature_panel_chunk(
+                    table=rows, content_hash=digest, metadata=metadata
+                )
+            assert reused == part
+            second_path = other.resolve_feature_panel_chunk(reused)
+            if cross_volume:
+                assert link_sources == [first_path]
+                assert not first_path.samefile(second_path)
+                assert first_path.read_bytes() == second_path.read_bytes()
+            else:
+                assert first_path.samefile(second_path)
+            _commit_compatibility_part(other, reused)
+            log = history.holding()
+            holds = log.read(
+                "SELECT count(*), count(DISTINCT l.artifact_id), max(l.root_id = ?) "
+                "FROM live_ref l JOIN artifact a USING (artifact_id) "
+                "JOIN definition d ON d.definition_id = a.type_id AND d.version = a.type_version "
+                "WHERE a.content_digest = ? AND d.name = ? AND l.root_kind = 'workspace'",
+                (second_id, digest, PART_KIND),
+            )
+            assert [tuple(row) for row in holds] == [(2, 1, 1)]
+    finally:
+        history.close_history()
+
+
+def _check_failed_panel_catalog_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyarrow as pa
+
+    from alphalattice.control.workspace_runtime.artifacts import feature_panel_manifest_identity
+    from alphalattice.foundation.data_layer import history, history_runtime
+    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
+        PanelClosureArtifactStore,
+    )
+
+    root, workspace = tmp_path / "data", tmp_path / "workspace"
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))
+    history.open_history("panel", "Panel", workspace, root)
+    try:
+        resolver = PanelArtifactResolver(workspace / "artifacts")
+        part = resolver.publish_feature_panel_chunk(
+            table=pa.table({"session_date": pa.array([date(2026, 1, 5)], type=pa.date32())}),
+            content_hash=_hash("chunk"),
+            metadata={"calendar_year": "2026"},
+        )
+        content = {
+            "kind": "FeaturePanelSnapshotManifest",
+            "chunks": [
+                {
+                    "uri": part.uri,
+                    "chunk_hash": part.content_hash,
+                    "metadata_hash": part.metadata_hash,
+                    "row_count": 1,
+                }
+            ],
+        }
+        snapshot = feature_panel_manifest_identity(content, ensure_ascii=False)
+        content["snapshot_hash"] = snapshot
+        uri = resolver.feature_panel_manifest_uri(snapshot)
+        store = history_runtime.store()
+        assert store is not None
+
+        import duckdb
+
+        execute = duckdb.DuckDBPyConnection.execute
+        staged = False
+
+        def refuse_commit(connection, statement, *args, **kwargs):
+            nonlocal staged
+            if "INSERT INTO lake.results.panel_body" in statement:
+                execute(connection, statement, *args, **kwargs)
+                staged = True
+                raise RuntimeError("catalog commit refused")
+            return execute(connection, statement, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(duckdb.DuckDBPyConnection, "execute", refuse_commit)
+            with pytest.raises(RuntimeError, match="catalog commit refused"):
+                resolver.publish_feature_panel_manifest(payload=content, snapshot_hash=snapshot)
+            with pytest.raises(FileNotFoundError):
+                resolver.load_feature_panel_manifest(uri)
+        assert staged
+        assert resolver.resolve_feature_panel_chunk(part).is_file()
+        assert store.lake.execute("SELECT count(*) FROM lake.results.panel_body").fetchall() == [
+            (0,)
+        ]
+        resolver.publish_feature_panel_manifest(payload=content, snapshot_hash=snapshot)
+        assert resolver.load_feature_panel_manifest(uri) == content
+        assert store.lake.execute(
+            "SELECT content_hash, row_count, storage_form FROM lake.results.panel_body"
+        ).fetchall() == [(part.content_hash, 1, "parquet")]
+        assert store.lake.execute("SELECT count(*) FROM lake.results.panel_part").fetchall() == [
+            (0,)
+        ]
+        closure = PanelClosureArtifactStore(resolver)
+        proofs = (
+            ("records", _hash("receipt"), {"kind": "receipt"}),
+            ("records", _hash("marker"), {"kind": "marker"}),
+        )
+        staged = False
+        with monkeypatch.context() as patch:
+            patch.setattr(duckdb.DuckDBPyConnection, "execute", refuse_commit)
+            with pytest.raises(RuntimeError, match="catalog commit refused"):
+                closure.publish_proofs(proofs)
+        assert staged
+        assert all(not closure.holds(category, digest) for category, digest, _ in proofs)
+
+        closure.publish_proofs(proofs)
+        assert all(
+            closure.load_json(category=category, content_hash=digest) == payload
+            for category, digest, payload in proofs
+        )
+        snapshots = store.log.read(
+            "SELECT DISTINCT json_extract(shape, '$.catalog_snapshot') FROM artifact"
+            " WHERE content_digest IN (?, ?)",
+            tuple(digest for _, digest, _ in proofs),
+        )
+        assert len(snapshots) == 1 and snapshots[0][0] is not None
+    finally:
+        history.close_history()
+
+
+@pytest.mark.proves("feature_engine.panel_publication_requires_committed_proofs")
+@pytest.mark.parametrize(
+    "check",
+    [
+        pytest.param(_check_panel_part_reuse, id="immutable-part"),
+        pytest.param(_check_failed_panel_catalog_commit, id="failed-commit"),
+        pytest.param(
+            partial(_check_committed_compatibility_part, case="same-volume"),
+            id="shared-compatibility-body",
+        ),
+        pytest.param(
+            partial(_check_committed_compatibility_part, case="cross-volume"),
+            id="cross-volume-compatibility-body",
+        ),
+        pytest.param(
+            partial(_check_committed_compatibility_part, case="damaged"), id="changed-admitted-body"
+        ),
+        pytest.param(
+            _check_an_active_snapshot_without_a_semantic_index_is_not_terminal,
+            id="semantic-handoff",
+        ),
+    ],
+)
+def test_panel_publication_requires_committed_proofs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check
+) -> None:
+    """An immutable Panel reuses identical parts and is visible only after Data commits.
+    The published snapshot is terminal only after semantic handoff.
+    """
+    check(tmp_path, monkeypatch)
+
+
 def test_the_semantic_index_orders_each_sessions_row_hashes_by_listing_as_before() -> None:
     """Control: Panel indexes preserve listing order and row-hash tie order across batches."""
 
     import pyarrow as pa
 
     rows = [
-        (date(2026, 1, 6), "Ünion", "blake3:" + "c" * 64),
+        (date(2026, 1, 6), "Ãœnion", "blake3:" + "c" * 64),
         (date(2026, 1, 5), "zeta", "blake3:" + "d" * 64),
         (date(2026, 1, 6), "Alpha", "blake3:" + "e" * 64),
-        (date(2026, 1, 5), "Ünion", "blake3:" + "a" * 64),
+        (date(2026, 1, 5), "Ãœnion", "blake3:" + "a" * 64),
         (date(2026, 1, 5), "zeta", "blake3:" + "b" * 64),
         (date(2026, 1, 6), "zeta", "blake3:" + "f" * 64),
     ]

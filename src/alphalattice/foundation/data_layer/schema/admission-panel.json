@@ -1,0 +1,6 @@
+{
+ "results": [
+  {"order": 13, "table": "panel_body", "key": ["artifact_id"]},
+  {"order": 14, "table": "panel_part", "key": ["artifact_id", "row_no"]}
+ ]
+}

@@ -11,6 +11,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts import identity_successors
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
@@ -49,7 +50,7 @@ def test_a_uri_that_does_not_match_its_content_hash_is_refused(tmp_path: Path):
 def test_a_published_chunk_resolves_to_its_stored_parquet_file(tmp_path: Path):
     """A chunk published with its descriptor resolves, by that descriptor, to the Parquet file the
     publisher wrote under its content hash."""
-    resolver = ArtifactResolver(tmp_path)
+    resolver = PanelArtifactResolver(tmp_path)
     descriptor = resolver.publish_feature_panel_chunk(
         table=pa.table({"value": [1.0, 2.0]}), content_hash=HASH, metadata={}
     )

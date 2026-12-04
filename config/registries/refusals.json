@@ -1,5 +1,6 @@
 {
 "entries": {
+"feature_panel.chunk_commitment_conflict": {"owner":"alphalattice.foundation.data_layer","category":"FAILED_PRECONDITION","classification_note":"The existing immutable Panel part and the requested descriptor carry different facts. Restore the sealed part or publish changed content under its own identity."},
 "factor_research.authoring_prediction_horizon_not_installed": {"owner":"factor_research","category":"INVALID_ARGUMENT","classification_note":"Choose an integer session horizon offered by study controls."},
 "factor_research.horizon_outcome_source_required": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The Host needs the admitted input and its mutation gate to seal longer-horizon outcomes."},
 "factor_research.label_reaches_sealed_holdout": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"Refuse a development label whose holding interval reaches the reserved holdout."},

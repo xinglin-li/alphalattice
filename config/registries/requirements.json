@@ -1757,7 +1757,11 @@
       "layer": "integration",
       "seconds": 900,
       "exception": {
-        "kinds": ["growth", "large", "over_budget"],
+        "kinds": [
+          "growth",
+          "large",
+          "over_budget"
+        ],
         "why": "The fault showed only at the run boundary, on a research update whose own data stage bound its universe before stopping for its audit; a unit holder of the offer stayed green while the offered run refused. That needs the installed book's road, as its own-move siblings do.",
         "decided": "2026-12-03: one journey on the real road, nightly-only beside its siblings, at 900 s; the offer-only unit holder it replaces is removed."
       }
@@ -2325,6 +2329,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The writer and reader must verify the same stored chunk on disk."
+    },
+    "feature_engine.panel_publication_requires_committed_proofs": {
+      "description": "A Panel reuses its immutable part only with matching facts, publishes its manifest after Data commits, and becomes terminal after semantic handoff.",
+      "lower_layer": "The publication uses a real workspace, compatibility Parquet body, log and catalog transaction.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 3
     },
     "feature_engine.panel_records_sessions_without_a_bar": {
       "description": "A Panel records each listing's sessions without a bar inside its own span, reads its record back only as written, and records nothing when every span is complete.",

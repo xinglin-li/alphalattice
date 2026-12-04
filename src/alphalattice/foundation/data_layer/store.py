@@ -49,6 +49,11 @@ from alphalattice.control.workspace_runtime.storage.capacity import (
 )
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
 from alphalattice.foundation.data_layer.log import HostLog, drop, envelope, hold, uuid7
+from alphalattice.foundation.data_layer.panel_catalog import (
+    PanelAdmission,
+    publish_panel_part,
+    read_panel_part,
+)
 from alphalattice.foundation.data_layer.root import (
     attach_catalog,
     bound_reads,
@@ -785,6 +790,16 @@ class StorePort:
             return self._committed(
                 staged, count, dropped, rewritten, staging=True, retained=retained
             )
+
+    def publish_panel_part(
+        self, rows: Any, *, content_hash: str, workspace: str | None
+    ) -> PanelAdmission:
+        """Admit one typed Panel part by its immutable semantic identity."""
+        return publish_panel_part(self, rows, content_hash=content_hash, workspace=workspace)
+
+    def read_panel_part(self, artifact_id: str) -> Any:
+        """Open the exact admitted Panel body in its original order."""
+        return read_panel_part(self, artifact_id)
 
     def publish_results(self, rows: Mapping[str, Any]) -> Committed:
         """Admit Arrow results together, with their rows already ordered at the SQL sink.

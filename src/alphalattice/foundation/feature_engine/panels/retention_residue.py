@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.data_layer.panel_storage import publish_panel_retention_receipt
 from alphalattice.foundation.feature_engine.contracts import PANEL_ROW_IDENTITY_BY_CROSS_SECTION
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_partition_origins
 from alphalattice.kernel import storage
@@ -445,14 +445,9 @@ class PanelRetentionResidueOwner:
         serialized = json.dumps(
             receipt.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        if target.exists() and target.read_bytes() != serialized:
-            raise ValueError("storage.eviction_readback_failed")
-        if not target.exists():
-            staged.write_bytes(serialized)
-            os.replace(staged, target)
-        staged.unlink(missing_ok=True)
+        publish_panel_retention_receipt(
+            target, serialized, workspace=self.workspace, content_hash=receipt.receipt_hash
+        )
 
 
 __all__ = [

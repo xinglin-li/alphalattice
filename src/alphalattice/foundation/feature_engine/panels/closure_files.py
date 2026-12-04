@@ -11,16 +11,12 @@ workspace) keeps its folder.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Final, Protocol
 
-from alphalattice.capabilities.domain_contracts.persistence import (
-    DURABLE_REPLACE_DELAYS,
-    replace_with_retry,
-)
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.panel_storage import place_panel_closure_file
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, workspace_files
 
 CLOSURE: Final = Path("artifacts", "feature-panel", "closure")
@@ -44,7 +40,7 @@ class ClosureFiles(Protocol):
         """Whether the file exists, its bytes unread."""
         ...
 
-    def write(self, name: str, data: bytes) -> None:
+    def write(self, name: str, data: bytes | memoryview) -> None:
         """Write the file whole, replacing what it held."""
         ...
 
@@ -77,17 +73,10 @@ class FolderFiles:
         """Whether the file exists."""
         return (self.root / name).is_file()
 
-    def write(self, name: str, data: bytes) -> None:
+    def write(self, name: str, data: bytes | memoryview) -> None:
         """Stage the bytes beside the file and replace it, outliving a momentary Windows sharing
         violation within a bound; the staged file is removed even when the replace is refused."""
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        staged.write_bytes(data)
-        try:
-            replace_with_retry(staged, path, delays=DURABLE_REPLACE_DELAYS)
-        finally:
-            staged.unlink(missing_ok=True)
+        place_panel_closure_file(self.root / name, data)
 
     def names(self, folder: str) -> list[str]:
         """The names of the files directly in `folder`, sorted; a staged file is none."""
@@ -123,7 +112,7 @@ class KeptFiles:
         """Whether the file is kept, its body unread."""
         return history.kept_file_digest(self.workspace_id, f"{self.prefix}/{name}") is not None
 
-    def write(self, name: str, data: bytes) -> None:
+    def write(self, name: str, data: bytes | memoryview) -> None:
         """Keep the bytes as the file on the log this process holds."""
         history.keep_workspace_file(self.workspace_id, f"{self.prefix}/{name}", data)
 

@@ -16,6 +16,7 @@ from alphalattice.kernel.execution import child_process, execution_port
 from alphalattice.kernel.telemetry import (
     MemoryPeak,
     lifetime_peak_bytes,
+    meter,
     private_bytes,
     tree_reading,
 )
@@ -42,6 +43,39 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
         ballast = b"\x01" * (64 << 20)  # written, so every platform charges its pages
         assert len(ballast) == 64 << 20
     assert peak.bytes >= held + (32 << 20)
+
+
+_ROLLUP = b"Rss: 900 kB\nPrivate_Clean: 3 kB\nPrivate_Dirty: 4 kB\nPrivate_Hugetlb: 0 kB\n"
+
+
+def _refused(error: OSError):
+    def read(_path: Path) -> bytes:
+        raise error
+
+    return read
+
+
+_LINUX_MEMBERS = {
+    # state: (its smaps_rollup read, private bytes)
+    "live": (lambda _path: _ROLLUP, 7 * 1024),
+    "mid-exit, the read refused": (_refused(ProcessLookupError(3, "No such process")), 0),
+    "mid-exit, no Private line": (lambda _path: b"", 0),
+    "ended": (_refused(FileNotFoundError(2, "No such file")), None),
+    "live, not readable by this process": (_refused(PermissionError(13, "Permission")), None),
+}
+
+
+@pytest.mark.proves("telemetry.memory_is_read_as_one_private_quantity")
+@pytest.mark.parametrize("state", list(_LINUX_MEMBERS), ids=list(_LINUX_MEMBERS))
+def test_a_linux_member_reads_by_its_state(state: str, monkeypatch) -> None:
+    """A Linux member mid-exit, its address space released before it is a zombie, holds no
+    private bytes; only an ended or unreadable member reads None, which the tree watch refuses
+    while that member still runs."""
+    read, expected = _LINUX_MEMBERS[state]
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_bytes", read)
+        held = meter._linux_private(4242)
+    assert held == expected
 
 
 _KINDS = runtime_json("config/registries/process-budgets.json")["kinds"]

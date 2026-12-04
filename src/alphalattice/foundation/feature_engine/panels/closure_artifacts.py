@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import TypeVar, cast
@@ -13,13 +13,21 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.ipc as ipc
-import pyarrow.parquet as pq
 from pydantic import BaseModel
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import (
     record_sealed_file,
     sealed_file_holds,
+)
+from alphalattice.foundation.data_layer.panel_catalog import CLOSURE_PROOF_KIND
+from alphalattice.foundation.data_layer.panel_storage import (
+    admit_panel_closure,
+    admit_panel_proofs,
+    encode_panel_closure,
+    panel_closure_digest,
+    read_panel_closure,
+    verify_panel_closure,
 )
 from alphalattice.foundation.feature_engine.panels.closure_contracts import ClosureArtifactRef
 from alphalattice.foundation.feature_engine.panels.closure_files import (
@@ -31,7 +39,6 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     identity_blake3,
-    integrity_blake3,
     is_blake3,
     tagged_blake3,
 )
@@ -109,12 +116,6 @@ def sealed_before_content_hash(table: pa.Table) -> str:
     return tagged_blake3(identity_blake3(sink.getvalue()))
 
 
-def _physical(data: bytes) -> str:
-    """A closure Parquet file's physical digest, as its reference records it: BLAKE3 of its
-    bytes, taken by the writer and checked again by a reader of the log's copy."""
-    return tagged_blake3(integrity_blake3(data))
-
-
 class PanelClosureArtifactStore:
     """Publish immutable closure children under the existing artifact root: in its folder, or a
     workspace's own root on the log once the upgrade moved it (`closure_files`)."""
@@ -125,6 +126,7 @@ class PanelClosureArtifactStore:
         self, resolver: ArtifactResolver, *, capacity: Callable[[int], None] | None = None
     ) -> None:
         """Locate closure artifacts and bind the optional capacity admission."""
+        self._workspace = Path(resolver.root).parent
         self._root = Path(resolver.root) / "feature-panel" / "closure"
         self.capacity = capacity
         self._files: ClosureFiles | None = None
@@ -150,14 +152,28 @@ class PanelClosureArtifactStore:
         self, *, category: str, content_hash: str, payload: Mapping[str, object]
     ) -> str:
         """Publish a content-addressed JSON closure artifact."""
-        name = self._name(category, content_hash, ".json")
-        serialized = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
-        self._publish(name, serialized)
-        if self.files.read(name) != serialized:
-            raise ValueError("closure JSON authoritative readback failed")
+        self.publish_proofs(((category, content_hash, payload),))
         return self._uri(category, content_hash)
+
+    def publish_proofs(self, proofs: Sequence[tuple[str, str, Mapping[str, object]]]) -> None:
+        """Admit an ordered group of closure proofs before exposing their files."""
+        staged: list[tuple[str, str, bytes, bool]] = []
+        for category, content_hash, payload in proofs:
+            name = self._name(category, content_hash, ".json")
+            serialized = json.dumps(
+                payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
+            ).encode("utf-8")
+            staged.append((name, content_hash, serialized, self._needs_write(name, serialized)))
+        admit_panel_proofs(
+            self._workspace,
+            [(content_hash, serialized) for _, content_hash, serialized, _ in staged],
+            kind=CLOSURE_PROOF_KIND,
+        )
+        for name, _, serialized, needed in staged:
+            if needed:
+                self.files.write(name, serialized)
+            if self.files.read(name) != serialized:
+                raise ValueError("closure JSON authoritative readback failed")
 
     def load_json(self, *, category: str, content_hash: str) -> dict[str, object]:
         """Load a JSON closure artifact by its category and content hash."""
@@ -214,27 +230,29 @@ class PanelClosureArtifactStore:
             if held is not None:
                 content_hash, data = earlier, held
                 name = self._name(category, earlier, ".parquet")
+        body = (
+            data
+            if data is not None
+            else encode_panel_closure(table, content_hash=content_hash, kind=kind)
+        )
+        schema = verify_panel_closure(body, content_hash=content_hash, kind=kind)
         if data is None:
-            metadata = dict(table.schema.metadata or {})
-            metadata.update(
-                {
-                    b"alphalattice.closure_kind": kind.encode("utf-8"),
-                    b"alphalattice.content_hash": content_hash.encode("ascii"),
-                }
-            )
-            sink = pa.BufferOutputStream()
-            pq.write_table(table.replace_schema_metadata(metadata), sink, compression="zstd")
-            data = sink.getvalue().to_pybytes()
-            self._publish(name, data)
-        self._validate_parquet(data, content_hash=content_hash, kind=kind)
-        physical = _physical(data)
+            self._publish(name, body)
+        physical = panel_closure_digest(body)
+        admit_panel_closure(
+            self._workspace,
+            content_hash=content_hash,
+            physical_digest=physical,
+            schema=schema,
+            row_count=table.num_rows,
+        )
         if isinstance(self.files, FolderFiles):  # checked here once; reads take it by its stat
             record_sealed_file(self._root / name, physical)
         return ClosureArtifactRef(
             kind=kind,
             content_hash=content_hash,
             physical_digest=physical,
-            byte_count=len(data),
+            byte_count=len(body),
             row_count=table.num_rows,
             uri=self._uri(category, content_hash),
         )
@@ -246,29 +264,18 @@ class PanelClosureArtifactStore:
         if reference.uri != expected_uri:
             raise ValueError("closure Parquet URI does not match its content hash")
         name = self._name(category, reference.content_hash, ".parquet")
-        if isinstance(self.files, FolderFiles):
-            target = self._root / name
-            if not target.is_file():
-                raise FileNotFoundError("closure Parquet artifact is missing")
-            self._validate_parquet(target, content_hash=reference.content_hash, kind=reference.kind)
-            if not sealed_file_holds(target, reference.physical_digest):
-                raise ValueError("closure Parquet physical hash does not match its reference")
-            size = target.stat().st_size
-            source: Path | pa.BufferReader = target
-        else:
-            data = self.files.read(name)
-            if data is None:
-                raise FileNotFoundError("closure Parquet artifact is missing")
-            if _physical(data) != reference.physical_digest:
-                raise ValueError("closure Parquet physical hash does not match its reference")
-            self._validate_parquet(data, content_hash=reference.content_hash, kind=reference.kind)
-            size, source = len(data), pa.BufferReader(data)
-        if size != reference.byte_count:
-            raise ValueError("closure Parquet byte count does not match its reference")
-        table = pq.read_table(source)
-        if table.num_rows != reference.row_count:
-            raise ValueError("closure Parquet row count does not match its reference")
-        return table
+        source = self._root / name if isinstance(self.files, FolderFiles) else self.files.read(name)
+        if source is None:
+            raise FileNotFoundError("closure Parquet artifact is missing")
+        return read_panel_closure(
+            source,
+            content_hash=reference.content_hash,
+            kind=reference.kind,
+            digest=reference.physical_digest,
+            byte_count=reference.byte_count,
+            row_count=reference.row_count,
+            sealed=sealed_file_holds,
+        )
 
     def physical_path(self, *, category: str, reference: ClosureArtifactRef) -> Path:
         """Return a verified Parquet artifact's local path: a folder's alone, since the log
@@ -278,17 +285,19 @@ class PanelClosureArtifactStore:
             raise ValueError("closure Parquet artifact is kept on the log, not in a folder")
         return self._root / self._name(category, reference.content_hash, ".parquet")
 
-    def _publish(self, name: str, content: bytes) -> None:
-        """Write an immutable child once: the same bytes again are left as they are, other bytes
-        under its identity are refused, and only a new child asks the capacity admission."""
+    def _publish(self, name: str, content: bytes | memoryview) -> None:
+        """Write the closure body after checking identity and capacity."""
+        if self._needs_write(name, content):
+            self.files.write(name, content)
+
+    def _needs_write(self, name: str, content: bytes | memoryview) -> bool:
+        """Check reuse and capacity without making the staged body visible."""
         held = self.files.read(name)
-        if held is not None:
-            if held != content:
-                raise ValueError("closure artifact identity was reused with different content")
-            return
-        if self.capacity is not None:
+        if held is not None and held != content:
+            raise ValueError("closure artifact identity was reused with different content")
+        if held is None and self.capacity is not None:
             self.capacity(len(content))
-        self.files.write(name, content)
+        return held is None
 
     def _name(self, category: str, content_hash: str, suffix: str) -> str:
         self._validate_category(category)
@@ -310,15 +319,6 @@ class PanelClosureArtifactStore:
     def _validate_hash(value: str) -> None:
         if not is_blake3(value):
             raise ValueError("invalid closure artifact hash")
-
-    @staticmethod
-    def _validate_parquet(source: Path | bytes, *, content_hash: str, kind: str) -> None:
-        held = pa.BufferReader(source) if isinstance(source, bytes) else source
-        metadata = pq.ParquetFile(held).schema_arrow.metadata or {}
-        if metadata.get(b"alphalattice.content_hash", b"").decode("ascii") != content_hash:
-            raise ValueError("closure Parquet content hash metadata is invalid")
-        if metadata.get(b"alphalattice.closure_kind", b"").decode("utf-8") != kind:
-            raise ValueError("closure Parquet kind metadata is invalid")
 
 
 __all__ = [

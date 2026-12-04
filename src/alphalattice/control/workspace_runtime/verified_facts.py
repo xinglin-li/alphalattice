@@ -67,6 +67,7 @@ from alphalattice.kernel.identity import (
     bind_sealed,
     blake3_hex,
     change_xxh3_128_hex,
+    handle_stamp,
     integrity_blake3,
     integrity_blake3_path,
     is_blake3,
@@ -1021,6 +1022,11 @@ def verified_body(
         hashed = integrity_blake3(stored)
     actual = tagged_blake3(hashed) if tagged else hashed.hexdigest()
     return stored if actual == digest else None
+
+
+def file_read_stamp(handle: BinaryIO) -> Stamp:
+    """Observe an open file around a read, including a file whose stamp has not settled."""
+    return handle_stamp(handle)
 
 
 def file_value_reuse_stamp(handle: BinaryIO) -> Stamp | None:

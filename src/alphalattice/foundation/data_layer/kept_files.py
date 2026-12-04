@@ -106,7 +106,7 @@ def keep(
     log: HostLog,
     workspace_id: str,
     name: str,
-    data: bytes,
+    data: bytes | memoryview,
     *,
     durable: bool = True,
     rewrite: bool = False,

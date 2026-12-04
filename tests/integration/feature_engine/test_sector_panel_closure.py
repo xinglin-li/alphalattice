@@ -12,6 +12,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.contracts import (
     canonical_hash,
@@ -295,7 +296,7 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(tmp_path, refres
 
 
 def test_reachability_reports_orphans_without_deleting(tmp_path) -> None:
-    resolver = ArtifactResolver(tmp_path / "artifacts")
+    resolver = PanelArtifactResolver(tmp_path / "artifacts")
 
     def publish(seed: str):
         row_hash = canonical_hash(seed)

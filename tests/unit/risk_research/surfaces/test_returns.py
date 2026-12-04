@@ -52,4 +52,5 @@ def test_a_forward_risk_window_ends_at_formation_with_later_bars_present() -> No
         market, manifest, ordered_listing_ids=(listing.listing_id,), raw_sessions=(start, formation)
     )
     assert reads == [({listing.listing_id: start}, formation)]
-    np.testing.assert_array_equal(returns, [[np.log(1.05)]])
+    # log(105) - log(100) and log(1.05) may differ in the last place by platform libm
+    np.testing.assert_allclose(returns, [[np.log(1.05)]], rtol=1e-15, atol=0)

@@ -9,7 +9,6 @@ from typing import Protocol, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.sector_treatment import sector_treatment
 from alphalattice.capabilities.domain_contracts.spans import span
@@ -20,6 +19,7 @@ from alphalattice.control.workspace_runtime.artifacts import (
     feature_panel_manifest_identity,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
@@ -318,7 +318,7 @@ class FeaturePanelSnapshotPublisher:
         """Compose the verified Panel source and its publication owners."""
         self.feature_state = feature_state
         self.panel_state = panel_state
-        self.resolver = resolver
+        self.resolver = PanelArtifactResolver(resolver.root)
         self.mutation_gate = mutation_gate
         self.recovery_binding = recovery_binding
         self.logical_identity = logical_identity
@@ -1036,11 +1036,12 @@ def _listing_axis_from_chunks(
     rows it names.
     """
     listing_ids: set[str] = set()
+    parts = PanelArtifactResolver(resolver.root)
     for chunk in chunks:
-        path = resolver.resolve_feature_panel_chunk_ref(
+        part = parts.open_feature_panel_chunk_ref(
             uri=chunk.uri, content_hash=chunk.chunk_hash, metadata_hash=chunk.metadata_hash
         )
-        table = pq.read_table(path, columns=["listing_id"])
+        table = part.rows(["listing_id"])
         listing_ids.update(
             str(value) for value in table["listing_id"].unique().to_numpy(zero_copy_only=False)
         )

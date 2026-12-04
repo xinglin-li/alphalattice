@@ -328,7 +328,10 @@ def _publish_fixture(
     }
     if include_legacy_extra_factor:
         columns["legacy_factor"] = pa.array((4.0, 3.0, 2.0, 1.0), type=pa.float64())
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+
     table = pa.Table.from_pydict(columns)
+    resolver = PanelArtifactResolver(resolver.root)
     chunk_hash = canonical_hash(["chunk", suffix])
     descriptor = resolver.publish_feature_panel_chunk(
         table=table,

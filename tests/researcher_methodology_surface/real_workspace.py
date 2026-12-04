@@ -1226,7 +1226,9 @@ def _materialize_golden(
             return
         clear()
         building.mkdir()
-        with _checked_build_sources():
+        from tests.pytest_environment import owning  # the build's own root, as a golden's
+
+        with _checked_build_sources(), owning(building):
             record = _build_workspace(
                 building / "workspace", catalog, kernels, symbols, sector_size, standard
             )

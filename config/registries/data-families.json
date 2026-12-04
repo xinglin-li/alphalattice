@@ -601,9 +601,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -934,9 +932,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -986,9 +982,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -1038,9 +1032,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -1467,9 +1459,7 @@
       ],
       "writers": [
         "data_layer.history_runtime:_carry_kept_files",
-        "feature_engine.panels.closure:PanelClosurePublisher",
-        "feature_engine.panels.closure_artifacts:PanelClosureArtifactStore",
-        "feature_engine.panels.closure_files:FolderFiles"
+        "feature_engine.panels.closure:PanelClosurePublisher"
       ],
       "readers": [
         "alpha_research.experiments.canonical_development",
@@ -1770,10 +1760,10 @@
         "artifacts:storage-governance/panel-residue-receipts"
       ],
       "authority_owners": [
-        "feature_engine.panels.PanelRetentionResidueOwner"
+        "data_layer.panel_storage.publish_panel_retention_receipt"
       ],
       "writers": [
-        "feature_engine.panels.retention_residue:PanelRetentionResidueOwner"
+        "data_layer.panel_storage:publish_panel_retention_receipt"
       ],
       "readers": [
         "product_host.storage.input_references"
@@ -2643,23 +2633,57 @@
         "risk_research.experiments.window"
       ]
     },
+    "panel-body-admissions": {
+      "summary": "Immutable typed Panel parts, closure proofs, and upstream Feature input snapshots",
+      "class": "sealed-result",
+      "tier": 1,
+      "home": "catalog results.panel_body and results.panel_part",
+      "location": "data-root",
+      "bytes": null,
+      "covers": [
+        "artifacts:feature-input",
+        "artifacts:feature-panel/manifests"
+      ],
+      "authority_owners": [
+        "data_layer.StorePort"
+      ],
+      "writers": [
+        "data_layer.panel_catalog:_array_digest",
+        "data_layer.panel_storage:encode_panel_closure",
+        "data_layer.panel_storage:place_feature_input_file",
+        "data_layer.panel_storage:place_panel_closure_file",
+        "data_layer.panel_storage:publish_feature_input_file",
+        "data_layer.panel_storage:publish_panel_manifest_file"
+      ],
+      "readers": [
+        "data_layer.panel_storage",
+        "data_platform.runtime",
+        "feature_engine.panels.artifacts",
+        "feature_engine.panels.closure",
+        "feature_engine.panels.closure_artifacts",
+        "feature_engine.panels.closure_source",
+        "feature_engine.panels.logical_identity",
+        "feature_engine.publication.snapshots"
+      ]
+    },
     "panel-chunks": {
-      "summary": "Panel chunks, manifests and DuckDB exit receipts",
+      "summary": "Compatibility bodies for sealed Panel parts",
       "class": "derived",
       "tier": 4,
       "home": "catalog derived.feature_set_<name> and derived.training_sample",
       "location": "workspace-artifacts",
       "bytes": 590684437,
       "covers": [
-        "artifacts:feature-panel/chunks"
+        "artifacts:feature-panel/chunks",
+        "artifacts:feature-panel/panel-duckdb-exit/receipts"
       ],
       "authority_owners": [
         "workspace_runtime.ArtifactResolver"
       ],
       "writers": [
+        "data_layer.panel_storage:publish_panel_chunk_file",
         "feature_engine.panels.artifacts:PanelArtifactCompositionOwner",
-        "feature_engine.panels.rematerialization:ArtifactOnlyPanelRematerializer",
-        "workspace_runtime.artifacts:ArtifactResolver"
+        "feature_engine.panels.rematerialization:ArtifactOnlyPanelRematerializer"
       ],
       "readers": [
         "alpha_research.experiments.canonical_development",

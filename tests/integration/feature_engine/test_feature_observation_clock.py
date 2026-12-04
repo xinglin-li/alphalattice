@@ -47,6 +47,7 @@ from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.foundation.causal_outcomes.execution.methods import build_one_session_recipe
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     source_availability_binding,
@@ -1317,7 +1318,7 @@ def test_availability_and_execution_are_separate_owners() -> None:
 def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog) -> str:
     """A well-formed Panel whose identities the installed owners can re-derive."""
 
-    resolver = ArtifactResolver(root)
+    resolver = PanelArtifactResolver(root)
     registry = default_extension_kernel_registry()
     implementations = catalog_implementation_hashes(catalog, registry=registry)
     methodologies = catalog_methodology_hashes(catalog, registry=registry)
@@ -1411,7 +1412,7 @@ def _retarget_manifest(root: Path, snapshot_hash: str, mutate: Callable[[dict], 
     payload.pop("snapshot_hash")
     mutate(payload)
     forged = canonical_hash(payload)
-    ArtifactResolver(root).publish_feature_panel_manifest(
+    PanelArtifactResolver(root).publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": forged}, snapshot_hash=forged
     )
     return forged

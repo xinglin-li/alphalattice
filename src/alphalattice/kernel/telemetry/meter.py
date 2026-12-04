@@ -112,13 +112,17 @@ def _darwin_usage(pid: int | None) -> _RUsageInfoV4 | None:
 
 
 def _linux_private(pid: int | None) -> int | None:
+    """Its private bytes; 0 once its address space is released, as a process mid-exit reads
+    before it is a zombie (the read refused with ESRCH, or no Private line); None when it has
+    ended or this process may not read it."""
     path = Path(f"/proc/{'self' if pid is None else pid}/smaps_rollup")
     try:
         lines = path.read_bytes().splitlines()
+    except ProcessLookupError:  # ESRCH: no address space is left to read
+        return 0
     except OSError:  # it has ended, or this process may not read it
         return None
-    kibibytes = [line.split()[1] for line in lines if line.startswith(b"Private")]
-    return sum(int(value) for value in kibibytes) * 1024 if kibibytes else None
+    return sum(int(line.split()[1]) for line in lines if line.startswith(b"Private")) * 1024
 
 
 def process_start(pid: int) -> int | None:
@@ -147,8 +151,8 @@ def process_start(pid: int) -> int | None:
 
 
 def private_bytes(pid: int | None = None) -> int | None:
-    """Process `pid`'s private bytes (this process's when None), or None when it has ended,
-    may not be read, or its platform keeps no such count."""
+    """Process `pid`'s private bytes (this process's when None): 0 once it holds no address space
+    as it exits, None when it has ended, may not be read, or its platform keeps no such count."""
     if sys.platform == "win32":
         counters = _windows_counters(pid)
         return None if counters is None else int(counters.PrivateUsage)

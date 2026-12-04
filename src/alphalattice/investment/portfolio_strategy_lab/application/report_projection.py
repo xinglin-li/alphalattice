@@ -41,9 +41,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     build_schedule_guard,
     build_study_window_guard,
 )
-from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (
-    _FEASIBILITY_WEIGHT_TOLERANCE,
-)
 from alphalattice.investment.portfolio_strategy_lab.reporting.units import (
     project_report_unit_rows,
 )
@@ -224,6 +221,12 @@ def _project_window_end_book(
                 raise ValueError("portfolio_application.book_opening_not_flat")
             boundary_kind = "FLAT_PATH_OPENING"
             preceding_session = None
+
+    # Deferred: the public Portfolio path imports this module, and its import closure
+    # never holds the optimizer lane (test_public_policy_import_closure).
+    from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (  # lazy: closure
+        _FEASIBILITY_WEIGHT_TOLERANCE,
+    )
 
     if np.any(ending < -_FEASIBILITY_WEIGHT_TOLERANCE) or np.any(
         preceding < -_FEASIBILITY_WEIGHT_TOLERANCE

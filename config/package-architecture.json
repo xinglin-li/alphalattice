@@ -138,7 +138,7 @@
       "allowed_peer_dependencies": [
         "data"
       ],
-      "artifact_writer": false,
+      "artifact_writer": true,
       "physical_namespace_target": "alphalattice.foundation.data_layer"
     },
     {
@@ -904,6 +904,7 @@
     "alphalattice.investment.portfolio_strategy_lab.application.report_projection": "Load dated position projection when a saved report requests positions.",
     "alphalattice.investment.portfolio_strategy_lab.application.research_experiment": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.portfolio_strategy_lab.evaluation.walk_forward": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.investment.portfolio_strategy_lab.optimizer.service": "Load the optimizer's weight feasibility tolerance only when a report projects a book's positions; the public Portfolio path's import closure holds no optimizer.",
     "alphalattice.investment.portfolio_strategy_lab.policies.buffered_equal_weight": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.portfolio_strategy_lab.policies.buffered_inverse_volatility": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.portfolio_strategy_lab.policies.buffered_rank_return": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -1303,14 +1304,6 @@
       "count": 2,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_input::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_chunk::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
@@ -1334,10 +1327,6 @@
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::_metadata_hash::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
     },
     "src/alphalattice/control/workspace_runtime/content_store.py::ContentAddressedStore.load_document::file-verification": {
       "count": 1,
@@ -1427,49 +1416,9 @@
       "count": 1,
       "reason": "a native export's one atomic catalog snapshot, which owes no admission event and so has nothing for repair to append, named by design"
     },
-    "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession._base_axis::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession._chunk_schema::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession._identity_table::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/artifacts.py::PanelCompositionSession._load_base_table::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/closure.py::PanelClosurePublisher._availability_describes.load_identity_columns::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/closure.py::PanelClosurePublisher._publish_row_receipts::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::PanelClosureArtifactStore._validate_parquet::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::PanelClosureArtifactStore.load_parquet::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::PanelClosureArtifactStore.publish_parquet::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
     "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::sealed_before_content_hash::lake-file": {
       "count": 1,
       "reason": "accepts a body sealed before the logical digest over its Arrow IPC bytes, sealing nothing new; it goes with those bodies"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/closure_source.py::PanelClosureSourceRepository.inventory_snapshots::lake-file": {
-      "count": 2,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
     },
     "src/alphalattice/foundation/feature_engine/panels/development_input.py::CompositeDevelopmentFeatureReader.batches::lake-file": {
       "count": 1,
@@ -1499,18 +1448,6 @@
       "count": 1,
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
-    "src/alphalattice/foundation/feature_engine/panels/logical_identity.py::PanelLogicalIdentityPublisher._year_files::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_annual_content::lake-file": {
-      "count": 2,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/logical_identity.py::_physical_chunk::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
     "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader._admitted_batches::lake-file": {
       "count": 4,
       "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
@@ -1539,14 +1476,6 @@
       "count": 1,
       "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
     },
-    "src/alphalattice/foundation/feature_engine/panels/retention_residue.py::PanelRetentionResidueOwner._publish_receipt::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/foundation/feature_engine/publication/snapshots.py::_listing_axis_from_chunks::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_case_documents::attach-file": {
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
@@ -1554,10 +1483,6 @@
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_delegation_documents::attach-file": {
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.freeze_snapshot::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
     },
     "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::SessionMarkArtifactStore._stored::lake-file": {
       "count": 1,

@@ -14,6 +14,7 @@ import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding, canonical_hash
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionBinding,
@@ -490,7 +491,7 @@ def _fixture_workspace(
 ) -> tuple[ArtifactResolver, Path, str]:
     artifact_root = tmp_path / "artifacts"
     database = tmp_path / "market-data.duckdb"
-    resolver = ArtifactResolver(artifact_root)
+    resolver = PanelArtifactResolver(artifact_root)
     session = date(2026, 1, 2)
     listings = tuple(f"L{index:02d}" for index in range(listing_count))
     sectors = {

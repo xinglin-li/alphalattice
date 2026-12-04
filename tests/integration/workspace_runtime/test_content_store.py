@@ -1621,7 +1621,9 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
     wire = json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     snapshot = "blake3:" + blake3(wire).hexdigest()
     payload = {**values, "snapshot_hash": snapshot}
-    resolver = artifacts.ArtifactResolver(tmp_path)
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+
+    resolver = PanelArtifactResolver(tmp_path)
     uri = resolver.publish_feature_panel_manifest(payload=payload, snapshot_hash=snapshot).uri
     digest = artifacts.blake3_digest
     proofs: list[bytes] = []

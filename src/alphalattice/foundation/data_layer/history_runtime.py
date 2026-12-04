@@ -848,7 +848,12 @@ def kept_files_held(workspace_id: str) -> dict[str, str]:
 
 
 def keep_workspace_file(
-    workspace_id: str, name: str, data: bytes, *, durable: bool = True, rewrite: bool = False
+    workspace_id: str,
+    name: str,
+    data: bytes | memoryview,
+    *,
+    durable: bool = True,
+    rewrite: bool = False,
 ) -> str:
     """Keep `data` as the workspace's file `name` on the log this process holds, the one its kept
     files are read from (`_array_reader`): a Host's, else its data root's, opened (`held`).

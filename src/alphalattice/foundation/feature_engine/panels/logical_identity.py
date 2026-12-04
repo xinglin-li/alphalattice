@@ -12,13 +12,12 @@ from typing import TypeVar, cast
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 from pydantic import BaseModel
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, PanelChunkFile
 from alphalattice.foundation.feature_engine.contracts import listing_set_digest
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
@@ -224,7 +223,7 @@ class PanelLogicalIdentityPublisher:
         closure_ledger: FeatureClosureLedger | None = None,
     ) -> None:
         """Bind logical artifacts, resolver, and optional recovery ledger."""
-        self._resolver = resolver
+        self._resolver = PanelArtifactResolver(resolver.root)
         self._store = store
         self._closure_ledger = closure_ledger
 
@@ -340,10 +339,10 @@ class PanelLogicalIdentityPublisher:
         )
         axis: set[str] = set()
         for year, year_chunks in _by_year(chunks).items():
-            paths, factor_ids = self._year_files(year_chunks, factor_summary, factor_ids)
-            raw_digests = tuple(verified_file_digest(path) for path in paths)
+            parts, factor_ids = self._year_parts(year_chunks, factor_summary, factor_ids)
+            raw_digests = tuple(part.raw_digest for part in parts)
             annual_item, observed_listings, observed_sessions = _annual_content(
-                paths,
+                parts,
                 year,
                 published.get(_parts_key(year_chunks, raw_digests)),
                 factor_ids=factor_ids,
@@ -357,9 +356,9 @@ class PanelLogicalIdentityPublisher:
             all_sessions.extend(item.session_date for item in observed_sessions)
             session_semantics.extend(observed_sessions)
             annual_hash = canonical_hash(annual_item.model_dump(mode="json"))
-            for path, raw_chunk, raw_digest in zip(paths, year_chunks, raw_digests, strict=True):
+            for part, raw_chunk, raw_digest in zip(parts, year_chunks, raw_digests, strict=True):
                 physical_chunk = _physical_chunk(
-                    path=path,
+                    part=part,
                     raw_chunk=raw_chunk,
                     raw_digest=raw_digest,
                     year=annual_item.year,
@@ -367,7 +366,7 @@ class PanelLogicalIdentityPublisher:
                     schema_hash=str(manifest["schema_hash"]),
                 )
                 if on_chunk_digest is not None:
-                    on_chunk_digest(path, physical_chunk.raw_digest)
+                    on_chunk_digest(part.path, physical_chunk.raw_digest)
                 physical_chunks.append(physical_chunk)
         if factor_ids is None or listing_ids is None:
             raise ValueError("feature_panel.logical_content_mismatch")
@@ -429,22 +428,22 @@ class PanelLogicalIdentityPublisher:
         )
         return logical_manifest, revision, semantic_index, physical
 
-    def _year_files(
+    def _year_parts(
         self,
         year_chunks: list[dict[str, object]],
         factor_summary: Mapping[str, object],
         factor_ids: tuple[str, ...] | None,
-    ) -> tuple[list[Path], tuple[str, ...]]:
-        """A year's chunk files in order, and the factor axis every one of them holds."""
-        paths = []
+    ) -> tuple[list[PanelChunkFile], tuple[str, ...]]:
+        """A year's admitted parts in order, with the factor axis they hold."""
+        parts = []
         for raw_chunk in year_chunks:
-            path = self._resolver.resolve_feature_panel_chunk_ref(
+            part = self._resolver.open_feature_panel_chunk_ref(
                 uri=str(raw_chunk["uri"]),
                 content_hash=str(raw_chunk["chunk_hash"]),
                 metadata_hash=str(raw_chunk["metadata_hash"]),
             )
-            paths.append(path)
-            names = pq.read_schema(path).names
+            parts.append(part)
+            names = part.schema.names
             observed_factors = tuple(name for name in names if name not in _RESERVED_COLUMNS)
             # ``factor_catalog_summary`` is a user-safe projection.  Some legacy
             # quarantined snapshots contain additional physical factor columns
@@ -458,7 +457,7 @@ class PanelLogicalIdentityPublisher:
             elif observed_factors != factor_ids:
                 raise ValueError("feature_panel.logical_content_mismatch")
         assert factor_ids is not None
-        return paths, factor_ids
+        return parts, factor_ids
 
     def _published_years(
         self, *, dense: bool, snapshot_hash: str | None
@@ -633,7 +632,7 @@ def _membership_epochs(
 
 
 def _annual_content(
-    paths: list[Path],
+    parts: list[PanelChunkFile],
     year: int,
     published: _Year | None,
     *,
@@ -649,7 +648,7 @@ def _annual_content(
     if published is None or published[0].year != year:
         columns = ["session_date", "listing_id", *factor_ids]
         return _build_annual_logical_content(
-            table=pa.concat_tables(pq.read_table(path, columns=columns) for path in paths),
+            table=pa.concat_tables(part.rows(columns) for part in parts),
             year=year,
             factor_ids=factor_ids,
             expected_listing_ids=expected_listing_ids,
@@ -667,8 +666,8 @@ def _annual_content(
     ):
         raise ValueError("feature_panel.logical_content_mismatch")
     axis: set[str] = set()
-    for path in paths:
-        column = pq.read_table(path, columns=["listing_id"])["listing_id"]
+    for part in parts:
+        column = part.rows(["listing_id"])["listing_id"]
         axis.update(str(value) for value in pc.unique(column).to_pylist())
     return annual, tuple(sorted(axis)), sessions
 
@@ -879,32 +878,26 @@ def _logical_row_digests(
 
 def _physical_chunk(
     *,
-    path: Path,
+    part: PanelChunkFile,
     raw_chunk: Mapping[str, object],
     raw_digest: str,
     year: int,
     annual_hash: str,
     schema_hash: str,
 ) -> PanelPhysicalChunk:
-    metadata = pq.ParquetFile(path).metadata
-    codecs = {
-        str(metadata.row_group(group).column(column).compression)
-        for group in range(metadata.num_row_groups)
-        for column in range(metadata.row_group(group).num_columns)
-    }
     return PanelPhysicalChunk(
         year=year,
         logical_annual_hash=annual_hash,
         legacy_chunk_hash=str(raw_chunk["chunk_hash"]),
         uri=str(raw_chunk["uri"]),
         raw_digest=raw_digest,
-        byte_count=path.stat().st_size,
+        byte_count=part.byte_count,
         row_count=int(str(raw_chunk["row_count"])),
         part=int(str(raw_chunk["part"])) if raw_chunk.get("part") else None,
         schema_hash=schema_hash,
         metadata_hash=str(raw_chunk["metadata_hash"]),
-        compression_codecs=tuple(sorted(codecs)),
-        parquet_created_by=metadata.created_by,
+        compression_codecs=part.compression_codecs,
+        parquet_created_by=part.parquet_created_by,
     )
 
 

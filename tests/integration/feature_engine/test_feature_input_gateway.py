@@ -21,6 +21,7 @@ from alphalattice.control.data_platform.maintenance.registry import (
 from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     TemporalKnowledgeBoundary,
     canonical_hash,
@@ -1563,7 +1564,7 @@ def test_unique_verified_alias_and_last_known_good_are_host_bound() -> None:
 
 
 def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
-    resolver = ArtifactResolver(root)
+    resolver = PanelArtifactResolver(root)
     reader_temporal = TemporalKnowledgeBoundary(
         market_as_of_session=date(2026, 1, 2),
         knowledge_cutoff_at=NOW,

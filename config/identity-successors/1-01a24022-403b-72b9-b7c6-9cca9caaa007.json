@@ -1,0 +1,118 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:87ef391763043f47c4d048f55340f54652624cede1c05498fc8706ccbe81a3a1",
+   "successor": "blake3:0e17e77fb6f5262e304e682ac3be4be4ee1dec174092143cfc0305ca53f76e61",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:1490eec404dfd8ea7da80554f817d7c93d03664b6a47a672d207852629f0e346",
+   "successor": "blake3:a57ec1204d1abe5c6ecc177aabcee41c82960ff614d431c39a7fa6b190bbde9c",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:932d273c25e8b11f8a70f6ac460c7e833241445fa72a22aa370b310b2abd4c25",
+   "successor": "blake3:b9b93daf7bb1907ef22006b5946713f7ea98bc90623214b3275c12c45cf71301",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:d7a88c825f9ad2c9470138c129a14bb3545c5bff5838406101a9f2edd331d6d1",
+   "successor": "blake3:e022098e5b2e4ee034f31c9b82610d72a1ecb77cff161b7055d64c9344525545",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:5a23b83c67ecaffe2ec76bf3e1500b81a6fb6ad52537c06a01dfbf46cb5d5f35",
+   "successor": "blake3:cc4aaf67ea3460eb81adda142c59856ed646ad00f7ceb8bf1912d70926507e94",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:97e6ca599cee0572bf3f7d40be2a29d3e908ce0064cc86ff85a7dfeeeb2ecefa",
+   "successor": "blake3:889f34424886a95bf39a6a7d8694e3d18f34c8504f7daf125d1f74657147bf38",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:c7de36d40793c8357d00afac932bffc6fbe5ae2e7c8a1bb91fb83e4138d1e0ba",
+   "successor": "blake3:c1b61c0277d727c6f71495a74e998eee8991ee02c79b88eda1f9d54c7165a40d",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:217141dcbf96f98d49ca18da1e81d35ca98b6f30f5df5b2fde420d165825519d",
+   "successor": "blake3:c4c98cb13096f5e001a381d3fbef7d1102e3b4a5fa031011cbeca72010f35059",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:6d883276528bb22bd76e6bdc6cac891617556fc88c6e2c812a9876ca52a852c2",
+   "successor": "blake3:ea9f912b1ee2c2ebe933cba4ca84557c560a60de3d0cadbfb4b4ae6f6df6dba5",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e4d03855392ab6801e2a82041b7978758cd362e3e5a28f665b502debd1b40542",
+   "successor": "blake3:47b9762eaf5729ae56c5613631485762b512117112f31575026575af9328aee0",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:65218165a96feec3e09cd7e24bedd89dfce9f979b46a460fbec999edecfddd85",
+   "successor": "blake3:ecf507fcbdcffeb091aa7e16a4cfd386dbb3be4f306e08379f5f21867f6f8b59",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:bd4a74a9762d7123b23f85256533ade55d590a322e1c393979b0c2810b5dae2e",
+   "successor": "blake3:e0a2a11ea890369249367ed46b473881331849c7aae3c751c473c943ffa3bee6",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:bd4a74a9762d7123b23f85256533ade55d590a322e1c393979b0c2810b5dae2e",
+   "successor": "blake3:e0a2a11ea890369249367ed46b473881331849c7aae3c751c473c943ffa3bee6",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:ed32a984122e9ebb0b77eb0d99a594dfdbcc5e1c6a000267f5d2221592645c70",
+   "successor": "blake3:0a5392a213a3e480fa56a79deb65711c09569ae553fdc1d761946bf7f352dea4",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:fe2079ea79fe7a7a3d09d0f4ee4ea60138da7e11c242e9b1e6b4bb18bc3df1b5",
+   "successor": "blake3:58d2bf0305fa6b0f4533e919d4271c9997c621d57885d03cdfd87460ab7c18a9",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:4e26af15cfada578fa6c8c7befb7e80455f5c5f45517f5216cbea6d9f7a49791",
+   "successor": "blake3:a6551a158687a0a3048a03f2c15033220566d667a7d7fd5bf11f7d2e155d8d02",
+   "change": "Share and verify saved Feature Panel parts",
+   "reason": "Source-only implementation successors: saved Panel parts are published once through the Data admission and read back under their seal; the clean development replay at the final head is ALL EQUAL over 47,372 records in 11 listing families, keyed file seals included, and the immutable-part and failed-commit controls pass at both ends."
+  }
+ ]
+}

@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.publication.projection import FeatureAdmissionBlocked
 from alphalattice.foundation.market_data_ops.runtime.refresh import normal_refresh_start
@@ -203,7 +204,9 @@ class PreFactorDataOperations:
                             observed_at=now,
                         ),
                     )[0]
-                resolver = self.artifact_resolver or ArtifactResolver(self.snapshot_root)
+                resolver = PanelArtifactResolver(
+                    self.artifact_resolver.root if self.artifact_resolver else self.snapshot_root
+                )
                 staged_snapshot_path = (
                     self.snapshot_root / ".staging" / f"{request.request_id}-{uuid4().hex}.parquet"
                 )

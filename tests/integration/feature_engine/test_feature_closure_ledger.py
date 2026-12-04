@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.inputs.closure_source import (
     FeatureClosureSourceRepository,
@@ -590,7 +591,7 @@ def test_new_listing_is_closed_with_the_complete_factor_axis(tmp_path) -> None:
             catalog.factor_ids[0]: pa.array((1.0,), type=pa.float64()),
         }
     )
-    resolver = ArtifactResolver(tmp_path / "artifacts")
+    resolver = PanelArtifactResolver(tmp_path / "artifacts")
     descriptor = resolver.publish_feature_panel_chunk(
         table=panel_table,
         content_hash=_hash("post-addition-chunk"),
@@ -657,7 +658,7 @@ def test_store_failure_leaves_prior_state_and_same_admission_can_retry(
 
 def test_panel_recovery_binding_requires_a_clean_head_and_exact_sector_map(tmp_path) -> None:
     catalog, _store, _artifact_store, ledger, _coordinator = _fixture(tmp_path)
-    resolver = ArtifactResolver(tmp_path / "artifacts")
+    resolver = PanelArtifactResolver(tmp_path / "artifacts")
     session = date(2026, 8, 5)
     table = pa.table(
         {
