@@ -95,7 +95,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 升级到 0.2.10？它只打开以 BLAKE3 格式创建的数据，请按[升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)使用新的数据根目录和新的工作区。
 先备份代理项目中的 `.alphalattice/user/`，记下原工作区和数据根目录的路径，再用 `alphalattice host stop` 停止原 Host，等它释放工作区。原数据根目录、工作区和备份请与原版本一起保留，原版本仍可读取它们。
-如果命令拒绝且按提示仍无法解决，先用 `alphalattice problem report --output "<out>/report.json"` 生成报告，检查后再提交 GitHub issue。代理发送前会先征得你的同意。
+如果命令拒绝且按提示仍无法解决，先用 `alphalattice problem report --output "<workspace>/output/<session>/report.json"` 生成报告，检查后再提交 GitHub issue。代理发送前会先征得你的同意。
 
 <a id="why-alphalattice"></a>
 

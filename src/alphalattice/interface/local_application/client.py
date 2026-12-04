@@ -3142,19 +3142,26 @@ _FIRST_USE_ROAD: Final = (
         "review",
         (
             *("strategy-book", "review", "--package", "<package>"),
-            *("--dir", "<out>/analysts", "--update", "<update-task>"),
+            *("--dir", "<workspace>/output/<session>/analysts", "--update", "<update-task>"),
         ),
         "Prepares Evidence on the date's published positions and writes each Analyst's bundle; "
         "start one Evidence Analyst per bundle.",
     ),
     (
         "cro",
-        ("review", "continue", "--dir", "<out>/analysts", "--cro-dir", "<out>/cro"),
+        (
+            "review",
+            "continue",
+            "--dir",
+            "<workspace>/output/<session>/analysts",
+            "--cro-dir",
+            "<workspace>/output/<session>/cro",
+        ),
         "Reads the Analysts' accepted answers and writes the CRO's bundle; start the CRO.",
     ),
     (
         "publish",
-        ("review", "continue", "--dir", "<out>/cro"),
+        ("review", "continue", "--dir", "<workspace>/output/<session>/cro"),
         "Publishes the review of the date's positions.",
     ),
     (
@@ -3166,7 +3173,13 @@ _FIRST_USE_ROAD: Final = (
     ),
     (
         "report",
-        ("request", "--from", "<out>/committee/floor.json", "--action", "report"),
+        (
+            "request",
+            "--from",
+            "<workspace>/output/<session>/committee/floor.json",
+            "--action",
+            "report",
+        ),
         "Exports the report from the closed floor (`committee show --output`): the date's "
         "positions, their review and the committee's record.",
     ),

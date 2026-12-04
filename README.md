@@ -140,7 +140,7 @@ describes. Back up the agent project's `.alphalattice/user/`, note the earlier w
 and data-root paths, and stop the earlier Host with `alphalattice host stop`, waiting for
 it to release the workspace. Keep the earlier data root, workspace and backups with the
 original release, which still reads them.
-If a refusal remains unresolved, generate `alphalattice problem report --output "<out>/report.json"`
+If a refusal remains unresolved, generate `alphalattice problem report --output "<workspace>/output/<session>/report.json"`
 and review it before sharing in a GitHub issue; your agent asks before sending it.
 
 ## Why AlphaLattice

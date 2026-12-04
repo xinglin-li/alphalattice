@@ -3,14 +3,14 @@ Last checked: 2026-11-29 against 0.2.10
 
 ## Report a problem
 
-Run `alphalattice problem report --output "<out>/report.json"`; optionally name the
+Run `alphalattice problem report --output "<workspace>/output/<session>/report.json"`; optionally name the
 expected operations with `--expected-route <operation>`. Use only the admitted
 sentence form `Report the <OPERATION> problem to the developers.` with a registered
 operation for `--sentence`, never a conversation excerpt. The report lists its
 included fields and contains no workspace paths, holdings, figures or file contents.
 Show the whole report, then ask: "May I send this report to the developers?"
 Without the person's yes, send nothing. After yes, run `gh auth status`; if signed
-in, run `gh issue create --repo xinglin-li/alphalattice --title "[Bug]: Product problem" --label bug --body-file "<out>/report.json"`
+in, run `gh issue create --repo xinglin-li/alphalattice --title "[Bug]: Product problem" --label bug --body-file "<workspace>/output/<session>/report.json"`
 with the exact file the person reviewed. If gh is unavailable or signed out, give
 the report's prefilled `issue_url` for that same repository. Never add raw diagnostics,
 conversation text or private data to either form.
@@ -101,14 +101,14 @@ The grammar is `alphalattice <object> <action>`, then any id and flags; `request
 
 - Every command prints one envelope: `{"outcome", "status", "data", "failure_code", "detail", "next_requests", "next_commands", "timing"}`. The owner's answer sits under `data`, its `next_action` with it; a refusal fills `failure_code` and `detail`. A file saved with `--output` is the owner's whole answer, not the envelope, and `answer show --file` reads it.
 - A refusal may add `error_info`: registered `category` and owner `domain`, exact failure `reason`, catalog `message_id`/`message` and safe `field_violations`. Unknown supplied keys appear as `<unrecognized>`; list indices stay numeric. A category grants no retry or authority: follow the unchanged offered request or ask the person where required.
-- On Claude Code and Codex, use `--view summary` for reads. Its complete envelope stays within 32 KiB with whole offers and a `full_answer` pointer. `--output "<out>/answer.json"` saves the exact complete owner bytes; give it before reading stdin or sending a write in summary mode. Follow the pointer for omitted data; an omission is not an empty value. Legacy `--view full` stdout remains available with a deprecation notice; prefer the summary and saved answer.
+- On Claude Code and Codex, use `--view summary` for reads. Its complete envelope stays within 32 KiB with whole offers and a `full_answer` pointer. `--output "<workspace>/output/<session>/answer.json"` saves the exact complete owner bytes; give it before reading stdin or sending a write in summary mode. Follow the pointer for omitted data; an omission is not an empty value. Legacy `--view full` stdout remains available with a deprecation notice; prefer the summary and saved answer.
 - The answer's top-level `next_action` and `next_requests` decide the next step. A part's own `next_action`, such as a nested `network_access`, describes that part only and never overrides them.
-- Run `next_commands` as returned. The installed command or safe uvx prefix and any explicit data root are already carried. If a uvx launch may carry credentials, offers use the environment's installed command. Fill a `next_templates` entry only with its named choices. Take a named edge with `alphalattice request --from "<out>/answer.json" --action <returned-action-name>`; same-named requests from separate parts carry a qualified name. `--choices` fills open fields and never replaces a bound reference.
+- Run `next_commands` as returned. The installed command or safe uvx prefix and any explicit data root are already carried. If a uvx launch may carry credentials, offers use the environment's installed command. Fill a `next_templates` entry only with its named choices. Take a named edge with `alphalattice request --from "<workspace>/output/<session>/answer.json" --action <returned-action-name>`; same-named requests from separate parts carry a qualified name. `--choices` fills open fields and never replaces a bound reference.
 - For an invalid Feature document or strategy declaration, send its offered controls or inputs request, repair the invalid fields and plan again with the same research choices.
 - Take ids, hashes and choices exactly from an answer. A compact id is usable only when unique. An offered edge is navigation, not proof its prerequisites hold; the Host revalidates every continuation.
-- Write outputs under a new `<out>` directory in the workspace, never into the checkout. `--output` saves the full answer, `--save-declaration` an editable declaration; `--file` reads a document, `-` reads stdin. A retry may replace a saved JSON/YAML refusal without an admitted Task and prints `output_note`; other files stay protected.
+- Save every answer, declaration and document under `<workspace>/output/<session>/`: `<workspace>` is the workspace you pass with `--workspace`, `output/` is its one folder for what you save, and `<session>` is this session's folder, its date and a short topic such as `2026-12-03-g6-review`. Start one per session; never write into the checkout or elsewhere in the workspace, and never remove an earlier session's folder. The folder is the person's work: the product never deletes it. `alphalattice task show <task> --section storage` reports `output_bytes`, the size of the workspace's whole `output/` folder, every session's folder together. `--output` saves the full answer, `--save-declaration` an editable declaration; `--file` reads a document, `-` reads stdin. A retry may replace a saved JSON/YAML refusal without an admitted Task and prints `output_note`; other files stay protected.
 - Follow the answer's `next_requests` before opening `--help` or `schema show`. Use help when the answer lacks a field or form you need.
-- Long workflows print request steps and Task stage changes on stderr; stdout stays one envelope. Compact update readback keeps counts, top holdings, dates, review and next steps; read each `omitted_sections` path with `--section <path>`, or save the complete answer with `--output "<out>/answer.json"`.
+- Long workflows print request steps and Task stage changes on stderr; stdout stays one envelope. Compact update readback keeps counts, top holdings, dates, review and next steps; read each `omitted_sections` path with `--section <path>`, or save the complete answer with `--output "<workspace>/output/<session>/answer.json"`.
 
 <!-- Generated from the CLI's registered outcomes and _PROCEED meanings. -->
 | Exit | Outcome | Do |
@@ -137,7 +137,7 @@ Reuse completed research; never rebuild data, retrain or rewrite an identity to 
 
 ## Inspect and continue answers
 
-The compact view shortens ids to twelve characters and marks omitted sections; an omission is not an empty value. Read a part with `--section <path>`, page with `--list-next --next-from <N>`, or save the whole answer with `--output` when you will continue from it, cite it or hand it on. `answer show --file "<out>/answer.json" --list-sections` rereads a saved answer offline, as saved and never reverified; send the owner's read again for the present state. `alphalattice workspace show` is discovery, not validation: `alphalattice study show` verifies a study's evidence, `alphalattice study summary` only its metadata.
+The compact view shortens ids to twelve characters and marks omitted sections; an omission is not an empty value. Read a part with `--section <path>`, page with `--list-next --next-from <N>`, or save the whole answer with `--output` when you will continue from it, cite it or hand it on. `answer show --file "<workspace>/output/<session>/answer.json" --list-sections` rereads a saved answer offline, as saved and never reverified; send the owner's read again for the present state. `alphalattice workspace show` is discovery, not validation: `alphalattice study show` verifies a study's evidence, `alphalattice study summary` only its metadata.
 
 ## Waits and return visits
 
@@ -151,4 +151,4 @@ A first use given `--dir` is one command to the review: run it once in the backg
 
 For execution capacity, daily automation or JSON/YAML conversion, use the [request index](intents.md); these are separate from the study's numerical method.
 
-Continue a saved study with `alphalattice study draft --from "<out>/run.json" --save-declaration "<out>/next.yaml" --output "<out>/draft.json"`, edit the YAML and plan it from the draft; an omitted binding keeps the origin input. A formula feature is one `CREATE` with a `formula`, an explicit `preprocessing_recipe` and a `reason`, trialled against a completed Alpha study from Factor on the same input; a refusal lists eligible studies. Nothing activates by default.
+Continue a saved study with `alphalattice study draft --from "<workspace>/output/<session>/run.json" --save-declaration "<workspace>/output/<session>/next.yaml" --output "<workspace>/output/<session>/draft.json"`, edit the YAML and plan it from the draft; an omitted binding keeps the origin input. A formula feature is one `CREATE` with a `formula`, an explicit `preprocessing_recipe` and a `reason`, trialled against a completed Alpha study from Factor on the same input; a refusal lists eligible studies. Nothing activates by default.

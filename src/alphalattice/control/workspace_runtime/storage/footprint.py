@@ -68,6 +68,18 @@ def allocated_by_category(root: Path) -> dict[str, int]:
     return dict(sorted(totals.items()))
 
 
+def allocated_bytes(root: Path) -> int:
+    """A folder's allocated bytes, each file identity once: the workspace's `output/`, where the
+    agent saves the person's answers, declarations and documents."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for _path, (allocated, _length, identity) in files(root):
+        if identity not in seen:
+            seen.add(identity)
+            total += allocated
+    return total
+
+
 def _allocated(path: Path, info: os.stat_result) -> int:
     """The bytes the file system allocates to a file (`BASIS`): block- or cluster-rounded, fewer
     for a sparse or compressed one. A failure to read it is raised, never replaced by the length."""

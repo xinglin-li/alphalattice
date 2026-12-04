@@ -28,13 +28,13 @@ An eligible factor's activation on **Features** adds a daily catalog entry. The 
 Create an editable model declaration with the scaffold command:
 
 ```powershell
-alphalattice model scaffold --save-declaration "<out>/model.yaml"
+alphalattice model scaffold --save-declaration "<workspace>/output/<session>/model.yaml"
 ```
 
 Edit the declaration for your model, then create its adapter and contract test:
 
 ```powershell
-alphalattice model scaffold --file "<out>/model.yaml"
+alphalattice model scaffold --file "<workspace>/output/<session>/model.yaml"
 ```
 
 Read the model's contract and sandbox through `model list`. `model check <model-id>` checks protocol, axes, routing and deterministic behavior, including a row predicted alone. A dependency outside the lock needs the project dependency decision described in the guide.

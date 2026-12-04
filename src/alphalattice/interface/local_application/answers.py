@@ -88,6 +88,10 @@ class TaskStorageStatus(_SchemaModel):
     """Allocated bytes by the footprint registry's category, including unclaimed files."""
     reclaimable_bytes: int | None
     """Estimated bytes the workspace's current cleanup plan can reclaim."""
+    output_bytes: int | None = None
+    """Allocated bytes of the workspace's whole `output/` folder, every session's folder
+    together: the agent's saved answers, declarations and documents, the person's work, which no
+    cleanup removes."""
     scratch_cleanup: TaskScratchCleanup
     """What this Host found in the workspace's Task scratch at startup."""
     unavailable: dict[str, str] | None = None

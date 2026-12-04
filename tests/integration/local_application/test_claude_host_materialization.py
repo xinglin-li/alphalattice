@@ -155,7 +155,9 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         ]
         assert "task show <task>" in reads, card.name
         written = re.findall(r'--(?:output|declaration) "([^"]+)"', execute)
-        assert written and all(value.startswith("<out>/") for value in written), card.name
+        assert written and all(
+            value.startswith("<workspace>/output/<session>/") for value in written
+        ), card.name
     unknown = materialize.RoleCommand("trial show --trial-idd <trial>", "")
     materialize.ROLE_COMMANDS["probe"] = materialize.RoleCapability((unknown,), (), ())
     try:
@@ -323,11 +325,14 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
 
     nouns = {form.split()[0] for form in _forms(materialize)} | {"request", "bundle", "study"}
     path_flags = {"--output", "--from", "--file", "--choices", "--save-declaration", "--dir"}
+    path_flags |= {"--cro-dir", "--body-file"}
     documents = [
         ROOT / "AGENTS.md",
         *sorted((ROOT / ".agents/skills/alphalattice-research").rglob("*.md")),
         *sorted((ROOT / ".codex/agents").glob("*.toml")),
         *sorted((ROOT / ".claude/agents").glob("*.md")),
+        *(ROOT / name for name in ("README.md", "README.zh-CN.md")),
+        *sorted((ROOT / "docs/public-source").rglob("*.md")),
     ]
 
     def examples(text: str) -> list[str]:
@@ -347,14 +352,17 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
                 words = shlex.split(example)
             except ValueError:
                 continue
-            if words and words[0] == "alphalattice":
+            named = words[:1] == ["alphalattice"]  # every noun, `storage` included
+            if named:
                 words = words[1:]
                 while words[:1] in (["--workspace"], ["--view"], ["--lang"], ["--goal"]):
                     words = words[2:]
-            if not words or words[0] not in nouns:
+            if not words or not (named or words[0] in nouns):
                 continue
             for flag, value in itertools.pairwise(words):
-                kept = value == "-" or value.startswith(("<out>/", "workspaces/my-research/"))
+                kept = value == "-" or value.startswith(
+                    ("<workspace>/output/<session>/", "workspaces/")
+                )
                 if flag in path_flags and not kept:
                     stray.append((document.relative_to(ROOT).as_posix(), example))
     assert stray == []

@@ -127,9 +127,9 @@ labels and full position rows are named in `omitted_sections` for `--section`.
 Read a saved full answer locally, without a workspace, session or Host:
 
 ```powershell
-alphalattice answer show --file answer.json --list-sections
-alphalattice answer show --file answer.json --section position
-alphalattice answer show --file answer.yaml --section result.items.3:6
+alphalattice answer show --file "<workspace>/output/<session>/answer.json" --list-sections
+alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section position
+alphalattice answer show --file "<workspace>/output/<session>/answer.yaml" --section result.items.3:6
 ```
 
 The snapshot is marked `HISTORICAL_SAVED_ANSWER_NOT_REVERIFIED` with its source
@@ -185,7 +185,7 @@ section separately when the Host is available.
 
 Run `alphalattice storage reclaim` in a terminal to review the workspace's
 exact cleanup plan and confirm it once. In a non-interactive session, save the
-plan with `alphalattice storage reclaim --output cleanup.json`. After the
+plan with `alphalattice storage reclaim --output "<workspace>/output/<session>/cleanup.json"`. After the
 person approves that plan, apply it with
 `alphalattice storage reclaim --confirm <plan-hash> --asked "QUESTION_AS_ASKED" --person-said "YES_AS_SAID"`
 using the full saved `plan_hash`, the question as asked, and the person's own
@@ -195,7 +195,7 @@ anything. The answer's `deleted_paths` counts the paths removed. See [storage an
 ## Dates and network permission
 
 ```powershell
-alphalattice research-update plan --package <package> --date <date> --output update-plan.json
+alphalattice research-update plan --package <package> --date <date> --output "<workspace>/output/<session>/update-plan.json"
 ```
 
 `--date` names the entry session for the positions, not the formation session or the last downloaded date. A non-refused plan answer carries `positions_for.trade_date`, `positions_for.as_of_session`, `positions_for.as_of_close_at` and its `reading`: positions entered at that session's open are decided at the preceding session's close. Without `--date`, the plan uses the next session after the latest completed formation close. Invalid or unavailable dates return their own refusal and offered way on; `--date` and `--through` cannot be combined.

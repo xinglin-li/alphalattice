@@ -1022,6 +1022,11 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
         ("data-root", "data/unknown/0.parquet"),
     ):
         assert owner_for(scope, relative) is None, relative
+    saved = storage.workspace / "output" / "2026-12-03-g6-review" / "answer.json"  # an agent's
+    saved.parent.mkdir(parents=True)
+    saved.write_bytes(b"{}")
+    assert owner_for("workspace", saved.relative_to(storage.workspace).as_posix()) is not None
+    outputs = sum(reading[0] for _path, reading in files(storage.workspace / "output"))
     measured = []
 
     def storage_status():
@@ -1055,6 +1060,7 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
     assert answer is not None and "storage" in answer
     assert answer["storage"]["bytes_by_category"] == expected
     assert answer["storage"]["reclaimable_bytes"] == storage.plan()["reclaimable_bytes"]
+    assert answer["storage"]["output_bytes"] == outputs > 0
 
 
 def _check_task_scratch(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:

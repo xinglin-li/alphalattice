@@ -195,7 +195,7 @@ Read its explanation and follow its offered next step. If the problem remains,
 generate a report, choosing a new output folder in your workspace:
 
 ```powershell
-alphalattice problem report --output "<out>/report.json"
+alphalattice problem report --output "<workspace>/output/<session>/report.json"
 ```
 
 Review the whole report before sharing it. Then [open a GitHub issue](https://github.com/xinglin-li/alphalattice/issues)
