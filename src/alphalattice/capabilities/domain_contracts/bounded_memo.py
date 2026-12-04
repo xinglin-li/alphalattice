@@ -249,7 +249,11 @@ def open_stage_digests() -> StageDigests | None:
 
 
 def stage_canonical_digest(
-    value: object, *, ensure_ascii: bool = True, verified: str | None = None
+    value: object,
+    *,
+    ensure_ascii: bool = True,
+    verified: str | None = None,
+    already_encoded: bool = False,
 ) -> str:
     """Share an exact canonical wire's digest within its stage or served request.
 
@@ -260,9 +264,13 @@ def stage_canonical_digest(
     held = open_stage_digests()
     if not isinstance(held, ScopedStageDigests):
         return (
-            verified if verified is not None else canonical_hash(value, ensure_ascii=ensure_ascii)
+            verified
+            if verified is not None
+            else canonical_hash(value, ensure_ascii=ensure_ascii, already_encoded=already_encoded)
         )
-    wire = canonical_json(value, ensure_ascii=ensure_ascii)
+    wire = value if already_encoded else canonical_json(value, ensure_ascii=ensure_ascii)
+    if not isinstance(wire, str):
+        raise TypeError("canonical hash requires str for already encoded content")
     facts = held.canonical
     with facts._lock:
         digest = facts.get(wire)

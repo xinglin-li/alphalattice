@@ -56,6 +56,7 @@ from alphalattice.kernel.identity import (
 _PLAIN_ASCII = r"^[\x20\x21\x23-\x5b\x5d-\x7e]*$"
 """Printable ASCII without the double quote and the backslash: the strings the
 canonical encoder emits verbatim between two quotes."""
+_PLAIN_UTF8 = r'^[^\x00-\x1f"\\]*$'
 
 
 def _quoted(strings: pa.Array) -> pa.Array:
@@ -114,7 +115,7 @@ def float64_json_values(values: pa.Array) -> pa.Array:
     return _rewrite_float_text(text, pc.invert(pc.is_finite(values)), _nonfinite_float_text)
 
 
-def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
+def _cell_json(column: pa.ChunkedArray, *, ensure_ascii: bool = True) -> pa.Array | None:
     """The JSON text of every cell of one column, ``null`` for nulls; None if unsupported."""
 
     array = column.combine_chunks()
@@ -123,6 +124,8 @@ def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
         cells = pc.if_else(array, "true", "false")
     elif pa.types.is_integer(kind):
         cells = pc.cast(array, pa.string())
+    elif kind == pa.float64() and not ensure_ascii and not array.null_count:
+        cells = float64_json_values(array)
     elif pa.types.is_floating(kind):
         # ``float.__repr__`` per value is the floor, and no value pays more: a
         # null or non-finite value is written over its placeholder by mask
@@ -142,10 +145,10 @@ def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
             )
     elif pa.types.is_string(kind) or pa.types.is_large_string(kind):
         text = pc.cast(array, pa.string()) if pa.types.is_large_string(kind) else array
-        plain = pc.match_substring_regex(text, _PLAIN_ASCII)
+        plain = pc.match_substring_regex(text, _PLAIN_ASCII if ensure_ascii else _PLAIN_UTF8)
         if pc.all(pc.fill_null(plain, True)).as_py():
             cells = _quoted(text)
-        else:
+        elif ensure_ascii:
             cells = pa.array(
                 [
                     None if value is None else encode_basestring_ascii(value)
@@ -153,8 +156,20 @@ def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
                 ],
                 pa.string(),
             )
+        else:
+            dictionary = pc.dictionary_encode(text)
+            values = pa.array(
+                [
+                    canonical_json(value, ensure_ascii=False)
+                    for value in dictionary.dictionary.to_numpy(zero_copy_only=False)
+                ],
+                pa.string(),
+            )
+            cells = pc.take(values, dictionary.indices)
     elif pa.types.is_date(kind):
         cells = _quoted(_iso_dates(array))
+    elif kind == pa.timestamp("us") and not ensure_ascii:
+        cells = _quoted(pc.replace_substring_regex(pc.cast(array, pa.string()), r"\.000000$", ""))
     else:
         return None
     return pc.fill_null(cells, "null")
@@ -176,14 +191,14 @@ def _iso_dates(dates: pa.Array) -> pa.Array:
     return pc.binary_join_element_wise(year, "-", month, "-", day, "")
 
 
-def _joined(rows: pa.Array) -> bytes:
-    """All rows concatenated with ``,`` between them, as ASCII bytes."""
+def _joined(rows: pa.Array, *, encoding: str = "ascii") -> bytes:
+    """All rows concatenated with ``,`` between them."""
 
     if len(rows) == 0:
         return b""
     offsets = pa.array([0, len(rows)], pa.int32())
     whole = pc.binary_join(pa.ListArray.from_arrays(offsets, rows), ",")
-    return str(whole[0].as_py()).encode("ascii")
+    return str(whole[0].as_py()).encode(encoding)
 
 
 def _chunked(column: pa.Array | pa.ChunkedArray) -> pa.ChunkedArray:
@@ -248,7 +263,7 @@ def _rows_json(table: pa.Table) -> bytes | None:
     return b"[" + _joined(rows) + b"]"
 
 
-def _row_lists(table: pa.Table) -> pa.Array | None:
+def _row_lists(table: pa.Table, *, ensure_ascii: bool = True) -> pa.Array | None:
     """``[...]`` per row: each row as a list of its cells in column order; None if unsupported.
 
     The document the canonical encoder writes for a row given as a tuple or
@@ -261,7 +276,7 @@ def _row_lists(table: pa.Table) -> pa.Array | None:
         return None
     parts: list[object] = []
     for position, name in enumerate(table.schema.names):
-        cells = _cell_json(table.column(name))
+        cells = _cell_json(table.column(name), ensure_ascii=ensure_ascii)
         if cells is None:
             return None
         parts.append("[" if position == 0 else ",")
@@ -277,6 +292,14 @@ def _row_lists_json(table: pa.Table) -> bytes | None:
     if rows is None:
         return None
     return b"[" + _joined(rows) + b"]"
+
+
+def canonical_utf8_row_list_wire(table: pa.Table) -> bytes:
+    """A canonical UTF-8 JSON list of positional rows from supported Arrow columns."""
+    rows = _row_lists(table, ensure_ascii=False)
+    if rows is None:
+        raise ValueError("arrow_identity.column_has_no_utf8_row_encoder")
+    return b"[" + _joined(rows, encoding="utf-8") + b"]"
 
 
 def _document(payload: Mapping[str, object], key: str, encoded: bytes) -> bytes:

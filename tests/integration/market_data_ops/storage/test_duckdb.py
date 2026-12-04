@@ -176,6 +176,10 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
         "listing-aapl": sessions[:3],
         "listing-none": (),
     }
+    assert market_data.raw_bar_sessions_by_listing((), through=through) == {}
+    assert market_data.raw_bar_sessions_by_listing(
+        ("listing-none", "listing-msft"), through=sessions[0]
+    ) == {"listing-none": (), "listing-msft": ()}
     assert market_data.raw_bar_sessions("listing-msft", through=through) == sessions[1:3]
     assert market_data.raw_bar_sessions("listing-none", through=through) == ()
 

@@ -494,6 +494,19 @@ def test_a_manifest_read_proves_the_members_it_assembled(tmp_path: Path) -> None
         market.load_universe_manifest_revision(manifest.revision_sha256)
     execute(restored, manifest.manifest_id)
     assert len(market.load_universe_manifest(manifest.manifest_id).listings) == 3
+    with pytest.raises(ValueError, match="workspace manifest revision is missing or ambiguous"):
+        market.load_universe_manifest_revision("missing")
+    execute(
+        """
+        INSERT INTO universe_manifest
+        SELECT * REPLACE ('duplicate' AS manifest_id)
+        FROM universe_manifest WHERE manifest_id = ?
+        """,
+        manifest.manifest_id,
+    )
+    with pytest.raises(ValueError, match="workspace manifest revision is missing or ambiguous"):
+        market.load_universe_manifest_revision(manifest.revision_sha256)
+
     execute("UPDATE universe_manifest SET membership_sha256 = NULL")
     execute(removed, manifest.manifest_id)
     with pytest.raises(ValueError, match="universe_manifest_membership_changed"):

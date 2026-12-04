@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:1d3c1ac02dd24d622252274ae6426e9f9347397e0c391d659b6d59ecbcee5e75",
+   "successor": "blake3:8ebd7b41308eef38cf53a061ec0f7ffaa0024e8f69b230f65c684d1984be3a5e",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:4fca71686d3a488b3e7dd5f47df03e5c6f056015a69ebb04ea113520c4a20e6a",
+   "successor": "blake3:3a0d256c34cc5c7b93a94ddc35c67d0fffd18189c6008faba691924d5b513255",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:0f0b0a8a53506f3d3b9cf85e2350ba2f1125363c4a9c906734c96b06344e5e7f",
+   "successor": "blake3:0b85025213e945ed5b9c1dacf624cf501a129244cb7ec99fdd8edc4de9b58770",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:889f34424886a95bf39a6a7d8694e3d18f34c8504f7daf125d1f74657147bf38",
+   "successor": "blake3:35216ed21588881d45cba2bf52abc6e0e9a9a8c0dd24f04517b91e79b54128a7",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:3eead4710f1f0380682c1571f0702a7a88add09b6d76061b7aeaf42c86d9aebb",
+   "successor": "blake3:58d386e79da86a2355c16523b4846d3886bfbcf00280fed2ecceab51eb91c16c",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:9f73619adb114a6c73e5bd36c81797930fa3175233991033e281bbdbad2c06ed",
+   "successor": "blake3:3ff40ea5c763e5d9afe312a18d8736ad04fcca54b3eb9cfa7b5a9e766b21110e",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7f0b26663f0f03999d9c34a85ab60e9856c37a887c12887607a8c73af151d8c7",
+   "successor": "blake3:ddc7a4a14799825b6a40c14509e1450c43803c0cbaeae1a76f5d36a7c694a18c",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:cd33e914874fe047d2229eede3784125e7e81f53e4f177f0c74f0bc3bd541a9e",
+   "successor": "blake3:e1c91eefc721bd74250dbbc20210f4d5a823113e040057907e04b7ebc3a25012",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:58d2bf0305fa6b0f4533e919d4271c9997c621d57885d03cdfd87460ab7c18a9",
+   "successor": "blake3:a5071e4f9e23cffa70bf56622b710e3a79ea728bb3fa71516866da1870d87bfc",
+   "change": "Keep Daily market reads in their column form",
+   "reason": "Source-only implementation successors after the M15.1 repair: Market corrections and audit history stay columnar through publication and each year's canonical wire is hashed from Arrow spans, checked against the canonical encoder; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families with both terminal outcomes. (carried across composition on 8974ccb242ac6e8046884357cbdfd66e8dd099de)"
+  }
+ ]
+}

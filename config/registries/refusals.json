@@ -6373,6 +6373,10 @@
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
 },
+"arrow_identity.column_has_no_utf8_row_encoder": {
+"owner": "arrow_identity",
+"category": "INVALID_ARGUMENT"
+},
 "arrow_identity.member_names_must_be_strings": {
 "owner": "arrow_identity",
 "category": "INVALID_ARGUMENT"

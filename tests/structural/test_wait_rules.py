@@ -357,6 +357,14 @@ ROW_CASES = {  # a source and each crossing and conversion in it; a single-recor
         'table = relation.to_arrow_table()\nnote = "fetchall() and to_pylist()"\n',
         [],
     ),
+    "held-arrow-batches-keep-projected-slices": (
+        "with relation.to_arrow_reader(4096) as reader:\n"
+        "    for batch in reader:\n"
+        "        listing_ids = batch.column(0).to_numpy(zero_copy_only=False)\n"
+        "        for first, last in listing_boundaries(listing_ids):\n"
+        "            slices.append(batch.slice(first, last - first))\n",
+        [],
+    ),
     "a-fetchone-per-loop-turn": (
         "for key in keys:\n    row = con.execute(q, [key]).fetchone()\n"
         "while (row := cursor.fetchone()) is not None:\n    use(row)\n",

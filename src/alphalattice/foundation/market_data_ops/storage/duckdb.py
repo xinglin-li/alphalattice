@@ -10,7 +10,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
-from itertools import chain, groupby
+from itertools import chain, groupby, pairwise
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
 
@@ -19,7 +19,16 @@ import numpy as np
 import pyarrow as pa
 from pyarrow import compute as pc
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests, stage_digest
+from alphalattice.capabilities.domain_contracts.arrow_identity import (
+    canonical_utf8_row_list_wire,
+    float64_json_values,
+    utf8_value_hashes,
+)
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    open_stage_digests,
+    stage_canonical_digest,
+    stage_digest,
+)
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     WorkspaceDatabase,
@@ -45,9 +54,11 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     _bar_hash,
     _canonical_hash,
     action_set_hash,
-    adjusted_close_hash_sql,
-    bar_hash_sql,
-    provider_adjusted_close_evidence_hash,
+    adjusted_close_observation_sql,
+    provider_adjusted_close_column_wire,
+    raw_bar_observation_sql,
+    raw_bar_revision_sql,
+    retracted_action_revision_sql,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -77,6 +88,7 @@ from alphalattice.foundation.market_data_ops.storage import world as world_table
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
     ActionAuditScopeInsufficient,
+    AdjustedHistory,
     adjusted_return_changes,
     adjusted_stage,
     audited_natural_keys,
@@ -103,7 +115,12 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time, utc_now
-from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import (
+    blake3_digest,
+    canonical_json,
+    identity_blake3,
+    tagged_blake3,
+)
 
 
 def _evidence_number(value: float | None) -> object:
@@ -116,6 +133,16 @@ _ONBOARDING_ACTIONS = ", ".join(item.name for item in fields(CorporateActionEven
 _RAW_BAR_READ_ROWS: Final = 4_096
 _RAW_EVIDENCE_STAGE_ENTRIES: Final = 64
 _RAW_EVIDENCE_WIRE_BYTES: Final = 32_768
+_MAPPING_EVIDENCE_COLUMNS = ("provider_symbol", "effective_from", "effective_to", "lifecycle_state")
+_ACTION_EVIDENCE_COLUMNS = ("effective_date", "action_kind", "payload_hash", "status")
+_ACTION_REVISION_COLUMNS = (
+    "effective_date",
+    "action_kind",
+    "revision_kind",
+    "prior_payload_hash",
+    "next_payload_hash",
+)
+_hash_evidence_wire = functools.partial(stage_canonical_digest, already_encoded=True)
 FeaturePersistenceSqlProfiler = Callable[
     [duckdb.DuckDBPyConnection, str], AbstractContextManager[None]
 ]
@@ -326,20 +353,23 @@ def record_scope(
 def record_revisions(
     connection: duckdb.DuckDBPyConnection,
     kind: str,
-    revision_ids: Sequence[str],
+    revision_ids: Sequence[str] | pa.ChunkedArray,
     observed_at: datetime,
 ) -> None:
     """Journal (MARKET_DELTA) the bar or action revisions a write appended, by their ids, in the
     write's open transaction: only those its insert added, never one the table already held, as a
     correction repeated after its revert names again."""
-    if not revision_ids:
+    if not len(revision_ids):
         return
     _ensure_market_journal(connection)
-    connection.executemany(
-        f"INSERT INTO market_delta ({COLUMNS})"
-        " VALUES (nextval('market_delta_seq'), ?, NULL, NULL, NULL, NULL, ?, ?)",
-        [[kind, _utc_naive(observed_at), revision_id] for revision_id in revision_ids],
-    )
+    ids = revision_ids if isinstance(revision_ids, pa.ChunkedArray) else pa.array(revision_ids)
+    with _staged_rows(connection, "market_revision_ids", {"revision_id": ids}) as staged:
+        connection.execute(
+            f"INSERT INTO market_delta ({COLUMNS})"
+            f" SELECT nextval('market_delta_seq'), ?, NULL, NULL, NULL, NULL, ?, revision_id"
+            f" FROM {staged}",
+            [kind, _utc_naive(observed_at)],
+        ).complete()
 
 
 def _record_events(
@@ -656,13 +686,104 @@ def _selected_providers(
     """Each listing's latest provider mapping by `_selected_provider_sql`, None without one."""
     if not listing_ids:
         return {}
-    return {
-        str(listing): None if provider is None else str(provider)
-        for listing, provider in connection.execute(
-            _selected_provider_sql(mappings) + "SELECT listing_id, provider FROM selected_provider",
-            [list(listing_ids)],
-        ).fetchall()
-    }
+    selected = connection.execute(
+        _selected_provider_sql(mappings) + "SELECT listing_id, provider FROM selected_provider",
+        [list(listing_ids)],
+    ).fetchnumpy()
+    return dict(zip(selected["listing_id"].tolist(), selected["provider"].tolist(), strict=True))
+
+
+def _read_market_records[T](
+    reader: Iterable[pa.RecordBatch], publish: Callable[[tuple[Any, ...]], T]
+) -> Iterator[T]:
+    """Build the public record at its returning boundary, one Arrow batch at a time."""
+    for batch in reader:
+        columns = []
+        for column in batch.columns:
+            kind = column.type
+            # Arrow's NumPy bridge casts a nullable integer to double unless its
+            # bitmap is carried separately. Preserve the full integer payload.
+            values = (
+                pc.fill_null(column, pa.scalar(0, kind))
+                if pa.types.is_integer(kind) and column.null_count
+                else column
+            ).to_numpy(zero_copy_only=False)
+            if pa.types.is_date(kind):
+                values = values.astype("datetime64[D]")
+            elif pa.types.is_timestamp(kind):
+                values = values.astype("datetime64[us]")
+            boxed = values.astype(object)
+            if column.null_count:
+                boxed[pc.is_null(column).to_numpy(zero_copy_only=False)] = None
+            columns.append(boxed)
+        yield from map(publish, zip(*columns, strict=True))
+
+
+@contextmanager
+def _market_records[T](
+    connection: duckdb.DuckDBPyConnection,
+    query: str,
+    params: Sequence[object],
+    publish: Callable[[tuple[Any, ...]], T],
+) -> Iterator[Iterator[T]]:
+    """Keep a projected read open until its market records have been consumed."""
+    with (
+        closing(connection.sql(query, params=params)) as relation,
+        relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+    ):
+        yield _read_market_records(reader, publish)
+
+
+def _market_evidence_batches(
+    connection: duckdb.DuckDBPyConnection, query: str, params: Sequence[object]
+) -> dict[str, list[pa.RecordBatch]]:
+    """Keep evidence as column slices keyed by listing or by the caller's staged item."""
+    by_listing: dict[str, list[pa.RecordBatch]] = {}
+    with (
+        closing(connection.sql(query, params=params)) as relation,
+        relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+    ):
+        for batch in reader:
+            if not batch.num_rows:
+                continue
+            listings = batch.column(0).to_numpy(zero_copy_only=False)
+            boundaries = np.r_[0, np.flatnonzero(listings[1:] != listings[:-1]) + 1, len(listings)]
+            for start, end in pairwise(boundaries):
+                by_listing.setdefault(str(listings[start]), []).append(
+                    batch.slice(int(start), int(end - start))
+                )
+    return by_listing
+
+
+def _evidence_wire(batches: Sequence[pa.RecordBatch], columns: Sequence[str]) -> str:
+    """A listing's existing ordered evidence list, with the key outside its typed rows."""
+    if not batches:
+        return "[]"
+    return canonical_utf8_row_list_wire(pa.Table.from_batches(batches).select(columns)).decode()
+
+
+def _active_actions(
+    batches: Sequence[pa.RecordBatch], listing_id: str, provider: str
+) -> tuple[CorporateActionEvent, ...]:
+    """The audit's active typed events, selected before constructing the events."""
+    return tuple(
+        _read_market_records(
+            (
+                batch.filter(pc.equal(batch.column("status"), "ACTIVE")).select(
+                    (
+                        "effective_date",
+                        "action_kind",
+                        "new_shares_per_old_share",
+                        "cash_amount",
+                        "provisional",
+                        "provenance",
+                    )
+                )
+                for batch in batches
+            ),
+            lambda row: CorporateActionEvent(listing_id, provider, *row),
+        )
+    )
 
 
 def _quality_admission(row: tuple[Any, ...]) -> CurrentUniverseQualityAdmission:
@@ -2232,8 +2353,8 @@ class MarketDataRepository(WorkspaceRepository):
                         },
                     ) as stage:
                         touched.update(
-                            (row[0], None, None)
-                            for row in connection.execute(
+                            (listing_id, None, None)
+                            for listing_id in connection.execute(
                                 f"""
                             INSERT INTO listing
                             SELECT listing_id, ?, display_symbol, mic, issuer_external_id
@@ -2250,7 +2371,7 @@ class MarketDataRepository(WorkspaceRepository):
                             RETURNING listing_id
                             """,
                                 [profile.market_profile_id],
-                            ).fetchall()
+                            ).fetchnumpy()["listing_id"]
                         )
                     with _staged_rows(
                         connection,
@@ -2264,8 +2385,8 @@ class MarketDataRepository(WorkspaceRepository):
                             self.path, "provider_symbol_mapping"
                         )
                         touched.update(
-                            (row[0], row[1], row[2])
-                            for row in connection.execute(
+                            (listing_id, profile.provider, profile.manifest_as_of)
+                            for listing_id in connection.execute(
                                 f"""
                             INSERT INTO {target}
                             SELECT fresh.listing_id, fresh.provider, fresh.provider_symbol,
@@ -2278,10 +2399,10 @@ class MarketDataRepository(WorkspaceRepository):
                                 listing_id, provider, effective_from
                             )
                             ON CONFLICT (listing_id, provider, effective_from) DO NOTHING
-                            RETURNING listing_id, provider, effective_from
+                            RETURNING listing_id
                             """,
                                 [profile.provider, profile.manifest_as_of],
-                            ).fetchall()
+                            ).fetchnumpy()["listing_id"]
                         )
                     with _staged_rows(
                         connection,
@@ -2445,27 +2566,34 @@ class MarketDataRepository(WorkspaceRepository):
         try:
             if not _table_exists(connection, "universe_source_observation"):
                 return ()
-            rows = connection.execute(
-                "SELECT observation_hash, observed_at, previous_observed_at, "
-                "candidate_membership_hash, source_identity_hash, first_eligible_session "
-                "FROM universe_source_observation WHERE market_profile_id = ? "
-                "ORDER BY observed_at DESC, observation_hash LIMIT ?",
-                [market_profile_id, limit],
-            ).fetchall()
+            with (
+                closing(
+                    connection.sql(
+                        "SELECT observation_hash, observed_at, previous_observed_at, "
+                        "candidate_membership_hash, source_identity_hash, first_eligible_session "
+                        "FROM universe_source_observation WHERE market_profile_id = ? "
+                        "ORDER BY observed_at DESC, observation_hash LIMIT ?",
+                        params=[market_profile_id, limit],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+                return tuple(
+                    _read_market_records(
+                        reader,
+                        lambda row: UniverseSourceObservation(
+                            observation_hash=str(row[0]),
+                            market_profile_id=market_profile_id,
+                            observed_at=_utc_aware(row[1]),
+                            previous_observed_at=_utc_aware(row[2]) if row[2] is not None else None,
+                            candidate_membership_hash=str(row[3]),
+                            source_identity_hash=str(row[4]),
+                            first_eligible_session=row[5],
+                        ),
+                    )
+                )
         finally:
             connection.close()
-        return tuple(
-            UniverseSourceObservation(
-                observation_hash=str(row[0]),
-                market_profile_id=market_profile_id,
-                observed_at=_utc_aware(row[1]),
-                previous_observed_at=_utc_aware(row[2]) if row[2] is not None else None,
-                candidate_membership_hash=str(row[3]),
-                source_identity_hash=str(row[4]),
-                first_eligible_session=row[5],
-            )
-            for row in rows
-        )
 
     @market_update(lambda self: self)
     def append_membership_events(self, events: Sequence[MembershipEvent]) -> None:
@@ -2616,16 +2744,20 @@ class MarketDataRepository(WorkspaceRepository):
                     connection=connection,
                 )
         with self._connect(read_only=True) as connection:
-            rows = connection.execute(
-                """
-                SELECT manifest_id FROM universe_manifest
-                WHERE revision_sha256 = ? ORDER BY manifest_id
-                """,
-                [manifest_revision],
-            ).fetchall()
-        if len(rows) != 1:
-            raise ValueError("workspace manifest revision is missing or ambiguous")
-        return self.load_universe_manifest(str(rows[0][0]))
+            selected = storage.first(
+                connection.execute(
+                    """
+                    SELECT min(manifest_id) FROM (
+                        SELECT manifest_id FROM universe_manifest
+                        WHERE revision_sha256 = ? LIMIT 2
+                    ) HAVING count(*) = 1
+                    """,
+                    [manifest_revision],
+                )
+            )
+            if selected is None:
+                raise ValueError("workspace manifest revision is missing or ambiguous")
+        return self.load_universe_manifest(str(selected[0]))
 
     @staticmethod
     def _source_admission_identity(
@@ -2696,7 +2828,7 @@ class MarketDataRepository(WorkspaceRepository):
             root_row = self._source_admission_identity(connection, market_profile_id)
             if root_row is None:
                 return None
-            admission_rows = connection.execute(
+            admissions = connection.execute(
                 """
                 SELECT candidate_manifest_revision, research_manifest_id,
                        research_manifest_revision, created_at, admission_hash
@@ -2715,7 +2847,7 @@ class MarketDataRepository(WorkspaceRepository):
                 ORDER BY created_at DESC, admission_hash DESC
                 """,
                 [market_profile_id],
-            ).fetchall()
+            ).fetchnumpy()
             readiness_row = storage.first(
                 connection.execute(
                     """
@@ -2731,8 +2863,13 @@ class MarketDataRepository(WorkspaceRepository):
 
         root_id, root_revision = str(root_row[0]), str(root_row[1])
         edges_by_parent: dict[str, list[tuple[str, str]]] = {}
-        for row in admission_rows:
-            edges_by_parent.setdefault(str(row[0]), []).append((str(row[1]), str(row[2])))
+        for parent, child, revision in zip(
+            admissions["candidate_manifest_revision"],
+            admissions["research_manifest_id"],
+            admissions["research_manifest_revision"],
+            strict=True,
+        ):
+            edges_by_parent.setdefault(str(parent), []).append((str(child), str(revision)))
 
         if readiness_row is not None and readiness_row[0] is not None:
             selected = (str(readiness_row[0]), str(readiness_row[1]))
@@ -3098,14 +3235,22 @@ class MarketDataRepository(WorkspaceRepository):
                     raise ValueError(
                         "onboarding identifier is already bound to different immutable input"
                     )
-                elif {
-                    row[0]
-                    for row in connection.execute(
-                        "SELECT listing_id FROM current_universe_onboarding_listing "
-                        "WHERE onboarding_id = ?",
-                        [onboarding_id],
-                    ).fetchall()
-                } != selected_ids:
+                elif storage.first(
+                    connection.execute(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1 FROM (
+                                SELECT listing_id FROM current_universe_onboarding_listing
+                                WHERE onboarding_id = ?
+                            ) stored
+                            FULL OUTER JOIN unnest(?::VARCHAR[]) requested(listing_id)
+                              USING (listing_id)
+                            WHERE stored.listing_id IS NULL OR requested.listing_id IS NULL
+                        )
+                        """,
+                        [onboarding_id, sorted(selected_ids)],
+                    )
+                )[0]:
                     raise ValueError(
                         "onboarding identifier is already bound to a different work scope"
                     )
@@ -3301,18 +3446,25 @@ class MarketDataRepository(WorkspaceRepository):
         """List an onboarding run's listing units in symbol order."""
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
-                """
+            with (
+                closing(
+                    connection.sql(
+                        """
                 SELECT onboarding_id, listing_id, symbol, calendar_id, state, failure_code,
                        raw_through, updated_at
                 FROM current_universe_onboarding_listing
                 WHERE onboarding_id = ? ORDER BY symbol
                 """,
-                [onboarding_id],
-            ).fetchall()
+                        params=[onboarding_id],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+                return tuple(
+                    _read_market_records(reader, lambda row: CurrentUniverseOnboardingListing(*row))
+                )
         finally:
             connection.close()
-        return tuple(CurrentUniverseOnboardingListing(*row) for row in rows)
 
     def latest_current_universe_onboarding_disclosure(
         self, *, market_profile_id: str
@@ -3345,42 +3497,48 @@ class MarketDataRepository(WorkspaceRepository):
                 return None
             state_rows = connection.execute(
                 """
-                SELECT state, COUNT(*)
+                SELECT state, COUNT(*) AS count
                 FROM current_universe_onboarding_listing
                 WHERE onboarding_id = ?
                 GROUP BY state ORDER BY state
                 """,
                 [run[0]],
-            ).fetchall()
+            ).fetchnumpy()
             failure_rows = connection.execute(
                 """
-                SELECT failure_code, COUNT(*)
+                SELECT failure_code, COUNT(*) AS count
                 FROM current_universe_onboarding_listing
                 WHERE onboarding_id = ? AND failure_code IS NOT NULL
                 GROUP BY failure_code ORDER BY failure_code
                 """,
                 [run[0]],
-            ).fetchall()
+            ).fetchnumpy()
             quality_reason_rows = connection.execute(
                 """
-                SELECT reasons_json
+                SELECT reasons_json, count(*) AS listings
                 FROM current_universe_quality_admission
                 WHERE onboarding_id = ? AND eligible = FALSE
-                ORDER BY listing_id
+                GROUP BY reasons_json ORDER BY min(listing_id)
                 """,
                 [run[0]],
-            ).fetchall()
+            ).fetchnumpy()
         finally:
             connection.close()
-        state_counts = {str(row[0]): int(row[1]) for row in state_rows}
-        failure_reason_counts = {str(row[0]): int(row[1]) for row in failure_rows}
-        for row in quality_reason_rows:
-            reasons = json.loads(str(row[0]))
+        state_counts = dict(
+            zip(state_rows["state"].tolist(), state_rows["count"].tolist(), strict=True)
+        )
+        failure_reason_counts = dict(
+            zip(failure_rows["failure_code"].tolist(), failure_rows["count"].tolist(), strict=True)
+        )
+        for reasons_json, count in zip(
+            quality_reason_rows["reasons_json"], quality_reason_rows["listings"], strict=True
+        ):
+            reasons = json.loads(str(reasons_json))
             if not isinstance(reasons, list):
                 raise ValueError("quality-admission reasons are not a list")
             for reason in reasons:
                 key = str(reason)
-                failure_reason_counts[key] = failure_reason_counts.get(key, 0) + 1
+                failure_reason_counts[key] = failure_reason_counts.get(key, 0) + int(count)
         disclosure = {
             "onboarding_id": str(run[0]),
             "acquisition_manifest_revision": str(run[1]),
@@ -3713,8 +3871,10 @@ class MarketDataRepository(WorkspaceRepository):
         """Return canonical quality-gate evidence without returning raw bars."""
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
-                """
+            with (
+                closing(
+                    connection.sql(
+                        """
                 SELECT onboarding_id, listing_id, eligible, expected_sessions,
                        observed_sessions, missing_sessions, missing_ratio,
                        maximum_consecutive_gap, reasons_json, evaluated_at
@@ -3722,35 +3882,37 @@ class MarketDataRepository(WorkspaceRepository):
                 WHERE onboarding_id = ?
                 ORDER BY listing_id
                 """,
-                [onboarding_id],
-            ).fetchall()
+                        params=[onboarding_id],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+
+                def publish(row: tuple[Any, ...]) -> CurrentUniverseQualityAdmission:
+                    try:
+                        reasons_value = json.loads(str(row[8]))
+                    except json.JSONDecodeError as exc:
+                        raise ValueError("persisted quality-admission reasons are invalid") from exc
+                    if not isinstance(reasons_value, list) or not all(
+                        isinstance(reason, str) for reason in reasons_value
+                    ):
+                        raise ValueError("persisted quality-admission reasons are invalid")
+                    return CurrentUniverseQualityAdmission(
+                        onboarding_id=str(row[0]),
+                        listing_id=str(row[1]),
+                        eligible=bool(row[2]),
+                        expected_sessions=int(row[3]),
+                        observed_sessions=int(row[4]),
+                        missing_sessions=int(row[5]),
+                        missing_ratio=float(row[6]),
+                        maximum_consecutive_gap=int(row[7]),
+                        reasons=tuple(reasons_value),
+                        evaluated_at=row[9],
+                    )
+
+                return tuple(_read_market_records(reader, publish))
         finally:
             connection.close()
-        admissions: list[CurrentUniverseQualityAdmission] = []
-        for row in rows:
-            try:
-                reasons_value = json.loads(str(row[8]))
-            except json.JSONDecodeError as exc:
-                raise ValueError("persisted quality-admission reasons are invalid") from exc
-            if not isinstance(reasons_value, list) or not all(
-                isinstance(reason, str) for reason in reasons_value
-            ):
-                raise ValueError("persisted quality-admission reasons are invalid")
-            admissions.append(
-                CurrentUniverseQualityAdmission(
-                    onboarding_id=str(row[0]),
-                    listing_id=str(row[1]),
-                    eligible=bool(row[2]),
-                    expected_sessions=int(row[3]),
-                    observed_sessions=int(row[4]),
-                    missing_sessions=int(row[5]),
-                    missing_ratio=float(row[6]),
-                    maximum_consecutive_gap=int(row[7]),
-                    reasons=tuple(reasons_value),
-                    evaluated_at=row[9],
-                )
-            )
-        return tuple(admissions)
 
     def latest_quality_admission(self, listing_id: str) -> CurrentUniverseQualityAdmission | None:
         """Return the newest deterministic ten-year qualification for one listing."""
@@ -3798,7 +3960,8 @@ class MarketDataRepository(WorkspaceRepository):
         requested = tuple(sorted(listing_ids))
         connection = self._connect(read_only=True)
         try:
-            admission_rows = connection.execute(
+            with _market_records(
+                connection,
                 """
                 SELECT onboarding_id, listing_id, eligible, expected_sessions,
                        observed_sessions, missing_sessions, missing_ratio,
@@ -3814,7 +3977,9 @@ class MarketDataRepository(WorkspaceRepository):
                 WHERE newest = 1
                 """,
                 [requested, cutoff_us],
-            ).fetchall()
+                _quality_admission,
+            ) as records:
+                admissions = {admission.listing_id: admission for admission in records}
         finally:
             connection.close()
         with self.market_reads(cutoff_us=cutoff_us, listings=requested) as (connection, tables):
@@ -3839,8 +4004,12 @@ class MarketDataRepository(WorkspaceRepository):
                 WHERE newest = 1
                 """,
                 [requested],
-            ).fetchall()
-            action_rows = connection.execute(
+            ).fetchnumpy()["listing_id"]
+            actions: dict[str, list[CorporateActionEvent]] = {
+                str(listing): [] for listing in mapped
+            }
+            with _market_records(
+                connection,
                 f"""
                 SELECT action.listing_id, action.provider, action.effective_date,
                        action.action_kind, action.new_shares_per_old_share,
@@ -3862,12 +4031,12 @@ class MarketDataRepository(WorkspaceRepository):
                 ORDER BY action.listing_id, action.effective_date, action.action_kind
                 """,
                 [requested],
-            ).fetchall()
-        actions: dict[str, list[CorporateActionEvent]] = {str(row[0]): [] for row in mapped}
-        for row in action_rows:
-            actions[str(row[0])].append(CorporateActionEvent(*row))
+                lambda row: CorporateActionEvent(*row),
+            ) as records:
+                for action in records:
+                    actions[action.listing_id].append(action)
         return QualityGovernanceInputs(
-            admissions={str(row[1]): _quality_admission(row) for row in admission_rows},
+            admissions=admissions,
             raw_close_series=series,
             actions={listing_id: tuple(events) for listing_id, events in actions.items()},
         )
@@ -3996,8 +4165,10 @@ class MarketDataRepository(WorkspaceRepository):
             def present(name: str, absent: str) -> str:
                 return name if name in columns else absent
 
-            rows = connection.execute(
-                f"""
+            with (
+                closing(
+                    connection.sql(
+                        f"""
                 SELECT maintenance_id, listing_id, symbol, state, failure_code, raw_through,
                        change_json, {present("attempt_count", "0")}, updated_at,
                        {present("retry_grant_receipt_hash", "NULL")},
@@ -4006,20 +4177,24 @@ class MarketDataRepository(WorkspaceRepository):
                 FROM current_universe_maintenance_listing
                 WHERE maintenance_id = ? ORDER BY symbol
                 """,
-                [maintenance_id],
-            ).fetchall()
+                        params=[maintenance_id],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+
+                def publish(row: tuple[Any, ...]) -> CurrentUniverseMaintenanceListing:
+                    return CurrentUniverseMaintenanceListing(
+                        *row[:6],
+                        json.loads(str(row[6])) if row[6] is not None else None,
+                        int(row[7]),
+                        row[8],
+                        _maintenance_retry_grant(row[9], row[10], row[11]),
+                    )
+
+                return tuple(_read_market_records(reader, publish))
         finally:
             connection.close()
-        return tuple(
-            CurrentUniverseMaintenanceListing(
-                *row[:6],
-                json.loads(str(row[6])) if row[6] is not None else None,
-                int(row[7]),
-                row[8],
-                _maintenance_retry_grant(row[9], row[10], row[11]),
-            )
-            for row in rows
-        )
 
     @staticmethod
     def _maintenance_listing_columns(connection: duckdb.DuckDBPyConnection) -> set[str]:
@@ -4074,41 +4249,24 @@ class MarketDataRepository(WorkspaceRepository):
                     raise ValueError("target current-universe maintenance does not exist")
                 if tuple(source) != tuple(target):
                     raise ValueError("verified maintenance prefix has different immutable inputs")
-                rows = connection.execute(
+                seeded = connection.execute(
                     """
-                SELECT listing_id, raw_through, change_json
-                FROM current_universe_maintenance_listing
-                WHERE maintenance_id = ? AND state = 'UPDATED' AND change_json IS NOT NULL
-                ORDER BY listing_id
-                """,
-                    [source_maintenance_id],
-                ).fetchall()
-                seeded: list[str] = []
-                for listing_id, raw_through, change_json in rows:
-                    identity = str(listing_id)
-                    if identity in excluded:
-                        continue
-                    seeded_row = storage.first(
-                        connection.execute(
-                            """
-                    UPDATE current_universe_maintenance_listing
-                    SET state = 'UPDATED', failure_code = NULL, raw_through = ?,
-                        change_json = ?, updated_at = ?
-                    WHERE maintenance_id = ? AND listing_id = ? AND state = 'PENDING'
-                    RETURNING listing_id
+                    UPDATE current_universe_maintenance_listing AS target
+                    SET state = 'UPDATED', failure_code = NULL, raw_through = source.raw_through,
+                        change_json = source.change_json, updated_at = ?
+                    FROM current_universe_maintenance_listing AS source
+                    WHERE source.maintenance_id = ? AND source.state = 'UPDATED'
+                      AND source.change_json IS NOT NULL AND target.maintenance_id = ?
+                      AND target.listing_id = source.listing_id AND target.state = 'PENDING'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM (SELECT unnest(?::VARCHAR[]) AS id) AS excluded
+                          WHERE excluded.id = target.listing_id
+                      )
+                    RETURNING target.listing_id
                     """,
-                            [
-                                raw_through,
-                                change_json,
-                                observed,
-                                target_maintenance_id,
-                                identity,
-                            ],
-                        )
-                    )
-                    if seeded_row is not None:
-                        seeded.append(identity)
-            return tuple(seeded)
+                    [observed, source_maintenance_id, target_maintenance_id, sorted(excluded)],
+                ).fetchnumpy()["listing_id"]
+            return tuple(sorted(seeded))
         finally:
             connection.close()
 
@@ -4181,47 +4339,57 @@ class MarketDataRepository(WorkspaceRepository):
                 exclusion_clause = f"AND failure_code NOT IN ({placeholders})"
                 exclusion_parameters.extend(excluded_failure_codes)
             with storage.transaction(connection):
-                rows = connection.execute(
-                    f"""
+                rows = (
+                    connection.execute(
+                        f"""
                 UPDATE current_universe_maintenance_listing
                 SET state = 'PENDING', failure_code = NULL, updated_at = ?
                 WHERE maintenance_id = ? AND state = 'FAILED' AND attempt_count < ?
                   {exclusion_clause}
                 RETURNING listing_id
                 """,
-                    [
-                        _utc_naive(observed_at),
-                        maintenance_id,
-                        maximum_attempts,
-                        *exclusion_parameters,
-                    ],
-                ).fetchall()
-                for listing_id, (receipt_hash, wait_until) in sorted((retry_grants or {}).items()):
-                    rows.extend(
-                        connection.execute(
-                            f"""
-                        UPDATE current_universe_maintenance_listing
-                        SET state = 'PENDING', failure_code = NULL, updated_at = ?,
-                            retry_grant_receipt_hash = ?, retry_grant_wait_until = ?,
-                            retry_grant_consumed_at = NULL
-                        WHERE maintenance_id = ? AND listing_id = ? AND state = 'FAILED'
-                          AND NOT (retry_grant_receipt_hash IS NOT DISTINCT FROM ?
-                                   AND retry_grant_wait_until IS NOT DISTINCT FROM ?)
-                          {exclusion_clause}
-                        RETURNING listing_id
-                        """,
-                            [
-                                _utc_naive(observed_at),
-                                receipt_hash,
-                                _utc_naive(wait_until),
-                                maintenance_id,
-                                listing_id,
-                                receipt_hash,
-                                _utc_naive(wait_until),
-                                *exclusion_parameters,
-                            ],
-                        ).fetchall()
+                        [
+                            _utc_naive(observed_at),
+                            maintenance_id,
+                            maximum_attempts,
+                            *exclusion_parameters,
+                        ],
                     )
+                    .fetchnumpy()["listing_id"]
+                    .tolist()
+                )
+                if retry_grants:
+                    granted = connection.execute(
+                        f"""
+                        UPDATE current_universe_maintenance_listing AS listing
+                        SET state = 'PENDING', failure_code = NULL, updated_at = ?,
+                            retry_grant_receipt_hash = retry.receipt_hash,
+                            retry_grant_wait_until = retry.wait_until,
+                            retry_grant_consumed_at = NULL
+                        FROM (
+                            SELECT unnest(?::VARCHAR[]) AS listing_id,
+                                   unnest(?::VARCHAR[]) AS receipt_hash,
+                                   unnest(?::TIMESTAMP[]) AS wait_until
+                        ) AS retry
+                        WHERE listing.maintenance_id = ? AND listing.listing_id = retry.listing_id
+                          AND listing.state = 'FAILED'
+                          AND NOT (listing.retry_grant_receipt_hash
+                                   IS NOT DISTINCT FROM retry.receipt_hash
+                                   AND listing.retry_grant_wait_until
+                                   IS NOT DISTINCT FROM retry.wait_until)
+                          {exclusion_clause}
+                        RETURNING listing.listing_id
+                        """,
+                        [
+                            _utc_naive(observed_at),
+                            list(retry_grants),
+                            [value[0] for value in retry_grants.values()],
+                            [_utc_naive(value[1]) for value in retry_grants.values()],
+                            maintenance_id,
+                            *exclusion_parameters,
+                        ],
+                    ).fetchnumpy()["listing_id"]
+                    rows.extend(granted.tolist())
                 if rows:
                     connection.execute(
                         """
@@ -4231,7 +4399,7 @@ class MarketDataRepository(WorkspaceRepository):
                     """,
                         [_utc_naive(observed_at), maintenance_id],
                     )
-            return tuple(sorted(str(row[0]) for row in rows))
+            return tuple(sorted(rows))
         finally:
             connection.close()
 
@@ -4368,17 +4536,22 @@ class MarketDataRepository(WorkspaceRepository):
         provider: str,
         tables: Mapping[str, str] = world_reads.WORKSPACE,
     ) -> tuple[CorporateActionEvent, ...]:
-        rows = connection.execute(
-            f"""
+        with (
+            closing(
+                connection.sql(
+                    f"""
             SELECT listing_id, provider, effective_date, action_kind,
                    new_shares_per_old_share, cash_amount, provisional, provenance
             FROM {tables["actions"]}
             WHERE listing_id = ? AND provider = ? AND status = 'ACTIVE'
             ORDER BY effective_date, action_kind
             """,
-            [listing_id, provider],
-        ).fetchall()
-        return tuple(CorporateActionEvent(*row) for row in rows)
+                    params=[listing_id, provider],
+                )
+            ) as relation,
+            relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+        ):
+            return tuple(_read_market_records(reader, lambda row: CorporateActionEvent(*row)))
 
     @staticmethod
     def _record_action_revision(
@@ -4439,29 +4612,29 @@ class MarketDataRepository(WorkspaceRepository):
         """
         if not events:
             return {}
-        scopes = sorted({(event.listing_id, event.provider) for event in events})
-        listing_ids, providers = map(list, zip(*scopes, strict=True))
-        existing: dict[tuple[str, str, date, str], tuple[str, str]] = {}
-        for listing_id, provider, *row in connection.execute(
+        natural_keys = [
+            (event.listing_id, event.provider, event.effective_date, event.action_kind)
+            for event in events
+        ]
+        keys = connection.execute(
             """
-            SELECT current.listing_id, current.provider, effective_date, action_kind,
-                   payload_hash, status
-            FROM corporate_action_current AS current
-            JOIN (SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::VARCHAR[]) AS provider)
-              AS scope USING (listing_id, provider)
+            SELECT scope.position
+            FROM (
+                SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::VARCHAR[]) AS provider,
+                       unnest(?::DATE[]) AS effective_date, unnest(?::VARCHAR[]) AS action_kind,
+                       generate_subscripts(?::VARCHAR[], 1) - 1 AS position
+            ) AS scope
+            SEMI JOIN corporate_action_current AS current
+              USING (listing_id, provider, effective_date, action_kind)
             """,
-            [listing_ids, providers],
-        ).fetchall():
-            existing[(str(listing_id), str(provider), row[0], str(row[1]))] = (
-                str(row[2]),
-                str(row[3]),
-            )
+            [*map(list, zip(*natural_keys, strict=True)), [event.listing_id for event in events]],
+        ).fetchnumpy()["position"]
+        existing = {natural_keys[index] for index in keys}
         tally: dict[str, list[int]] = {event.listing_id: [0, 0] for event in events}
         fresh: list[CorporateActionEvent] = []
         changed: list[CorporateActionEvent] = []
         seen: set[tuple[str, str, date, str]] = set()
-        for event in events:
-            key = (event.listing_id, event.provider, event.effective_date, event.action_kind)
+        for event, key in zip(events, natural_keys, strict=True):
             if key in existing or key in seen:
                 outcome = self._upsert_action(connection, event, observed_at=observed_at)
                 tally[event.listing_id][0] += int(outcome == "INSERTED")
@@ -4574,7 +4747,13 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> list[int]:
         """Retract each observation's active actions in its window that it did not observe; its
         count each, every listing's active actions read in one statement."""
-        rows = connection.execute(
+        observed = [
+            (item.listing_id, day, kind)
+            for item, keys in zip(observations, observed_natural_keys, strict=True)
+            for day, kind in keys
+        ]
+        retractions = _market_evidence_batches(
+            connection,
             """
             SELECT current.listing_id, current.provider, current.effective_date,
                    current.action_kind, current.new_shares_per_old_share, current.cash_amount,
@@ -4587,6 +4766,16 @@ class MarketDataRepository(WorkspaceRepository):
               ON current.listing_id = bounds.listing_id AND current.provider = bounds.provider
              AND current.effective_date BETWEEN bounds.history_start AND bounds.history_end
             WHERE current.status = 'ACTIVE'
+              AND NOT EXISTS (
+                  SELECT 1 FROM (
+                      SELECT unnest(?::VARCHAR[]) AS listing_id,
+                             unnest(?::DATE[]) AS effective_date,
+                             unnest(?::VARCHAR[]) AS action_kind
+                  ) AS observed
+                  WHERE observed.listing_id = current.listing_id
+                    AND observed.effective_date = current.effective_date
+                    AND observed.action_kind = current.action_kind
+              )
             ORDER BY current.listing_id, current.effective_date, current.action_kind
             """,
             [
@@ -4594,38 +4783,64 @@ class MarketDataRepository(WorkspaceRepository):
                 [item.provider for item in observations],
                 [item.history_start for item in observations],
                 [item.history_end for item in observations],
+                [listing for listing, _, _ in observed],
+                [day for _, day, _ in observed],
+                [kind for _, _, kind in observed],
             ],
-        ).fetchall()
-        active: dict[str, list[tuple[Any, ...]]] = {item.listing_id: [] for item in observations}
-        for row in rows:
-            active[row[0]].append(row)
+        )
         target = market_snapshots.pending_table(self.path, "corporate_action_current")
         counts = []
-        for item, keys in zip(observations, observed_natural_keys, strict=True):
-            retracted: list[CorporateActionEvent] = []
-            for row in active[item.listing_id]:
-                event = CorporateActionEvent(*row[:8])
-                if (event.effective_date, event.action_kind) in keys:
-                    continue
-                prior_hash = str(row[8])
+        for item in observations:
+            batches = retractions.pop(item.listing_id, ())
+            if not batches:
+                counts.append(0)
+                continue
+            retracted = pa.Table.from_batches(batches)
+            counts.append(retracted.num_rows)
+            name = "retracted_market_actions"
+            connection.register(name, retracted)
+            try:
                 connection.execute(
                     f"""
                     INSERT OR REPLACE INTO {target}
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'RETRACTED', ?)
+                    SELECT listing_id, provider, effective_date, action_kind,
+                           new_shares_per_old_share, cash_amount, provisional, provenance,
+                           payload_hash, 'RETRACTED', ?::TIMESTAMP
+                    FROM {name}
                     """,
-                    [*row, item.observed_at],
-                )
-                self._record_action_revision(
+                    [item.observed_at],
+                ).complete()
+                with closing(
+                    connection.sql(
+                        f"""
+                        INSERT INTO corporate_action_revision
+                        SELECT {retracted_action_revision_sql("retracted")}, listing_id, provider,
+                               effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
+                               ?::TIMESTAMP
+                        FROM {name} AS retracted
+                        ORDER BY effective_date, action_kind
+                        ON CONFLICT DO NOTHING
+                        RETURNING revision_id
+                        """,
+                        params=[item.observed_at],
+                    )
+                ) as inserted:
+                    appended = inserted.to_arrow_table()
+                record_revisions(
                     connection,
-                    event,
-                    revision_kind="RETRACTED",
-                    prior_payload_hash=prior_hash,
-                    next_payload_hash=None,
-                    observed_at=item.observed_at,
+                    "actions",
+                    appended.column("revision_id"),
+                    item.observed_at,
                 )
-                retracted.append(event)
-            _record_events(connection, retracted, item.observed_at)
-            counts.append(len(retracted))
+                record_delta(
+                    connection,
+                    "actions",
+                    f"SELECT * FROM {name}",
+                    "effective_date",
+                    item.observed_at,
+                )
+            finally:
+                connection.unregister(name)
         return counts
 
     def stage_onboarding_batch(
@@ -4738,14 +4953,19 @@ class MarketDataRepository(WorkspaceRepository):
         listings = [item.listing_id for item in observations]
         with market_snapshots.transaction(self.database) as connection:
             actions: dict[str, list[CorporateActionEvent]] = {}
-            for row in connection.execute(
-                f"SELECT {_ONBOARDING_ACTIONS} FROM onboarding_action_stage"
-                " WHERE onboarding_id = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
-                " ORDER BY listing_id, effective_date, action_kind",
-                [onboarding_id, listings],
-            ).fetchall():
-                action = CorporateActionEvent(*row)
-                actions.setdefault(action.listing_id, []).append(action)
+            with (
+                closing(
+                    connection.sql(
+                        f"SELECT {_ONBOARDING_ACTIONS} FROM onboarding_action_stage"
+                        " WHERE onboarding_id = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                        " ORDER BY listing_id, effective_date, action_kind",
+                        params=[onboarding_id, listings],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+                for action in _read_market_records(reader, lambda row: CorporateActionEvent(*row)):
+                    actions.setdefault(action.listing_id, []).append(action)
             # Each payload is published with its own stage's ingestion and observation time
             # (its first session's): one apply per observation time, in the observations' order.
             self._assert_manifest_scope(
@@ -4785,7 +5005,8 @@ class MarketDataRepository(WorkspaceRepository):
                 self._apply_validated_table(
                     connection.sql(
                         "SELECT o.item, s.listing_id, s.provider, s.session_date, s.open, s.high,"
-                        f" s.low, s.close, s.volume, {bar_hash_sql('s')} AS payload_hash,"
+                        " s.low, s.close, s.volume,"
+                        f" {raw_bar_observation_sql('s')} AS payload_hash,"
                         " s.observed_at FROM onboarding_raw_stage AS s JOIN"
                         " (SELECT unnest($listings::VARCHAR[]) AS listing_id,"
                         " generate_subscripts($listings::VARCHAR[], 1) - 1 AS item) AS o"
@@ -4916,15 +5137,15 @@ class MarketDataRepository(WorkspaceRepository):
         try:
             with storage.transaction(connection) if _connection is None else nullcontext():
                 connection.register(stage_name, bar_rows)
-                for index, inserted, corrected in connection.execute(
+                changed_counts = connection.execute(
                     f"""
                 SELECT
                     s.item,
-                    count(*) FILTER (WHERE current.payload_hash IS NULL),
+                    count(*) FILTER (WHERE current.payload_hash IS NULL) AS inserted,
                     count(*) FILTER (
                         WHERE current.payload_hash IS NOT NULL
                           AND current.payload_hash <> s.payload_hash
-                    )
+                    ) AS corrected
                 FROM {stage_name} AS s
                 LEFT JOIN raw_daily_bar_current AS current
                   ON current.listing_id = s.listing_id
@@ -4932,13 +5153,18 @@ class MarketDataRepository(WorkspaceRepository):
                  AND current.session_date = s.session_date
                 GROUP BY s.item
                 """
-                ).fetchall():
+                ).fetchnumpy()
+                for index, inserted, corrected in zip(
+                    changed_counts["item"],
+                    changed_counts["inserted"],
+                    changed_counts["corrected"],
+                    strict=True,
+                ):
                     counts[index]["inserted"] = int(inserted)
                     counts[index]["corrected"] = int(corrected)
-                kept: list[tuple[Any, ...]] = []
                 if any(count["corrected"] for count in counts):
-                    changed: dict[int, list[tuple[Any, ...]]] = {}
-                    for index, *row in connection.execute(
+                    changed, parameters = unrebased(
+                        connection,
                         f"""
                     SELECT
                         s.item, s.listing_id, s.provider, s.session_date,
@@ -4950,38 +5176,50 @@ class MarketDataRepository(WorkspaceRepository):
                      AND current.provider = s.provider
                      AND current.session_date = s.session_date
                     WHERE current.payload_hash <> s.payload_hash
-                    ORDER BY s.item, s.listing_id, s.provider, s.session_date
-                    """
-                    ).fetchall():
-                        changed.setdefault(index, []).append(tuple(row))
-                    for index, rows in changed.items():
-                        rows, counts[index]["corrected"] = unrebased(
-                            connection, rows, writes[index].rebases, writes[index].ingestion_id
-                        )
-                        kept.extend(rows)
-                if kept:
-                    keys = [
-                        (str(listing_id), str(provider), session_date, str(prior), str(following))
-                        for listing_id, provider, session_date, prior, following in kept
-                    ]
-                    ids = [_canonical_hash(list(key)) for key in keys]
-                    listings, providers, days, priors, nexts = map(list, zip(*keys, strict=True))
-                    appended = (
-                        connection.execute(  # a correction repeated after its revert adds none
-                            """
-                    INSERT INTO bar_revision
-                    SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
-                           unnest(?::DATE[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
-                           ?::TIMESTAMP, 'provider_fact_correction'
-                    ON CONFLICT DO NOTHING
-                    RETURNING revision_id
                     """,
-                            [ids, listings, providers, days, priors, nexts, observed_at],
-                        )
-                        .fetchnumpy()["revision_id"]
-                        .tolist()
+                        (
+                            (index, write.rebases, write.ingestion_id)
+                            for index, write in enumerate(writes)
+                            if counts[index]["corrected"]
+                        ),
                     )
-                    record_revisions(connection, "bars", appended, observed_at)
+                    name = "unrebased_raw_bar_stage"
+                    connection.execute(
+                        f"CREATE TEMP TABLE {name} AS {changed}", parameters
+                    ).complete()
+                    try:
+                        if parameters:
+                            for count in counts:
+                                count["corrected"] = 0
+                            admitted = connection.execute(
+                                f"SELECT item, count(*) AS corrected FROM {name} GROUP BY item"
+                            ).fetchnumpy()
+                            for index, corrected in zip(
+                                admitted["item"], admitted["corrected"], strict=True
+                            ):
+                                counts[index]["corrected"] = int(corrected)
+                        with closing(
+                            connection.sql(
+                                f"""
+                                INSERT INTO bar_revision
+                                SELECT {raw_bar_revision_sql("changed")},
+                                       listing_id, provider, session_date, prior_hash, next_hash,
+                                       ?::TIMESTAMP, 'provider_fact_correction'
+                                FROM {name} AS changed
+                                ORDER BY item, listing_id, provider, session_date
+                                ON CONFLICT DO NOTHING
+                                RETURNING revision_id
+                                """,
+                                params=[observed_at],
+                            )
+                        ) as inserted:
+                            appended = inserted.to_arrow_table()
+                        record_revisions(
+                            connection, "bars", appended.column("revision_id"), observed_at
+                        )
+                    finally:
+                        with suppress(duckdb.Error):
+                            connection.execute(f"DROP TABLE {name}").complete()
                 changed_raw = (
                     f"SELECT s.* EXCLUDE (item) FROM {stage_name} AS s"
                     " LEFT JOIN raw_daily_bar_current AS current"
@@ -5084,6 +5322,7 @@ class MarketDataRepository(WorkspaceRepository):
         as_of_session: date,
         tables: Mapping[str, str] = world_reads.WORKSPACE,
     ) -> str:
+        """Read one listing/provider's mapping lineage for its canonical revision."""
         rows = connection.execute(
             f"""
             SELECT provider_symbol, effective_from, effective_to, lifecycle_state
@@ -5103,8 +5342,32 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> str:
         return stage_digest(
             (self.path, "mapping", listing_id, provider, as_of_session),
-            mapping_in_force(rows, as_of_session),
-            _canonical_hash,
+            canonical_json(mapping_in_force(rows, as_of_session), ensure_ascii=False),
+            _hash_evidence_wire,
+        )
+
+    def _mapping_column_digest(
+        self,
+        listing_id: str,
+        provider: str,
+        as_of_session: date,
+        batches: Sequence[pa.RecordBatch],
+    ) -> str:
+        if not batches:
+            raise ValueError("listing has no provider symbol mapping")
+        table = pa.Table.from_batches(batches).select(_MAPPING_EVIDENCE_COLUMNS)
+        as_of = pa.scalar(as_of_session, pa.date32())
+        ends = table.column("effective_to")
+        active = table.filter(
+            pc.and_(
+                pc.less_equal(table.column("effective_from"), as_of),
+                pc.or_kleene(pc.is_null(ends), pc.greater_equal(ends, as_of)),
+            )
+        )
+        return stage_digest(
+            (self.path, "mapping", listing_id, provider, as_of_session),
+            canonical_utf8_row_list_wire(active if active.num_rows else table).decode(),
+            _hash_evidence_wire,
         )
 
     def provider_mapping_revision(
@@ -5129,7 +5392,8 @@ class MarketDataRepository(WorkspaceRepository):
         placeholders = ",".join("?" for _ in ordered_ids)
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
+            batches = _market_evidence_batches(
+                connection,
                 f"""
                 SELECT listing_id, provider_symbol, effective_from, effective_to,
                        lifecycle_state
@@ -5138,17 +5402,12 @@ class MarketDataRepository(WorkspaceRepository):
                 ORDER BY listing_id, effective_from
                 """,
                 [provider, *ordered_ids],
-            ).fetchall()
+            )
         finally:
             connection.close()
-        grouped: dict[str, list[tuple[object, ...]]] = {
-            listing_id: [] for listing_id in ordered_ids
-        }
-        for listing_id, *mapping in rows:
-            grouped[str(listing_id)].append(tuple(mapping))
         return {
-            listing_id: self._mapping_digest(
-                listing_id, provider, as_of_session, grouped[listing_id]
+            listing_id: self._mapping_column_digest(
+                listing_id, provider, as_of_session, batches.get(listing_id, ())
             )
             for listing_id in ordered_ids
         }
@@ -5232,14 +5491,20 @@ class MarketDataRepository(WorkspaceRepository):
                       AND revision.observed_at > anchors.observed_after
                       AND revision.effective_date < ?
                 )
-                SELECT listing_id, min(affected_session)
+                SELECT listing_id, min(affected_session) AS affected
                 FROM revisions GROUP BY listing_id
                 """,
                 parameters,
-            ).fetchall()
+            ).fetchnumpy()
         finally:
             connection.close()
-        return {str(listing_id): affected for listing_id, affected in rows}
+        return dict(
+            zip(
+                rows["listing_id"].tolist(),
+                rows["affected"].astype("datetime64[D]").tolist(),
+                strict=True,
+            )
+        )
 
     def _raw_evidence_hash(
         self,
@@ -5362,6 +5627,7 @@ class MarketDataRepository(WorkspaceRepository):
         provider: str,
         tables: Mapping[str, str] = world_reads.WORKSPACE,
     ) -> str:
+        """Read one listing/provider's current and revised action rows for its canonical digest."""
         current = connection.execute(
             f"""
             SELECT effective_date, action_kind, payload_hash, status
@@ -5378,39 +5644,51 @@ class MarketDataRepository(WorkspaceRepository):
             """,
             [listing_id, provider],
         ).fetchall()
-        return self._action_evidence_digest(listing_id, provider, current, revisions)
+        return self._action_evidence_digest(
+            listing_id,
+            provider,
+            canonical_json(current, ensure_ascii=False),
+            canonical_json(revisions, ensure_ascii=False),
+        )
 
     def _action_evidence_digest(
         self,
         listing_id: str,
         provider: str,
-        current: Sequence[tuple[object, ...]],
-        revisions: Sequence[tuple[object, ...]],
+        current: str,
+        revisions: str,
     ) -> str:
         return stage_digest(
             (self.path, "actions", listing_id, provider),
-            {"current": current, "revisions": revisions},
-            _canonical_hash,
+            f'{{"current":{current},"revisions":{revisions}}}',
+            _hash_evidence_wire,
         )
 
     @staticmethod
-    def _adjusted_year_digests(values: Mapping[date, float]) -> dict[int, str]:
-        """Each calendar year's digest: `_canonical_hash` of its ``[session, value]`` pairs in
-        order. A finite value's pair is spelled as the encoder writes it (``repr``), so the
-        payload is built directly; any other value is encoded by `_canonical_hash` itself."""
-        pairs = [(session, float(values[session])) for session in sorted(values)]
-        if not all(math.isfinite(value) for _session, value in pairs):
-            years: dict[int, list[tuple[str, float]]] = {}
-            for session, value in pairs:
-                years.setdefault(session.year, []).append((session.isoformat(), value))
-            return {year: _canonical_hash(items) for year, items in years.items()}
-        spelled: dict[int, list[str]] = {}
-        for session, value in pairs:
-            spelled.setdefault(session.year, []).append(f'["{session.isoformat()}",{value!r}]')
-        return {
-            year: tagged_blake3(identity_blake3(f"[{','.join(items)}]".encode()))
-            for year, items in spelled.items()
-        }
+    def _adjusted_year_digests(values: AdjustedHistory) -> dict[int, str]:
+        """Hash the recorded ordered ``[session, close]`` JSON pairs for each calendar year."""
+        if not values:
+            return {}
+        days = pa.array(values.sessions, pa.date32())
+        years = pc.year(days).to_numpy()
+        pairs = pc.binary_join_element_wise(
+            '["',
+            pc.cast(days, pa.string()),
+            '",',
+            float64_json_values(pa.array(values.closes, pa.float64())),
+            "]",
+            "",
+        )
+        boundaries = np.r_[0, np.flatnonzero(years[1:] != years[:-1]) + 1, len(years)]
+        wires = pc.binary_join(
+            pa.ListArray.from_arrays(pa.array(boundaries, type=pa.int32()), pairs), ","
+        )
+        digests = utf8_value_hashes(pc.binary_join_element_wise("[", wires, "]", ""))
+        by_year: dict[int, str] = {}
+        for year, digest in zip(years[boundaries[:-1]], digests, strict=True):
+            assert digest is not None
+            by_year[int(year)] = digest
+        return by_year
 
     @staticmethod
     def _provider_adjusted_series_hash(
@@ -5480,28 +5758,32 @@ class MarketDataRepository(WorkspaceRepository):
 
         def stored(
             starts: Mapping[tuple[str, str], date],
-        ) -> dict[tuple[str, str], dict[date, float]]:
-            found: dict[tuple[str, str], dict[date, float]] = {key: {} for key in starts}
-            if starts:
-                rows = connection.execute(
-                    """
-                    SELECT current.listing_id, current.provider, current.session_date,
-                           current.adjusted_close
-                    FROM provider_adjusted_close_current AS current
-                    JOIN (
-                        SELECT unnest(?::VARCHAR[]) AS listing_id,
-                               unnest(?::VARCHAR[]) AS provider, unnest(?::DATE[]) AS start_date
-                    ) AS bounds
-                      ON current.listing_id = bounds.listing_id
-                     AND current.provider = bounds.provider
-                     AND current.session_date >= bounds.start_date
-                    ORDER BY current.listing_id, current.provider, current.session_date
-                    """,
-                    [[key[0] for key in starts], [key[1] for key in starts], list(starts.values())],
-                ).fetchall()
-                for listing_id, provider, session, value in rows:
-                    found[(listing_id, provider)][session] = float(value)
-            return found
+        ) -> dict[tuple[str, str], list[pa.RecordBatch]]:
+            if not starts:
+                return {}
+            batches = _market_evidence_batches(
+                connection,
+                """
+                SELECT bounds.item, current.session_date, current.adjusted_close
+                FROM provider_adjusted_close_current AS current
+                JOIN (
+                    SELECT unnest(?::BIGINT[]) AS item,
+                           unnest(?::VARCHAR[]) AS listing_id,
+                           unnest(?::VARCHAR[]) AS provider, unnest(?::DATE[]) AS start_date
+                ) AS bounds
+                  ON current.listing_id = bounds.listing_id
+                 AND current.provider = bounds.provider
+                 AND current.session_date >= bounds.start_date
+                ORDER BY bounds.item, current.session_date
+                """,
+                [
+                    list(range(len(starts))),
+                    [key[0] for key in starts],
+                    [key[1] for key in starts],
+                    list(starts.values()),
+                ],
+            )
+            return {key: batches.get(str(index), []) for index, key in enumerate(starts)}
 
         priors = stored(
             {
@@ -5513,7 +5795,8 @@ class MarketDataRepository(WorkspaceRepository):
         whole = [
             index
             for index, (key, points) in enumerate(zip(keys, ordered, strict=True))
-            if helds[index] and not any(session < points[0].session_date for session in priors[key])
+            if helds[index]
+            and (not priors[key] or priors[key][0].column(1)[0].as_py() >= points[0].session_date)
         ]
         for index in whole:
             helds[index] = {}
@@ -5530,45 +5813,66 @@ class MarketDataRepository(WorkspaceRepository):
             listing_id, provider = key
             scope_start, scope_end = refresh.scope_start, refresh.scope_end
             full_history = refresh.full_history
-            prior = priors[key]
-            observed = {item.session_date: float(item.adjusted_close) for item in points}
-            prior_in_scope = {
-                session: value
-                for session, value in prior.items()
-                if scope_start <= session <= scope_end
-            }
-            if set(prior_in_scope) - set(observed):
+            saved = priors.pop(key)
+            prior = AdjustedHistory(
+                pa.chunked_array(
+                    [batch.column("session_date") for batch in saved], type=pa.date32()
+                ).to_numpy(),
+                pa.chunked_array(
+                    [batch.column("adjusted_close") for batch in saved], type=pa.float64()
+                ).to_numpy(),
+            )
+            observed = AdjustedHistory(
+                np.array([point.session_date for point in points], "datetime64[D]"),
+                np.fromiter((point.adjusted_close for point in points), np.float64, len(points)),
+            )
+            first, end = np.datetime64(scope_start, "D"), np.datetime64(scope_end, "D")
+            previously_covered = prior.sessions[
+                np.searchsorted(prior.sessions, first) : np.searchsorted(
+                    prior.sessions, end, side="right"
+                )
+            ]
+            if not np.all(np.isin(previously_covered, observed.sessions, assume_unique=True)):
                 raise ActionAuditScopeInsufficient(
                     "provider adjusted refresh omitted a canonical session"
                 )
-            added_sessions = set(observed) - set(prior)
-            adds_after_prior = bool(prior and added_sessions and min(added_sessions) > max(prior))
-            if full_history and prior and added_sessions and not adds_after_prior:
+            added_sessions = np.setdiff1d(observed.sessions, prior.sessions, assume_unique=True)
+            adds_after_prior = bool(
+                prior and len(added_sessions) and added_sessions[0] > prior.sessions[-1]
+            )
+            if full_history and prior and len(added_sessions) and not adds_after_prior:
                 raise ValueError("full provider adjusted series changed its historical session set")
             observed, next_values, disclosed = standing(
                 prior,
                 observed,
-                added_sessions,
                 refresh.tolerance,
                 replaces=full_history,
                 actions=refresh.actions,
             )
+            prior_years = self._adjusted_year_digests(prior)
             prior_hash = (
-                self._provider_adjusted_series_hash(self._adjusted_year_digests(prior), held)
-                if prior or held
-                else None
+                self._provider_adjusted_series_hash(prior_years, held) if prior or held else None
             )
             next_years = self._adjusted_year_digests(next_values)
             next_hash = self._provider_adjusted_series_hash(next_years, held)
-            changed_values = sum(prior.get(session) != value for session, value in observed.items())
+            shared, old_at, new_at = np.intersect1d(
+                prior.sessions, observed.sessions, assume_unique=True, return_indices=True
+            )
+            changed_values = (
+                len(observed)
+                - len(shared)
+                + int(np.count_nonzero(prior.closes[old_at] != observed.closes[new_at]))
+            )
             if full_history:
-                forgotten += [(scope, session.year) for session in prior]
-            session_set_changed = bool(prior or held) and set(prior) != set(next_values)
+                forgotten += [(scope, year) for year in prior_years]
+            session_set_changed = bool(prior or held) and not np.array_equal(
+                prior.sessions, next_values.sessions
+            )
             if (
                 adds_after_prior
                 and not disclosed
                 and changed_values == len(added_sessions)
-                and prior.keys() <= next_values.keys()
+                and np.isin(prior.sessions, next_values.sessions, assume_unique=True).all()
             ):
                 disclosed["tail_append"] = True
             return_changes = (
@@ -5576,7 +5880,7 @@ class MarketDataRepository(WorkspaceRepository):
                     prior,
                     next_values,
                     refresh.tolerance,
-                    refreshed_from=None if full_history else min(observed, default=None),
+                    refreshed_from=None if full_history or not observed else observed.sessions[0],
                 )
                 if prior
                 else ()
@@ -5587,20 +5891,21 @@ class MarketDataRepository(WorkspaceRepository):
             if observed:
                 stages.append(adjusted_stage(listing_id, provider, observed, observed_at))
             made = refresh.receipt(
-                adjusted=[
-                    ProviderAdjustedClosePoint(listing_id, provider, day, value)
-                    for day, value in sorted(next_values.items())
-                    if scope_start <= day <= scope_end
-                ]
+                adjusted=next_values.take(
+                    slice(
+                        np.searchsorted(next_values.sessions, first),
+                        np.searchsorted(next_values.sessions, end, side="right"),
+                    )
+                )
             )
             # The closed years this refresh read, as it leaves them, are held for the next one; a
             # written year's fact it does not renew ends.
             renewed = closed_years(next_years, scope_end)
             renewed_by_scope[scope] = renewed
             forgotten += [
-                (scope, session.year)
-                for session in observed
-                if session.year in facts.get(scope, {}) and session.year not in renewed
+                (scope, int(year))
+                for year in np.unique(pc.year(pa.array(observed.sessions, pa.date32())).to_numpy())
+                if year in facts.get(scope, {}) and year not in renewed
             ]
             revision = ProviderAdjustedSeriesRevision(
                 receipt_hash="",
@@ -5633,7 +5938,7 @@ class MarketDataRepository(WorkspaceRepository):
                     "provider_adjusted_close_changed",
                     connection.sql(
                         "SELECT s.* FROM (SELECT *,"
-                        f" {adjusted_close_hash_sql('a')} AS payload_hash"
+                        f" {adjusted_close_observation_sql('a')} AS payload_hash"
                         " FROM provider_adjusted_close_stage AS a) AS s"
                         " LEFT JOIN provider_adjusted_close_current AS current"
                         " USING (listing_id, provider, session_date)"
@@ -5694,23 +5999,32 @@ class MarketDataRepository(WorkspaceRepository):
         (None: its first session) through `through`; a listing without a provider mapping is
         refused as there."""
         scope = list(starts)
-        with self.market_reads(_connection, cutoff_us=cutoff_us, listings=scope) as (
-            connection,
-            tables,
-        ):
-            rows = connection.execute(
+
+        def point(row: tuple[Any, ...]) -> ProviderAdjustedClosePoint | None:
+            listing_id, provider, session, close = row
+            if provider is None:
+                raise ValueError("listing has no provider mapping")
+            if session is None:
+                return None
+            return ProviderAdjustedClosePoint(listing_id, provider, session, float(close))
+
+        points: dict[str, list[ProviderAdjustedClosePoint]] = {each: [] for each in scope}
+        with (
+            self.market_reads(_connection, cutoff_us=cutoff_us, listings=scope) as (
+                connection,
+                tables,
+            ),
+            _market_records(
+                connection,
                 _adjusted_close_scope(tables)
                 + "SELECT * FROM scoped_adjusted ORDER BY listing_id, session_date",
                 [scope, scope, [starts[each] or date.min for each in scope], through],
-            ).fetchall()
-        points: dict[str, list[ProviderAdjustedClosePoint]] = {each: [] for each in scope}
-        for listing_id, provider, session, close in rows:
-            if provider is None:
-                raise ValueError("listing has no provider mapping")
-            if session is not None:
-                points[listing_id].append(
-                    ProviderAdjustedClosePoint(listing_id, provider, session, float(close))
-                )
+                point,
+            ) as records,
+        ):
+            for item in records:
+                if item is not None:
+                    points[item.listing_id].append(item)
         return {listing_id: tuple(each) for listing_id, each in points.items()}
 
     def _adjusted_sessions_by_listing(
@@ -5722,27 +6036,34 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> dict[str, np.ndarray]:
         """The sorted distinct sessions of those same closes, without fetching their values."""
         scope = list(starts)
-        with self.market_reads(cutoff_us=cutoff_us, listings=scope) as (connection, tables):
-            table: pa.Table = connection.sql(
-                _adjusted_close_scope(tables)
-                + """
-                SELECT listing_id, provider, list(DISTINCT session_date ORDER BY session_date)
-                    FILTER (WHERE session_date IS NOT NULL) AS sessions
-                FROM scoped_adjusted GROUP BY listing_id, provider ORDER BY listing_id
-                """,
-                params=[scope, scope, list(starts.values()), through],
-            ).to_arrow_table()
-        sessions = {}
-        for listing_id, provider, dates in zip(
-            table["listing_id"], table["provider"], table["sessions"], strict=True
+        sessions: dict[str, np.ndarray] = {}
+        with (
+            self.market_reads(cutoff_us=cutoff_us, listings=scope) as (connection, tables),
+            closing(
+                connection.sql(
+                    _adjusted_close_scope(tables)
+                    + """
+                    SELECT listing_id, provider, list(DISTINCT session_date ORDER BY session_date)
+                        FILTER (WHERE session_date IS NOT NULL) AS sessions
+                    FROM scoped_adjusted GROUP BY listing_id, provider ORDER BY listing_id
+                    """,
+                    params=[scope, scope, list(starts.values()), through],
+                )
+            ) as relation,
+            relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
         ):
-            if not provider.is_valid:
-                raise ValueError("listing has no provider mapping")
-            sessions[listing_id.as_py()] = (
-                dates.values.to_numpy(zero_copy_only=False)
-                if dates.is_valid
-                else np.empty(0, dtype="datetime64[D]")
-            )
+            for batch in reader:
+                if batch.column("provider").null_count:
+                    raise ValueError("listing has no provider mapping")
+                dates = cast(pa.ListArray, batch.column("sessions"))
+                offsets = dates.offsets.to_numpy()
+                days = dates.values.to_numpy(zero_copy_only=False)
+                for listing_id, (first, last) in zip(
+                    batch.column("listing_id").to_numpy(zero_copy_only=False),
+                    pairwise(offsets),
+                    strict=True,
+                ):
+                    sessions[listing_id] = days[first:last]
         return sessions
 
     def provider_adjusted_close_panel(
@@ -5790,8 +6111,10 @@ class MarketDataRepository(WorkspaceRepository):
                 connection.execute(
                     f"INSERT INTO requested_factor_session SELECT session_date FROM {stage}"
                 )
-            rows = connection.execute(
-                f"""
+            with (
+                closing(
+                    connection.sql(
+                        f"""
                 WITH current_provider AS (
                     SELECT listing_id, provider,
                            row_number() OVER (
@@ -5811,16 +6134,13 @@ class MarketDataRepository(WorkspaceRepository):
                   ON requested.session_date = adjusted.session_date
                 ORDER BY adjusted.listing_id, adjusted.session_date
                 """
-            ).fetchall()
-        return tuple(
-            ProviderAdjustedClosePoint(
-                listing_id=str(listing_id),
-                provider=str(provider),
-                session_date=session,
-                adjusted_close=float(adjusted_close),
-            )
-            for listing_id, provider, session, adjusted_close in rows
-        )
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+                return tuple(
+                    _read_market_records(reader, lambda row: ProviderAdjustedClosePoint(*row))
+                )
 
     def provider_adjusted_revision(
         self, source_receipt_hash: str, *, _connection: duckdb.DuckDBPyConnection | None = None
@@ -5843,8 +6163,10 @@ class MarketDataRepository(WorkspaceRepository):
         wanted = list(dict.fromkeys(source_receipt_hashes))
         connection = _connection or self._connect(read_only=True)
         try:
-            rows = connection.execute(
-                f"""
+            with (
+                closing(
+                    connection.sql(
+                        f"""
                 SELECT {_REVISION_COLUMNS}
                 FROM provider_adjusted_series_revision
                 WHERE source_receipt_hash IN (SELECT unnest(?::VARCHAR[]))
@@ -5852,30 +6174,37 @@ class MarketDataRepository(WorkspaceRepository):
                     PARTITION BY source_receipt_hash ORDER BY observed_at DESC
                 ) = 1
                 """,
-                [wanted],
-            ).fetchall()
+                        params=[wanted],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+                found: dict[str, ProviderAdjustedSeriesRevision | None] = dict.fromkeys(wanted)
+                for revision in _read_market_records(reader, ProviderAdjustedSeriesRevision.read):
+                    found[revision.source_receipt_hash] = revision
+                return found
         finally:
             if _connection is None:
                 connection.close()
-        found: dict[str, ProviderAdjustedSeriesRevision | None] = dict.fromkeys(wanted)
-        for row in rows:
-            revision = ProviderAdjustedSeriesRevision.read(row)
-            found[revision.source_receipt_hash] = revision
-        return found
 
     def provider_adjusted_semantic_ledger(
         self,
     ) -> tuple[ProviderAdjustedSeriesRevision, ...]:
         """Return the monotonic semantic revision ledger for frozen-label preparation."""
-        with self._connect(read_only=True) as connection:
-            rows = connection.execute(
-                f"""
+        with (
+            self._connect(read_only=True) as connection,
+            closing(
+                connection.sql(
+                    f"""
                 SELECT {_REVISION_COLUMNS}
                 FROM provider_adjusted_series_revision
                 ORDER BY observed_at, receipt_hash
                 """
-            ).fetchall()
-        return tuple(ProviderAdjustedSeriesRevision.read(row) for row in rows)
+                )
+            ) as relation,
+            relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+        ):
+            return tuple(_read_market_records(reader, ProviderAdjustedSeriesRevision.read))
 
     def provider_adjusted_semantic_deltas_since(
         self,
@@ -5885,33 +6214,38 @@ class MarketDataRepository(WorkspaceRepository):
         through: date,
     ) -> tuple[ProviderAdjustedSeriesRevision, ...]:
         """Return manifest-scoped adjusted-return revisions after a verified panel prefix."""
-        with self._connect(read_only=True) as connection:
-            rows = connection.execute(
-                f"""
-                SELECT {", ".join("revision." + c.strip() for c in _REVISION_COLUMNS.split(","))}
-                FROM provider_adjusted_series_revision AS revision
-                JOIN universe_manifest_listing AS member USING (listing_id)
-                WHERE member.manifest_id = ? AND revision.provider = ?
-                  AND revision.observed_at > ? AND revision.scope_start <= ?
-                ORDER BY revision.observed_at, revision.receipt_hash
-                """,
-                [
-                    manifest.manifest_id,
-                    manifest.profile.provider,
-                    _utc_naive(observed_after),
-                    through,
-                ],
-            ).fetchall()
-        revisions = (ProviderAdjustedSeriesRevision.read(row) for row in rows)
-        return tuple(
-            replace(
-                item,
-                changed_return_sessions=tuple(
-                    session for session in item.changed_return_sessions if session <= through
-                ),
+        columns = ", ".join("revision." + c.strip() for c in _REVISION_COLUMNS.split(","))
+        with (
+            self._connect(read_only=True) as connection,
+            closing(
+                connection.sql(
+                    f"""
+                    SELECT {columns}
+                    FROM provider_adjusted_series_revision AS revision
+                    JOIN universe_manifest_listing AS member USING (listing_id)
+                    WHERE member.manifest_id = ? AND revision.provider = ?
+                      AND revision.observed_at > ? AND revision.scope_start <= ?
+                    ORDER BY revision.observed_at, revision.receipt_hash
+                    """,
+                    params=[
+                        manifest.manifest_id,
+                        manifest.profile.provider,
+                        _utc_naive(observed_after),
+                        through,
+                    ],
+                )
+            ) as relation,
+            relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+        ):
+            return tuple(
+                replace(
+                    item,
+                    changed_return_sessions=tuple(
+                        session for session in item.changed_return_sessions if session <= through
+                    ),
+                )
+                for item in _read_market_records(reader, ProviderAdjustedSeriesRevision.read)
             )
-            for item in revisions
-        )
 
     def raw_bar_semantic_deltas_since(
         self,
@@ -5923,7 +6257,8 @@ class MarketDataRepository(WorkspaceRepository):
         """Return exact corrected raw sessions after a verified panel prefix."""
         after, connection = _utc_naive(observed_after), self._connect(read_only=True)
         try:
-            rows = connection.execute(
+            batches = _market_evidence_batches(
+                connection,
                 """
                 SELECT r.listing_id, r.session_date, r.prior_payload_hash, r.next_payload_hash,
                        r.observed_at
@@ -5934,27 +6269,40 @@ class MarketDataRepository(WorkspaceRepository):
                 ORDER BY r.listing_id, r.session_date, r.observed_at, r.revision_id
                 """,
                 [manifest.manifest_id, manifest.profile.provider, after, through],
-            ).fetchall()
-            rows += ex_date_deltas(connection, manifest, after, through)
+            )
+            rebases = ex_date_deltas(connection, manifest, after, through)
         finally:
             connection.close()
-        grouped: dict[str, list[tuple[object, ...]]] = {}
-        for row in rows:
-            grouped.setdefault(str(row[0]), []).append(tuple(row[1:]))
-        return tuple(
-            FeatureSourceDelta(
-                listing_id=listing_id,
-                sessions=tuple(sorted({row[0] for row in revisions})),
-                evidence_hash=_canonical_hash(
-                    {
-                        "kind": "raw_bar_semantic_delta",
-                        "listing_id": listing_id,
-                        "revisions": revisions,
-                    }
-                ),
+        by_listing: dict[str, list[tuple[object, ...]]] = {}
+        for row in rebases:
+            by_listing.setdefault(str(row[0]), []).append(tuple(row[1:]))
+        deltas = []
+        for listing_id in sorted(batches.keys() | by_listing.keys()):
+            corrected = batches.pop(listing_id, ())
+            rebased = by_listing.get(listing_id, [])
+            revisions = _evidence_wire(
+                corrected,
+                ("session_date", "prior_payload_hash", "next_payload_hash", "observed_at"),
             )
-            for listing_id, revisions in sorted(grouped.items())
-        )
+            kept_rebases = canonical_json(rebased, ensure_ascii=False)
+            body = ",".join(part for part in (revisions[1:-1], kept_rebases[1:-1]) if part)
+            sessions = pa.chunked_array(
+                [batch.column("session_date") for batch in corrected], type=pa.date32()
+            ).to_numpy()
+            days = np.union1d(
+                sessions, np.array([row[0] for row in rebased], dtype="datetime64[D]")
+            )
+            listing = canonical_json(listing_id, ensure_ascii=False)
+            deltas.append(
+                FeatureSourceDelta(
+                    listing_id=listing_id,
+                    sessions=tuple(days.tolist()),
+                    evidence_hash=_hash_evidence_wire(
+                        f'{{"kind":"raw_bar_semantic_delta","listing_id":{listing},"revisions":[{body}]}}'
+                    ),
+                )
+            )
+        return tuple(deltas)
 
     def feature_source_appends(
         self,
@@ -5972,7 +6320,8 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
+            batches = _market_evidence_batches(
+                connection,
                 """
                 WITH latest_feature AS (
                     SELECT member.listing_id, max(feature.session_date) AS latest_session
@@ -5984,7 +6333,7 @@ class MarketDataRepository(WorkspaceRepository):
                     GROUP BY member.listing_id
                 )
                 SELECT raw.listing_id, raw.session_date, raw.payload_hash,
-                       adjusted.payload_hash
+                       adjusted.payload_hash AS adjusted_payload_hash
                 FROM latest_feature AS latest
                 JOIN raw_daily_bar_current AS raw
                   ON raw.listing_id = latest.listing_id AND raw.provider = ?
@@ -5998,31 +6347,35 @@ class MarketDataRepository(WorkspaceRepository):
                 ORDER BY raw.listing_id, raw.session_date
                 """,
                 [catalog_hash, manifest.manifest_id, manifest.profile.provider, through],
-            ).fetchall()
+            )
         finally:
             connection.close()
-        missing_adjusted = tuple((str(row[0]), row[1]) for row in rows if row[3] is None)
-        if missing_adjusted and not include_incomplete:
+        if not include_incomplete and any(
+            batch.column("adjusted_payload_hash").null_count
+            for listing in batches.values()
+            for batch in listing
+        ):
             raise ValueError("feature append source is missing provider adjusted close")
-        grouped: dict[str, list[tuple[object, ...]]] = {}
-        for listing_id, session, raw_hash, adjusted_hash in rows:
-            grouped.setdefault(str(listing_id), []).append(
-                (session, str(raw_hash), str(adjusted_hash) if adjusted_hash is not None else None)
+        deltas = []
+        for listing_id in sorted(batches):
+            kept = batches.pop(listing_id)
+            source_rows = _evidence_wire(
+                kept, ("session_date", "payload_hash", "adjusted_payload_hash")
             )
-        return tuple(
-            FeatureSourceDelta(
-                listing_id=listing_id,
-                sessions=tuple(row[0] for row in source_rows),
-                evidence_hash=_canonical_hash(
-                    {
-                        "kind": "feature_source_append",
-                        "listing_id": listing_id,
-                        "rows": source_rows,
-                    }
-                ),
+            days = pa.chunked_array(
+                [batch.column("session_date") for batch in kept], type=pa.date32()
+            ).to_numpy()
+            listing = canonical_json(listing_id, ensure_ascii=False)
+            deltas.append(
+                FeatureSourceDelta(
+                    listing_id=listing_id,
+                    sessions=tuple(days.tolist()),
+                    evidence_hash=_hash_evidence_wire(
+                        f'{{"kind":"feature_source_append","listing_id":{listing},"rows":{source_rows}}}'
+                    ),
+                )
             )
-            for listing_id, source_rows in sorted(grouped.items())
-        )
+        return tuple(deltas)
 
     def verified_feature_source_session_sets(
         self,
@@ -6056,7 +6409,7 @@ class MarketDataRepository(WorkspaceRepository):
                      AND feature.catalog_hash = ?
                      AND feature.session_date <= ?
                     GROUP BY member.listing_id
-                )
+                ), checked AS (
                 SELECT member.listing_id,
                        EXISTS (
                            SELECT 1 FROM raw_daily_bar_current AS raw
@@ -6114,7 +6467,8 @@ class MarketDataRepository(WorkspaceRepository):
                        ) AS verified
                 FROM members AS member
                 JOIN latest_feature AS latest USING (listing_id)
-                ORDER BY member.listing_id
+                )
+                SELECT listing_id FROM checked WHERE verified
                 """,
                 [
                     manifest.manifest_id,
@@ -6132,10 +6486,10 @@ class MarketDataRepository(WorkspaceRepository):
                     catalog_hash,
                     through,
                 ],
-            ).fetchall()
+            ).fetchnumpy()["listing_id"]
         finally:
             connection.close()
-        return frozenset(str(row[0]) for row in rows if bool(row[1]))
+        return frozenset(rows.tolist())
 
     @market_update(lambda self: self)
     def complete_action_audit(
@@ -6194,26 +6548,26 @@ class MarketDataRepository(WorkspaceRepository):
                 refreshes = []
                 for item in observations:
                     listing = item.listing_id
-                    active = tuple(
-                        CorporateActionEvent(listing, item.provider, *row[:2], *row[4:])
-                        for row in actions[listing]
-                        if row[3] == "ACTIVE"
-                    )
+                    action_rows = actions.pop(listing, ())
+                    active = _active_actions(action_rows, listing, item.provider)
                     receipt_for = functools.partial(
                         self._audit_receipt,
                         manifest,
                         item,
                         active=active,
                         bars=bars[listing],
-                        mapping_revision=self._mapping_digest(
-                            listing, item.provider, item.as_of, mappings[listing]
+                        mapping_revision=self._mapping_column_digest(
+                            listing,
+                            item.provider,
+                            item.as_of,
+                            mappings.pop(listing, ()),
                         ),
                         raw_digest=raw_digests[listing],
                         action_evidence=self._action_evidence_digest(
                             listing,
                             item.provider,
-                            [row[:4] for row in actions[listing]],
-                            revisions[listing],
+                            _evidence_wire(action_rows, _ACTION_EVIDENCE_COLUMNS),
+                            _evidence_wire(revisions.pop(listing, ()), _ACTION_REVISION_COLUMNS),
                         ),
                     )
                     refreshes.append(
@@ -6253,17 +6607,19 @@ class MarketDataRepository(WorkspaceRepository):
         ids = sorted(item.listing_id for item in observations)
         providers = {item.listing_id: item.provider for item in observations}
 
-        def rows(sql: str, *bounds: object) -> dict[str, list[tuple[Any, ...]]]:
-            grouped: dict[str, list[tuple[Any, ...]]] = {listing: [] for listing in ids}
-            for listing, provider, *row in connection.execute(sql, [ids, *bounds]).fetchall():
-                if provider == providers[listing]:
-                    grouped[listing].append(tuple(row))
-            return grouped
+        def rows(sql: str) -> dict[str, list[pa.RecordBatch]]:
+            return _market_evidence_batches(connection, sql, [ids, [providers[key] for key in ids]])
 
-        scope = "listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        scope = """EXISTS (
+            SELECT 1 FROM (
+                SELECT unnest(?::VARCHAR[]) AS wanted_listing,
+                       unnest(?::VARCHAR[]) AS wanted_provider
+            ) AS wanted
+            WHERE wanted_listing = listing_id AND wanted_provider = provider
+        )"""
         actions = rows(
             f"""
-            SELECT listing_id, provider, effective_date, action_kind, payload_hash, status,
+            SELECT listing_id, effective_date, action_kind, payload_hash, status,
                    new_shares_per_old_share, cash_amount, provisional, provenance
             FROM corporate_action_current WHERE {scope}
             ORDER BY listing_id, effective_date, action_kind
@@ -6271,7 +6627,7 @@ class MarketDataRepository(WorkspaceRepository):
         )
         revisions = rows(
             f"""
-            SELECT listing_id, provider, effective_date, action_kind, revision_kind,
+            SELECT listing_id, effective_date, action_kind, revision_kind,
                    prior_payload_hash, next_payload_hash
             FROM corporate_action_revision WHERE {scope}
             ORDER BY listing_id, effective_date, action_kind, revision_id
@@ -6304,18 +6660,24 @@ class MarketDataRepository(WorkspaceRepository):
             )
             for index, item in enumerate(ordered)
         }
-        earliest = {
-            listing: found[0][0] if found else None
-            for listing, found in rows(
-                f"""
-                SELECT listing_id, provider, min(session_date) FROM raw_daily_bar_current
-                WHERE {scope} GROUP BY listing_id, provider
-                """
-            ).items()
-        }
+        found = connection.execute(
+            f"""
+            SELECT listing_id, min(session_date) AS earliest FROM raw_daily_bar_current
+            WHERE {scope} GROUP BY listing_id
+            """,
+            [ids, [providers[key] for key in ids]],
+        ).fetchnumpy()
+        earliest_by_listing = dict(
+            zip(
+                found["listing_id"],
+                found["earliest"].astype("datetime64[D]").astype(object),
+                strict=True,
+            )
+        )
+        earliest = {listing: earliest_by_listing.get(listing) for listing in ids}
         mappings = rows(
             f"""
-            SELECT listing_id, provider, provider_symbol, effective_from, effective_to,
+            SELECT listing_id, provider_symbol, effective_from, effective_to,
                    lifecycle_state
             FROM provider_symbol_mapping WHERE {scope} ORDER BY listing_id, effective_from
             """
@@ -6356,21 +6718,12 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         bars: _BarColumns,
         active: tuple[CorporateActionEvent, ...],
-        adjusted: Sequence[ProviderAdjustedClosePoint] | None = None,
+        adjusted: AdjustedHistory,
         **evidence: Any,
     ) -> ActionAuditReceipt:
         """One observation's receipt, once its bars (as columns) cover its stored closes
         exactly."""
-        if adjusted is not None:
-            item = replace(item, adjusted_closes=tuple(adjusted))
-        observed = np.unique(
-            np.array([point.session_date for point in item.adjusted_closes], "datetime64[D]")
-        )
-        if (
-            not len(bars.sessions)
-            or not np.array_equal(bars.sessions, observed)
-            or len(item.adjusted_closes) != len(observed)
-        ):
+        if not len(bars.sessions) or not np.array_equal(bars.sessions, adjusted.sessions):
             raise ActionAuditScopeInsufficient(
                 "adjusted-close audit does not exactly cover canonical sessions"
             )
@@ -6379,14 +6732,16 @@ class MarketDataRepository(WorkspaceRepository):
             item,
             sessions=bars.sessions,
             closes=bars.closes,
+            adjusted=adjusted,
             active=active,
             action_set_digest=self._action_set_digest(item.listing_id, active),
-            adjusted_digest=self._adjusted_evidence_digest(
+            adjusted_digest=self._adjusted_evidence_column_digest(
                 item.listing_id,
                 item.provider,
                 item.history_start,
                 item.history_end,
-                item.adjusted_closes,
+                pa.array(adjusted.sessions, pa.date32()),
+                pa.array(adjusted.closes, pa.float64()),
             ),
             **evidence,
         )
@@ -6523,8 +6878,10 @@ class MarketDataRepository(WorkspaceRepository):
         parameters: list[object] = [list(listings), provider, requested_as_of]
         if manifest_revision is not None:
             parameters.append(manifest_revision)
-        rows = connection.execute(
-            f"""
+        with (
+            closing(
+                connection.sql(
+                    f"""
             SELECT receipt.receipt_hash, receipt.listing_id, receipt.provider,
                    receipt.manifest_revision, receipt.mapping_revision,
                    receipt.requested_as_of, receipt.history_start, receipt.history_end,
@@ -6541,9 +6898,12 @@ class MarketDataRepository(WorkspaceRepository):
               {manifest_clause}
             ORDER BY receipt.listing_id, receipt.observed_at DESC, receipt.receipt_hash DESC
             """,
-            parameters,
-        ).fetchall()
-        return tuple(ActionAuditReceipt(*row) for row in rows)
+                    params=parameters,
+                )
+            ) as relation,
+            relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+        ):
+            return tuple(_read_market_records(reader, lambda row: ActionAuditReceipt(*row)))
 
     def _action_audit_evidence(
         self,
@@ -6582,26 +6942,17 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> dict[str, dict[str, object]]:
         """Read each evidence relation once for receipts with the same provider and range."""
 
-        def rows(
-            relation: str, columns: str, order: str, *, ranged: bool = False
-        ) -> dict[str, list[tuple[Any, ...]]]:
-            where = " AND session_date BETWEEN ? AND ?" if ranged else ""
-            params: list[object] = [list(listings), provider]
-            if ranged:
-                params.extend((history_start, history_end))
-            grouped: dict[str, list[tuple[Any, ...]]] = {listing: [] for listing in listings}
-            for listing, *row in connection.execute(
+        def rows(relation: str, columns: str, order: str) -> dict[str, list[pa.RecordBatch]]:
+            return _market_evidence_batches(
+                connection,
                 f"""
                 SELECT listing_id, {columns} FROM {tables[relation]}
-                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND provider = ?{where}
+                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND provider = ?
                 ORDER BY listing_id, {order}
                 """,
-                params,
-            ).fetchall():
-                grouped[listing].append(tuple(row))
-            return grouped
+                [list(listings), provider],
+            )
 
-        adjusted = rows("adjusted", "session_date, adjusted_close", "session_date", ranged=True)
         mappings = rows(
             "mappings",
             "provider_symbol, effective_from, effective_to, lifecycle_state",
@@ -6630,34 +6981,64 @@ class MarketDataRepository(WorkspaceRepository):
             "effective_date, action_kind, revision_kind, prior_payload_hash, next_payload_hash",
             "effective_date, action_kind, revision_id",
         )
+        adjusted = self._adjusted_audit_evidence(
+            connection, tables["adjusted"], provider, history_start, history_end, sessions
+        )
         result = {}
         for listing in listings:
-            points = tuple(
-                ProviderAdjustedClosePoint(listing, provider, session, float(close))
-                for session, close in adjusted[listing]
-            )
-            actions = tuple(
-                CorporateActionEvent(listing, provider, *row[1:])
-                for row in active[listing]
-                if row[0] == "ACTIVE"
-            )
+            actions = _active_actions(active.pop(listing, ()), listing, provider)
             result[listing] = {
-                "mapping_revision": self._mapping_digest(
-                    listing, provider, requested_as_of, mappings[listing]
+                "mapping_revision": self._mapping_column_digest(
+                    listing, provider, requested_as_of, mappings.pop(listing, ())
                 ),
                 "raw_evidence_hash": raw[listing],
                 "action_set_hash": self._action_set_digest(listing, actions),
                 "action_evidence_hash": self._action_evidence_digest(
-                    listing, provider, current[listing], revisions[listing]
+                    listing,
+                    provider,
+                    _evidence_wire(current.pop(listing, ()), _ACTION_EVIDENCE_COLUMNS),
+                    _evidence_wire(revisions.pop(listing, ()), _ACTION_REVISION_COLUMNS),
                 ),
-                "provider_adjusted_close_evidence_hash": (
-                    self._adjusted_evidence_digest(
-                        listing, provider, history_start, history_end, points
-                    )
-                    if {point.session_date for point in points} == sessions[listing]
-                    else None
-                ),
+                "provider_adjusted_close_evidence_hash": adjusted[listing],
             }
+        return result
+
+    def _adjusted_audit_evidence(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        table: str,
+        provider: str,
+        history_start: date,
+        history_end: date,
+        sessions: Mapping[str, set[date]],
+    ) -> dict[str, str | None]:
+        result = {
+            listing: None if days else blake3_digest(b"[]") for listing, days in sessions.items()
+        }
+        relation = connection.sql(
+            f"""
+            SELECT listing_id, session_date, adjusted_close FROM {table}
+            WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND provider = ?
+              AND session_date BETWEEN ? AND ?
+            ORDER BY listing_id, session_date
+            """,
+            params=[list(sessions), provider, history_start, history_end],
+        )
+        with closing(relation), relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader:
+            for listing, held in self._listing_tables(reader):
+                days = held["session_date"].combine_chunks()
+                expected = np.fromiter(sorted(sessions[listing]), dtype="datetime64[D]")
+                if not np.array_equal(np.unique(days.to_numpy(zero_copy_only=False)), expected):
+                    result[listing] = None
+                    continue
+                result[listing] = self._adjusted_evidence_column_digest(
+                    listing,
+                    provider,
+                    history_start,
+                    history_end,
+                    days,
+                    held["adjusted_close"].combine_chunks(),
+                )
         return result
 
     @staticmethod
@@ -6885,12 +7266,14 @@ class MarketDataRepository(WorkspaceRepository):
             # (freshness, completeness, policy) are the only pruning before
             # the bytes are read, so nothing that could verify today is left
             # unjudged.
-            candidates = connection.execute(
+            with _market_records(
+                connection,
                 f"""
                     SELECT {", ".join(f"other.{name}" for name in _RECEIPT_COLUMNS)}
                     FROM action_audit_receipt AS other
                     WHERE other.provider = ? AND other.requested_as_of = ?
                       AND other.manifest_revision != ?
+                      AND other.listing_id IN (SELECT unnest(?::VARCHAR[]))
                       AND NOT EXISTS (
                           SELECT 1 FROM action_audit_receipt AS bound
                           WHERE bound.listing_id = other.listing_id
@@ -6921,12 +7304,14 @@ class MarketDataRepository(WorkspaceRepository):
                     target_manifest.profile.provider,
                     requested_as_of,
                     target_manifest.revision_sha256,
+                    [listing.listing_id for listing in target_manifest.listings],
                     target_manifest.revision_sha256,
                 ],
-            ).fetchall()
-            listing_ids = {listing.listing_id for listing in target_manifest.listings}
+                lambda row: ActionAuditReceipt(*row),
+            ) as records:
+                candidates = tuple(records)
             reusable = self._rebindable_action_audit_receipts(
-                (ActionAuditReceipt(*row) for row in candidates if row[1] in listing_ids),
+                candidates,
                 provider=target_manifest.profile.provider,
                 requested_as_of=requested_as_of,
                 now=now,
@@ -7059,7 +7444,8 @@ class MarketDataRepository(WorkspaceRepository):
             scope_parameters = [requested_as_of]
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
+            with _market_records(
+                connection,
                 f"""
                 WITH earliest AS (
                     SELECT listing_id, min(session_date) AS earliest_session
@@ -7085,10 +7471,11 @@ class MarketDataRepository(WorkspaceRepository):
                 ) = 1
                 """,
                 [provider, *ordered_ids, provider, *ordered_ids, *scope_parameters],
-            ).fetchall()
+                lambda row: ActionAuditReceipt(*row),
+            ) as records:
+                return {receipt.listing_id: receipt for receipt in records}
         finally:
             connection.close()
-        return {str(row[1]): ActionAuditReceipt(*row) for row in rows}
 
     def full_action_audit_receipt_hashes(self, receipt_hashes: tuple[str, ...]) -> frozenset[str]:
         """Validate that provider receipts cover the complete current raw range."""
@@ -7112,10 +7499,10 @@ class MarketDataRepository(WorkspaceRepository):
                   AND receipt.history_start <= earliest.earliest_session
                 """,
                 list(ordered_hashes),
-            ).fetchall()
+            ).fetchnumpy()["receipt_hash"]
         finally:
             connection.close()
-        return frozenset(str(row[0]) for row in rows)
+        return frozenset(rows.tolist())
 
     def bind_action_audit_receipts_to_manifest(
         self,
@@ -7240,17 +7627,35 @@ class MarketDataRepository(WorkspaceRepository):
         """
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
-                """
-                SELECT l.listing_id, l.display_symbol, q.latest_session, q.quality_state,
-                    (SELECT CASE WHEN p.outcome = 'FAILURE' THEN p.failure_code ELSE NULL END
-                     FROM provider_attempt p WHERE p.listing_id = l.listing_id
-                     ORDER BY p.observed_at DESC LIMIT 1) AS provider_failure
-                FROM listing l JOIN data_quality q USING (listing_id)
-                WHERE l.market_profile_id = ? ORDER BY l.display_symbol
-                """,
-                [manifest.profile.market_profile_id],
-            ).fetchall()
+            with (
+                closing(
+                    connection.sql(
+                        """
+                    SELECT l.listing_id, l.display_symbol, q.latest_session, q.quality_state,
+                        (SELECT CASE WHEN p.outcome = 'FAILURE' THEN p.failure_code ELSE NULL END
+                         FROM provider_attempt p WHERE p.listing_id = l.listing_id
+                         ORDER BY p.observed_at DESC LIMIT 1) AS provider_failure
+                    FROM listing l JOIN data_quality q USING (listing_id)
+                    WHERE l.market_profile_id = ? ORDER BY l.display_symbol
+                    """,
+                        params=[manifest.profile.market_profile_id],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+                subjects = tuple(
+                    _read_market_records(
+                        reader,
+                        lambda row: HealthSubject(
+                            listing_id=str(row[0]),
+                            symbol=str(row[1]),
+                            latest_session=row[2],
+                            expected_session=as_of_session,
+                            quality_state=str(row[3]),
+                            provider_failure=str(row[4]) if row[4] is not None else None,
+                        ),
+                    )
+                )
         finally:
             connection.close()
         return DataHealthReport(
@@ -7259,17 +7664,7 @@ class MarketDataRepository(WorkspaceRepository):
             market_profile_id=manifest.profile.market_profile_id,
             manifest_revision=manifest.revision_sha256,
             as_of_session=as_of_session,
-            subjects=tuple(
-                HealthSubject(
-                    listing_id=str(row[0]),
-                    symbol=str(row[1]),
-                    latest_session=row[2],
-                    expected_session=as_of_session,
-                    quality_state=str(row[3]),
-                    provider_failure=str(row[4]) if row[4] is not None else None,
-                )
-                for row in rows
-            ),
+            subjects=subjects,
         )
 
     @overload
@@ -7359,10 +7754,27 @@ class MarketDataRepository(WorkspaceRepository):
         encoded = pc.run_end_encode(listings)
         first = 0
         for listing, last in zip(
-            encoded.values.to_pylist(), encoded.run_ends.to_pylist(), strict=True
+            encoded.values.to_numpy(zero_copy_only=False),
+            encoded.run_ends.to_numpy(),
+            strict=True,
         ):
-            yield listing, first, last
-            first = last
+            stop = int(last)
+            yield listing, first, stop
+            first = stop
+
+    @classmethod
+    def _listing_tables(cls, reader: pa.RecordBatchReader) -> Iterator[tuple[str, pa.Table]]:
+        """Join each ordered listing's slices across bounded Arrow batches."""
+        slices = (
+            (listing, batch.slice(first, last - first))
+            for batch in reader
+            for listing, first, last in cls._listing_runs(batch.column("listing_id"))
+        )
+        for listing, group in groupby(slices, key=lambda item: item[0]):
+            yield (
+                listing,
+                pa.Table.from_batches([batch for _, batch in group], schema=reader.schema),
+            )
 
     @staticmethod
     def _raw_bar_tables(
@@ -7412,17 +7824,9 @@ class MarketDataRepository(WorkspaceRepository):
         ):
             relation = self._raw_bar_relation(reading, starts, through=through, tables=tables)
             with closing(relation), relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader:
-                slices = (
-                    (listing, batch.slice(first, last - first))
-                    for batch in reader
-                    for listing, first, last in self._listing_runs(batch.column("listing_id"))
-                )
-                for listing, group in groupby(slices, key=lambda item: item[0]):
+                for listing, held in self._listing_tables(reader):
                     remaining.pop(listing)
-                    yield (
-                        listing,
-                        pa.Table.from_batches([batch for _, batch in group], schema=reader.schema),
-                    )
+                    yield listing, held
                 empty = reader.schema.empty_table()
         for listing in remaining:
             yield listing, empty
@@ -7454,7 +7858,7 @@ class MarketDataRepository(WorkspaceRepository):
                 params: list[object] = [listing_ids[0]]
             else:
                 sql = (
-                    f"SELECT listing_id, {axis} FROM {tables['bars']}"
+                    f"SELECT listing_id, {axis} AS session_axis FROM {tables['bars']}"
                     " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
                 )
                 params = [list(listing_ids)]
@@ -7464,9 +7868,10 @@ class MarketDataRepository(WorkspaceRepository):
             if single:
                 (sessions,) = storage.first(connection.execute(sql, params))
                 return {listing_ids[0]: tuple(sessions or ())}
-            rows = connection.execute(sql + " GROUP BY listing_id", params).fetchall()
+            grouped = connection.execute(sql + " GROUP BY listing_id", params).fetchnumpy()
         sessions: dict[str, tuple[date, ...]] = dict.fromkeys(listing_ids, ())
-        sessions.update((listing, tuple(axis)) for listing, axis in rows)
+        for listing, dates in zip(grouped["listing_id"], grouped["session_axis"], strict=True):
+            sessions[listing] = tuple(dates.astype("datetime64[D]").tolist())
         return sessions
 
     def raw_bar_sessions(
@@ -7530,8 +7935,10 @@ class MarketDataRepository(WorkspaceRepository):
         if missing:
             connection = self._connect(read_only=True)
             try:
-                rows = connection.execute(
-                    """
+                with (
+                    closing(
+                        connection.sql(
+                            """
                     SELECT l.listing_id, l.display_symbol, l.mic, l.issuer_external_id,
                            p.provider_symbol
                     FROM listing l JOIN provider_symbol_mapping p ON p.listing_id = l.listing_id
@@ -7541,18 +7948,30 @@ class MarketDataRepository(WorkspaceRepository):
                         PARTITION BY l.listing_id ORDER BY p.effective_from DESC
                     ) = 1
                     """,
-                    [manifest.profile.market_profile_id, manifest.profile.provider, missing],
-                ).fetchall()
+                            params=[
+                                manifest.profile.market_profile_id,
+                                manifest.profile.provider,
+                                missing,
+                            ],
+                        )
+                    ) as relation,
+                    relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+                ):
+
+                    def publish(row: tuple[Any, ...]) -> ManifestListing:
+                        return ManifestListing(
+                            listing_id=str(row[0]),
+                            symbol=str(row[1]),
+                            mic=str(row[2]),
+                            issuer_external_id=str(row[3]) if row[3] is not None else None,
+                            provider_symbol=str(row[4]),
+                        )
+
+                    known.update(
+                        (item.listing_id, item) for item in _read_market_records(reader, publish)
+                    )
             finally:
                 connection.close()
-            for row in rows:
-                known[str(row[0])] = ManifestListing(
-                    listing_id=str(row[0]),
-                    symbol=str(row[1]),
-                    mic=str(row[2]),
-                    issuer_external_id=str(row[3]) if row[3] is not None else None,
-                    provider_symbol=str(row[4]),
-                )
         if not requested or set(requested) - known.keys():
             raise ValueError("market_data.covered_listing_identity_unavailable")
         return tuple(known[item] for item in requested)
@@ -7647,7 +8066,7 @@ class MarketDataRepository(WorkspaceRepository):
     def _listings(self, sql: str, args: Sequence[object]) -> list[str]:
         """The listing ids a workspace query names: a manifest's members, a reference's."""
         with self._connect(read_only=True) as connection:
-            return [str(row[0]) for row in connection.execute(sql, args).fetchall()]
+            return connection.execute(sql, args).fetchnumpy()["listing_id"].tolist()
 
     def _session_range(self, listing_ids: Sequence[str]) -> tuple[date, date] | None:
         """The session range of the listings' bars, through ``market_reads``."""
@@ -7685,14 +8104,24 @@ class MarketDataRepository(WorkspaceRepository):
         with self.market_reads(listings=listing_ids) as (connection, tables):
             rows = connection.execute(
                 f"""
-                SELECT listing_id, min(session_date), max(session_date)
+                SELECT listing_id, min(session_date) AS first, max(session_date) AS last
                 FROM {tables["bars"]}
                 WHERE listing_id IN (SELECT unnest(?)) AND (? IS NULL OR session_date <= ?)
                 GROUP BY listing_id ORDER BY listing_id
                 """,
                 [list(listing_ids), through, through],
-            ).fetchall()
-        return {str(row[0]): (row[1], row[2]) for row in rows}
+            ).fetchnumpy()
+        return dict(
+            zip(
+                rows["listing_id"].tolist(),
+                zip(
+                    rows["first"].astype("datetime64[D]").tolist(),
+                    rows["last"].astype("datetime64[D]").tolist(),
+                    strict=True,
+                ),
+                strict=True,
+            )
+        )
 
     def manifest_raw_through(self, manifest: UniverseManifest) -> date | None:
         """Return the latest session covered by every listing in a manifest."""
@@ -7814,7 +8243,21 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> dict[str, tuple[str, tuple[CorporateActionEvent, ...]]]:
         """Each listing's selected provider and its ``actions`` under it, on a read already
         open, by its relations' names, in one statement."""
-        rows = connection.execute(
+
+        def action(row: tuple[Any, ...]) -> tuple[str, str, CorporateActionEvent | None]:
+            listing_id, provider, held, *values = row
+            if provider is None:
+                raise ValueError("listing has no provider mapping")
+            return (
+                listing_id,
+                provider,
+                CorporateActionEvent(listing_id, provider, *values) if held else None,
+            )
+
+        providers: dict[str, str] = {}
+        events: dict[str, list[CorporateActionEvent]] = {listing_id: [] for listing_id in scope}
+        with _market_records(
+            connection,
             _selected_provider_sql(tables["mappings"])
             + f"""
             SELECT selected.listing_id, selected.provider, action.listing_id IS NOT NULL,
@@ -7829,15 +8272,12 @@ class MarketDataRepository(WorkspaceRepository):
             ORDER BY selected.listing_id, action.effective_date, action.action_kind
             """,
             [list(scope)],
-        ).fetchall()
-        providers: dict[str, str] = {}
-        events: dict[str, list[CorporateActionEvent]] = {listing_id: [] for listing_id in scope}
-        for listing_id, provider, held, *action in rows:
-            if provider is None:
-                raise ValueError("listing has no provider mapping")
-            providers[listing_id] = provider
-            if held:
-                events[listing_id].append(CorporateActionEvent(listing_id, provider, *action))
+            action,
+        ) as records:
+            for listing_id, provider, event in records:
+                providers[listing_id] = provider
+                if event is not None:
+                    events[listing_id].append(event)
         return {
             listing_id: (providers[listing_id], tuple(values))
             for listing_id, values in events.items()
@@ -7880,19 +8320,30 @@ class MarketDataRepository(WorkspaceRepository):
         history_end: date,
         points: Sequence[ProviderAdjustedClosePoint],
     ) -> str:
+        """Read the digest at the point-based market reference boundary."""
+        return self._adjusted_evidence_column_digest(
+            listing_id,
+            provider,
+            history_start,
+            history_end,
+            pa.array([point.session_date for point in points], pa.date32()),
+            pa.array([point.adjusted_close for point in points], pa.float64()),
+        )
+
+    def _adjusted_evidence_column_digest(
+        self,
+        listing_id: str,
+        provider: str,
+        history_start: date,
+        history_end: date,
+        days: pa.Array,
+        closes: pa.Array,
+    ) -> str:
+        wire = provider_adjusted_close_column_wire(listing_id, provider, days, closes)
         return stage_digest(
             (self.path, "adjusted audit", listing_id, provider, history_start, history_end),
-            points,
-            provider_adjusted_close_evidence_hash,
-            snapshot=lambda held: tuple(
-                (
-                    item.listing_id,
-                    item.provider,
-                    item.session_date,
-                    _evidence_number(item.adjusted_close),
-                )
-                for item in held
-            ),
+            wire,
+            blake3_digest,
         )
 
     @staticmethod
@@ -7938,13 +8389,21 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect(read_only=True)
         try:
             adjusted = connection.execute(
-                "SELECT listing_id, count(*), max(observed_at) "
+                "SELECT listing_id, count(*) AS revisions, max(observed_at) AS last_observed "
                 "FROM provider_adjusted_series_revision "
                 "WHERE listing_id IN (SELECT unnest(?)) "
                 "GROUP BY listing_id ORDER BY listing_id",
                 [listing_ids],
-            ).fetchall()
-            return _canonical_hash({"source": source, "adjusted_revisions": adjusted})
+            ).fetchnumpy()
+            revisions = list(
+                zip(
+                    adjusted["listing_id"],
+                    adjusted["revisions"].astype(object),
+                    adjusted["last_observed"].astype("datetime64[us]").astype(object),
+                    strict=True,
+                )
+            )
+            return _canonical_hash({"source": source, "adjusted_revisions": revisions})
         finally:
             connection.close()
 

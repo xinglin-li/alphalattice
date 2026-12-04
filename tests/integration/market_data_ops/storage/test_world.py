@@ -46,7 +46,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import market_upgrade_family
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import task_observation
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, canonical_hash
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
@@ -1867,6 +1867,16 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         write()
         took = (read.get(current, 0), read.get(revisions, 0), appended(revisions) - before)
         assert (name, current, *took) == (name, current, changed, added, added)  # copied: appended
+    with store.database.read_transaction() as connection:
+        corrections = connection.execute(
+            "SELECT revision_id, listing_id, provider, session_date, prior_payload_hash,"
+            " next_payload_hash FROM bar_revision ORDER BY listing_id, session_date, observed_at"
+        ).fetchall()
+    assert corrections
+    assert all(
+        revision_id == canonical_hash(payload, ensure_ascii=False)
+        for revision_id, *payload in corrections
+    )
     read.clear()
     nvda = ManifestListing(
         listing_id="listing-nvda", symbol="NVDA", mic="XNAS", provider_symbol="NVDA"

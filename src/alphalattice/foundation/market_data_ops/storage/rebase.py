@@ -291,19 +291,33 @@ def record(connection: Any, rebases: Iterable[RawBarRebase], ingestion_id: str) 
 
 def unrebased(
     connection: Any,
-    changed: Sequence[tuple[Any, ...]],
-    rebases: Sequence[RawBarRebase],
-    ingestion_id: str,
-) -> tuple[list[tuple[Any, ...]], int]:
-    """The changed rows (listing, provider, session, ...) no rebase covers, and how many.
-
-    The rebases are recorded with them: a rebased session is its rebase's, not a correction.
-    """
-    kept = [
-        r for r in changed if all(not b.first_session <= r[2] <= b.last_session for b in rebases)
-    ]
-    record(connection, rebases, ingestion_id)
-    return kept, len(kept)
+    changed: str,
+    writes: Iterable[tuple[int, Sequence[RawBarRebase], str]],
+) -> tuple[str, list[list[int] | list[date]]]:
+    """Record each write's rebases and filter its covered sessions in SQL."""
+    items: list[int] = []
+    starts: list[date] = []
+    ends: list[date] = []
+    for item, rebases, ingestion_id in writes:
+        record(connection, rebases, ingestion_id)
+        for rebase in rebases:
+            items.append(item)
+            starts.append(rebase.first_session)
+            ends.append(rebase.last_session)
+    if not items:
+        return changed, []
+    return (
+        f"""
+        SELECT changed.* FROM ({changed}) AS changed
+        ANTI JOIN (
+            SELECT unnest(?::BIGINT[]) AS item, unnest(?::DATE[]) AS first_session,
+                   unnest(?::DATE[]) AS last_session
+        ) AS rebased
+          ON changed.item = rebased.item
+         AND changed.session_date BETWEEN rebased.first_session AND rebased.last_session
+        """,
+        [items, starts, ends],
+    )
 
 
 def watermark(connection: Any, listing_ids: Sequence[str]) -> dict[str, Any]:

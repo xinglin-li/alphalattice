@@ -14,6 +14,7 @@ import numpy as np
 import pyarrow as pa
 from pyarrow import compute as pc
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import float64_json_values
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     BoundedMemo,
     stage_canonical_digest,
@@ -25,6 +26,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 from alphalattice.kernel.identity import (
     canonical_hash,
+    canonical_json,
     identity_blake3,
     provider_adjusted_close_wire_hash,
     tagged_blake3,
@@ -32,6 +34,7 @@ from alphalattice.kernel.identity import (
 
 DailyPriceBasis = Literal["unadjusted", "split_adjusted"]
 _RAW_BAR_FIELDS: Final = tuple(item.name for item in fields(RawDailyBar))
+_MIN_RATIO_SESSIONS: Final = 2
 
 ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH = canonical_hash(
     {
@@ -204,38 +207,77 @@ def _json_double_sql(expression: str) -> str:
     )
 
 
-def bar_hash_sql(alias: str) -> str:
-    """`_bar_hash` in the engine over a relation's raw-bar columns (DOUBLE prices, a BIGINT
-    volume, a DATE session), hashed by ``alphalattice_blake3``: the bytes `_canonical_hash`
-    encodes for the bar's eight fields.
+def _json_date_sql(expression: str) -> str:
+    """A typed DATE as a quoted ISO session date."""
+    return f"""'"' || CAST({expression} AS VARCHAR) || '"'"""
 
-    DuckDB spells a DOUBLE, a BIGINT and a DATE cast to text as `repr` and `isoformat` do; a
-    string is escaped and a non-finite price spelled as the encoder writes them.
-    """
-    payload = " || ',' || ".join(
-        f"'\"{name}\":' || {spelled}"
-        for name, spelled in (
-            ("close", _json_double_sql(f"{alias}.close")),
-            ("high", _json_double_sql(f"{alias}.high")),
-            ("listing_id", _json_string_sql(f"{alias}.listing_id")),
-            ("low", _json_double_sql(f"{alias}.low")),
-            ("open", _json_double_sql(f"{alias}.open")),
-            ("provider", _json_string_sql(f"{alias}.provider")),
-            ("session_date", f"""'"' || CAST({alias}.session_date AS VARCHAR) || '"'"""),
-            ("volume", f"CAST({alias}.volume AS VARCHAR)"),
+
+def _market_hash_sql(fields: tuple[str, ...] | dict[str, str]) -> str:
+    """Hash an ordered list or a sorted-key object of encoded JSON SQL expressions."""
+    values: Iterable[str]
+    if isinstance(fields, dict):
+        left, right = "{", "}"
+        values = (f"""'"{key}":' || {fields[key]}""" for key in sorted(fields))
+    else:
+        left, right = "[", "]"
+        values = fields
+    payload = " || ',' || ".join(values)
+    return f"system.main.alphalattice_blake3('{left}' || {payload} || '{right}')"
+
+
+def raw_bar_observation_sql(alias: str) -> str:
+    """The raw bar's existing payload identity over eight typed columns."""
+    return _market_hash_sql(
+        {
+            "close": _json_double_sql(f"{alias}.close"),
+            "high": _json_double_sql(f"{alias}.high"),
+            "listing_id": _json_string_sql(f"{alias}.listing_id"),
+            "low": _json_double_sql(f"{alias}.low"),
+            "open": _json_double_sql(f"{alias}.open"),
+            "provider": _json_string_sql(f"{alias}.provider"),
+            "session_date": _json_date_sql(f"{alias}.session_date"),
+            "volume": f"CAST({alias}.volume AS VARCHAR)",
+        }
+    )
+
+
+def adjusted_close_observation_sql(alias: str) -> str:
+    """The recorded adjusted-close identity over listing, provider, date and close."""
+    return _market_hash_sql(
+        (
+            _json_string_sql(f"{alias}.listing_id"),
+            _json_string_sql(f"{alias}.provider"),
+            _json_date_sql(f"{alias}.session_date"),
+            _json_double_sql(f"{alias}.adjusted_close"),
         )
     )
-    return f"system.main.alphalattice_blake3('{{' || {payload} || '}}')"
 
 
-def adjusted_close_hash_sql(alias: str) -> str:
-    """An adjusted close's payload hash in the engine over its columns: `_canonical_hash` of
-    ``[listing_id, provider, session, adjusted_close]``, hashed by ``alphalattice_blake3``."""
-    return (
-        f"system.main.alphalattice_blake3('[' || {_json_string_sql(f'{alias}.listing_id')}"
-        f" || ',' || {_json_string_sql(f'{alias}.provider')}"
-        f""" || ',"' || CAST({alias}.session_date AS VARCHAR) || '",'"""
-        f" || {_json_double_sql(f'{alias}.adjusted_close')} || ']')"
+def raw_bar_revision_sql(alias: str) -> str:
+    """The recorded correction identity over listing, provider, date and both payload hashes."""
+    return _market_hash_sql(
+        (
+            _json_string_sql(f"{alias}.listing_id"),
+            _json_string_sql(f"{alias}.provider"),
+            _json_date_sql(f"{alias}.session_date"),
+            _json_string_sql(f"{alias}.prior_hash"),
+            _json_string_sql(f"{alias}.next_hash"),
+        )
+    )
+
+
+def retracted_action_revision_sql(alias: str) -> str:
+    """The existing action-revision identity with a null next payload and a retraction kind."""
+    return _market_hash_sql(
+        {
+            "action_kind": _json_string_sql(f"{alias}.action_kind"),
+            "effective_date": _json_date_sql(f"{alias}.effective_date"),
+            "listing_id": _json_string_sql(f"{alias}.listing_id"),
+            "next_payload_hash": "'null'",
+            "prior_payload_hash": _json_string_sql(f"{alias}.payload_hash"),
+            "provider": _json_string_sql(f"{alias}.provider"),
+            "revision_kind": _sql_text('"RETRACTED"'),
+        }
     )
 
 
@@ -278,6 +320,31 @@ def provider_adjusted_close_evidence_hash(
 ) -> str:
     """Hash audit-only adjusted-close observations without persisting their rows."""
     return provider_adjusted_close_wire_hash(points)
+
+
+def provider_adjusted_close_column_wire(
+    listing_id: str,
+    provider: str,
+    days: pa.Array,
+    closes: pa.Array,
+) -> bytes:
+    """The recorded adjusted-close JSON wire from one listing's aligned columns."""
+    order = pc.sort_indices(days)
+    dates = pc.take(days, order)
+    values = pc.take(closes, order)
+    rows = pc.binary_join_element_wise(
+        '{"adjusted_close":',
+        float64_json_values(values),
+        ',"listing_id":' + canonical_json(listing_id),
+        ',"provider":' + canonical_json(provider),
+        ',"session_date":"',
+        pc.cast(dates, pa.string()),
+        '"}',
+        "",
+    )
+    offsets = pa.array([0, len(rows)], type=pa.int32())
+    body = pc.binary_join(pa.ListArray.from_arrays(offsets, rows), ",")[0].as_py()
+    return ("[" + body + "]").encode("ascii")
 
 
 def _action_factors(
@@ -644,14 +711,9 @@ def adjusted_ratio_columns(
     sessions as ``datetime64[D]`` and their closes): each compared pair's previous and
     current session, provider and internal gross return and difference in basis points, in
     session order, each value the one the row form computes and each refusal its own."""
-    order = np.argsort(sessions, kind="stable")
-    sessions, closes = sessions[order], closes[order]
-    empty = np.empty(0, "datetime64[D]"), np.empty(0, "datetime64[D]")
-    if len(sessions) < 2:
+    if len(sessions) < _MIN_RATIO_SESSIONS:
+        empty = np.empty(0, "datetime64[D]"), np.empty(0, "datetime64[D]")
         return (*empty, np.empty(0), np.empty(0), np.empty(0))
-    ordered_actions = tuple(
-        sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
-    )
     observed = tuple(sorted(adjusted_closes, key=lambda item: item.session_date))
     if any(
         item.listing_id != listing_id
@@ -663,6 +725,36 @@ def adjusted_ratio_columns(
         raise ValueError("provider adjusted-close diagnostic has invalid identity or value")
     if len({item.session_date for item in observed}) != len(observed):
         raise ValueError("provider adjusted-close diagnostic contains duplicate sessions")
+    return adjusted_ratio_from_columns(
+        sessions,
+        closes,
+        actions,
+        np.array([item.session_date for item in observed], "datetime64[D]"),
+        np.fromiter((item.adjusted_close for item in observed), np.float64, len(observed)),
+        daily_price_basis=daily_price_basis,
+    )
+
+
+def adjusted_ratio_from_columns(
+    sessions: np.ndarray,
+    closes: np.ndarray,
+    actions: Iterable[CorporateActionEvent],
+    adjusted_days: np.ndarray,
+    adjusted_closes: np.ndarray,
+    *,
+    daily_price_basis: DailyPriceBasis = "unadjusted",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Run the same diagnostic on the audit's already aligned adjusted-close columns."""
+    if len(sessions) < _MIN_RATIO_SESSIONS:
+        empty = np.empty(0, "datetime64[D]"), np.empty(0, "datetime64[D]")
+        return (*empty, np.empty(0), np.empty(0), np.empty(0))
+    if not np.all(np.isfinite(adjusted_closes) & (adjusted_closes > 0)):
+        raise ValueError("provider adjusted-close diagnostic has invalid identity or value")
+    order = np.argsort(sessions, kind="stable")
+    sessions, closes = sessions[order], closes[order]
+    ordered_actions = tuple(
+        sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
+    )
     multipliers, dividends = _action_factors(sessions.astype(object), ordered_actions)
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
@@ -676,11 +768,10 @@ def adjusted_ratio_columns(
     if daily_price_basis != "unadjusted":
         split = np.ones(len(sessions))
     adjusted = np.full(len(sessions), np.nan)
-    if observed:
-        days = np.array([item.session_date for item in observed], "datetime64[D]")
-        at = np.minimum(np.searchsorted(sessions, days), len(sessions) - 1)
-        held = sessions[at] == days
-        adjusted[at[held]] = np.array([item.adjusted_close for item in observed], np.float64)[held]
+    if len(adjusted_days):
+        at = np.minimum(np.searchsorted(sessions, adjusted_days), len(sessions) - 1)
+        held = sessions[at] == adjusted_days
+        adjusted[at[held]] = adjusted_closes[held]
     pair = ~np.isnan(adjusted[:-1]) & ~np.isnan(adjusted[1:])
     provider_gross = adjusted[1:][pair] / adjusted[:-1][pair]
     denominator = closes[:-1][pair] - dividend[1:][pair]
