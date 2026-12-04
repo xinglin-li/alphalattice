@@ -632,10 +632,6 @@ def relocate_catalog(catalog: Path, data: Path) -> None:
         )
 
 
-# contract: removed once the harness reads the public name
-_relocate_catalog = relocate_catalog
-
-
 def _verified_manifest(
     generation: Path, owner: Any = None, doors: dict[str, tuple[str, str]] | None = None
 ) -> dict[str, Any]:

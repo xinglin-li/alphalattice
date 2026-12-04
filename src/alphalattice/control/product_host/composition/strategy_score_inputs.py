@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 import numpy as np
+from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
@@ -38,14 +39,13 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpens,
     _action_dividends,
-    causal_execution_simple_return,
+    execution_values_for_columns,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import CausalExecutionSchedulePoint
 from alphalattice.foundation.causal_outcomes.execution.methods import (
     ONE_SESSION_RECIPE_ID,
-    ExecutionOutcomeSessionAxis,
+    ExecutionDividendWindows,
     build_installed_execution_outcome_method_catalog,
-    period_dividend_for_point,
     resolve_schedule_points,
 )
 from alphalattice.foundation.feature_engine.catalog.contracts import desktop_core_feature_bundle
@@ -1150,7 +1150,6 @@ def _read_workspace_component_inputs(
     )
     sector, clocks, axis, sessions, schedule, listings, exclusions, sector_history, _, _ = world
     shape = (len(sessions), len(listings))
-    positions = {value: index for index, value in enumerate(sessions)}
     if prepared is None:
         ohlcv: dict[str, FloatArray] = {
             name: np.full(shape, np.nan, dtype=np.float64)
@@ -1160,7 +1159,6 @@ def _read_workspace_component_inputs(
     method = build_installed_execution_outcome_method_catalog().resolve(ONE_SESSION_RECIPE_ID)
     points = resolve_schedule_points(recipe=method, ordered_sessions=axis, session_clocks=clocks)
     by_formation = {point.formation_session: point for point in points}
-    dividend_axis = ExecutionOutcomeSessionAxis(axis)
     extension = {
         s.factor_id: s
         for s in (*session_observation_factor_specs(), *session_liquidity_factor_specs())
@@ -1218,6 +1216,17 @@ def _read_workspace_component_inputs(
     rebuilt = [listings[column] for column in restated]
     listing_positions = {listing: index for index, listing in enumerate(listings)}
     if prepared is None:
+        formation_days = np.asarray(sessions, dtype="datetime64[D]")
+        scheduled_rows: NDArray[np.intp] = np.asarray(
+            [index for index, session in enumerate(sessions) if session in by_formation],
+            dtype=np.intp,
+        )
+        dividend_windows = ExecutionDividendWindows(
+            recipe=method,
+            ordered_sessions=axis,
+            points=tuple(by_formation[sessions[index]] for index in scheduled_rows),
+        )
+        first_moving_point = int(np.searchsorted(scheduled_rows, return_start))
         with market._connect(read_only=True) as connection, connection.snapshot():
             with span("materialize", "ohlcv_returns"):
                 actions_by_listing = market.actions_by_listing(listings, _connection=connection)
@@ -1233,12 +1242,9 @@ def _read_workspace_component_inputs(
                 ):
                     column = listing_positions[listing]
                     observed_opens = ExecutionOpens(bars)
-                    source_rows = []
-                    target_rows = []
-                    for session, offset in observed_opens.offsets.items():
-                        if session in positions:
-                            source_rows.append(offset)
-                            target_rows.append(positions[session])
+                    bar_rows = observed_opens.row_offsets(formation_days)
+                    target_rows = np.flatnonzero(bar_rows >= 0)
+                    source_rows = bar_rows[target_rows]
                     for name, target in ohlcv.items():
                         values = (
                             observed_opens.opens if name == "open" else bars.column(name).to_numpy()
@@ -1251,22 +1257,20 @@ def _read_workspace_component_inputs(
                             raise ValueError("strategy_score.source_revision_changed") from error
                         raise
 
-                    for row in range(0 if column in restated else return_start, len(sessions)):
-                        session = sessions[row]
-                        point = by_formation.get(session)
-                        if point is None:
-                            continue
-                        value = causal_execution_simple_return(
-                            entry_bar=observed_opens.get(point.entry_session),
-                            holding_bar=observed_opens.get(point.holding_end_session),
-                            period_dividend_split_adjusted=period_dividend_for_point(
-                                recipe=method,
-                                dividends=dividends,
-                                ordered_sessions=dividend_axis,
-                                point=point,
-                            ),
-                        )
-                        raw_simple[row, column] = np.nan if value is None else value
+                    start = 0 if column in restated else first_moving_point
+                    amounts = dividend_windows.read(dividends, start=start)
+                    stop = start + amounts.values.size
+                    entry_rows = observed_opens.row_offsets(dividend_windows.entry_days[start:stop])
+                    holding_rows = observed_opens.row_offsets(
+                        dividend_windows.holding_days[start:stop]
+                    )
+                    values = execution_values_for_columns(
+                        observed_opens.columns(entry_rows),
+                        observed_opens.columns(holding_rows),
+                        amounts.values,
+                    )
+                    amounts.require_complete()
+                    raw_simple[scheduled_rows[start:stop], column] = values.simple_return
             observed: dict[str, FloatArray] = {
                 name: np.full(shape, np.nan, dtype=np.float64)
                 for name in ("dist_52w_high", "dist_52w_low")

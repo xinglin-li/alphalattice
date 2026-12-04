@@ -1,0 +1,146 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:b0e11cc3cb74941d78aa6cbd834f9d36092d513c3fb7722cdcdb158b0f41c3af",
+   "successor": "blake3:c29cafdc2918c8c338fb51e2af8daa3cfcbb150ef977629ff6f10a144c0ca18b",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:2a4a14ea9234943a1d2485bc884fbc7ee4b17e2f9853a380d6e8e8f786ecaacb",
+   "successor": "blake3:a45d803bce17a1c2aa01ef09e9376616252ce4bd7b7a0030f1135a0bdfc822f4",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:2aa2d0fcdedc77af236bc95121bd4cbb794244395382773cd15a168ac3df6eb6",
+   "successor": "blake3:6121983127b8781cae64308207210f64dceb5c8e2680fa1a3624ecddef0d1f4d",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:d4a5e05c0aa831c34cddada2eec958db4eb3d1f1baa0d65aba8e2399aec58a30",
+   "successor": "blake3:85f8f6ff8e0b56f7d9b2bb192169d159700d9c529be69d845d0e73562a0f2ab0",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:aaf8f1d2d820cdace76c4395a4a87b2d9addd5b12a6e950543f961a90205283f",
+   "successor": "blake3:209435b79ab714e5f320f41ccb5d9208edbdecd62de21262bdf1d7fbb913a847",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:fab4845a3c09aa17aef61f353ec62cb9ed8057b755759a1b8229461ffccff756",
+   "successor": "blake3:8af17fa476dad586c00c6868a09752f7cf2818057b1a87c6e0ff9c6237d260bc",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:25d21cc247119f22697c26150eb07778c921bc75dd4fe3b843926cfb0b32385f",
+   "successor": "blake3:4919a4bf340446ebd7c836833b64b70beacafc29218484b4504241e7043c47cb",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:d80981a747afe19ef1a7bff4290ad1abe994f4a102d17c257f3ff849c71c4dc6",
+   "successor": "blake3:6b96f2645b0d8b866b4d7bc83a377033af6933d1a71708715dacb0b2b03d9f3c",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:07f042fd976026f950793dc324a248a2dcafc8d466fd1936ed15b1f5058cd4ee",
+   "successor": "blake3:515f8ce45162cd8567d6d83f68cb9dda1828a22865e22ed3b926794655864875",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:3af6c452dc2e09a322079f9675e32c78a55478ccbe208caaf81ccefe392ad882",
+   "successor": "blake3:cf26a6bf475566958c06e99838a7bcd05de90ca756c128a7105a9b0fb05ded36",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:59cd857b8565d92a7ca07d86a3b00ff1853742aa967e94d08629bdf51a0d9d31",
+   "successor": "blake3:e6de11aebc8cfef8479b3715a69bc74b5d6e7efba753479b46a5498a72794b5d",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c4969652223dd22fa09fc72eabb8d9529b6461164dec8749556942eb54c20e7a",
+   "successor": "blake3:853d516bb8591e4831e3e78ec981d7027196cab01760242699a58d79f752f79e",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f23037750f23a8ee49389b523f43a761233acc2d642f25e1b3078af7a54eef3b",
+   "successor": "blake3:758928ac18e10eeee35f1529e96166875ac10952ccaae10bc4489e0e7ed2334c",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:8380b4e91746d8c525977ba3b4993ba38b4a872d0984c50811de015d799c2725",
+   "successor": "blake3:eb53bc45995ace39e9ca180e5f3ebcbfb9bc0e11381a559f7164dca1d3cabc84",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:8380b4e91746d8c525977ba3b4993ba38b4a872d0984c50811de015d799c2725",
+   "successor": "blake3:eb53bc45995ace39e9ca180e5f3ebcbfb9bc0e11381a559f7164dca1d3cabc84",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:c495bd67559048c6c06a93f013618427340bf36d65c74d9b98c81dd350852fca",
+   "successor": "blake3:e1702cde002da7b9720760790bd2d0b4ab13e7c42aadb4acabb56da6109a2d55",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:0e4bf8b434a2c4d6d73ca7c2260188d0983b120c877b4b23a3fabf9f6315e37d",
+   "successor": "blake3:482e93d1bc2714f2ead1fc777f639422d0e472d6fa0773953ed01e39d5070f7d",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:5826a7eedfab79a22fd3fc0a9baf0b4c395ab348006d60c2b5c640b73c2bac76",
+   "successor": "blake3:da181096a985db05ebd22789afaf8d8c7bef10307ab4fd4c328427b43e64a108",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:a5071e4f9e23cffa70bf56622b710e3a79ea728bb3fa71516866da1870d87bfc",
+   "successor": "blake3:b8b6a04415ac2c5833929db9310b5546a84937eb37d1a1052781dbf35d69c8ba",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:74df91391eb4b9c1c787930335483f3f9198b22e19a9a98fd80221e7ff7d5cf0",
+   "successor": "blake3:593b466044732c95baf8c2b022e3c0239ef88984779b26e10305829313cc420f",
+   "change": "Causal execution keeps exact volume in aligned listing arrays",
+   "reason": "Equal value: the same 20 implementation roles move because the causal execution rule they share runs in array form; the review repair adds only a unit holder for nullable volume; the property case proves every return, status and refusal equal to the scalar rule bit for bit, the development comparisons read ALL EQUAL over 47,971 records in 11 listing families, and no stored form or control changed"
+  }
+ ]
+}

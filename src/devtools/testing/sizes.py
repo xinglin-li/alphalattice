@@ -406,10 +406,6 @@ def quarantine(policy: dict[str, Any]) -> None:
 SIZE_CONTRACTS = ("nightly_only", "release_only")
 
 
-# contract: removed once the harness reads the public name
-_quarantine = quarantine
-
-
 def _admission_limits(policy: dict[str, Any]) -> None:
     """Validate the optional changed-test admission budget and Large contract."""
     admission = policy.get(

@@ -475,6 +475,18 @@
       "layer": "unit",
       "seconds": 1
     },
+    "causal_outcomes.execution_arrays_keep_scalar_results": {
+      "description": "Aligned execution columns keep scalar session eligibility, return and dividend bits, and the named refusal for an off-axis dividend.",
+      "owner": "alphalattice.foundation.causal_outcomes",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "causal_outcomes.open_rows_keep_exact_nullable_volume": {
+      "description": "Positional Arrow open reads keep the volume's original integer value and preserve absent volume.",
+      "owner": "alphalattice.foundation.causal_outcomes",
+      "layer": "unit",
+      "seconds": 1
+    },
     "composition.a_book_is_sealed_at_the_product_floors": {
       "description": "The product's own recipe seals the sufficient set's strategy book on Alpha's 1,260-session window, over at least 100 listings, with calibration's 80-member rule and a top-k inside its range.",
       "owner": "alphalattice.control.product_host.composition",

@@ -939,10 +939,6 @@ def required_selection(config: Any, items: list[Any]) -> tuple[tuple[str, ...], 
     return required, deselect
 
 
-# contract: removed once the harness reads the public name
-_required_selection = required_selection
-
-
 def framework_fixtures(
     config: Any, items: list[Any], policy: dict[str, Any]
 ) -> frozenset[CodeType]:

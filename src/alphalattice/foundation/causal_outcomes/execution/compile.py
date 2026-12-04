@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date
-from typing import NamedTuple, Protocol
+from typing import NamedTuple, Protocol, cast
 
 import numpy as np
 import pyarrow as pa
@@ -14,7 +14,9 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus, ExecutionVenueStatus
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.foundation.market_data_ops.returns.execution import open_to_open_simple_return
+from alphalattice.foundation.market_data_ops.returns.execution import (
+    admitted_open_to_open_simple_returns,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
@@ -22,9 +24,8 @@ from alphalattice.kernel.execution import CANCELLED, ExecutionStopped
 
 from .contracts import CausalExecutionSchedulePoint
 from .methods import (
+    ExecutionDividendWindows,
     ExecutionOutcomeMethodRecipe,
-    ExecutionOutcomeSessionAxis,
-    period_dividend_for_point,
 )
 
 _SCHEMA_ID = "desktop-causal-execution-outcome"
@@ -92,23 +93,174 @@ class _OpenObservation(Protocol):
     def volume(self) -> int | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class ExecutionOpenColumns:
+    """Aligned listing columns. Presence distinguishes a missing bar from an invalid bar."""
+
+    open: NDArray[np.float64]
+    volume: NDArray[np.int64] | NDArray[np.float64]
+    present: NDArray[np.bool_]
+
+    @classmethod
+    def from_rows(
+        cls,
+        opens: NDArray[np.float64],
+        volumes: NDArray[np.int64] | NDArray[np.float64],
+        rows: NDArray[np.intp],
+    ) -> ExecutionOpenColumns:
+        """Gather admitted source rows. A negative position denotes an absent bar."""
+        present = rows >= 0
+        open_values = np.full(rows.shape, np.nan, dtype=np.float64)
+        volume = np.zeros(rows.shape, dtype=volumes.dtype)
+        matched = rows[present]
+        open_values[present] = opens[matched]
+        volume[present] = volumes[matched]
+        return cls(open_values, volume, present)
+
+    @classmethod
+    def from_observations(cls, bars: Sequence[_OpenObservation | None]) -> ExecutionOpenColumns:
+        """Project existing bar records into the shared open columns."""
+        return cls(
+            np.array([float(bar.open) if bar is not None else np.nan for bar in bars]),
+            np.array(
+                [
+                    int(bar is not None and bar.volume is not None and int(bar.volume) > 0)
+                    for bar in bars
+                ],
+                dtype=np.int64,
+            ),
+            np.array([bar is not None for bar in bars], dtype=np.bool_),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionValueColumns:
+    """Statuses in point order and NaN at each point without an admitted return."""
+
+    entry_status: NDArray[np.object_]
+    holding_status: NDArray[np.object_]
+    simple_return: NDArray[np.float64]
+
+
+def _point_open(bar: _OpenObservation | None) -> ExecutionOpenColumns:
+    return ExecutionOpenColumns.from_observations((bar,))
+
+
+def _point_venue(venue: ExecutionVenueStatus | None) -> NDArray[np.object_] | None:
+    return np.array([venue], dtype=object) if isinstance(venue, ExecutionVenueStatus) else None
+
+
+def _session_statuses(
+    bars: ExecutionOpenColumns, venues: NDArray[np.object_] | None
+) -> tuple[NDArray[np.object_], NDArray[np.bool_]]:
+    eligible = bars.present & np.isfinite(bars.open) & (bars.open > 0.0) & (bars.volume > 0)
+    status = np.empty(bars.open.shape, dtype=object)
+    status.fill(ExecutionSessionStatus.ELIGIBILITY_UNKNOWN)
+    status[~bars.present] = ExecutionSessionStatus.NO_OFFICIAL_OPEN
+    status[eligible] = ExecutionSessionStatus.ASSUMED_ELIGIBLE_FROM_DAILY_BAR
+    if venues is not None:
+        status[eligible & (venues == ExecutionVenueStatus.VERIFIED_ELIGIBLE)] = (
+            ExecutionSessionStatus.VERIFIED_ELIGIBLE
+        )
+        restricted = venues == ExecutionVenueStatus.HALTED_OR_MARKET_RESTRICTED
+        status[restricted] = ExecutionSessionStatus.HALTED_OR_MARKET_RESTRICTED
+        eligible &= ~restricted
+    return status, eligible
+
+
+def execution_session_statuses(
+    bars: ExecutionOpenColumns, *, venue_status: NDArray[np.object_] | None = None
+) -> NDArray[np.object_]:
+    """Classify each aligned observation in bar order."""
+    return _session_statuses(bars, venue_status)[0]
+
+
+def execution_values_for_columns(
+    entry: ExecutionOpenColumns,
+    holding: ExecutionOpenColumns,
+    dividends: NDArray[np.float64],
+    *,
+    entry_venue_status: NDArray[np.object_] | None = None,
+    holding_venue_status: NDArray[np.object_] | None = None,
+) -> ExecutionValueColumns:
+    """Evaluate aligned points through the shared session and return admission."""
+    entry_status, entry_eligible = _session_statuses(entry, entry_venue_status)
+    holding_status, holding_eligible = _session_statuses(holding, holding_venue_status)
+    eligible = entry_eligible & holding_eligible
+    invalid = np.flatnonzero(~np.isfinite(dividends) | (dividends < 0.0))
+    if invalid.size:
+        # Earlier eligible points can still refuse their gross before this invalid dividend.
+        eligible[invalid[0] :] = False
+    returns = np.full(dividends.shape, np.nan, dtype=np.float64)
+    returns[eligible] = admitted_open_to_open_simple_returns(
+        entry.open[eligible], holding.open[eligible], dividends[eligible]
+    )
+    if invalid.size:
+        raise ValueError("causal execution dividend is invalid")
+    return ExecutionValueColumns(entry_status, holding_status, returns)
+
+
+def _open_volume_arrays(
+    volume: pa.ChunkedArray,
+) -> tuple[NDArray[np.int64] | NDArray[np.float64], NDArray[np.bool_] | None]:
+    """Keep original volume values and carry null presence separately."""
+    present = None
+    if volume.null_count:
+        present = volume.is_valid().to_numpy(zero_copy_only=False)
+        volume = volume.fill_null(0)
+    return volume.to_numpy(), present
+
+
 class ExecutionOpens:
-    """One listing's Arrow columns with a session index for execution lookups."""
+    """One listing's Arrow columns, matched to requested sessions by position."""
 
     def __init__(self, bars: pa.Table) -> None:
-        self.offsets: dict[date, int] = {
-            session: offset
-            for offset, session in enumerate(bars.column("session_date").to_numpy().tolist())
-        }
+        self._sessions: NDArray[np.datetime64] = bars.column("session_date").to_numpy()
+        self._ordered_rows: NDArray[np.intp] | None = None
+        if not np.all(self._sessions[:-1] < self._sessions[1:]):
+            order = np.argsort(self._sessions, kind="stable")
+            ordered = self._sessions[order]
+            # A legacy table with duplicate dates used the last row for that date.
+            last = np.r_[ordered[:-1] != ordered[1:], True]
+            self._ordered_rows = order[last]
+            self._sessions = ordered[last]
         self.opens: NDArray[np.float64] = bars.column("open").to_numpy()
-        self.volumes = bars.column("volume")
+        self._volumes, self._volume_present = _open_volume_arrays(bars.column("volume"))
+
+    def row_offsets(self, sessions: NDArray[np.datetime64]) -> NDArray[np.intp]:
+        """Return the source row for each requested date, or -1 when absent."""
+        positions = cast(NDArray[np.intp], np.searchsorted(self._sessions, sessions))
+        within = np.flatnonzero(positions < self._sessions.size)
+        found = within[self._sessions[positions[within]] == sessions[within]]
+        rows = np.full(sessions.shape, -1, dtype=np.intp)
+        matched = positions[found]
+        rows[found] = matched if self._ordered_rows is None else self._ordered_rows[matched]
+        return rows
+
+    def columns(self, rows: NDArray[np.intp]) -> ExecutionOpenColumns:
+        """Gather opens and volume eligibility without replacing absent observations."""
+        return ExecutionOpenColumns.from_rows(self.opens, self._volumes, rows)
+
+    def volume_at(self, row: int) -> int | None:
+        """Recover a wire scalar from the exact value and its separate null mask."""
+        if row < 0 or (self._volume_present is not None and not self._volume_present[row]):
+            return None
+        return cast(int, self._volumes[row].item())
+
+    def observation_at(self, row: int) -> ExecutionOpen | None:
+        """Read the original open and volume for an evidence row."""
+        if row < 0:
+            return None
+        return ExecutionOpen(float(self.opens[row]), self.volume_at(row))
 
     def get(self, session: date) -> ExecutionOpen | None:
         """Project only the two fields of the observation the schedule requests."""
-        offset = self.offsets.get(session)
-        if offset is None:
+        wanted = np.datetime64(session, "D")
+        position = int(np.searchsorted(self._sessions, wanted))
+        if position == self._sessions.size or self._sessions[position] != wanted:
             return None
-        return ExecutionOpen(float(self.opens[offset]), self.volumes[offset].as_py())
+        row = position if self._ordered_rows is None else int(self._ordered_rows[position])
+        return self.observation_at(row)
 
 
 def execution_session_status(
@@ -126,22 +278,8 @@ def execution_session_status(
         The verified, assumed, missing, halted, or unknown session status.
 
     """
-    if venue_status is ExecutionVenueStatus.HALTED_OR_MARKET_RESTRICTED:
-        return ExecutionSessionStatus.HALTED_OR_MARKET_RESTRICTED
-    if bar is None:
-        return ExecutionSessionStatus.NO_OFFICIAL_OPEN
-    if (
-        math.isfinite(float(bar.open))
-        and float(bar.open) > 0.0
-        and bar.volume is not None
-        and int(bar.volume) > 0
-    ):
-        return (
-            ExecutionSessionStatus.VERIFIED_ELIGIBLE
-            if venue_status is ExecutionVenueStatus.VERIFIED_ELIGIBLE
-            else ExecutionSessionStatus.ASSUMED_ELIGIBLE_FROM_DAILY_BAR
-        )
-    return ExecutionSessionStatus.ELIGIBILITY_UNKNOWN
+    status = execution_session_statuses(_point_open(bar), venue_status=_point_venue(venue_status))
+    return ExecutionSessionStatus(status[0])
 
 
 def _action_dividends(
@@ -171,6 +309,11 @@ def _action_dividends(
     return dividends
 
 
+type _ExecutionPointValues = tuple[
+    ExecutionSessionStatus, ExecutionSessionStatus, float | None, float | None, float | None
+]
+
+
 def _execution_values(
     *,
     entry_bar: _OpenObservation | None,
@@ -178,30 +321,34 @@ def _execution_values(
     period_dividend_split_adjusted: float,
     entry_venue_status: ExecutionVenueStatus | None = None,
     holding_venue_status: ExecutionVenueStatus | None = None,
-) -> tuple[
-    ExecutionSessionStatus, ExecutionSessionStatus, float | None, float | None, float | None
-]:
+) -> _ExecutionPointValues:
     """Resolve statuses, opens and return once for values and complete evidence rows."""
-    entry_status = execution_session_status(entry_bar, venue_status=entry_venue_status)
-    holding_status = execution_session_status(holding_bar, venue_status=holding_venue_status)
-    if not math.isfinite(period_dividend_split_adjusted) or period_dividend_split_adjusted < 0.0:
-        raise ValueError("causal execution dividend is invalid")
-    adjusted_dividend = period_dividend_split_adjusted
-    entry_open = float(entry_bar.open) if entry_bar is not None else None
-    holding_open = float(holding_bar.open) if holding_bar is not None else None
-    simple_return = None
-    if (
-        entry_status in _ELIGIBLE
-        and holding_status in _ELIGIBLE
-        and entry_open is not None
-        and holding_open is not None
-    ):
-        simple_return = open_to_open_simple_return(
-            entry_open=entry_open,
-            exit_open=holding_open,
-            period_dividend=adjusted_dividend,
-        )
-    return entry_status, holding_status, entry_open, holding_open, simple_return
+    entry = _point_open(entry_bar)
+    holding = _point_open(holding_bar)
+    values = execution_values_for_columns(
+        entry,
+        holding,
+        np.array([period_dividend_split_adjusted], dtype=np.float64),
+        entry_venue_status=_point_venue(entry_venue_status),
+        holding_venue_status=_point_venue(holding_venue_status),
+    )
+    return _point_values(values, 0, entry, holding)
+
+
+def _point_values(
+    values: ExecutionValueColumns,
+    row: int,
+    entry: ExecutionOpenColumns,
+    holding: ExecutionOpenColumns,
+) -> _ExecutionPointValues:
+    simple_return = float(values.simple_return[row])
+    return (
+        ExecutionSessionStatus(values.entry_status[row]),
+        ExecutionSessionStatus(values.holding_status[row]),
+        float(entry.open[row]) if entry.present[row] else None,
+        float(holding.open[row]) if holding.present[row] else None,
+        None if math.isnan(simple_return) else simple_return,
+    )
 
 
 def causal_execution_simple_return(
@@ -248,13 +395,35 @@ def derive_causal_execution_row(
     holding_venue_status: ExecutionVenueStatus | None = None,
 ) -> dict[str, object]:
     """Apply the tracked execution-status and open-return semantics to one triple."""
-    entry_status, holding_status, entry_open, holding_open, simple_return = _execution_values(
+    values = _execution_values(
         entry_bar=entry_bar,
         holding_bar=holding_bar,
         period_dividend_split_adjusted=period_dividend_split_adjusted,
         entry_venue_status=entry_venue_status,
         holding_venue_status=holding_venue_status,
     )
+    return _execution_evidence_row(
+        listing_id=listing_id,
+        symbol=symbol,
+        point=point,
+        entry_volume=entry_bar.volume if entry_bar is not None else None,
+        holding_volume=holding_bar.volume if holding_bar is not None else None,
+        period_dividend_split_adjusted=period_dividend_split_adjusted,
+        execution_values=values,
+    )
+
+
+def _execution_evidence_row(
+    *,
+    listing_id: str,
+    symbol: str,
+    point: CausalExecutionSchedulePoint,
+    entry_volume: int | None,
+    holding_volume: int | None,
+    period_dividend_split_adjusted: float,
+    execution_values: _ExecutionPointValues,
+) -> dict[str, object]:
+    entry_status, holding_status, entry_open, holding_open, simple_return = execution_values
     adjusted_dividend = period_dividend_split_adjusted
     # The identities below are canonical JSON of these payloads. A session or
     # instant is encoded by ``canonical_hash`` as ``str(value)`` (its
@@ -267,14 +436,14 @@ def derive_causal_execution_row(
         "listing_id": listing_id,
         "session_date": entry_session,
         "open_split_adjusted": entry_open,
-        "volume_raw": entry_bar.volume if entry_bar is not None else None,
+        "volume_raw": entry_volume,
         "status": entry_status,
     }
     holding_source = {
         "listing_id": listing_id,
         "session_date": holding_end_session,
         "open_split_adjusted": holding_open,
-        "volume_raw": holding_bar.volume if holding_bar is not None else None,
+        "volume_raw": holding_volume,
         "dividend_split_adjusted": adjusted_dividend,
         "status": holding_status,
     }
@@ -311,6 +480,60 @@ def derive_causal_execution_row(
     return values
 
 
+def derive_observed_execution_rows(
+    subjects: Iterable[tuple[str, str, CausalExecutionSchedulePoint]],
+    entry_bars: Sequence[_OpenObservation | None],
+    holding_bars: Sequence[_OpenObservation | None],
+    dividends: NDArray[np.float64],
+) -> Iterator[dict[str, object]]:
+    """Evaluate already captured observations and seal their rows in caller order."""
+    entry = ExecutionOpenColumns.from_observations(entry_bars)
+    holding = ExecutionOpenColumns.from_observations(holding_bars)
+    values = execution_values_for_columns(entry, holding, dividends)
+    for row, (subject, entry_bar, holding_bar, amount) in enumerate(
+        zip(subjects, entry_bars, holding_bars, dividends, strict=True)
+    ):
+        listing, symbol, point = subject
+        yield _execution_evidence_row(
+            listing_id=listing,
+            symbol=symbol,
+            point=point,
+            entry_volume=entry_bar.volume if entry_bar is not None else None,
+            holding_volume=holding_bar.volume if holding_bar is not None else None,
+            period_dividend_split_adjusted=float(amount),
+            execution_values=_point_values(values, row, entry, holding),
+        )
+
+
+def derive_listing_execution_rows(
+    *,
+    listing_id: str,
+    symbol: str,
+    points: Sequence[CausalExecutionSchedulePoint],
+    windows: ExecutionDividendWindows,
+    bars: ExecutionOpens,
+    dividends: Mapping[date, float],
+) -> Iterator[dict[str, object]]:
+    """Evaluate a listing in columns, then seal its existing ordered evidence rows."""
+    amounts = windows.read(dividends)
+    stop = amounts.values.size
+    entry_rows = bars.row_offsets(windows.entry_days[:stop])
+    holding_rows = bars.row_offsets(windows.holding_days[:stop])
+    entry, holding = bars.columns(entry_rows), bars.columns(holding_rows)
+    values = execution_values_for_columns(entry, holding, amounts.values)
+    amounts.require_complete()
+    for row, point in enumerate(points):
+        yield _execution_evidence_row(
+            listing_id=listing_id,
+            symbol=symbol,
+            point=point,
+            entry_volume=bars.volume_at(int(entry_rows[row])),
+            holding_volume=bars.volume_at(int(holding_rows[row])),
+            period_dividend_split_adjusted=float(amounts.values[row]),
+            execution_values=_point_values(values, row, entry, holding),
+        )
+
+
 @dataclass(frozen=True)
 class ListingExecutionRows:
     """One listing's derived rows, grouped for publication, plus their source bindings.
@@ -342,6 +565,17 @@ class ListingRowDerivation:
     recipe: ExecutionOutcomeMethodRecipe
     ordered_sessions: tuple[date, ...]
     sealed_formations: frozenset[date]
+    _windows: ExecutionDividendWindows = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        """Resolve the immutable schedule once for all listings."""
+        object.__setattr__(
+            self,
+            "_windows",
+            ExecutionDividendWindows(
+                recipe=self.recipe, ordered_sessions=self.ordered_sessions, points=self.points
+            ),
+        )
 
     def derive(
         self,
@@ -363,26 +597,20 @@ class ListingRowDerivation:
             Split and year tables with their source-row bindings.
 
         """
-        axis = ExecutionOutcomeSessionAxis(self.ordered_sessions)
         through = self.ordered_sessions[-1]
         bar_by_session = ExecutionOpens(bars)
         dividends = _action_dividends(tuple(actions), through=through)
         rows_by_split_year: dict[tuple[str, int], list[dict[str, object]]] = {}
         bindings: list[tuple[str, str, str, str]] = []
-        for point in self.points:
-            row = derive_causal_execution_row(
-                listing_id=listing_id,
-                symbol=symbol,
-                point=point,
-                entry_bar=bar_by_session.get(point.entry_session),
-                holding_bar=bar_by_session.get(point.holding_end_session),
-                period_dividend_split_adjusted=period_dividend_for_point(
-                    recipe=self.recipe,
-                    dividends=dividends,
-                    ordered_sessions=axis,
-                    point=point,
-                ),
-            )
+        rows = derive_listing_execution_rows(
+            listing_id=listing_id,
+            symbol=symbol,
+            points=self.points,
+            windows=self._windows,
+            bars=bar_by_session,
+            dividends=dividends,
+        )
+        for point, row in zip(self.points, rows, strict=True):
             split = (
                 "SEALED_HOLDOUT"
                 if point.formation_session in self.sealed_formations
@@ -423,8 +651,14 @@ def _derive_in_worker(
 
 
 __all__ = [
+    "ExecutionOpenColumns",
+    "ExecutionValueColumns",
     "ListingExecutionRows",
     "ListingRowDerivation",
     "derive_causal_execution_row",
+    "derive_listing_execution_rows",
+    "derive_observed_execution_rows",
     "execution_session_status",
+    "execution_session_statuses",
+    "execution_values_for_columns",
 ]

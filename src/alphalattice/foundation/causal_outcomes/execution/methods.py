@@ -33,6 +33,8 @@ from datetime import date, datetime
 from types import MappingProxyType
 from typing import Final, Literal, Protocol, Self, cast
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -511,6 +513,99 @@ def resolve_final_schedule_point(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ExecutionDividendAmounts:
+    """Dividend amounts through the first refused point, in schedule order."""
+
+    values: NDArray[np.float64]
+    refusal: str | None
+
+    def require_complete(self) -> None:
+        """Raise the existing method refusal after callers use any valid prefix."""
+        if self.refusal is not None:
+            raise ExecutionOutcomeMethodError(self.refusal)
+
+
+class ExecutionDividendWindows:
+    """Resolve one recipe's half-open holding windows on an admitted exchange axis."""
+
+    def __init__(
+        self,
+        *,
+        recipe: ExecutionOutcomeMethodRecipe,
+        ordered_sessions: Sequence[date] | ExecutionOutcomeSessionAxis,
+        points: Sequence[CausalExecutionSchedulePoint],
+    ) -> None:
+        """Index the entry and holding boundaries on the installed session axis."""
+        if recipe.period_dividend_attribution != AXIS_SESSION_HALF_OPEN_ATTRIBUTION:
+            raise ExecutionOutcomeMethodError(
+                "EXECUTION_OUTCOME_DIVIDEND_ATTRIBUTION_NOT_INSTALLED"
+            )
+        self.axis = _prepared_axis(ordered_sessions)
+        self._sessions = np.asarray(self.axis.ordered_sessions, dtype="datetime64[D]")
+        self.entry_days = np.asarray(
+            [point.entry_session for point in points], dtype="datetime64[D]"
+        )
+        self.holding_days = np.asarray(
+            [point.holding_end_session for point in points], dtype="datetime64[D]"
+        )
+        self._after = cast(
+            NDArray[np.intp], np.searchsorted(self._sessions, self.entry_days, side="right")
+        )
+        self._through = cast(
+            NDArray[np.intp], np.searchsorted(self._sessions, self.holding_days, side="right")
+        )
+        self._width = recipe.exit_offset_sessions - recipe.entry_offset_sessions
+
+    def read(self, dividends: Mapping[date, float], *, start: int = 0) -> ExecutionDividendAmounts:
+        """Index a listing's events once and sum each interval in exchange-session order."""
+        after = self._after[start:]
+        through = self._through[start:]
+        wrong_width = through - after != self._width
+        off_axis = np.asarray(
+            sorted(day for day in dividends if day not in self.axis), dtype="datetime64[D]"
+        )
+        if off_axis.size:
+            outside = np.searchsorted(
+                off_axis, self.holding_days[start:], side="right"
+            ) > np.searchsorted(off_axis, self.entry_days[start:], side="right")
+        else:
+            outside = np.zeros(after.shape, dtype=np.bool_)
+        bad = np.flatnonzero(outside | wrong_width)
+        refusal = None
+        if bad.size:
+            first = bad[0]
+            refusal = (
+                "EXECUTION_OUTCOME_DIVIDEND_EVENT_OFF_AXIS"
+                if outside[first]
+                else "EXECUTION_OUTCOME_DIVIDEND_INTERVAL_INVALID"
+            )
+            after, through = after[:first], through[:first]
+
+        totals = np.zeros(after.shape, dtype=np.float64)
+        events = sorted((day, value) for day, value in dividends.items() if day in self.axis)
+        if totals.size and events:
+            event_days, amounts = zip(*events, strict=True)
+            event_rows = np.searchsorted(
+                self._sessions, np.asarray(event_days, dtype="datetime64[D]")
+            )
+            prefix = np.zeros(self._sessions.size + 1, dtype=np.intp)
+            prefix[event_rows + 1] = 1
+            np.cumsum(prefix, out=prefix)
+            left, right = prefix[after], prefix[through]
+            count = right - left
+            single = count == 1
+            totals[single] = 0.0 + np.asarray(amounts, dtype=np.float64)[left[single]]
+            # The prefix counts find the exact slice. Subtracting floating cash
+            # prefixes would lose a small dividend after a large earlier event.
+            for row in np.flatnonzero(count > 1):
+                total = 0.0
+                for value in amounts[left[row] : right[row]]:
+                    total += value
+                totals[row] = total
+        return ExecutionDividendAmounts(totals, refusal)
+
+
 def period_dividend_for_point(
     *,
     recipe: ExecutionOutcomeMethodRecipe,
@@ -532,26 +627,14 @@ def period_dividend_for_point(
     Remediation is Data qualification under a new Data identity, not a mapping
     rule here.
 
-    The axis may arrive raw or already prepared. A caller in a loop -- and every
-    real caller is one -- prepares it once and hands the same object back, which
-    changes only how often the axis is validated and never what this returns.
+    The scalar form reads one window through the same admission and summation
+    as a listing's ordered schedule.
     """
-    if recipe.period_dividend_attribution != AXIS_SESSION_HALF_OPEN_ATTRIBUTION:
-        raise ExecutionOutcomeMethodError("EXECUTION_OUTCOME_DIVIDEND_ATTRIBUTION_NOT_INSTALLED")
-    axis = _prepared_axis(ordered_sessions)
-    # The off-axis check reads every dividend date once; its order changes
-    # nothing, and sorting the same mapping for each of a listing's points
-    # was a sort per row of the publication.
-    for session in dividends:
-        if point.entry_session < session <= point.holding_end_session and session not in axis:
-            raise ExecutionOutcomeMethodError("EXECUTION_OUTCOME_DIVIDEND_EVENT_OFF_AXIS")
-    interval = axis.half_open_interval(after=point.entry_session, through=point.holding_end_session)
-    if len(interval) != recipe.exit_offset_sessions - recipe.entry_offset_sessions:
-        raise ExecutionOutcomeMethodError("EXECUTION_OUTCOME_DIVIDEND_INTERVAL_INVALID")
-    total = 0.0
-    for session in interval:
-        total += dividends.get(session, 0.0)
-    return total
+    result = ExecutionDividendWindows(
+        recipe=recipe, ordered_sessions=ordered_sessions, points=(point,)
+    ).read(dividends)
+    result.require_complete()
+    return float(result.values[0])
 
 
 def action_lineage_hash(
@@ -1069,6 +1152,8 @@ __all__ = [
     "AXIS_SESSION_HALF_OPEN_ATTRIBUTION",
     "FIVE_SESSION_RECIPE_ID",
     "ONE_SESSION_RECIPE_ID",
+    "ExecutionDividendAmounts",
+    "ExecutionDividendWindows",
     "ExecutionOutcomeMethodBinding",
     "ExecutionOutcomeMethodCatalog",
     "ExecutionOutcomeMethodCatalogBinding",

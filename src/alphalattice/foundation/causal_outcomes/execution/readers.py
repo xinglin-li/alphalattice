@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Protocol, Self, cast
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -36,7 +37,14 @@ from .artifacts import (
     chunk_identity,
     rows_intact,
 )
-from .compile import ExecutionOpens, _action_dividends, _schema, derive_causal_execution_row
+from .compile import (
+    ExecutionOpens,
+    _action_dividends,
+    _schema,
+    derive_causal_execution_row,
+    derive_listing_execution_rows,
+    derive_observed_execution_rows,
+)
 from .contracts import (
     CapturedMarketBar,
     CausalExecutionOutcomeChunk,
@@ -52,6 +60,7 @@ from .contracts import (
     PolicyHoldoutExecutionOutcomeRelease,
 )
 from .methods import (
+    ExecutionDividendWindows,
     ExecutionOutcomeMethodBinding,
     ExecutionOutcomeMethodError,
     ExecutionOutcomeMethodSeal,
@@ -176,26 +185,35 @@ def local_qa_point_rows(
             }
         )
     )
-    rows = []
+    windows = ExecutionDividendWindows(
+        recipe=build_one_session_recipe(), ordered_sessions=axis, points=(point,)
+    )
+    amounts: list[float] = []
+    refusal: ValueError | None = None
     for listing in snapshot.ordered_listing_ids:
-        dividends = _action_dividends(
-            tuple(v for v in snapshot.actions if v.listing_id == listing), through=snapshot.through
-        )
-        rows.append(
-            derive_causal_execution_row(
-                listing_id=listing,
-                symbol=listing,
-                point=point,
-                entry_bar=bars.get((point.entry_session, listing)),
-                holding_bar=bars.get((point.holding_end_session, listing)),
-                period_dividend_split_adjusted=period_dividend_for_point(
-                    recipe=build_one_session_recipe(),
-                    dividends=dividends,
-                    ordered_sessions=axis,
-                    point=point,
-                ),
+        try:
+            dividends = _action_dividends(
+                tuple(v for v in snapshot.actions if v.listing_id == listing),
+                through=snapshot.through,
             )
+            amount = windows.read(dividends)
+            amount.require_complete()
+            amounts.append(float(amount.values[0]))
+        except ValueError as error:
+            # Evaluate the admitted listings first so their return refusal wins in row order.
+            refusal = error
+            break
+    admitted = snapshot.ordered_listing_ids[: len(amounts)]
+    rows = list(
+        derive_observed_execution_rows(
+            ((listing, listing, point) for listing in admitted),
+            tuple(bars.get((point.entry_session, listing)) for listing in admitted),
+            tuple(bars.get((point.holding_end_session, listing)) for listing in admitted),
+            np.asarray(amounts, dtype=np.float64),
         )
+    )
+    if refusal is not None:
+        raise refusal
     return pa.Table.from_pylist(rows, schema=_schema())
 
 
@@ -459,26 +477,24 @@ def _local_qa_snapshot_rows(
                 durable_previous = head
                 completed = retained_table
                 completed_count = head.matured_point_count
-    rows = []
-    for listing in listing_ids:
-        dividends = dividends_by_listing[listing]
-        # Validate every newly admitted action even when no point needs deriving.
-        for point in points[completed_count:]:
-            rows.append(
-                derive_causal_execution_row(
-                    listing_id=listing,
-                    symbol=listing,
-                    point=point,
-                    entry_bar=bars.get((point.entry_session, listing)),
-                    holding_bar=bars.get((point.holding_end_session, listing)),
-                    period_dividend_split_adjusted=period_dividend_for_point(
-                        recipe=method,
-                        dividends=dividends,
-                        ordered_sessions=dividend_axis,
-                        point=point,
-                    ),
+    pending = points[completed_count:]
+    rows: list[dict[str, object]] = []
+    if pending:
+        windows = ExecutionDividendWindows(
+            recipe=method, ordered_sessions=dividend_axis, points=pending
+        )
+        for listing in listing_ids:
+            amounts = windows.read(dividends_by_listing[listing])
+            admitted = pending[: amounts.values.size]
+            rows.extend(
+                derive_observed_execution_rows(
+                    ((listing, listing, point) for point in admitted),
+                    tuple(bars.get((point.entry_session, listing)) for point in admitted),
+                    tuple(bars.get((point.holding_end_session, listing)) for point in admitted),
+                    amounts.values,
                 )
             )
+            amounts.require_complete()
     table = pa.Table.from_pylist(rows, schema=_schema())
     increment = table if table.num_rows else None
     if completed is not None:
@@ -627,7 +643,7 @@ def read_local_qa_execution_rows(
     start = axis[max(0, axis.index(sessions[0]) - 20)]
     bars: dict[tuple[date, str], CapturedMarketBar] = {}
     rows: list[dict[str, object]] = []
-    dividend_axis = ExecutionOutcomeSessionAxis(axis)
+    windows = ExecutionDividendWindows(recipe=method, ordered_sessions=axis, points=points)
     bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
@@ -636,22 +652,16 @@ def read_local_qa_execution_rows(
         dividends = _action_dividends(actions_by_listing[listing], through=through)
         for bar in _captured_market_bars(table):
             bars[bar.session_date, listing] = bar
-        for point in points:
-            rows.append(
-                derive_causal_execution_row(
-                    listing_id=listing,
-                    symbol=listing,
-                    point=point,
-                    entry_bar=observations.get(point.entry_session),
-                    holding_bar=observations.get(point.holding_end_session),
-                    period_dividend_split_adjusted=period_dividend_for_point(
-                        recipe=method,
-                        dividends=dividends,
-                        ordered_sessions=dividend_axis,
-                        point=point,
-                    ),
-                )
+        rows.extend(
+            derive_listing_execution_rows(
+                listing_id=listing,
+                symbol=listing,
+                points=points,
+                windows=windows,
+                bars=observations,
+                dividends=dividends,
             )
+        )
     return pa.Table.from_pylist(rows, schema=_schema()), bars, axis
 
 

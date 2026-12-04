@@ -27,7 +27,9 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 )
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpen,
+    ExecutionOpenColumns,
     execution_session_status,
+    execution_session_statuses,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import CapturedMarketBar
 from alphalattice.foundation.data_layer import history
@@ -576,7 +578,15 @@ class HistoricalTradabilityBuilder:
                 raise TradabilityBuildCancelled
             decision_cells: list[tuple[object, ...]] = []
             execution_cells: list[tuple[object, ...]] = []
-            for formation in chunk_formations:
+            execution_indices: NDArray[np.intp] = np.asarray(
+                [positions[formation] - first + 1 for formation in chunk_formations],
+                dtype=np.intp,
+            )
+            execution_statuses = {
+                listing: columns.execution_statuses(execution_indices)
+                for listing, columns in bars.items()
+            }
+            for row, formation in enumerate(chunk_formations):
                 index = positions[formation] - first
                 execution_session = axis[index + 1]
                 for listing_id in listing_ids:
@@ -596,7 +606,12 @@ class HistoricalTradabilityBuilder:
                     )
                     decision_counts[status.value] += 1
                     bar = columns.execution(index + 1)
-                    execution_status, method = _execution_cell(bar)
+                    execution_status = ExecutionSessionStatus(execution_statuses[listing_id][row])
+                    method = (
+                        ExecutionObservationMethod.POST_SESSION_DAILY_BAR
+                        if bar is not None
+                        else ExecutionObservationMethod.POST_SESSION_DAILY_BAR_ABSENCE
+                    )
                     execution_cells.append(
                         (
                             formation,
@@ -830,6 +845,11 @@ class _TradabilityColumns:
         if row < 0:
             return None
         return ExecutionOpen(float(self.open[row]), int(self.volume[row]))
+
+    def execution_statuses(self, indices: NDArray[np.intp]) -> NDArray[np.object_]:
+        return execution_session_statuses(
+            ExecutionOpenColumns.from_rows(self.open, self.volume, self.rows[indices])
+        )
 
     def history_identity(self, axis: tuple[date, ...], index: int) -> str:
         """Encode each newly reached observation once as the formations advance."""
