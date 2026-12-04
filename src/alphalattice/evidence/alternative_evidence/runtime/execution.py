@@ -60,7 +60,8 @@ from alphalattice.kernel.resources import (
 from alphalattice.kernel.telemetry import tree_reading
 
 _LOG = logging.getLogger(__name__)
-AUTO_FOREGROUND_HEADROOM = 2
+AUTO_FOREGROUND_PROCESSORS_PER_CORE = 8
+AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM = 2
 AUTO_FOREGROUND_MAXIMUM_SHARE = 0.75
 
 MAXIMUM_SESSION_THREADS = 16
@@ -327,12 +328,13 @@ def budget_cores(
             if others:
                 reason += f", {others} other preparations running among the rest"
         if polite:
-            cores = max(
-                1,
-                min(
-                    idle - AUTO_FOREGROUND_HEADROOM, int(processors * AUTO_FOREGROUND_MAXIMUM_SHARE)
-                ),
+            processors_per_core = AUTO_FOREGROUND_PROCESSORS_PER_CORE
+            headroom = (
+                AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM
+                if machine.busy_processors is None
+                else (processors + processors_per_core - 1) // processors_per_core
             )
+            cores = max(1, min(idle - headroom, int(processors * AUTO_FOREGROUND_MAXIMUM_SHARE)))
             return cores, f"{reason}; {cores} after foreground headroom"
         cores = max(floor, min(processors, idle))
         if cores > idle:

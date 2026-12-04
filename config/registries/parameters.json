@@ -2274,15 +2274,20 @@
 "class": "LIMIT",
 "count": 2
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_HEADROOM::2": {
-"class": "EXECUTION",
-"count": 1,
-"description": "Auto keeps two available logical processors for foreground work."
-},
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_MAXIMUM_SHARE::0.75": {
 "class": "EXECUTION",
 "count": 1,
 "description": "Auto gives parallel first-use work at most three quarters of allowed logical processors."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_PROCESSORS_PER_CORE::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Polite Auto with a load reading reserves one logical processor per eight allowed logical processors, rounded up."
+},
+"src/alphalattice/evidence/alternative_evidence/runtime/execution.py::AUTO_FOREGROUND_UNREAD_LOAD_HEADROOM::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Polite Auto without a load reading reserves two logical processors before applying the share cap and one-core floor."
 },
 "src/alphalattice/evidence/alternative_evidence/runtime/execution.py::MAXIMUM_SESSION_THREADS::16": {
 "class": "LIMIT",

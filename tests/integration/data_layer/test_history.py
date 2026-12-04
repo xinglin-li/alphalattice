@@ -448,8 +448,8 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             finally:
                 context.run(wide.close)
             session.task_control_registry.overlapping = lambda _task: False
-            with session.task_resources(wider, clock):  # every Task leaves the foreground two
-                assert execution.TASK_LEASES.current() == 2
+            with session.task_resources(wider, clock):  # a quiet four-CPU Host reserves one
+                assert execution.TASK_LEASES.current() == 3
             fixed.setattr(execution, "busy_logical_processors", lambda **_kw: 3.0)
             with session.task_resources(narrower, clock):  # and reads the machine's load
                 assert execution.TASK_LEASES.current() == 1
