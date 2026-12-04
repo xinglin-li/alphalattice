@@ -26,10 +26,10 @@ from alphalattice.control.workspace_runtime.paths import (
 from alphalattice.control.workspace_runtime.verified_facts import (
     record_model_file_seal,
     record_sealed_file,
-    record_written_model_file_seal,
     verified_bytes,
     verified_file_digest,
     verified_model_file_seal,
+    write_sealed_file,
 )
 from alphalattice.kernel.identity import (
     blake3_digest,
@@ -37,6 +37,7 @@ from alphalattice.kernel.identity import (
     blake3_from_filename,
     integrity_blake3,
     is_blake3,
+    seal_file,
     tagged_blake3,
 )
 
@@ -275,14 +276,20 @@ class ArtifactResolver:
         target = self._plugin_result_path(idempotency_key)
         target.parent.mkdir(parents=True, exist_ok=True)
         source = target if target.exists() else staged_dir
-        files = {relative: verified_file_digest(source / relative) for relative in _files(source)}
+        if source is staged_dir:  # each staged file hashed once, and that digest recorded
+            sealed = {relative: seal_file(source / relative) for relative in _files(source)}
+            files = {relative: seal.digest for relative, seal in sealed.items()}
+        else:
+            files = {
+                relative: verified_file_digest(source / relative) for relative in _files(source)
+            }
         with publication if publication is not None else nullcontext():
             if source is staged_dir:
                 os.replace(staged_dir, target)
         if source is staged_dir:
             try:
-                for relative, digest in files.items():
-                    record_sealed_file(target / relative, digest)
+                for relative, seal in sealed.items():
+                    record_sealed_file(target / relative, seal)
             except BaseException:
                 shutil.rmtree(target)
                 raise
@@ -961,13 +968,9 @@ class ArtifactResolver:
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._feature_panel_lifecycle_path()
         target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-        staged.write_bytes(serialized)
-        os.replace(staged, target)
-        record_written_model_file_seal(
-            target, ArtifactResolver, "projection_hash", projection_hash, serialized
+        write_sealed_file(
+            target, serialized, model_seal=(ArtifactResolver, "projection_hash", projection_hash)
         )
-        self._load_feature_panel_lifecycle_projection()
         return projection_hash
 
     def feature_panel_snapshot_lifecycle(self, manifest_uri: str) -> dict[str, object]:

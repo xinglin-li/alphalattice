@@ -10,6 +10,7 @@ from alphalattice.foundation.data_layer.history_alpha_arrays import (
     collect_alpha_parts,
     keep_alpha_part,
     keep_collected_alpha_parts,
+    kept_alpha_part,
     parquet_body,
     read_alpha_part,
 )
@@ -220,6 +221,7 @@ __all__ = [
     "keep_collected_alpha_parts",
     "keep_research_input",
     "keep_workspace_file",
+    "kept_alpha_part",
     "kept_file_digest",
     "kept_file_names",
     "kept_file_workspace",

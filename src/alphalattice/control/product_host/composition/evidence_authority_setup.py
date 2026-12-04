@@ -21,7 +21,6 @@ from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import UUID
 
@@ -77,7 +76,10 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.network_access import network_access
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_file_digest,
+    write_sealed_file,
+)
 from alphalattice.evidence.alternative_evidence.contracts import (
     DEFAULT_SOURCE_DOCUMENT_BYTES,
     INTEGRATED_FAMILY_SPELLING,
@@ -352,19 +354,9 @@ def _publish(
             file_digest=verified_file_digest(path),
             content_hash=identity,
         )
-    with NamedTemporaryFile(dir=path.parent, prefix=f".{path.stem}-", delete=False) as handle:
-        temporary = Path(handle.name)
-        handle.write(payload)
-        handle.flush()
-        os.fsync(handle.fileno())
-    try:
-        replace_with_retry(temporary, path)
-    finally:
-        if temporary.exists():
-            temporary.unlink()
-    return EvidenceReviewArtifactBinding(  # its writer records the digest it holds on disk
+    return EvidenceReviewArtifactBinding(  # its writer records the digest of what it wrote
         relative_path=path.relative_to(workspace).as_posix(),
-        file_digest=verified_file_digest(path, written=True),
+        file_digest=write_sealed_file(path, payload),
         content_hash=identity,
     )
 

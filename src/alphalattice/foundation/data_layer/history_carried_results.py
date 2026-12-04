@@ -31,7 +31,7 @@ from alphalattice.foundation.data_layer.history_surfaces import (
     write_surface_chunk,
 )
 from alphalattice.foundation.data_layer.root import data_root, make_body_directory, publish_body
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.kernel.identity import SealingOutput, blake3_filename, blake3_from_filename
 
 CARRIED_RESULTS: Final = Path("runtime") / "carried-results"
 """Where a workspace's copy carries the catalog results its workspace keeps, one Parquet file per
@@ -100,8 +100,10 @@ def _carry_results(workspace: Path, copy: Path) -> int:
         target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
         make_body_directory(target.parent)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        pq.write_table(table.replace_schema_metadata(metadata), staged, compression="zstd")
-        publish_body(staged, target)
+        with SealingOutput(staged) as output:
+            pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
+            sealed = output.seal()
+        publish_body(staged, target, sealed=sealed)
     return len(rows)
 
 

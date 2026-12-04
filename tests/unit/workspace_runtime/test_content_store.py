@@ -4,13 +4,17 @@ from concurrent.futures import Future
 from pathlib import Path
 from time import time_ns
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
+from blake3 import blake3
 
 from alphalattice.control.workspace_runtime import content_store
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     canonical_hash,
+    file_facts,
     file_stamp,
     publish_keyed_file,
     read_keyed_file,
@@ -230,3 +234,212 @@ def test_a_sealed_control_plane_file_reads_through_its_seal_and_is_refused_when_
         assert proved == ([json.loads(other)] if form == "canonical-named" else [])
     finally:
         facts.release_file_facts(workspace)
+
+
+def _sealed_parquet(facts, target: Path) -> Path:
+    staged = target.with_name(".part.partial")
+    with file_facts.SealingOutput(staged) as output:
+        pq.write_table(pa.table({"v": [1, 2]}), output, compression="zstd")
+        sealed = output.seal()
+    os.replace(staged, target)
+    facts.record_sealed_file(target, sealed)
+    return target
+
+
+def _published_body(facts, target: Path) -> Path:
+    from alphalattice.foundation.data_layer import root
+
+    staged = target.with_name(".part.partial")
+    root.publish_body(staged, target, sealed=file_facts.seal_bytes(staged, b"two"))
+    return target
+
+
+def _panel_chunk(facts, target: Path) -> Path:
+    from alphalattice.foundation.data_layer import panel_storage
+
+    target.unlink()
+    rows = pa.table({"v": [1, 2]}).replace_schema_metadata({b"kept": b"yes"})
+    for reserved, refusal in (  # its reader's checks
+        ({"snapshot_kind": "Other"}, "not a FeaturePanelChunk"),
+        ({"chunk_hash": "other"}, "does not match requested URI"),
+    ):
+        with pytest.raises(ValueError, match=refusal):
+            panel_storage.publish_panel_chunk_file(
+                target, rows, content_hash="chunk", metadata=reserved
+            )
+    assert list(target.parent.iterdir()) == []  # refused before any byte was written
+    kept = panel_storage.publish_panel_chunk_file(target, rows, content_hash="chunk", metadata={})
+    assert kept == pq.read_schema(target).metadata  # the writer's map is the file's
+    return target
+
+
+def _lifecycle(facts, target: Path) -> Path:
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+
+    resolver = ArtifactResolver(target.parent)
+    resolver.publish_feature_panel_lifecycle_projection(snapshots=())
+    return resolver._feature_panel_lifecycle_path()
+
+
+def _named(body: bytes) -> str:
+    return "blake3:" + blake3(body).hexdigest()
+
+
+# Each writer door, and the BLAKE3 hashes it takes of the bytes it writes: one per body; none
+# reads a file it wrote back, staged or published.
+_SEALED_WRITERS = {
+    "a Parquet writer given the sink": (_sealed_parquet, 1),
+    "a durable body": (_published_body, 1),
+    "a panel chunk": (_panel_chunk, 1),
+    "a lifecycle projection": (_lifecycle, 1),
+}
+
+
+@pytest.mark.proves("workspace_runtime.a_writer_seals_what_it_writes")
+@pytest.mark.parametrize("case", list(_SEALED_WRITERS), ids=list(_SEALED_WRITERS))
+def test_a_writer_seals_the_bytes_it_writes_and_reads_none_back(
+    tmp_path: Path, monkeypatch, case: str
+) -> None:
+    """Each writer hashes its body once as it writes it and reads no file back, staged or
+    published; a read then takes the recorded digest without reading the file."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    write, hashers = _SEALED_WRITERS[case]
+    made: list[bool] = []
+    hasher = file_facts.integrity_blake3
+
+    def counted_hasher(*args, **kwargs):
+        made.append(True)
+        return hasher(*args, **kwargs)
+
+    workspace = tmp_path / "workspace"
+    target = workspace / "store" / "part.parquet"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"one")
+    now = [time_ns()]
+    monkeypatch.setattr(facts, "wall_time", lambda: now[0] / 1e9)
+    monkeypatch.setattr(facts, "wall_time_ns", lambda: now[0])
+    # A unit test loads no Win32 library: the durable rename's sync is its owner's, not this case's.
+    monkeypatch.setattr(facts, "replace_durably", os.replace)
+    facts.keep_file_facts(workspace)
+    try:
+        monkeypatch.setattr(file_facts, "integrity_blake3", counted_hasher)
+        reads: list[str] = []
+        opened = Path.open
+
+        class _Read:  # bytes read through a handle on a workspace file; a stamp reads none
+            def __init__(self, handle) -> None:
+                self._handle = handle
+
+            def __getattr__(self, name: str):
+                if name.startswith("read"):
+                    reads.append(name)
+                return getattr(self._handle, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> None:
+                self._handle.close()
+
+        def watched(path, mode="r", *args, **kwargs):
+            handle = opened(path, mode, *args, **kwargs)
+            inside = Path(path).parent.is_relative_to(target.parent)
+            return _Read(handle) if inside and "r" in mode else handle
+
+        monkeypatch.setattr(Path, "open", watched)
+        written = write(facts, target)
+        assert (len(made), reads) == (hashers, [])
+        digest = _named(written.read_bytes())
+        reads.clear()
+        now[0] = max(now[0], max(file_stamp(written)[-2:]) + 10**10)  # past the racy tick
+        assert facts.verified_file_digest(written) == digest
+        assert reads == []  # the writer's record answers the read
+    finally:
+        facts.release_file_facts(workspace)
+
+
+# Each sealing form a closed private file must still hold its writer's flushed stamp for; another
+# writer's bytes under its name refuse the seal.
+_SEAL_FORMS = {
+    "bytes hashed as written": lambda path: file_facts.seal_bytes(path, b"two"),
+    "bytes named by their digest": lambda path: file_facts.seal_bytes(path, b"two", _named(b"two")),
+}
+
+
+@pytest.mark.proves("workspace_runtime.a_writer_seals_what_it_writes")
+@pytest.mark.parametrize("form", list(_SEAL_FORMS), ids=list(_SEAL_FORMS))
+def test_a_seal_is_the_stamp_its_writers_flushed_handle_held(
+    tmp_path: Path, monkeypatch, form: str
+) -> None:
+    """A seal carries the stamp its writer's own handle held once flushed, and refuses when the
+    closed file no longer has it."""
+    sealed = _SEAL_FORMS[form](tmp_path / "kept")
+    assert sealed == file_facts.Sealed(_named(b"two"), file_stamp(tmp_path / "kept"))
+    stamp = file_facts.file_stamp  # the closed file's time moved after its writer's flush
+    monkeypatch.setattr(file_facts, "file_stamp", lambda p: (*stamp(p)[:3], 1, stamp(p)[4]))
+    with pytest.raises(OSError, match="changed after its writer sealed it"):
+        _SEAL_FORMS[form](tmp_path / "moved")
+
+
+@pytest.mark.proves("workspace_runtime.a_writer_seals_what_it_writes")
+def test_a_staged_file_named_after_its_write_is_synced_on_its_hashing_handle(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A staged file its publisher did not write through a sink (a plugin's result) is hashed and
+    synced off one open handle, and refused when it changes meanwhile."""
+    staged = tmp_path / "result.json"
+    staged.write_bytes(b"two")
+    synced: list[int] = []
+    hashed: list[int] = []
+    digest = file_facts.whole_digest
+    monkeypatch.setattr(file_facts.os, "fsync", synced.append)
+
+    def counted(handle, *args):
+        hashed.append(handle.fileno())
+        return digest(handle, *args)
+
+    monkeypatch.setattr(file_facts, "whole_digest", counted)
+    assert file_facts.seal_file(staged).digest == _named(b"two")
+    assert synced == hashed and len(synced) == 1
+
+
+@pytest.mark.proves("workspace_runtime.a_writer_seals_what_it_writes")
+def test_a_named_model_body_seals_the_bytes_one_verified_read_compared(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A model body already named is compared and digested by one read through the verification
+    center, and its seal joins that digest; other bytes under its name are refused."""
+    from pydantic import BaseModel
+
+    class _Plan(BaseModel):
+        content_hash: str
+
+    store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="artifact://qa")
+    value = _Plan(content_hash=_named(b"plan"))
+    target = store.artifact_path(category="plans", content_hash=value.content_hash)
+    target.parent.mkdir(parents=True)
+    content = json.dumps(value.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    target.write_bytes(content.encode())
+    reads: list[str] = []
+    recorded: list[str] = []
+    opened = Path.open
+
+    def counted(path, mode="r", *args, **kwargs):
+        if Path(path) == target and "r" in mode:
+            reads.append(mode)
+        return opened(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counted)
+    monkeypatch.setattr(
+        content_store, "record_model_file_seal", lambda *args: recorded.append(args[-1])
+    )
+    store.publish_model(
+        category="plans", value=value, identity_field="content_hash", record_seal=True
+    )
+    assert reads == ["rb"] and recorded == [_named(content.encode())]  # one read for both
+    target.write_bytes(content.encode() + b" ")  # other bytes under the model's name
+    with pytest.raises(content_store.ContentAddressedStoreError, match="identity_reused"):
+        store.publish_model(
+            category="plans", value=value, identity_field="content_hash", record_seal=True
+        )

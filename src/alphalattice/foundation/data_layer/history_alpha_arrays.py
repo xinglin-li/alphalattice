@@ -132,10 +132,10 @@ def _collect_alpha_part(
     key = (content_hash, layout)
     if key in parts:
         return parts[key][0]
-    digest = alpha_part_body_digest(content_hash, layout)
-    if digest is not None:
+    kept = kept_alpha_part(content_hash, layout)
+    if kept is not None:
         # Preserve the first body even when a later fit serialized it differently.
-        payload = read_alpha_part(content_hash, layout)
+        digest, payload = kept
     else:
         payload = body()
         digest = arrays.packed_digest(payload)
@@ -248,18 +248,20 @@ def _link(
     return str(link[2])
 
 
-def read_alpha_part(content_hash: str, layout: str) -> memoryview:
-    """Resolve the typed Alpha part relation and read its verified packed body."""
+def kept_alpha_part(content_hash: str, layout: str) -> tuple[str, memoryview] | None:
+    """The packed-body digest and verified packed body linked to a content and layout pair, from
+    one lookup of the typed relation; None when none is linked, so a caller that checks before it
+    reads asks once."""
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:
-        return _read_collected_alpha_part(*staged)
+        return staged[0], _read_collected_alpha_part(*staged)
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
     with _array_reader() as (root, read):
         link = _alpha_part_link(read, content_hash, layout)
         if link is None:
-            raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+            return None
         digest, artifact, shape = str(link[2]), str(link[1]), link[5]
 
         def profile(_sql: str, args: tuple[Any, ...]) -> list[Any]:
@@ -267,7 +269,15 @@ def read_alpha_part(content_hash: str, layout: str) -> memoryview:
                 raise DataError("the Alpha array profile changed", code="data_layer.part_invalid")
             return [(artifact, "present", shape)]
 
-        return arrays.read_packed(root, profile, digest, packed_only=True)
+        return digest, arrays.read_packed(root, profile, digest, packed_only=True)
+
+
+def read_alpha_part(content_hash: str, layout: str) -> memoryview:
+    """Resolve the typed Alpha part relation and read its verified packed body."""
+    kept = kept_alpha_part(content_hash, layout)
+    if kept is None:
+        raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+    return kept[1]
 
 
 def alpha_part_body_digest(content_hash: str, layout: str) -> str | None:

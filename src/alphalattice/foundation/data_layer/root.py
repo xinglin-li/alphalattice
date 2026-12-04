@@ -33,10 +33,12 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
 from alphalattice.capabilities.domain_contracts.project_layout import installation
+from alphalattice.control.workspace_runtime.verified_facts import record_sealed_file
 from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
+from alphalattice.kernel.identity import Sealed
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
@@ -234,9 +236,17 @@ def sync_body(body: Path) -> None:
 
 
 def publish_body(
-    staged: Path, target: Path, *, manifest: str | None = None, synced: bool = False
+    staged: Path,
+    target: Path,
+    *,
+    sealed: Sealed | None = None,
+    manifest: str | None = None,
+    synced: bool = False,
 ) -> None:
-    """Publish a staged body or generation. A log writer syncs before it records the body."""
+    """Publish a staged body or generation. A log writer syncs before it records the body. A body
+    its writer hashed as it wrote it (`sealed`: ``SealingOutput``, ``seal_bytes``) is recorded
+    under that digest once named, so no read hashes it again; a copy, a link, a database or a
+    generation folder is published with none."""
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
@@ -244,6 +254,8 @@ def publish_body(
     else:
         os.rename(staged, target)
     fsync_directory(target.parent)
+    if sealed is not None:
+        record_sealed_file(target, sealed)
 
 
 def stage_body_copy(

@@ -24,7 +24,10 @@ from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.capabilities.quant.sector_history import reclassification_payload, sector_slices
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_file_digest,
+    write_sealed_file,
+)
 from alphalattice.foundation.feature_engine.catalog.research_values import ResearchFormulaValues
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
@@ -223,10 +226,10 @@ def _merge_preprocessing(
 
 
 def _write_parquet(path: Path, rows: pd.DataFrame) -> str:
-    staged = path.with_name(f".{path.name}.tmp")
-    rows.to_parquet(staged, index=False, compression="zstd")
-    os.replace(staged, path)
-    return cast(str, verified_file_digest(path, written=True))
+    written = write_sealed_file(
+        path, lambda out: rows.to_parquet(out, index=False, compression="zstd")
+    )
+    return cast(str, written)
 
 
 def _write_manifest(path: Path, manifest: BaseModel) -> None:

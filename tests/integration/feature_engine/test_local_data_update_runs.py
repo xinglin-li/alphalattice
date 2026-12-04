@@ -89,9 +89,10 @@ def quarantine_scale_seed(tmp_path_factory):
 
 def _bytes(root: Path):
     """Every workspace file's bytes, except the writer lease and the sealed plan previews
-    (`runtime/plan-previews`): a plan seals its preview, planning included, so those files move
-    with the request itself and say nothing about what the update wrote. A live Host keeps its
-    stores open, so they are read outside the engine (`storage.outside`), as any byte reader is."""
+    (`runtime/plan-previews`) with their trust lines: a plan seals its preview, planning included,
+    so those files and the journal lines naming them move with the request itself and say nothing
+    about what the update wrote; every other trust line is compared. A live Host keeps its stores
+    open, so they are read outside the engine (`storage.outside`), as any byte reader is."""
     previews = root / "runtime" / "plan-previews"
     files = [
         path
@@ -100,8 +101,21 @@ def _bytes(root: Path):
         and path.name != ".alphalattice-writer.lock"
         and previews not in path.parents
     ]
+    trust = root / "runtime" / "file-trust.jsonl"
     with storage.outside(*files):
-        return {str(p.relative_to(root)): sha256(p.read_bytes()).hexdigest() for p in files}
+        return {
+            str(p.relative_to(root)): sha256(
+                b"".join(
+                    line
+                    for line in p.read_bytes().splitlines(keepends=True)
+                    if not line.strip()
+                    or not json.loads(line)[0].startswith("runtime/plan-previews/")
+                )
+                if p == trust
+                else p.read_bytes()
+            ).hexdigest()
+            for p in files
+        }
 
 
 @pytest.mark.parametrize(

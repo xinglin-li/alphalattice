@@ -643,13 +643,6 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         [],
         {},
     ),
-    "a-placement-that-records-its-model-seal-passes": (
-        _STORE,
-        _RECORDS + "import os\ndef put(staged, path, body):\n    os.replace(staged, path)\n"
-        "    record_written_model_file_seal(path, M, 'f', blake3_digest(body), body)\n",
-        [],
-        {},
-    ),
     "one-seal-covers-only-its-own-placement": (
         _STORE,
         _RECORDS + "import os\ndef put(a, b, first, second, body):\n    os.replace(a, first)\n"
@@ -670,11 +663,11 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         ],
         {},
     ),
-    "a-fact-not-written-records-no-seal": (
+    "a-read-records-no-seal": (
         _STORE,
         _RECORDS + "import os\nfrom alphalattice.kernel.identity import verified_file_digest\n"
         "def put(staged, path, body):\n    os.replace(staged, path)\n"
-        "    verified_file_digest(path, written=False)\n    return blake3_digest(body)\n",
+        "    verified_file_digest(path)\n    return blake3_digest(body)\n",
         [
             f"{_STORE}:5: owner-bypass unrecorded-seal put; record the placed file's digest "
             "with record_sealed"

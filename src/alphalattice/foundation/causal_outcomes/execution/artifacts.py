@@ -16,9 +16,9 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
 from alphalattice.control.workspace_runtime.verified_facts import (
-    record_sealed_file,
     verified_bytes,
     verified_file_digest,
+    write_sealed_file,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.kernel.identity import (
@@ -353,8 +353,8 @@ class _ExecutionOutcomeArtifactStore:
         if self._preparation_capacity is None:
             raise ValueError("causal_outcomes.qa_preparation_capacity_required")
         self._preparation_capacity(len(content))
-        self._atomic_write(path, content)
-        record_sealed_file(path, digest or tagged_blake3(integrity_blake3(content)))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(path, content, digest=digest)
 
     def publish_local_qa_preparation(
         self,

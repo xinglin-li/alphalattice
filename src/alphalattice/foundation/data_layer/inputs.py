@@ -61,6 +61,7 @@ from alphalattice.kernel.identity import (
     blake3_from_filename,
     integrity_blake3,
     is_blake3,
+    seal_bytes,
     tagged_blake3,
 )
 
@@ -281,13 +282,13 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
         staged = target.with_name(f".{uuid7()}{STAGED}")
         lock = target.with_name(f".{target.name}.lock")
         try:
-            staged.write_bytes(manifest)
+            sealed = seal_bytes(staged, manifest)
             held = wait_until(
                 lambda _: hold_lock(lock), timeout=5.0, what=f"carry publisher for {target}"
             )
             try:
                 if not target.exists(follow_symlinks=False):
-                    publish_body(staged, target)
+                    publish_body(staged, target, sealed=sealed)
                     return
             finally:
                 drop_lock(held, lock)

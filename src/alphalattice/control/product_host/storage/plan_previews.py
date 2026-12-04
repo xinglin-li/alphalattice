@@ -11,7 +11,6 @@ runnable; an expired file goes when the next plan is sealed. An owner that keeps
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -22,9 +21,9 @@ from pydantic import BaseModel
 
 from alphalattice.control.workspace_runtime.verified_facts import (
     record_model_file_seal,
-    record_written_model_file_seal,
     verified_bytes,
     verified_model_file_seal,
+    write_sealed_file,
 )
 from alphalattice.kernel.identity import (
     blake3_filename,
@@ -181,7 +180,6 @@ class PreviewRegistry[P: BaseModel]:
             if now >= expires_at:
                 path.unlink(missing_ok=True)
         path = self._root / f"{stem}.json"
-        staged = path.with_name(f"{path.name}.partial")
         payload = json.dumps(
             {
                 "plan": entry.plan.model_dump(mode="json"),
@@ -196,10 +194,9 @@ class PreviewRegistry[P: BaseModel]:
             plan = self._model.model_validate(json.loads(payload)["plan"])
             if self._hash(plan) != identity:
                 raise ValueError("research_experiment.plan_identity_invalid")
-        staged.write_bytes(payload)
-        os.replace(staged, path)
-        if self._record_seal:
-            record_written_model_file_seal(path, self._model, self._field, identity, payload)
+        # Each preview records its digest as written; a sealed one its model seal with it.
+        seal = (self._model, self._field, identity) if self._record_seal else None
+        write_sealed_file(path, payload, model_seal=seal)
 
     def _sealed(self, plan_hash: str) -> RetainedPreview[P] | None:
         """A sealed plan, or none where it is absent or does not read as sealed."""

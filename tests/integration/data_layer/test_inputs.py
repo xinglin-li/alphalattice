@@ -8,10 +8,8 @@ import errno
 import json
 import os
 import shutil
-from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -470,20 +468,27 @@ def test_a_copy_carries_its_workspace_bindings_onto_its_own_root(
     carried = copy / inputs.CARRIED
     open_path = Path.open
 
-    @contextmanager
-    def short_manifest(stream):
-        with stream:
+    class ShortManifest:  # a write cut after four bytes, held open or used in a with block
+        def __init__(self, stream) -> None:
+            self.stream = stream
 
-            def write(payload):
-                stream.write(payload[:4])
-                raise OSError("carried manifest write interrupted")
+        def write(self, payload):
+            self.stream.write(payload[:4])
+            raise OSError("carried manifest write interrupted")
 
-            yield SimpleNamespace(write=write)
+        def close(self) -> None:
+            self.stream.close()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc) -> None:
+            self.close()
 
     def interrupted_open(path, mode="r", *args, **kwargs):
         stream = open_path(path, mode, *args, **kwargs)
         if path.parent == carried and mode in {"wb", "xb"}:
-            return short_manifest(stream)
+            return ShortManifest(stream)
         return stream
 
     with monkeypatch.context() as interrupted:

@@ -33,7 +33,7 @@ import os
 import re
 import zlib
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -42,6 +42,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import BinaryIO, Final, Literal, TextIO, cast
+from uuid import uuid4
 
 import duckdb
 
@@ -62,6 +63,8 @@ from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
+    Sealed,
+    SealingOutput,
     SealRead,
     Stamp,
     TrustEntry,
@@ -73,6 +76,7 @@ from alphalattice.kernel.identity import (
     integrity_blake3,
     integrity_blake3_path,
     is_blake3,
+    seal_bytes,
     tagged_blake3,
     whole_digest,
 )
@@ -779,10 +783,39 @@ def sealed_file_holds(path: Path, digest: str) -> bool:
         return False
 
 
-def record_sealed_file(path: Path, digest: str) -> None:
-    """Record, as its writer after the atomic rename, that `path` now holds the bytes it wrote,
-    named by `digest`, so no read hashes them again while the file's stamp holds."""
-    _DIGEST_TRUST.written(path, digest)
+def record_sealed_file(path: Path, sealed: Sealed) -> str:
+    """Record, as its writer after the durable rename, that `path` now holds the bytes it wrote
+    into its private file (``SealingOutput``, ``seal_bytes``), so no read hashes them again while
+    the file's stamp holds; the digest, with no read."""
+    return _DIGEST_TRUST.written(path, sealed)
+
+
+def write_sealed_file(
+    path: Path,
+    body: Buffer | Callable[[BinaryIO], object],
+    *,
+    digest: str | None = None,
+    model_seal: tuple[type, str, str] | None = None,
+) -> str:
+    """Write `path` through a private sibling that hashes each byte as it is written (bytes in
+    hand, or a writer given the stream), publish it durably and record its digest, with the
+    verified model seal (model, field, identity) it contains when given: one hash, no read. A
+    writer that already hashed its bytes in hand names their `digest`, and they are not hashed
+    again."""
+    staged = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    try:
+        if callable(body):
+            with SealingOutput(staged) as output:
+                body(cast(BinaryIO, output))
+                sealed = output.seal()
+        else:
+            sealed = seal_bytes(staged, body, digest)
+        replace_durably(staged, path)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
+    return _DIGEST_TRUST.written(path, sealed, model_seal=kind)
 
 
 class FileTrustScrub:
@@ -974,27 +1007,16 @@ def record_model_file_seal(
         _DIGEST_TRUST.record_model_seal(path, content, (_model_seal_kind(model, field), identity))
 
 
-def record_written_model_file_seal(
-    path: Path, model: type, field: str, identity: str, payload: bytes
-) -> None:
-    """Record the exact file written and the verified model seal it contains."""
-    content = tagged_blake3(integrity_blake3(payload))
-    _DIGEST_TRUST.written(path, content, model_seal=(_model_seal_kind(model, field), identity))
-
-
 def verified_file_digest(
     path: Path,
     *,
-    written: bool = False,
     handle: BinaryIO | None = None,
     kept: list[bytes] | None = None,
 ) -> str:
     """The file's BLAKE3 through the trust record, read off `handle` when the caller holds the
-    file open; a hash taken of it reads its content into `kept` when given. Its `written` writer
-    hashes and records it. Inside ``full_content_proof()`` a read hashes the bytes, answering
-    nothing kept before."""
-    if written:
-        return _DIGEST_TRUST.written(path)
+    file open; a hash taken of it reads its content into `kept` when given. A writer records its
+    own digest as it writes (``write_sealed_file``). Inside ``full_content_proof()`` a read hashes
+    the bytes, answering nothing kept before."""
     if full_proof():
         with span("hash", "full_proof"):
             if handle is None:

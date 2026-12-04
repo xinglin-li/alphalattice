@@ -66,12 +66,14 @@ from alphalattice.foundation.data_layer.root import (
     sync_body,
 )
 from alphalattice.kernel.identity import (
+    BLAKE3_TAG,
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
     identity_blake3,
     integrity_blake3,
     record_sealed,
+    seal_bytes,
     seal_kept,
     seal_read,
     tagged_blake3,
@@ -229,8 +231,9 @@ def describe_packed(payload: bytes | memoryview) -> Described:
 def _described(
     described: dict[str, Any], buffers: list[memoryview], table: Callable[[], Any]
 ) -> Described:
-    cited = _cited(buffers)
-    return Described(described, cited, _named(described, cited, buffers).hexdigest(), table)
+    body = _buffer_digest(buffers)  # once: the cited digest and the artifact_id's both name it
+    cited = BLAKE3_TAG + body.hex()
+    return Described(described, cited, _named_body(described, cited, body).hexdigest(), table)
 
 
 def profile(read: Read, content_digest: str) -> dict[str, Any] | None:
@@ -695,8 +698,7 @@ def _read(root: Path, artifact: str) -> bytes:
 
 def _place(target: Path, payload: bytes | memoryview) -> None:
     staged = _staged(target)
-    staged.write_bytes(payload)
-    publish_body(staged, target)
+    publish_body(staged, target, sealed=seal_bytes(staged, payload))
 
 
 def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], described: dict[str, Any]) -> Any:
@@ -816,14 +818,10 @@ def _columns(known: dict[str, Any], table: Any, content_digest: str) -> dict[str
     return columns
 
 
-def _named(described: Mapping[str, Any], cited: str, buffers: list[memoryview]) -> Any:
-    """The artifact_id's hasher: FORM, the profile, the cited digest, then the BLAKE3 of the
-    bytes. The bytes are hashed alone, from offset zero: after a prefix that is not a whole number
-    of BLAKE3's 1 KiB chunks, its threads run three times slower."""
-    return _named_body(described, cited, _buffer_digest(buffers))
-
-
 def _buffer_digest(buffers: list[memoryview]) -> bytes:
+    """The BLAKE3 of the ordered bytes, the cited digest's value: hashed alone, from offset zero,
+    since after a prefix that is not a whole number of BLAKE3's 1 KiB chunks its threads run three
+    times slower."""
     size = sum(buffer.nbytes for buffer in buffers)
     body = integrity_blake3(threaded=size >= THREADED)
     for buffer in buffers:
@@ -832,6 +830,7 @@ def _buffer_digest(buffers: list[memoryview]) -> bytes:
 
 
 def _named_body(described: Mapping[str, Any], cited: str, body_digest: bytes) -> Any:
+    """The artifact_id's hasher: FORM, the profile, the cited digest, then the bytes' BLAKE3."""
     named = identity_blake3(FORM)
     named.update(canonical({key: described[key] for key in ("kind", "shape", "columns")}))
     named.update(bytes.fromhex(blake3_hex(cited)))

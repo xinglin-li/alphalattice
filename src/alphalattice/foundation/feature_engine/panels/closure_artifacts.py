@@ -17,7 +17,6 @@ from pydantic import BaseModel
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import (
-    record_sealed_file,
     sealed_file_holds,
 )
 from alphalattice.foundation.data_layer.panel_catalog import CLOSURE_PROOF_KIND
@@ -236,9 +235,7 @@ class PanelClosureArtifactStore:
             else encode_panel_closure(table, content_hash=content_hash, kind=kind)
         )
         schema = verify_panel_closure(body, content_hash=content_hash, kind=kind)
-        if data is None:
-            self._publish(name, body)
-        physical = panel_closure_digest(body)
+        physical = self._publish(name, body) if data is None else panel_closure_digest(body)
         admit_panel_closure(
             self._workspace,
             content_hash=content_hash,
@@ -246,8 +243,6 @@ class PanelClosureArtifactStore:
             schema=schema,
             row_count=table.num_rows,
         )
-        if isinstance(self.files, FolderFiles):  # checked here once; reads take it by its stat
-            record_sealed_file(self._root / name, physical)
         return ClosureArtifactRef(
             kind=kind,
             content_hash=content_hash,
@@ -285,10 +280,13 @@ class PanelClosureArtifactStore:
             raise ValueError("closure Parquet artifact is kept on the log, not in a folder")
         return self._root / self._name(category, reference.content_hash, ".parquet")
 
-    def _publish(self, name: str, content: bytes | memoryview) -> None:
-        """Write the closure body after checking identity and capacity."""
+    def _publish(self, name: str, content: bytes | memoryview) -> str:
+        """Write the closure body after checking identity and capacity; returns its digest, the
+        one its storage owner took as it kept the bytes, or one hash of an equal body already
+        there."""
         if self._needs_write(name, content):
-            self.files.write(name, content)
+            return self.files.write_sealed(name, content)
+        return cast(str, panel_closure_digest(content))
 
     def _needs_write(self, name: str, content: bytes | memoryview) -> bool:
         """Check reuse and capacity without making the staged body visible."""

@@ -27,7 +27,7 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
-from alphalattice.kernel.identity import blake3_hex
+from alphalattice.kernel.identity import blake3_hex, seal_bytes
 
 RENDERER_VERSION: Final = 1
 """The renderer's release: a change to `render`'s output takes the next number."""
@@ -279,8 +279,7 @@ def _keep(blobs: Path, named: str, body: bytes) -> None:
     make_body_directory(blobs)
     partial = path.with_name(f".{path.name}.{uuid4().hex}.partial")
     try:
-        partial.write_bytes(body)
-        publish_body(partial, path)
+        publish_body(partial, path, sealed=seal_bytes(partial, body))
     except BaseException:
         partial.unlink(missing_ok=True)
         raise

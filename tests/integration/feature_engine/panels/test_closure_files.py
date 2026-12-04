@@ -11,7 +11,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import arrays, history, panel_storage
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
@@ -75,10 +75,12 @@ def _moved(workspace: Path) -> SimpleNamespace:
 
 
 @pytest.mark.proves("feature_engine.closure_moves_onto_the_log_all_equal")
-def test_the_upgrade_moves_a_workspaces_closure_onto_the_log_all_equal(tmp_path: Path) -> None:
+def test_the_upgrade_moves_a_workspaces_closure_onto_the_log_all_equal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The family moves every closure file equal with its workspace's hold, and a store then reads
-    them on the log, as a new workspace's starts there; a linked closure file or root is refused
-    by name before any body is kept."""
+    them on the log, as a new workspace's starts there, a new Parquet body hashed once as the log
+    keeps it; a linked closure file or root is refused by name before any body is kept."""
     workspace = tmp_path / "workspace"
     _store, content, reference = _old_workspace(workspace)
     family = closure_upgrade_family(lambda _workspace: "w1")
@@ -109,6 +111,16 @@ def test_the_upgrade_moves_a_workspaces_closure_onto_the_log_all_equal(tmp_path:
     new = PanelClosureArtifactStore(ArtifactResolver(fresh / "artifacts"))
     assert isinstance(new.files, KeptFiles)
     new.publish_json(category="sector-maps", content_hash=content, payload={"map": 3})
+    hashed: list[bool] = []
+    for owner in (arrays, panel_storage):  # the array door's hasher and the closure digest's
+        hasher = owner.integrity_blake3
+        monkeypatch.setattr(
+            owner,
+            "integrity_blake3",
+            lambda *a, h=hasher, **k: (hashed.append(True), h(*a, **k))[1],
+        )
+    new.publish_parquet(category="patch-rows", content_hash=content, kind="rows", table=table)
+    assert len(hashed) == 1  # the log's digest names the body: no second hash
     assert not (fresh / "artifacts" / "feature-panel").exists() and not family.holds(fresh)
     linked = tmp_path / "linked"
     (linked / "artifacts" / "feature-panel").mkdir(parents=True)

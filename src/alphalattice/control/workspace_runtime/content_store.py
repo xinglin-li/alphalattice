@@ -66,9 +66,9 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     named_digest,
     record_file_fact,
     record_model_file_seal,
-    record_written_model_file_seal,
     verified_bytes,
     verified_model_file_seal,
+    write_sealed_file,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
@@ -1100,15 +1100,29 @@ class ContentAddressedStore:
             path.parent.mkdir(parents=True, exist_ok=True)
             publish_keyed_file(path, content)
 
-    def _place(self, target: Path, content: bytes, held: Path | None) -> None:
+    def _place(
+        self,
+        target: Path,
+        content: bytes,
+        held: Path | None,
+        model_seal: tuple[type, str, str] | None = None,
+    ) -> bool:
         """One content, one body: an equal file `held` elsewhere is named again, else the bytes
-        are written."""
+        are written; with `model_seal`, written sealed with the model seal they contain (one hash,
+        no read). True when the bytes were written here."""
         if self.link is not None and held is not None and held.is_file():
             if self.capacity is not None:
                 self.capacity(len(content))
             if self.link(held, self._portable_path(target), equal_to=content):
-                return  # other bytes there are never named: they are written below
-        self.atomic_write(target, content)
+                return False  # other bytes there are never named: they are written below
+        if model_seal is None:
+            self.atomic_write(target, content)
+            return True
+        self._admit_write(target, content)
+        with span("write", "content_store"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_sealed_file(target, content, model_seal=model_seal)
+        return True
 
     def publish_named(self, target: Path, content: bytes, *, category: str) -> None:
         """Write a file named by its key (an event's) whose bytes other keys may share: the bytes
@@ -1162,18 +1176,34 @@ class ContentAddressedStore:
                 value.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
             ).encode()
         target = self.artifact_path(category=category, content_hash=content_hash)
-        if target.is_file() and target.read_bytes() != content:
-            raise ContentAddressedStoreError("content_store.identity_reused")
+        present = target.is_file()
+        digest = self._equal_body(target, content, record_seal) if present else None
         if record_seal:
             type(value).model_validate_json(content)
-        if not target.is_file():
+        seal = (type(value), identity_field, content_hash) if record_seal else None
+        written = False
+        if not present:
             held = self.peers[category] / target.name if category in self.peers else None
-            self._place(target, content, held)
-        if record_seal:
-            record_written_model_file_seal(
-                target, type(value), identity_field, content_hash, content
-            )
+            written = self._place(target, content, held, seal)
+        if seal is not None and not written:  # a body already named: its seal joins the digest
+            if digest is None:  # of the read that proved it equal to these validated bytes
+                digest = self._equal_body(target, content, record_seal)
+            record_model_file_seal(target, type(value), identity_field, content_hash, digest)
         return self.uri(category, content_hash)
+
+    @staticmethod
+    def _equal_body(target: Path, content: bytes, sealed: bool) -> str | None:
+        """Refuse a named body whose bytes are not `content`. A body a model seal will join is read
+        through the verification center, so the digest returned is that of the very bytes compared;
+        any other is only compared."""
+        digest: str | None
+        if sealed:
+            body, digest = verified_bytes(target)
+        else:
+            body, digest = target.read_bytes(), None
+        if body != content:
+            raise ContentAddressedStoreError("content_store.identity_reused")
+        return digest
 
     def load_model[ContractT: BaseModel](
         self,

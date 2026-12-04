@@ -617,9 +617,13 @@ class AlphaDevelopmentArtifactStore:
         self._lanes.require_hash(content_hash)
         try:
             layout = category + "/parquet"
-            if history.alpha_part_body_digest(content_hash, layout) is None:
+            kept = history.kept_alpha_part(content_hash, layout)
+            if kept is None:
                 layout = category + "/bin"  # contract: pre-Parquet lanes retire at row U
-            payload = cast(memoryview, history.read_alpha_part(content_hash, layout))
+            payload = cast(
+                memoryview,
+                kept[1] if kept is not None else history.read_alpha_part(content_hash, layout),
+            )
             if layout.endswith("/parquet"):
                 table = pq.ParquetFile(pa.BufferReader(payload)).read()
                 lanes = [

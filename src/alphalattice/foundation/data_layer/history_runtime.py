@@ -79,6 +79,7 @@ from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
 from alphalattice.kernel.execution import execution_port, interruptible
+from alphalattice.kernel.identity import seal_bytes
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
@@ -963,8 +964,7 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
         make_body_directory(target.parent)
         payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        staged.write_bytes(payload)
-        publish_body(staged, target)
+        publish_body(staged, target, sealed=seal_bytes(staged, payload))
     _carry_kept_files(read, workspace_id, copy / arrays.CARRIED)
     return count
 
@@ -981,10 +981,8 @@ def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path
         return
     make_body_directory(carried)
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    staged.write_bytes(
-        json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
-    )
-    publish_body(staged, target)
+    payload = json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
+    publish_body(staged, target, sealed=seal_bytes(staged, payload))
 
 
 def _import_kept_files(log: HostLog, folder: Path, workspace: str) -> None:

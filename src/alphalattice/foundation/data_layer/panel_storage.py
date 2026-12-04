@@ -43,7 +43,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     admit_panel_files,
 )
 from alphalattice.foundation.data_layer.root import link_body
-from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
+from alphalattice.kernel.identity import SealingOutput, integrity_blake3, seal_bytes, tagged_blake3
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,12 +132,17 @@ def open_panel_chunk_file(
             or schema.serialize().to_pybytes() != admission.schema_wire
         ):
             raise ValueError("feature_panel.chunk_commitment_conflict")
-    metadata = schema.metadata or {}
+    _require_chunk_identity(schema.metadata or {}, content_hash)
+    return PanelChunkFile(path, schema, footer, admission)
+
+
+def _require_chunk_identity(metadata: Mapping[bytes, bytes], content_hash: str) -> None:
+    """Refuse a chunk map that is not a Feature Panel chunk of `content_hash`: the one rule its
+    reader holds a file to and its writer holds the map to before any byte is written."""
     if metadata.get(b"alphalattice.snapshot_kind") != b"FeaturePanelChunk":
         raise ValueError("artifact is not a FeaturePanelChunk")
     if metadata.get(b"alphalattice.chunk_hash", b"").decode("utf-8") != content_hash:
         raise ValueError("feature panel chunk hash does not match requested URI")
-    return PanelChunkFile(path, schema, footer, admission)
 
 
 def publish_panel_chunk_file(
@@ -146,11 +151,13 @@ def publish_panel_chunk_file(
     *,
     content_hash: str,
     metadata: Mapping[str, str],
-    seal: Callable[[Path], object],
     admission: PanelFileSeal | None = None,
     held_body: Path | None = None,
 ) -> Mapping[bytes, bytes]:
-    """Publish the one body current path readers use, or read its original sealed metadata."""
+    """Publish the one body current path readers use, or read its original sealed metadata.
+
+    A new body is hashed as it is written, synced and published, and its digest recorded with no
+    read of its bytes."""
 
     supplied = {
         b"alphalattice.snapshot_kind": b"FeaturePanelChunk",
@@ -176,16 +183,21 @@ def publish_panel_chunk_file(
         return kept
 
     target.parent.mkdir(parents=True, exist_ok=True)
+    # Parquet keeps the schema metadata it is given byte for byte: the writer's map is the file's.
     merged = dict(table.schema.metadata or {}) | supplied
+    _require_chunk_identity(merged, content_hash)  # the checks its reader makes, before a write
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        pq.write_table(table.replace_schema_metadata(merged), staged, compression="zstd")
-        kept = open_panel_chunk_file(staged, content_hash).schema.metadata or {}
+        with SealingOutput(staged) as output:
+            pq.write_table(table.replace_schema_metadata(merged), output, compression="zstd")
+            sealed = output.seal()
+        with staged.open("r+b") as handle:
+            os.fsync(handle.fileno())
         os.replace(staged, target)
-        seal(target)
+        record_sealed_file(target, sealed)
     finally:
         staged.unlink(missing_ok=True)
-    return kept
+    return merged
 
 
 def publish_feature_input_file(target: Path, table: pa.Table) -> None:
@@ -313,28 +325,40 @@ def publish_panel_manifest_file(
     *,
     workspace: Path,
     seals: Callable[[], Sequence[PanelFileSeal]],
-) -> None:
-    """Expose the canonical manifest only after its part admissions and holds are durable."""
+) -> str:
+    """Expose the canonical manifest only after its part admissions and holds are durable, and
+    return the digest of its bytes, taken as they were written."""
     admit_workspace_panel_files(workspace, seals)
     target.parent.mkdir(parents=True, exist_ok=True)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        staged.write_bytes(serialized)
+        sealed = seal_bytes(staged, serialized)
         replace_durably(staged, target)
     finally:
         staged.unlink(missing_ok=True)
     fsync_directory(target.parent.parent)
     fsync_directory(target.parent.parent.parent)
     fsync_directory(workspace)
+    return record_sealed_file(target, sealed)
 
 
-def place_panel_closure_file(target: Path, body: bytes | memoryview) -> None:
-    """Place the one compatibility file in a folder-backed closure."""
+def place_panel_closure_file(
+    target: Path, body: bytes | memoryview, *, sealed: bool = False
+) -> str | None:
+    """Place the one compatibility file in a folder-backed closure. A `sealed` body is hashed once
+    as it is written and synced, and its digest recorded with no read of the file and returned."""
     target.parent.mkdir(parents=True, exist_ok=True)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        staged.write_bytes(body)
+        seal = None
+        if sealed:
+            seal = seal_bytes(staged, body)
+            with staged.open("r+b") as handle:
+                os.fsync(handle.fileno())
+        else:
+            staged.write_bytes(body)
         replace_with_retry(staged, target, delays=DURABLE_REPLACE_DELAYS)
+        return None if seal is None else record_sealed_file(target, seal)
     finally:
         staged.unlink(missing_ok=True)
 
@@ -536,7 +560,6 @@ class PanelArtifactResolver(ArtifactResolver):
             table,
             content_hash=content_hash,
             metadata=metadata,
-            seal=lambda path: verified_file_digest(path, written=True),
             admission=admission,
             held_body=held_body,
         )
@@ -589,10 +612,9 @@ class PanelArtifactResolver(ArtifactResolver):
                 )
             return files
 
-        publish_panel_manifest_file(target, serialized, workspace=self.root.parent, seals=seals)
-        self._load_feature_panel_manifest(target, snapshot_hash)
-        metadata_hash = tagged_blake3(integrity_blake3(serialized))
-        record_sealed_file(target, metadata_hash)
+        metadata_hash = publish_panel_manifest_file(
+            target, serialized, workspace=self.root.parent, seals=seals
+        )
         return ArtifactDescriptor(
             kind="feature-panel-manifest",
             content_hash=snapshot_hash,

@@ -1412,10 +1412,6 @@
       "count": 2,
       "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
     },
-    "src/alphalattice/foundation/feature_engine/panels/rematerialization.py::_metadata_hash::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_case_documents::attach-file": {
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"

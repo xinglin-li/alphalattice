@@ -744,6 +744,9 @@ _PERSISTING_CALLS = frozenset(
         "to_parquet",
         "write_new",
         "replace_with_retry",
+        "SealingOutput",
+        "seal_bytes",
+        "write_sealed_file",
         "publish_json",
         "publish_bytes",
         "publish_keyed_file",
@@ -2113,12 +2116,11 @@ _SEAL_RECORDS = frozenset(
         "publish_keyed_file",
         "record_sealed",
         "record_sealed_file",
-        "record_written_model_file_seal",
         "written",
     }
 )
-"""The trust record's writer ports; ``verified_file_digest`` and ``record_file_fact`` record only
-when called with ``written``."""
+"""The trust record's writer ports; ``record_file_fact`` records only when called with
+``written``. ``write_sealed_file`` places and records in one call, so it places nothing here."""
 
 
 def import_contract_violations(
@@ -2948,7 +2950,7 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
             elif (path := _argument(n, 0, "path")) is not None and (
                 called(n) in _SEAL_RECORDS
                 or (
-                    called(n) in {"verified_file_digest", "record_file_fact"}
+                    called(n) == "record_file_fact"
                     and any(
                         k.arg == "written"
                         and isinstance(k.value, ast.Constant)
