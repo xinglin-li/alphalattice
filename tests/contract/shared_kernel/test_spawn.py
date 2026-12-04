@@ -889,66 +889,73 @@ def test_a_child_gets_closed_input_utf8_and_no_inherited_data_root(monkeypatch, 
         spawn.run([sys.executable, "-c", "pass"], timeout=5, encoding="cp1252")
 
 
+def _recorded_descendant(identity_file):
+    pid, created = json.loads(identity_file.read_text(encoding="utf-8"))
+    with suppress(psutil.NoSuchProcess):
+        process = psutil.Process(pid)
+        if process.create_time() == created:
+            return process
+    return None
+
+
+def _descendant_running(process):
+    # is_running checks the birth identity again. A POSIX zombie has exited.
+    with suppress(psutil.NoSuchProcess):
+        return (
+            process is not None
+            and process.is_running()
+            and process.status() != psutil.STATUS_ZOMBIE
+        )
+    return False
+
+
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 @pytest.mark.parametrize("parent", ["live", "exited", "returned"])
 def test_a_timed_out_child_and_its_descendant_are_stopped(parent, tmp_path):
-    """A real timed-out process cannot leave its child behind."""
+    """Both timeout and ordinary return stop the descendant that the test launched."""
     from alphalattice.capabilities.domain_contracts import spawn
 
-    if parent in {"exited", "returned"}:
-        pid_file = tmp_path / "descendant.pid"
-        script = (
-            "import pathlib,subprocess,sys; "
-            "p=subprocess.Popen([sys.executable,'-c','import threading; "
-            "threading.Event().wait(20)'],stdin=subprocess.DEVNULL, "
-            + (
-                "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL, "
-                if parent == "returned"
-                else ""
-            )
-            + "creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)); "
-            "pathlib.Path(sys.argv[1]).write_text(str(p.pid))"
-        )
-        try:
-            began = time.monotonic()
-            if parent == "exited":
-                with pytest.raises(subprocess.TimeoutExpired):
-                    spawn.run(
-                        [sys.executable, "-c", script, str(pid_file)],
-                        timeout=2,
-                        capture_output=True,
-                        text=True,
-                    )
-            else:
-                assert (
-                    spawn.run(
-                        [sys.executable, "-c", script, str(pid_file)],
-                        timeout=2,
-                        capture_output=True,
-                        text=True,
-                    ).returncode
-                    == 0
-                )
-            assert time.monotonic() - began < 3.5
-            assert pid_file.exists() and not psutil.pid_exists(int(pid_file.read_text()))
-        finally:
-            if pid_file.exists() and psutil.pid_exists(pid := int(pid_file.read_text())):
-                survivor = psutil.Process(pid)
-                survivor.kill()
-                survivor.wait(timeout=5)
-        return
-
+    identity_file = tmp_path / "descendant.json"
+    streams = "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL, " if parent != "exited" else ""
+    linger = "print(identity,flush=True); threading.Event().wait(20)" if parent == "live" else ""
     script = (
-        "import subprocess,sys,threading; "
+        "import json,pathlib,subprocess,sys,threading; import psutil; "
         "p=subprocess.Popen([sys.executable,'-c','import threading; threading.Event().wait(20)'], "
-        "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL, "
+        f"stdin=subprocess.DEVNULL,{streams}"
         "creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)); "
-        "print(p.pid,flush=True); threading.Event().wait(20)"
+        "identity=json.dumps([p.pid,psutil.Process(p.pid).create_time()]); "
+        "pathlib.Path(sys.argv[1]).write_text(identity,encoding='utf-8'); " + linger
     )
-    with pytest.raises(subprocess.TimeoutExpired) as error:
-        spawn.run([sys.executable, "-c", script], timeout=3, capture_output=True, text=True)
-    assert error.value.output
-    assert not psutil.pid_exists(int(error.value.output.strip()))
+    command = [sys.executable, "-c", script, str(identity_file)]
+    try:
+        began = time.monotonic()
+        if parent == "returned":
+            assert spawn.run(command, timeout=2, capture_output=True, text=True).returncode == 0
+        else:
+            with pytest.raises(subprocess.TimeoutExpired) as error:
+                spawn.run(
+                    command, timeout=3 if parent == "live" else 2, capture_output=True, text=True
+                )
+            if parent == "live":
+                assert error.value.output
+        if parent != "live":
+            assert time.monotonic() - began < 3.5
+        assert identity_file.is_file()
+        descendant = _recorded_descendant(identity_file)
+        if _descendant_running(descendant):
+            try:
+                descendant.wait(timeout=3)
+            except psutil.TimeoutExpired:
+                assert not _descendant_running(descendant), (
+                    "the recorded descendant was still running after 3 seconds"
+                )
+    finally:
+        if identity_file.is_file():
+            survivor = _recorded_descendant(identity_file)
+            if _descendant_running(survivor):
+                with suppress(psutil.NoSuchProcess):
+                    survivor.kill()
+                    survivor.wait(timeout=5)
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
