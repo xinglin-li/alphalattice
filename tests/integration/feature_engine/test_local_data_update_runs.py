@@ -2040,6 +2040,12 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
         app.plan()
         app.admit(app.last_plan)
         assert app.provider.calls == []
+        # An onboarding no update's approved change owns: an ordinary update is never named.
+        market.readiness.save(**{**state, "status": "ONBOARDING_IN_PROGRESS"})
+        waits = app.plan(fresh=True)
+        market.readiness.save(**state)
+        assert waits["failure_code"] == "workspace_data_update.existing_owner_action_required"
+        assert "blocking_task_id" not in waits and app.transition_owner() is None
     finally:
         service.stop()
     with pytest.raises(ValueError, match="unsettled_tasks"):

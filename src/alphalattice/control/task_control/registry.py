@@ -17,6 +17,7 @@ import duckdb
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import package_versions
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
     open_workspace_database,
@@ -1377,9 +1378,15 @@ class DuckDbTaskControlRegistry:
 
         Raises:
             TaskTransitionRejected: The stage is neither in progress nor ready for verification.
+            HostStopping: The Host is stopping when the gate is held: nothing is recorded, and the
+                caller records the Task owed a recovery under the stop's cause.
         """
 
         def operation(connection):
+            # A stage that ends blocked while its Host stops was stopped: the stop ends its
+            # workers under it, and what it reports then is the stop's, not its own. Decided
+            # under the gate, so a stop that begins while this write waits for it still wins.
+            checkpoint()
             task = self._task_row(connection, task_id)
             current = self._work_item_row(connection, task_id, stage_id)
             if current.lifecycle not in {

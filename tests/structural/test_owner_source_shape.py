@@ -726,7 +726,7 @@ def test_no_newer_plan_and_no_admitted_task_waits_behind_an_update_that_has_not_
     }
     for owner, (source, waits, reads) in plans.items():
         assert 0 <= source.find(waits) < source.find(reads), owner
-    waiting = inspect.getsource(data_update.WorkspaceDataUpdateApplication._waiting)
+    waiting = inspect.getsource(data_update.WorkspaceDataUpdateApplication._unfinished)
     assert "TaskLifecycle.DEFERRED" in waiting
     research_plan = plans["research update"][0]
     assert "self.data.plan(fresh=True)" in research_plan

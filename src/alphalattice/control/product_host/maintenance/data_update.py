@@ -219,6 +219,18 @@ class PreparationInputAfterDate(ValueError):
         super().__init__(self.failure_code)
 
 
+def owner_answer(owner: TaskRecord) -> dict[str, object]:
+    """The named-owner answer for the Task a refusal waits on: its id, its read and a wait."""
+    task = str(owner.task_id)
+    return {
+        "blocking_task_id": task,
+        "next_requests": {
+            "read": {"operation": "STATUS", "task_id": task},
+            "wait": {"operation": "STATUS", "task_id": task, "wait_seconds": 20},
+        },
+    }
+
+
 def score_source_identity(status: WorkspaceInputStatus) -> str:
     """Identity of a verified input-status value, including captured Task readback."""
     if status.readiness_status != "RESEARCH_READY":
@@ -970,11 +982,13 @@ class WorkspaceDataUpdateApplication:
         )
         if state.readiness_status == "ONBOARDING_IN_PROGRESS":
             self.last_plan = None
+            owner = self.transition_owner()
             return {
                 "status": "BLOCKED",
                 "inputs": state.model_dump(mode="json"),
                 "failure_code": "workspace_data_update.existing_owner_action_required",
                 "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
+                **({} if owner is None else owner_answer(owner)),
             }
         obligations = self._obligations()
         grants = self.changes.active_grants(self._approved_plans(), obligations)
@@ -1114,22 +1128,48 @@ class WorkspaceDataUpdateApplication:
             raise ValueError("workspace_data_update.execution_binding_invalid")
         return True
 
-    def _waiting(self) -> TaskRecord | None:
-        """The data update that has not ended, if one has not."""
+    def transition_owner(self) -> TaskRecord | None:
+        """The unfinished update that owns the approved membership transition whose onboarding
+        has not ended, as one a stop or kill left owed a recovery: its plan's change names the
+        transition the store records onboarding. Its recovery runs at start; a plan made
+        meanwhile names it to wait on. Reads the Task list alone where no update changes the
+        membership."""
+        changes = [
+            (task, plan.change.transition_id)
+            for task in self._unfinished()
+            if (plan := self._plan_of(task, require_current=False)).change is not None
+            and plan.change.action == "UNIVERSE"
+        ]
+        market = MarketDataRepository(self.session.workspace) if changes else None
         return next(
             (
                 task
-                for task in reversed(self.session.task_control_registry.tasks())
-                if task.task_kind == self.task_kind
-                and task.lifecycle
-                in (
-                    TaskLifecycle.QUEUED,
-                    TaskLifecycle.RUNNING,
-                    TaskLifecycle.RECOVERY_REQUIRED,
-                    TaskLifecycle.DEFERRED,
-                )
+                for task, transition in changes
+                if market is not None
+                and market.manifest_transition(str(transition)).lifecycle
+                == "ONBOARDING_IN_PROGRESS"
             ),
             None,
+        )
+
+    def _waiting(self) -> TaskRecord | None:
+        """The data update that has not ended, if one has not."""
+        return next(self._unfinished(), None)
+
+    def _unfinished(self) -> Iterator[TaskRecord]:
+        """The data updates that have not ended, newest first: queued, running, owed a
+        recovery or deferred (`TaskLifecycle.DEFERRED`), whose run resumes it once due."""
+        return (
+            task
+            for task in reversed(self.session.task_control_registry.tasks())
+            if task.task_kind == self.task_kind
+            and task.lifecycle
+            in (
+                TaskLifecycle.QUEUED,
+                TaskLifecycle.RUNNING,
+                TaskLifecycle.RECOVERY_REQUIRED,
+                TaskLifecycle.DEFERRED,
+            )
         )
 
     def _plan_answer(

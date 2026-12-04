@@ -24040,6 +24040,15 @@
         "type": "string"
       }
     },
+    "answer:STATUS/TaskScratchCleanup.held": {
+      "required": true,
+      "schema": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
     "answer:STATUS/TaskScratchCleanup.removed": {
       "required": true,
       "schema": {
@@ -26444,6 +26453,15 @@
         "type": "integer"
       }
     },
+    "answer:TASKS/TaskScratchCleanup.held": {
+      "required": true,
+      "schema": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
     "answer:TASKS/TaskScratchCleanup.removed": {
       "required": true,
       "schema": {
@@ -27043,6 +27061,15 @@
       "required": true,
       "schema": {
         "type": "boolean"
+      }
+    },
+    "answer:TASK_RECOVERY/TaskScratchCleanup.held": {
+      "required": true,
+      "schema": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
       }
     },
     "answer:TASK_RECOVERY/TaskScratchCleanup.removed": {

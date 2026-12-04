@@ -325,10 +325,11 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "change has not succeeded or been cancelled; a stopped one still takes it on its resume",
     (
         "control/product_host/maintenance/data_update.py",
-        "WorkspaceDataUpdateApplication._waiting",
+        "WorkspaceDataUpdateApplication._unfinished",
         "DEFERRED,QUEUED,RECOVERY_REQUIRED,RUNNING",
     ): "a data update that has not ended answers its own plan, a deferred one too, whose run "
-    "resumes it once due; a cancelling one is not waiting",
+    "resumes it once due, and a membership change among them owns its onboarding transition; "
+    "a cancelling one is not waiting",
     (
         "control/product_host/storage/input_references.py",
         "_RELEASED_TASK_STATES",

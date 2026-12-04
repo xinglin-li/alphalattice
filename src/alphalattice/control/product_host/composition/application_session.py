@@ -702,8 +702,24 @@ class WorkspaceApplicationSession:
 __all__ = ["PORTFOLIO_PUBLIC_RUNTIME_FILENAME", "WorkspaceApplicationSession"]
 
 
+TERMINAL_READINESS = frozenset(
+    {"RESEARCH_READY", "BLOCKED", "SOURCE_VERIFICATION_BLOCKED", "MANIFEST_UPDATE_PENDING"}
+)
+"""Workspace readiness a Task leaves as it stands: verified research inputs, or a refusal whose
+code names the person's next step (a retired Panel's update, a source check, a membership
+consent). A stop or kill after it changes nothing."""
+RESUMED_READINESS = frozenset({"FEATURE_BUILDING", "ONBOARDING_IN_PROGRESS"})
+"""Workspace readiness a Task enters in one stage and moves on from in a later one. Its recovery
+is the Task's own: a stop leaves it owed a recovery (the runner's stop, never a block), a kill
+is settled so by `_reconcile_host_stop` under the acquired writer before any admission, and the
+Task's rerun, or the next plan's, takes it up from the stage it stopped in. It never returns
+to RESEARCH_READY unverified."""
+
+
 def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> None:
-    """Use the last Host's recorded cause when the exclusive writer proves it has gone."""
+    """Use the last Host's recorded cause when the exclusive writer proves it has gone: a Task
+    it left running is owed a recovery under that cause, which settles each readiness it had
+    entered (`RESUMED_READINESS`)."""
     ended = host_ended(root)
     registry.reconcile_after_writer_acquisition(
         observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED"

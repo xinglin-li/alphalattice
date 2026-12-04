@@ -91,6 +91,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.maintenance.data_update import (
     InputStatus,
     WorkspaceDataUpdateApplication,
+    owner_answer,
     read_workspace_inputs,
     score_source_identity,
 )
@@ -604,6 +605,15 @@ class DecisionAdvancementApplication:
                 unavailable, workspace transition is not prepared, or a bind's owner is unproved
                 (`workspace_maintenance.membership_owner_unproved`).
         """
+        if (owner := self.data.transition_owner()) is not None:
+            # An unfinished update owns the workspace's membership transition: the Daily waits on
+            # it, asked first, so no package, book or input read refuses before naming it.
+            return {
+                "status": "REFUSED",
+                "failure_code": "research_update.workspace_transition_required",
+                "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
+                **owner_answer(owner),
+            }
         restored = self.data.restored(self._cycle_owner)
         source = _REQUEST_SOURCE.set([])
         try:

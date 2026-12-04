@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Event, Timer
+from threading import Event, Thread, Timer
 from time import monotonic
 from uuid import uuid4
 
@@ -26,6 +26,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.control.product_host.composition.application_session import (
+    RESUMED_READINESS,
     WorkspaceApplicationSession,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -511,3 +512,121 @@ def test_host_stop_preserves_verified_work_for_resume(tmp_path: Path) -> None:
             assert runner.run_next().lifecycle is TaskLifecycle.CANCELLED
     finally:
         runner.close()
+    for status in sorted(RESUMED_READINESS):  # each readiness a stage enters, stopped and killed
+        for way in ("stopped", "stopped-behind-the-gate", "killed"):
+            (root := tmp_path / f"{status}-{way}").mkdir()
+            _stopped_or_killed_moves_on(status, way, root)
+
+
+def _behind_the_gate(block, gate, stopping: Event):
+    """The block, called once a sibling holds the gate; the Host's stop begins while it waits."""
+
+    def blocked(**fields):
+        held, release = Event(), Event()
+
+        def hold() -> None:
+            with gate.hold():
+                held.set()
+                release.wait(30)
+
+        Thread(target=hold, daemon=True).start()
+        assert held.wait(30)
+        Timer(0.5, lambda: (stopping.set(), release.set())).start()
+        return block(**fields)
+
+    return blocked
+
+
+def _stopped_or_killed_moves_on(status: str, way: str, root: Path) -> None:
+    """A Task stopped or killed in the stage that stored a readiness it moves on from later is,
+    after the next Host start, owed a recovery under the Host's cause (the lifecycle the next
+    Daily's plan takes up as in flight), never blocked; its stored readiness stays as it was
+    entered, unverified, until the rerun moves it on."""
+    from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
+    from alphalattice.control.task_control import runner as runs
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+    from tests.workspace_task_runner.task_control_support import FixtureTaskAdapter
+
+    stopping, now, profile = Event(), datetime(2026, 8, 5, tzinfo=UTC), "us-current-index-research"
+    readiness = MarketDataRepository(root).readiness
+    none = (
+        dict.fromkeys(
+            ("active_manifest_id", "active_manifest_revision", "active_membership_fingerprint"),
+            None,
+        )
+        | dict.fromkeys(
+            ("active_candidate_manifest_document", "pending_membership_fingerprint"), None
+        )
+        | dict.fromkeys(
+            ("pending_candidate_manifest_document", "last_checked_at", "last_changed_at"), None
+        )
+    )
+
+    def store(entered: str) -> None:
+        readiness.save(
+            market_profile_id=profile, status=entered, failure_code=None, observed_at=now, **none
+        )
+
+    def stored() -> str:
+        record = readiness.load(profile)
+        assert record is not None
+        return record.status
+
+    class Entering(FixtureTaskAdapter):
+        def execute_stage(self, *, task, execution, work_item):
+            if work_item.stage_id == "resolve_inputs" and stored() != status:
+                store(status)  # once: the rerun runs on
+                if way == "stopped":
+                    stopping.set()  # the Host stops, its workers ending under the stage
+                return runs.StageExecutionResult(
+                    disposition=runs.StageDisposition.BLOCKED, failure_code="feature.failed"
+                )
+            if work_item.stage_id == "resolve_inputs":
+                store("RESEARCH_READY")  # the rerun's verified stage moves it on
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+    def runner_of(session: WorkspaceApplicationSession) -> runs.TaskControlRunner:
+        return runs.TaskControlRunner(
+            registry=session.task_control_registry,
+            adapters={Entering.task_kind: Entering()},
+            runtime_path=str(root / "task-runtime.sqlite"),
+            clock=lambda: now,
+            heartbeat_seconds=0.01,
+        )
+
+    store("RESEARCH_READY")
+    envelope, goal, plan = task_contract(salt=f"{status}-{way}")
+    with WorkspaceApplicationSession.acquire(root) as session:
+        registry = session.task_control_registry
+        task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now)
+        if way == "killed":  # the Host dies in the stage: its Task stays running, unsettled
+            registry.start_next(
+                compatibility=compatibility(plan), worker_instance_id=uuid4(), observed_at=now
+            )
+            store(status)
+        else:
+            if way == "stopped-behind-the-gate":  # the stop begins while the block waits
+                blocked = _behind_the_gate(
+                    registry.block_work_item, session.mutation_gate, stopping
+                )
+                setattr(registry, "block_work_item", blocked)  # noqa: B010
+            runner = runner_of(session)
+            try:
+                with host_stop_scope(stopping.is_set):
+                    runner.run_next()
+            finally:
+                runner.close()
+    with WorkspaceApplicationSession.acquire(root) as session:  # the next Host start
+        left = session.task_control_registry.task(task.record.task_id)
+        cause = "TASK_WRITER_INTERRUPTED" if way == "killed" else "HOST_STOP_REQUESTED"
+        assert (left.lifecycle, left.failure_code, stored()) == (
+            TaskLifecycle.RECOVERY_REQUIRED,
+            cause,
+            status,
+        )
+        runner = runner_of(session)
+        try:
+            assert runner.recover(left.task_id).lifecycle is TaskLifecycle.SUCCEEDED
+        finally:
+            runner.close()
+        assert stored() == "RESEARCH_READY"

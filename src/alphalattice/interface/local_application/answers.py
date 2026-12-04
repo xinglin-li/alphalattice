@@ -76,6 +76,8 @@ class TaskScratchCleanup(_SchemaModel):
     model_config = ConfigDict(extra="forbid", frozen=True, use_attribute_docstrings=True)
     removed: list[str]
     """Task ids whose ended scratch was removed."""
+    held: dict[str, str]
+    """Scratch names a live process still holds, kept, with the reason."""
     unproved: dict[str, str]
     """Scratch names that need attention, with the reason removal could not be proved."""
 

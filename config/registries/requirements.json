@@ -4225,6 +4225,7 @@
       "description": "A Host stop finishes the current safe work, retains verified stages and resumes the same Task without treating the stop as a failed attempt.",
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
+      "lower_layer": "A stop's recovery is the Task registry's lifecycle transitions in its store, driven by the runner's execution loop under a bound Host stop; no unit holds both.",
       "seconds": 10
     },
     "task_control.liveness_is_the_later_heartbeat": {
@@ -4252,6 +4253,12 @@
         "why": "Each input form of the repair needs its own case, each proved by a mutation red; this is the recovery that cannot re-verify.",
         "decided": "2026-11-29: one unit function, three cases, over the deciding function alone; the runner's path is proved by the Evidence journey's exact stop code"
       }
+    },
+    "task_control.stored_readiness_has_registered_recovery": {
+      "description": "Every workspace readiness a writer stores is registered as terminal or as moved on by its Task's recovery, and a stored form the guard cannot name is refused.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "contract",
+      "seconds": 2
     },
     "task_control.task_resources_end_with_the_task": {
       "description": "The Host closes a Task's leaked resources in reverse order, names each opener and refuses reuse by a later Task.",

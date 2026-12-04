@@ -1115,11 +1115,16 @@ def _check_task_scratch(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> Non
             ("outside-link", previous, live.pid),
         )
     }
+    holder = live.parent()  # another live process, which a start never reaps under
+    assert holder is not None
+    paths["held"] = scratch(previous, holder.pid, created=holder.create_time())
     redirect(paths["outside-link"] / "alias")
     with WorkspaceApplicationSession.acquire(workspace) as session:
         for case in ("killed", "previous", "outside-link"):
             assert not paths[case].exists(), case
         assert paths["unproved"].exists()
+        assert paths["held"].exists()
+        assert session.scratch_cleanup["held"] == {paths["held"].name: "task_scratch.holder_alive"}
         assert (outside / "retained").read_text(encoding="utf-8") == "keep"
         assert str(paths["unproved"].name) in session.scratch_cleanup["unproved"]
         current = session.scratch_epoch

@@ -79,7 +79,7 @@ STRICT_READERS = {
     "control/product_host/maintenance/data_update.py": (
         "WorkspaceDataUpdateApplication",
         # DUPD: select the exact retained Human approval/journal only from complete authority.
-        "_approved_plans _waiting confirm.approve receipt_task "
+        "_approved_plans _unfinished confirm.approve receipt_task "
         "readback reusable prepare admit _step _planned _audit_parent _supplemented",
     ),
     "control/product_host/storage/input_references.py": ("ResearchInputStorage", "_holding_tasks"),
