@@ -32,6 +32,7 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import w
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.task_control.child import (
     ChildStartFailed,
+    ChildStopDeadline,
     child_calls,
     stop_task_workers,
     warm_task_workers,
@@ -1169,7 +1170,16 @@ class FeatureFoundationService:
             if sector_executor is not None:
                 sector_executor.close()
             raise
-        except Exception as exc:
+        except Exception as caught:
+            # A close of the other listings' calls that outlasts its settlement deadline is raised
+            # from the listing's failure (child_calls): the record names that failure, and the
+            # stop deadline apart, never the cleanup in its place (1205-T1-5).
+            cleanup = caught if isinstance(caught, ChildStopDeadline) else None
+            exc = (
+                caught.__cause__
+                if cleanup is not None and isinstance(caught.__cause__, Exception)
+                else caught
+            )
             materialization_failure = {
                 "stage": "base_feature_materialization",
                 # A worker's failure keeps the name of what it raised there.
@@ -1191,6 +1201,8 @@ class FeatureFoundationService:
                     )
                 ),
             }
+            if cleanup is not None and exc is not cleanup:
+                materialization_failure["cleanup"] = " ".join(str(cleanup).split())[:500]
             # A closure file the ledger could not place on disk (a sharing
             # violation that outlasted its retry bound) is the same retryable
             # refusal the sector activation names; the store is unchanged.

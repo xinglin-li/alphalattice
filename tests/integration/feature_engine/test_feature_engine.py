@@ -20,7 +20,12 @@ import pytest
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.task_control.child import ChildCalls, ChildRefused, warm_child_workers
+from alphalattice.control.task_control.child import (
+    ChildCalls,
+    ChildRefused,
+    ChildStopDeadline,
+    warm_child_workers,
+)
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.reader_threads import connect_duckdb
@@ -1692,12 +1697,7 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
     outcome = service.build(request, observed_at=NOW, refresh_sector=False)
     assert preloads == [injected_registry]
     assert outcome.status is FeatureBuildStatus.BLOCKED
-    assert outcome.failure_code == "feature.materialization_failed"
-    failure = outcome.coverage_summary["materialization_failure"]
-    frames = failure.pop("traceback", ())
-    assert frames and frames[-1].endswith(" in fail_materialization")
-    assert all("/" not in frame and "\\" not in frame for frame in frames)
-    assert failure == {
+    expected = {
         "stage": "base_feature_materialization",
         "exception_type": "ValueError",
         "listing_id": manifest.listings[0].listing_id,
@@ -1705,6 +1705,32 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
         "last_target_session": SESSIONS[-1].isoformat(),
         "detail": "fixture materialization detail",
     }
+
+    def recorded(outcome):
+        """The failure record without its frames, and the stop deadline it names apart, if any."""
+        assert outcome.failure_code == "feature.materialization_failed"
+        failure = dict(outcome.coverage_summary["materialization_failure"])
+        frames = failure.pop("traceback", ())
+        assert frames and frames[-1].endswith(" in fail_materialization")
+        assert all("/" not in frame and "\\" not in frame for frame in frames)
+        return failure, failure.pop("cleanup", None)
+
+    # Under load the close of the other listings' calls can outlast its settlement deadline and
+    # raise ChildStopDeadline from the listing's failure (OBSERVATION-0b71ec7bf98d19fb): the
+    # record still names the listing's failure, and the stop deadline apart, never in its place.
+    failure, cleanup = recorded(outcome)
+    assert failure == expected
+    assert cleanup is None or cleanup.startswith("task_control.child_stop_deadline:")
+    closed = ChildCalls.close
+
+    def slow_close(calls):
+        closed(calls)
+        raise ChildStopDeadline(())
+
+    with monkeypatch.context() as slow:
+        slow.setattr(ChildCalls, "close", slow_close)
+        failure, cleanup = recorded(service.build(request, observed_at=NOW, refresh_sector=False))
+    assert failure == expected and cleanup.startswith("task_control.child_stop_deadline:")
 
     # A closure file the ledger could not place on disk within its retry
     # bound (the typed conflict the shared replace raises) is named as the
