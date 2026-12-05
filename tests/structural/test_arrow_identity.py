@@ -8,6 +8,7 @@ cannot encode exactly it must hand back to the general encoder.
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 from datetime import date, datetime, timedelta
@@ -21,6 +22,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_values,
     canonical_row_hashes,
     canonical_utf8_row_list_wire,
+    canonical_utf8_row_list_wires,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.kernel.identity import canonical_json
@@ -134,6 +136,14 @@ def test_row_and_value_hashes_equal_the_canonical_encoder(seed: int) -> None:
                 [tuple(row.values()) for row in typed.to_pylist()], ensure_ascii=False
             ).encode()
         )
+        # One pass over consecutive groups writes each group's own wire, an empty group's too.
+        cuts = sorted(rng.randrange(typed.num_rows + 1) for _ in range(3))
+        counts = [b - a for a, b in itertools.pairwise([0, *cuts, typed.num_rows])]
+        starts = [0, *itertools.accumulate(counts)][:-1]
+        assert canonical_utf8_row_list_wires(typed, counts) == [
+            canonical_utf8_row_list_wire(typed.slice(start, count))
+            for start, count in zip(starts, counts, strict=True)
+        ]
         assert canonical_row_hashes(doubled) == [canonical_hash(row) for row in doubled.to_pylist()]
         # Rows as positional lists in column order, the shape a store hashes
         # when its identity is a sequence of per-row tuples.

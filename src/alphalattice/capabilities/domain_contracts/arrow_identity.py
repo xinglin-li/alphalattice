@@ -302,6 +302,25 @@ def canonical_utf8_row_list_wire(table: pa.Table) -> bytes:
     return b"[" + _joined(rows, encoding="utf-8") + b"]"
 
 
+def canonical_utf8_row_list_wires(table: pa.Table, counts: Sequence[int]) -> list[bytes]:
+    """`canonical_utf8_row_list_wire` of each consecutive group of ``counts`` rows, from one
+    encoding pass over the whole table."""
+    rows = _row_lists(table, ensure_ascii=False)
+    if rows is None:
+        raise ValueError("arrow_identity.column_has_no_utf8_row_encoder")
+    offsets = pa.array(np.concatenate(([0], np.cumsum(counts, dtype=np.int64))), pa.int32())
+    joined = pc.binary_join(pa.ListArray.from_arrays(offsets, rows), ",")
+    _, ends, data = joined.buffers()
+    bounds: npt.NDArray[np.int32] = np.frombuffer(ends, np.int32)[
+        joined.offset : joined.offset + len(joined) + 1
+    ]
+    text = data.to_pybytes() if data is not None else b""
+    return [
+        b"[" + text[start:end] + b"]"
+        for start, end in zip(bounds[:-1].tolist(), bounds[1:].tolist(), strict=True)
+    ]
+
+
 def _document(payload: Mapping[str, object], key: str, encoded: bytes) -> bytes:
     """The canonical object of ``payload`` with ``encoded`` in place of member ``key``."""
 

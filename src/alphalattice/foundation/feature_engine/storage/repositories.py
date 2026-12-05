@@ -58,7 +58,7 @@ from alphalattice.foundation.feature_engine.publication.current_storage import (
     refuse_before_0_2_7,
     runtime_view_hash,
 )
-from alphalattice.foundation.feature_engine.publication.persistence import admitted_writes
+from alphalattice.foundation.feature_engine.publication.persistence import group_admitted
 from alphalattice.foundation.feature_engine.storage.contracts import (
     BindableSectorEvidence,
     FeatureIneligibilityRun,
@@ -1876,7 +1876,7 @@ class FeatureStateRepository(WorkspaceRepository):
             len(self._feature_factor_ids(catalog_hash))
             for catalog_hash in {write.catalog_hash for write in bounded}
         )
-        if len(bounded) > admitted_writes(width):
+        if not group_admitted(bounded, width):
             raise ValueError("feature materialization batch exceeds the bounded desktop limit")
 
         def record(stage: str, started: float) -> None:

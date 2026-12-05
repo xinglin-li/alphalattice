@@ -4412,6 +4412,11 @@
 "class": "LIMIT",
 "count": 2
 },
+"src/alphalattice/foundation/feature_engine/publication/persistence.py::_ADMITTED_CELLS::939456": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Hold a Feature build's writes until they reach a year of sessions over eight listings of the 466-name axis before the count bound publishes them."
+},
 "src/alphalattice/foundation/feature_engine/publication/persistence.py::_ADMITTED_COLUMN_WRITES::64": {
 "class": "EXECUTION",
 "count": 1

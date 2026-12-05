@@ -41,7 +41,7 @@ from alphalattice.foundation.feature_engine.publication.current_storage import (
 )
 from alphalattice.foundation.feature_engine.publication.persistence import (
     FeatureClosureDisposition,
-    admitted_writes,
+    group_admitted,
 )
 from alphalattice.foundation.feature_engine.storage.contracts import (
     FeatureMaterializationWrite,
@@ -105,7 +105,7 @@ class FeatureBaseClosureCoordinator:
         )
         if not bounded:
             raise ValueError("Feature closure persistence batch is empty")
-        if len(bounded) > admitted_writes(len(self._factor_ids)):
+        if not group_admitted(bounded, len(self._factor_ids)):
             raise ValueError("Feature closure persistence batch exceeds the admitted bound")
         catalogs = {write.catalog_hash for write in bounded}
         if len(catalogs) != 1:

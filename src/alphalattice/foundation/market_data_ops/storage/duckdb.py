@@ -21,6 +21,7 @@ from pyarrow import compute as pc
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_utf8_row_list_wire,
+    canonical_utf8_row_list_wires,
     float64_json_values,
     utf8_value_hashes,
 )
@@ -756,6 +757,16 @@ def _market_evidence_batches(
                     batch.slice(int(start), int(end - start))
                 )
     return by_listing
+
+
+def _mapping_in_force(table: pa.Table, as_of_session: date) -> pa.ChunkedArray:
+    """Whether each mapping row is in force at the session: begun, and not yet ended."""
+    as_of = pa.scalar(as_of_session, pa.date32())
+    ends = table.column("effective_to")
+    return pc.and_(
+        pc.less_equal(table.column("effective_from"), as_of),
+        pc.or_kleene(pc.is_null(ends), pc.greater_equal(ends, as_of)),
+    )
 
 
 def _evidence_wire(batches: Sequence[pa.RecordBatch], columns: Sequence[str]) -> str:
@@ -5359,14 +5370,7 @@ class MarketDataRepository(WorkspaceRepository):
         if not batches:
             raise ValueError("listing has no provider symbol mapping")
         table = pa.Table.from_batches(batches).select(_MAPPING_EVIDENCE_COLUMNS)
-        as_of = pa.scalar(as_of_session, pa.date32())
-        ends = table.column("effective_to")
-        active = table.filter(
-            pc.and_(
-                pc.less_equal(table.column("effective_from"), as_of),
-                pc.or_kleene(pc.is_null(ends), pc.greater_equal(ends, as_of)),
-            )
-        )
+        active = table.filter(_mapping_in_force(table, as_of_session))
         return stage_digest(
             (self.path, "mapping", listing_id, provider, as_of_session),
             canonical_utf8_row_list_wire(active if active.num_rows else table).decode(),
@@ -5408,11 +5412,32 @@ class MarketDataRepository(WorkspaceRepository):
             )
         finally:
             connection.close()
+        if any(not batches.get(listing_id) for listing_id in ordered_ids):
+            raise ValueError("listing has no provider symbol mapping")
+        # Every listing's mapping in one table and one encoding pass: each listing's wire is the
+        # one `_mapping_column_digest` writes, its rows in force at the session or else all.
+        table = pa.Table.from_batches(
+            [batch for listing_id in ordered_ids for batch in batches[listing_id]]
+        ).select(_MAPPING_EVIDENCE_COLUMNS)
+        counts = [sum(b.num_rows for b in batches[listing_id]) for listing_id in ordered_ids]
+        in_force = _mapping_in_force(table, as_of_session).to_numpy(zero_copy_only=False)
+        keep = np.ones(table.num_rows, dtype=bool)
+        kept: list[int] = []
+        start = 0
+        for count in counts:
+            rows = in_force[start : start + count]
+            if rows.any():
+                keep[start : start + count] = rows
+            kept.append(int(keep[start : start + count].sum()))
+            start += count
+        wires = canonical_utf8_row_list_wires(table.filter(pa.array(keep)), kept)
         return {
-            listing_id: self._mapping_column_digest(
-                listing_id, provider, as_of_session, batches.get(listing_id, ())
+            listing_id: stage_digest(
+                (self.path, "mapping", listing_id, provider, as_of_session),
+                wire.decode(),
+                _hash_evidence_wire,
             )
-            for listing_id in ordered_ids
+            for listing_id, wire in zip(ordered_ids, wires, strict=True)
         }
 
     def historical_revision_since(

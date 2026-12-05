@@ -125,7 +125,7 @@ from alphalattice.foundation.feature_engine.producers.reference_data import (
 )
 from alphalattice.foundation.feature_engine.publication.persistence import (
     FeatureMaterializationPersistence,
-    admitted_writes,
+    group_complete,
 )
 from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
     SectorRevisionMapActivationCoordinator,
@@ -1121,8 +1121,8 @@ class FeatureFoundationService:
                                     ),
                                 )
                             )
-                            if len(pending_writes[part_hash]) == admitted_writes(
-                                len(part_work.catalog.factor_ids)
+                            if group_complete(
+                                pending_writes[part_hash], len(part_work.catalog.factor_ids)
                             ):
                                 flush_feature_writes(base_connection, part_hash)
                     if work.computed or work.reports_progress:

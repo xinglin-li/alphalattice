@@ -2229,6 +2229,12 @@
       "seconds": 3,
       "lower_layer": "The case checks the interaction of the installed target method, split policy and out-of-sample estimator."
     },
+    "feature_engine.a_build_publishes_its_closure_once_per_bounded_group": {
+      "description": "A Feature build publishes its held writes once they pass both the count bound and the cell budget, so a Daily publishes its closure once.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.a_first_use_loads_its_base_part_once": {
       "description": "A first use's Feature build loads its empty base part once: its head moves once from genesis, to the digest of the rows it stored.",
       "owner": "alphalattice.foundation.feature_engine",

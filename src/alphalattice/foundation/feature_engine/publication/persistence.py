@@ -41,7 +41,7 @@ _ADMITTED_WRITES = 8
 _ADMITTED_COLUMN_WRITES = 64
 
 
-def admitted_writes(factor_count: int) -> int:
+def _admitted_writes(factor_count: int) -> int:
     """How many listings' writes one closure transition admits for an axis this wide.
 
     Every transition re-seals the closure digest over every row persisted so far (rows of a
@@ -58,6 +58,53 @@ def admitted_writes(factor_count: int) -> int:
         The admitted number of writes per transition.
     """
     return _ADMITTED_COLUMN_WRITES if factor_count == 1 else _ADMITTED_WRITES
+
+
+_ADMITTED_CELLS = 939_456
+"""The cells a held group may reach before its count bound applies: a year of sessions over eight
+listings of the 466-name axis. A first build's listing block holds two years or more, so it
+publishes at the count bound as before; a Daily's group holds each listing's new sessions only,
+so the whole build publishes its closure, proofs and admission once."""
+
+
+def _held_cells(writes: Sequence[FeatureMaterializationWrite], factor_count: int) -> list[int]:
+    """Each write's held cells: its rows at the catalog's full width, which every write's frame
+    carries whatever factor subset it rebuilt."""
+    return [len(write.rows) * factor_count for write in writes]
+
+
+def group_complete(writes: Sequence[FeatureMaterializationWrite], factor_count: int) -> bool:
+    """Whether a build publishes its held group now: past its count bound and its cell budget.
+
+    Args:
+        writes: The group the build holds, the newest last.
+        factor_count: The width of the catalog's factor axis.
+
+    Returns:
+        True once the group holds both bounds' worth of writes.
+    """
+    return (
+        len(writes) >= _admitted_writes(factor_count)
+        and sum(_held_cells(writes, factor_count)) >= _ADMITTED_CELLS
+    )
+
+
+def group_admitted(writes: Sequence[FeatureMaterializationWrite], factor_count: int) -> bool:
+    """Whether one closure transition admits a group, in any order: within its count bound, or
+    with every write but its largest under the cell budget, as every group a build holds until
+    its last write is (`group_complete`).
+
+    Args:
+        writes: The group, in any order.
+        factor_count: The width of the catalog's factor axis.
+
+    Returns:
+        True when the group is one a build publishes.
+    """
+    if len(writes) <= _admitted_writes(factor_count):
+        return True
+    cells = _held_cells(writes, factor_count)
+    return sum(cells) - max(cells) < _ADMITTED_CELLS
 
 
 class FeatureMaterializationPersistence(Protocol):
@@ -110,4 +157,9 @@ class FeatureMaterializationPersistence(Protocol):
         ...
 
 
-__all__ = ["FeatureClosureDisposition", "FeatureMaterializationPersistence", "admitted_writes"]
+__all__ = [
+    "FeatureClosureDisposition",
+    "FeatureMaterializationPersistence",
+    "group_admitted",
+    "group_complete",
+]
