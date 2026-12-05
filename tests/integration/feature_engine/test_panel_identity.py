@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 
@@ -10,19 +11,42 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelPart,
+    open_panel_part,
+    panel_reachability,
+)
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
     PanelCompositionBinding,
+    PreparedPanelChunk,
     PreparedPanelComposition,
 )
 from alphalattice.foundation.feature_engine.panels.identity import (
     panel_chunk_hash,
     panel_schema_hash,
 )
-from alphalattice.kernel.identity import blake3_from_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import keep_legacy_panel_part, surface_history
 from tests.feature_engine.panel_workspace import identity_panel_table
+
+
+@pytest.fixture
+def panel_writer(tmp_path: Path) -> Iterator[None]:
+    with surface_history(tmp_path):
+        yield
+
+
+def _opened_part(resolver: ArtifactResolver, chunk: PreparedPanelChunk) -> PanelPart:
+    return open_panel_part(
+        resolver,
+        uri=chunk.uri,
+        content_hash=chunk.chunk_hash,
+        metadata_hash=chunk.metadata_hash,
+        storage=chunk.storage,
+    )
+
 
 _MANIFEST_REVISION = "blake3:" + "1" * 64
 _ORIGINAL_BINDING = fixture_digest("original-panel-binding")
@@ -151,13 +175,16 @@ def _manifest(composition) -> dict[str, object]:
                 "metadata_hash": chunk.metadata_hash,
                 "uri": chunk.uri,
                 **({"part": chunk.part} if chunk.part else {}),
+                **({"storage": chunk.storage.to_payload()} if chunk.storage else {}),
             }
             for chunk in composition.chunks
         ],
     }
 
 
-def test_full_tail_and_sparse_composition_are_bounded_by_year(tmp_path: Path) -> None:
+def test_full_tail_and_sparse_composition_are_bounded_by_year(
+    tmp_path: Path, panel_writer: None
+) -> None:
     resolver = ArtifactResolver(tmp_path / "artifacts")
     owner = PanelArtifactCompositionOwner(resolver)
     listings = ("listing-a", "listing-b")
@@ -253,23 +280,15 @@ def test_full_tail_and_sparse_composition_are_bounded_by_year(tmp_path: Path) ->
     assert loaded.schema_hash == corrected.schema_hash
     assert loaded.chunks == corrected.chunks
 
-    prior_path = resolver.resolve_feature_panel_chunk_ref(
-        uri=appended.chunks[1].uri,
-        content_hash=appended.chunks[1].chunk_hash,
-        metadata_hash=appended.chunks[1].metadata_hash,
+    prior, after = (
+        _opened_part(resolver, chunk).rows().to_pandas().set_index(["session_date", "listing_id"])
+        for chunk in (appended.chunks[1], corrected.chunks[1])
     )
-    corrected_path = resolver.resolve_feature_panel_chunk_ref(
-        uri=corrected.chunks[1].uri,
-        content_hash=corrected.chunks[1].chunk_hash,
-        metadata_hash=corrected.chunks[1].metadata_hash,
-    )
-    prior = pq.read_table(prior_path).to_pandas().set_index(["session_date", "listing_id"])
-    after = pq.read_table(corrected_path).to_pandas().set_index(["session_date", "listing_id"])
     assert after["factor_b"].equals(prior["factor_b"])
     assert tuple(after.loc[(date(2026, 1, 2),), "factor_a"]) == (500.0, 501.0)
 
 
-def test_a_daily_rewrites_only_its_years_open_quarter(tmp_path: Path) -> None:
+def test_a_daily_rewrites_only_its_years_open_quarter(tmp_path: Path, panel_writer: None) -> None:
     """requirement: a daily on a December-sized year writes only the open
     quarter's part, about a quarter of the year's bytes; closed parts keep their files."""
     resolver = ArtifactResolver(tmp_path / "artifacts")
@@ -305,13 +324,7 @@ def test_a_daily_rewrites_only_its_years_open_quarter(tmp_path: Path) -> None:
     assert len(parts) == 4 and parts[:3] == [c for c in first.chunks if c.year == 2026][:3]
 
     def size(chunk):
-        return (
-            resolver.resolve_feature_panel_chunk_ref(
-                uri=chunk.uri, content_hash=chunk.chunk_hash, metadata_hash=chunk.metadata_hash
-            )
-            .stat()
-            .st_size
-        )
+        return _opened_part(resolver, chunk).byte_count
 
     assert size(parts[-1]) <= 0.3 * sum(map(size, parts))  # the open quarter, not the year
 
@@ -387,6 +400,7 @@ def _published_two_year_panel(
 
 def test_a_compatible_base_under_a_new_binding_reuses_closed_years_by_origin(
     tmp_path: Path,
+    panel_writer: None,
 ) -> None:
     """Control: Compatible base under new binding reuses closed years by origin."""
 
@@ -444,13 +458,9 @@ def test_a_compatible_base_under_a_new_binding_reuses_closed_years_by_origin(
     )
     assert loaded.chunks == day_two_panel.chunks
     assert dict(loaded.partition_origins) == day_two_panel.partition_origins
-    # The reused file is the same bytes; the composed year is a new file.
-    reused_path = resolver.resolve_feature_panel_chunk_ref(
-        uri=day_two_panel.chunks[0].uri,
-        content_hash=day_two_panel.chunks[0].chunk_hash,
-        metadata_hash=day_two_panel.chunks[0].metadata_hash,
-    )
-    assert pq.read_table(reused_path).num_rows == 2
+    reused = _opened_part(resolver, day_two_panel.chunks[0])
+    assert reused.rows().num_rows == 2
+    assert reused.raw_digest == _opened_part(resolver, day_one_panel.chunks[0]).raw_digest
 
     # A cell whose writer no recorded origin explains cannot be sealed.
     third = owner.begin(
@@ -517,7 +527,7 @@ def test_a_compatible_base_under_a_new_binding_reuses_closed_years_by_origin(
     ],
 )
 def test_a_partition_under_another_calendar_is_recomputed_not_reused(
-    tmp_path: Path, held: tuple[date, ...], requested: tuple[date, ...]
+    tmp_path: Path, panel_writer: None, held: tuple[date, ...], requested: tuple[date, ...]
 ) -> None:
     """A partition under another calendar is recomputed not reused."""
 
@@ -575,17 +585,14 @@ def test_a_partition_under_another_calendar_is_recomputed_not_reused(
     composed = second.finalize(availability=_availability(requested, binding_hash=_REVISED_BINDING))
     assert (composed.reused_chunk_count, composed.written_chunk_count) == (0, 1)
     assert composed.chunks[0].chunk_hash != base_panel.chunks[0].chunk_hash
-    path = resolver.resolve_feature_panel_chunk_ref(
-        uri=composed.chunks[0].uri,
-        content_hash=composed.chunks[0].chunk_hash,
-        metadata_hash=composed.chunks[0].metadata_hash,
-    )
-    sessions = pq.read_table(path, columns=["session_date"]).column("session_date").to_pylist()
+    part = _opened_part(resolver, composed.chunks[0])
+    sessions = part.rows(["session_date"]).column("session_date").to_pylist()
     assert tuple(sorted(set(sessions))) == requested
 
 
 def test_a_reused_partition_that_no_longer_proves_its_identity_is_refused(
     tmp_path: Path,
+    panel_writer: None,
 ) -> None:
     """Control: Reused partition no longer proves its identity is refused."""
 
@@ -623,7 +630,7 @@ def test_a_reused_partition_that_no_longer_proves_its_identity_is_refused(
 
 
 def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, panel_writer: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An interrupted composition retried under the same binding keeps its files."""
 
@@ -632,12 +639,12 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
     listings = ("listing-a", "listing-b")
     sessions = (date(2025, 12, 31), date(2026, 1, 2))
     original = owner.resolver.publish_feature_panel_chunk
-    published_years: list[str] = []
+    admitted = []
 
     def dies_after_the_first_year(**kwargs):  # type: ignore[no-untyped-def]
         descriptor = original(**kwargs)
-        published_years.append(kwargs["metadata"]["calendar_year"])
-        if len(published_years) == 1:
+        admitted.append(descriptor)
+        if len(admitted) == 1:
             raise OSError("simulated interruption after the first partition")
         return descriptor
 
@@ -658,12 +665,17 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
         )
     monkeypatch.setattr(owner.resolver, "publish_feature_panel_chunk", original)
     chunk_dir = tmp_path / "artifacts" / "feature-panel" / "chunks"
-    written = sorted(chunk_dir.glob("*.parquet"))
-    assert len(written) == 1 and not list(chunk_dir.glob("*.tmp"))
+    assert not list(chunk_dir.glob("*"))
     staging = tmp_path / "artifacts" / "feature-panel" / "composition-staging"
     assert not list(staging.rglob("*.json"))
-    first_bytes = written[0].read_bytes()
-    first_mtime = written[0].stat().st_mtime_ns
+    (kept,) = admitted
+    first_part = open_panel_part(
+        resolver,
+        uri=kept.uri,
+        content_hash=kept.content_hash,
+        metadata_hash=kept.metadata_hash,
+        storage=kept.storage,
+    )
 
     retry = owner.begin(
         operation_id="attempt-two",
@@ -685,12 +697,11 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
     )
     assert staged.composition_hash == composition.composition_hash
     assert [chunk.year for chunk in composition.chunks] == [2025, 2026]
-    assert composition.chunks[0].chunk_hash == blake3_from_filename(written[0].stem)
-    assert written[0].read_bytes() == first_bytes
-    assert written[0].stat().st_mtime_ns == first_mtime
-    assert len(list(chunk_dir.glob("*.parquet"))) == 2
-    assert not list(chunk_dir.glob("*.tmp"))
-    reachability = resolver.feature_panel_reachability(root_manifest_uris=[])
+    assert composition.chunks[0].chunk_hash == kept.content_hash
+    assert composition.chunks[0].storage == kept.storage
+    assert _opened_part(resolver, composition.chunks[0]).raw_digest == first_part.raw_digest
+    assert not list(chunk_dir.glob("*"))
+    reachability = panel_reachability(resolver, root_manifest_uris=[])
     assert not reachability.incomplete_publication
 
 
@@ -715,7 +726,8 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
     table = identity_panel_table(_raw_panel_table())
     schema_hash = panel_schema_hash(table.schema)
     chunk_hash = panel_chunk_hash(table, panel_binding_hash=_ORIGINAL_BINDING, year=2026)
-    descriptor = resolver.publish_feature_panel_chunk(
+    descriptor = keep_legacy_panel_part(
+        resolver,
         table=table,
         content_hash=chunk_hash,
         metadata={
@@ -746,32 +758,32 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
     )
     reader = FeaturePanelReader(resolver)
 
-    def paths(*, binding: str, origin: str | None) -> list[str]:
+    def parts(*, binding: str, origin: str | None):
         manifest = {
             "panel_binding_hash": binding,
             "schema_hash": schema_hash,
             "chunks": [entry if origin is None else {**entry, "origin_binding_hash": origin}],
         }
-        return reader._qualified_chunk_paths(manifest, request)
+        return reader._qualified_parts(manifest, request)
 
-    assert paths(binding=_ORIGINAL_BINDING, origin=None)
-    assert paths(binding=_REVISED_BINDING, origin=_ORIGINAL_BINDING)
+    assert parts(binding=_ORIGINAL_BINDING, origin=None)
+    assert parts(binding=_REVISED_BINDING, origin=_ORIGINAL_BINDING)
     with pytest.raises(ValueError, match="logical content hash mismatch"):
-        paths(binding=_REVISED_BINDING, origin=None)
+        parts(binding=_REVISED_BINDING, origin=None)
 
     # A value moved under its kept row hash is refused before use (EV2): the row
     # hashes still bind, so only recomputing them from the values finds it.
-    (path,) = paths(binding=_ORIGINAL_BINDING, origin=None)
+    path = chunk_path
     original, first = Path(path).read_bytes(), next(iter(owner._VALUES_VERIFIED))
     pq.write_table(pq.read_table(path), path, compression="NONE")
-    assert paths(binding=_ORIGINAL_BINDING, origin=None)
+    assert parts(binding=_ORIGINAL_BINDING, origin=None)
     assert len(owner._VALUES_VERIFIED) == 1 and first not in owner._VALUES_VERIFIED
     Path(path).write_bytes(original)
-    assert paths(binding=_ORIGINAL_BINDING, origin=None)
+    assert parts(binding=_ORIGINAL_BINDING, origin=None)
     moved = pq.read_table(path)
     moved = moved.set_column(
         moved.schema.get_field_index("factor_b"), "factor_b", pa.array([0.0, 99.0], pa.float64())
     )
     pq.write_table(moved, path)
     with pytest.raises(ValueError, match="values do not match their row hashes"):
-        paths(binding=_ORIGINAL_BINDING, origin=None)
+        parts(binding=_ORIGINAL_BINDING, origin=None)

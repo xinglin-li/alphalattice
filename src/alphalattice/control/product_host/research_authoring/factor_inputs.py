@@ -72,6 +72,7 @@ from alphalattice.foundation.data_layer.backup import (
     verify_data_root,
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
+from alphalattice.foundation.data_layer.panel_storage import PanelInputProof, bind_panel_input
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
@@ -365,6 +366,12 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
     outcomes: tuple[tuple[str, str], ...] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
+    panel_source_workspace_id: str | None = Field(
+        default=None, min_length=1, exclude_if=lambda v: v is None
+    )
+    panel_parts: tuple[PanelInputProof, ...] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     binding_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
@@ -399,7 +406,11 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
         return self.market_selection_id, self.market_catalog_snapshot
 
     def _binding_key(self) -> str:
-        payload = self.model_dump(mode="json", exclude={"binding_hash"})
+        payload = self.model_dump(
+            mode="json", exclude={"binding_hash", "panel_source_workspace_id", "panel_parts"}
+        )
+        if self.panel_parts is not None:
+            payload["panel_parts"] = [list(part[:2]) for part in self.panel_parts]
         if self.market_selection is not None:
             # The selection is the index's identity. Its engine-file seal is held by the input
             # door along with this document, so nondeterministic DuckDB padding moves no binding.
@@ -435,6 +446,14 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
         ):
             raise AuthoringError("research_experiment.input_manifest_invalid")
         if (self.binding_version is None) != (self.outcomes is None):
+            raise AuthoringError("research_experiment.input_manifest_invalid")
+        if (self.panel_source_workspace_id is None) != (self.panel_parts is None):
+            raise AuthoringError("research_experiment.input_manifest_invalid")
+        if self.panel_parts is not None and (
+            not self.panel_parts
+            or len({part[0] for part in self.panel_parts}) != len(self.panel_parts)
+            or not all(is_blake3(digest) for part in self.panel_parts for digest in part[:3])
+        ):
             raise AuthoringError("research_experiment.input_manifest_invalid")
         if (
             (self.market_selection_id is None) != (self.market_catalog_snapshot is None)
@@ -640,6 +659,32 @@ def _inputs_root(workspace: Path, binding_hash: str) -> Path:
     return root
 
 
+def _held_market_index(source: Path, snapshot: int) -> tuple[str, str] | None:
+    """Return the logical and file seals of an already frozen, held input index."""
+    binding = source.parent
+    if source.name != "source" or binding.parent.name != "research-inputs":
+        return None
+    binding_hash = blake3_from_filename(binding.name)
+    document = binding / "manifest.json"
+    if binding_hash is None or not document.is_file():
+        return None
+    wire = document.read_bytes()
+    original = FactorInputBundle.model_validate_json(wire)
+    if original.market_selection is None:
+        return None
+    seal = dict(original.files).get("market-data.duckdb")
+    if (
+        original.binding_hash != binding_hash
+        or not history.research_input_manifest_held(binding_hash, wire)
+        or original.market_catalog_snapshot != snapshot
+        or not world_reads.market_selection_held(*original.market_selection)
+        or original.market_index_hash is None
+        or seal is None
+    ):
+        raise AuthoringError("research_experiment.input_market_selection_unavailable")
+    return original.market_index_hash, seal
+
+
 def _copy_input(workspace: Path, source: Path, target: Path) -> None:
     """Stage one input file: a workspace-owned immutable Parquet linked where the volume allows,
     anything else (the mutable database first) copied, read outside the engine (`storage.outside`).
@@ -756,6 +801,8 @@ def compatible_factor_inputs(
         original.panel_snapshot_hash == candidate.panel_snapshot_hash
         and original.outcome_snapshot_hash == candidate.outcome_snapshot_hash
         and original.sessions == candidate.sessions
+        and original.panel_source_workspace_id == candidate.panel_source_workspace_id
+        and original.panel_parts == candidate.panel_parts
         and original.market_selection == candidate.market_selection
         and original.market_index_hash == candidate.market_index_hash
         and (
@@ -924,11 +971,7 @@ def _bind_factor_inputs(
     confined(source, "artifacts/feature-panel/semantic-index")
     for path in (artifacts / "feature-panel/semantic-index").glob("*.json"):
         confined(source, str(path.relative_to(source)))
-    for chunk in panel["chunks"]:
-        confined(
-            source,
-            str(resolver._feature_panel_chunk_path(chunk["chunk_hash"]).relative_to(source)),
-        )
+    panel_chunks = cast(list[dict[str, object]], panel["chunks"])
     verified = FeaturePanelObservationClockVerifier(
         resolver=resolver, catalog=panel_feature_catalog(source, panel_snapshot_hash)
     ).verify(panel_snapshot_hash)
@@ -970,15 +1013,6 @@ def _bind_factor_inputs(
         resolver.feature_panel_manifest_uri(panel_snapshot_hash)
     )
     paths.append(resolver._feature_panel_lifecycle_path())
-    panel_chunks = tuple(
-        resolver.resolve_feature_panel_chunk_ref(
-            uri=chunk["uri"],
-            content_hash=chunk["chunk_hash"],
-            metadata_hash=chunk["metadata_hash"],
-        ).resolve()
-        for chunk in panel["chunks"]
-    )
-    paths.extend(panel_chunks)
     store = reader.artifacts
     outcome_refs = tuple(
         (store.verify_chunk_extent(chunk), chunk.content_hash)
@@ -1000,8 +1034,10 @@ def _bind_factor_inputs(
     parent.mkdir(parents=True, exist_ok=True)
     with market.database.read_transaction() as connection:
         snapshot = market_snapshots.closed_selection(connection, market.path)
-    index_hash: str | None = None
-    with staging_directory(parent, ".selection-") if snapshot else nullcontext() as temporary:
+    held_index = _held_market_index(source, snapshot[0]) if snapshot is not None else None
+    index_hash, index_seal = held_index if held_index is not None else (None, None)
+    freeze = snapshot is not None and held_index is None
+    with staging_directory(parent, ".selection-") if freeze else nullcontext() as temporary:
         if temporary is not None:
             index = Path(temporary) / "market-data.duckdb"
             require_storage_capacity(workspace, additional_bytes=0)
@@ -1030,6 +1066,7 @@ def _bind_factor_inputs(
             universe=universe,
             snapshot=snapshot,
             index_hash=index_hash if snapshot else None,
+            index_seal=index_seal,
             include_alpha_handoff=include_alpha_handoff,
             has_logical_files=bool(logical_files),
             gate=gate,
@@ -1043,7 +1080,7 @@ def _seal_factor_inputs(
     workspace: Path,
     source: Path,
     sources: Mapping[str, Path],
-    panel_chunks: tuple[Path, ...],
+    panel_chunks: list[dict[str, object]],
     manifest: ResearchWorkspaceManifest,
     input_id: str,
     panel_snapshot_hash: str,
@@ -1053,6 +1090,7 @@ def _seal_factor_inputs(
     universe: str,
     snapshot: tuple[int, int] | None,
     index_hash: str | None,
+    index_seal: str | None,
     include_alpha_handoff: bool,
     has_logical_files: bool,
     gate: WorkspaceMutationGate,
@@ -1070,6 +1108,8 @@ def _seal_factor_inputs(
             candidate = read_factor_bundle(workspace, prior.binding_hash)
             prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
     index = sources["market-data.duckdb"]
+    panel_resolver = ArtifactResolver(source / "artifacts")
+    panel_owner, panel_proofs = bind_panel_input(panel_resolver, panel_chunks)
     index_stat = index.stat() if index_hash is not None else None
     # Only the database is confirmed by its path now: its digest is recorded below. Every other
     # source is confirmed once, after its proof is used: by the final pass when staged, or by
@@ -1082,7 +1122,9 @@ def _seal_factor_inputs(
     source_digests = _proved_digests(source_proofs)
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
     database_hash = source_digests[index]
-    if index_hash is not None:
+    if index_seal is not None and database_hash != index_seal:
+        raise AuthoringError("research_experiment.input_file_tampered")
+    if index_hash is not None and index_seal is None:
         record_file_fact(
             index,
             market_snapshots.CONTENT_FACT,
@@ -1119,6 +1161,8 @@ def _seal_factor_inputs(
         market_catalog_snapshot=number,
         market_index_hash=index_hash if selection_id is not None else None,
         outcomes=outcome_refs,
+        panel_source_workspace_id=panel_owner,
+        panel_parts=panel_proofs,
     )
     if candidate is not None and prior_source is not None:
 
@@ -1167,33 +1211,19 @@ def _seal_factor_inputs(
         require_storage_capacity(workspace, additional_bytes=required)
         with staging_directory(parent, ".binding-") as temporary:
             staged = Path(temporary) / "complete"
-            pending_chunks: dict[Path, str] = {}
             for name, expected in files:
                 src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _copy_input(workspace, src, target)
-                if include_alpha_handoff and src in panel_chunks:
-                    pending_chunks[target] = expected
-                elif file_digest(target) != expected:
+                if file_digest(target) != expected:
                     raise AuthoringError("research_experiment.source_changed_during_binding")
             if include_alpha_handoff:
-
-                def check_chunk(path: Path, observed: str) -> None:
-                    expected = pending_chunks.pop(path.resolve(), None)
-                    if expected is not None and observed != expected:
-                        raise AuthoringError("research_experiment.source_changed_during_binding")
-
                 owner = logical_panel_owner(staged / "source")
                 owner.publish_snapshot(
                     ArtifactResolver.feature_panel_manifest_uri(panel_snapshot_hash),
-                    on_chunk_digest=check_chunk,
-                    reuse_source=logical_panel_owner(source) if not has_logical_files else None,
+                    reuse_source=logical_panel_owner(source),
                 )
-                # An existing logical marker may be reused without reading its bodies.
-                for path, expected in pending_chunks.items():
-                    if file_digest(path) != expected:
-                        raise AuthoringError("research_experiment.source_changed_during_binding")
                 owner.verify_snapshot(panel_snapshot_hash)
                 # The publisher adds the logical files under the staged
                 # artifacts; the copied objects were verified above and are
@@ -1229,6 +1259,8 @@ def _seal_factor_inputs(
                     market_catalog_snapshot=bundle.market_catalog_snapshot,
                     market_index_hash=bundle.market_index_hash,
                     outcomes=bundle.outcomes,
+                    panel_source_workspace_id=bundle.panel_source_workspace_id,
+                    panel_parts=bundle.panel_parts,
                 )
                 binding = ResearchWorkspaceExperimentInput(
                     input_id=input_id, binding_hash=bundle.binding_hash
@@ -1246,6 +1278,8 @@ def _seal_factor_inputs(
             final_digests = file_digests(path for path, _ in live_sources)
             sources_match = all(final_digests[path] == expected for path, expected in live_sources)
             if not sources_match:
+                raise AuthoringError("research_experiment.source_changed_during_binding")
+            if bind_panel_input(panel_resolver, panel_chunks) != (panel_owner, panel_proofs):
                 raise AuthoringError("research_experiment.source_changed_during_binding")
             require_storage_capacity(workspace, additional_bytes=0)
             (staged / "manifest.json").write_text(

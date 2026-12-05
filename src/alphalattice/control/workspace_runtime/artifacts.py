@@ -47,8 +47,22 @@ _PANEL_MANIFEST_SEAL = "feature-panel-manifest-seal-v1"
 def feature_panel_manifest_identity(
     payload: Mapping[str, object], *, ensure_ascii: bool = True
 ) -> str:
-    """Prove a Panel manifest's exact canonical bytes through the current verification scope."""
-    wire = canonical_json(payload, ensure_ascii=ensure_ascii).encode("utf-8")
+    """Seal the manifest's semantic fields, independent of the Data admission locator."""
+    chunks = payload.get("chunks")
+    identity = payload
+    if isinstance(chunks, list) and any(
+        isinstance(chunk, Mapping) and "storage" in chunk for chunk in chunks
+    ):
+        identity = {
+            **payload,
+            "chunks": [
+                {k: v for k, v in chunk.items() if k != "storage"}
+                if isinstance(chunk, Mapping)
+                else chunk
+                for chunk in chunks
+            ],
+        }
+    wire = canonical_json(identity, ensure_ascii=ensure_ascii).encode("utf-8")
     return stage_digest((_PANEL_MANIFEST_SEAL, wire), wire, blake3_digest)
 
 
@@ -989,28 +1003,6 @@ class ArtifactResolver:
             raise ValueError("feature panel lifecycle projection has no snapshot catalog")
         return tuple(item for item in snapshots if isinstance(item, dict))
 
-    def resolve_feature_panel_chunk(self, descriptor: ArtifactDescriptor) -> Path:
-        """Resolve a chunk after verifying kind, URI, content and metadata identities.
-
-        Args:
-            descriptor: Path-free artifact kind, URI, content and metadata identities.
-
-        Returns:
-            Trusted physical Parquet path.
-
-        Raises:
-            ValueError: The descriptor or stored content/metadata identity is inconsistent.
-        """
-        if descriptor.kind != "feature-panel-chunk":
-            raise ValueError("artifact is not a feature panel chunk")
-        if descriptor.uri != self.feature_panel_chunk_uri(descriptor.content_hash):
-            raise ValueError("feature panel chunk URI does not match its content hash")
-        stored = self._feature_panel_chunk_path(descriptor.content_hash)
-        metadata = self._validate_feature_panel_chunk(stored, descriptor.content_hash)
-        if artifact_metadata_hash(metadata) != descriptor.metadata_hash:
-            raise ValueError("feature panel chunk metadata hash does not match descriptor")
-        return stored
-
     def inspect_feature_panel_snapshot(self, manifest_uri: str) -> dict[str, object]:
         """Return only the safe summary; no path or matrix crosses the boundary."""
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
@@ -1055,78 +1047,6 @@ class ArtifactResolver:
             _request_only=True,
         )
 
-    def resolve_feature_panel_chunk_ref(
-        self, *, uri: str, content_hash: str, metadata_hash: str
-    ) -> Path:
-        """Resolve one manifest-owned chunk after URI and metadata validation."""
-        descriptor = ArtifactDescriptor(
-            kind="feature-panel-chunk",
-            content_hash=content_hash,
-            metadata_hash=metadata_hash,
-            uri=uri,
-        )
-        return self.resolve_feature_panel_chunk(descriptor)
-
-    def feature_panel_reachability(
-        self, *, root_manifest_uris: Sequence[str]
-    ) -> ArtifactReachabilityReport:
-        """Classify panel artifacts by manifest reachability without deleting anything."""
-        panel_root = self._root / self._FEATURE_PANEL_ROOT
-        manifests = {
-            identity: path
-            for path in (panel_root / "manifests").glob("*.json")
-            if (identity := blake3_from_filename(path.stem)) is not None
-        }
-        chunks = {
-            identity: path
-            for path in (panel_root / "chunks").glob("*.parquet")
-            if (identity := blake3_from_filename(path.stem)) is not None
-        }
-        reachable_manifests: set[str] = set()
-        reachable_chunks: set[str] = set()
-        unknown: set[str] = set()
-        for uri in root_manifest_uris:
-            try:
-                snapshot_hash = self._hash_from_uri(uri, "manifests")
-                payload = self._load_feature_panel_manifest(
-                    self._feature_panel_manifest_path(snapshot_hash), snapshot_hash
-                )
-            except (FileNotFoundError, ValueError):
-                unknown.add(uri)
-                continue
-            reachable_manifests.add(snapshot_hash)
-            for item in payload.get("chunks", []):
-                if not isinstance(item, dict) or not isinstance(item.get("chunk_hash"), str):
-                    unknown.add(uri)
-                    continue
-                reachable_chunks.add(str(item["chunk_hash"]))
-        all_known_paths = set(manifests.values()) | set(chunks.values())
-        lifecycle_path = self._feature_panel_lifecycle_path()
-        if lifecycle_path.is_file():
-            all_known_paths.add(lifecycle_path)
-        incomplete = {
-            str(path.relative_to(self._root))
-            for path in panel_root.rglob("*.tmp")
-            if path.is_file()
-        }
-        unknown.update(
-            str(path.relative_to(self._root))
-            for path in panel_root.rglob("*")
-            if path.is_file() and path not in all_known_paths and not path.name.endswith(".tmp")
-        )
-        reachable = {self.feature_panel_manifest_uri(value) for value in reachable_manifests} | {
-            self.feature_panel_chunk_uri(value) for value in reachable_chunks
-        }
-        unreferenced = {
-            self.feature_panel_manifest_uri(value) for value in set(manifests) - reachable_manifests
-        } | {self.feature_panel_chunk_uri(value) for value in set(chunks) - reachable_chunks}
-        return ArtifactReachabilityReport(
-            reachable=tuple(sorted(reachable)),
-            unreferenced=tuple(sorted(unreferenced)),
-            incomplete_publication=tuple(sorted(incomplete)),
-            unknown_owner=tuple(sorted(unknown)),
-        )
-
     @staticmethod
     def _validate_feature_input(path: Path, content_hash: str) -> Mapping[bytes, bytes]:
         if not path.is_file():
@@ -1142,17 +1062,6 @@ class ArtifactResolver:
     def _require_hash(value: str) -> None:
         if not is_blake3(value):
             raise ValueError("artifact content hash must be tagged BLAKE3")
-
-    @staticmethod
-    def _validate_feature_panel_chunk(path: Path, content_hash: str) -> Mapping[bytes, bytes]:
-        if not path.is_file():
-            raise FileNotFoundError("content-addressed feature panel chunk is missing")
-        metadata = pq.ParquetFile(path).schema_arrow.metadata or {}
-        if metadata.get(b"alphalattice.snapshot_kind") != b"FeaturePanelChunk":
-            raise ValueError("artifact is not a FeaturePanelChunk")
-        if metadata.get(b"alphalattice.chunk_hash", b"").decode("utf-8") != content_hash:
-            raise ValueError("feature panel chunk hash does not match requested URI")
-        return metadata
 
     @staticmethod
     def _load_feature_panel_manifest(path: Path, snapshot_hash: str) -> dict[str, object]:

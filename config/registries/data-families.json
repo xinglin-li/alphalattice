@@ -2648,12 +2648,14 @@
         "data_layer.StorePort"
       ],
       "writers": [
-        "data_layer.panel_catalog:_array_digest",
+        "data_layer.history_carried_results:import_carried_panel_parts",
+        "data_layer.panel_catalog:_write_seal_batch",
         "data_layer.panel_storage:encode_panel_closure",
         "data_layer.panel_storage:place_feature_input_file",
         "data_layer.panel_storage:place_panel_closure_file",
         "data_layer.panel_storage:publish_feature_input_file",
-        "data_layer.panel_storage:publish_panel_manifest_file"
+        "data_layer.panel_storage:publish_panel_manifest_file",
+        "data_layer.panel_storage:replayed_panel_body"
       ],
       "readers": [
         "data_layer.panel_storage",
@@ -2681,9 +2683,7 @@
         "workspace_runtime.ArtifactResolver"
       ],
       "writers": [
-        "data_layer.panel_storage:publish_panel_chunk_file",
-        "feature_engine.panels.artifacts:PanelArtifactCompositionOwner",
-        "feature_engine.panels.rematerialization:ArtifactOnlyPanelRematerializer"
+        "feature_engine.panels.artifacts:PanelArtifactCompositionOwner"
       ],
       "readers": [
         "alpha_research.experiments.canonical_development",

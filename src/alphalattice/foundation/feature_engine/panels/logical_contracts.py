@@ -215,6 +215,7 @@ class PanelPhysicalChunk(_Contract):
     # The sub-year part the file holds; absent for a whole-year chunk, as every chunk before
     # sub-year parts was.
     part: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
+    storage: dict[str, object] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PanelPhysicalMaterializationManifest(_Contract):

@@ -5,27 +5,29 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import file_value_reuse_stamp
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelPart,
+    PanelPartRead,
+    PanelValueProof,
+    open_panel_manifest_part,
+    open_panel_manifest_parts,
+)
 from alphalattice.foundation.feature_engine.contracts import canonical_hash, listing_set_digest
 from alphalattice.foundation.feature_engine.panels.identity import (
     panel_chunk_hash,
     panel_rows_match_their_hashes,
     panel_schema_hash,
 )
-from alphalattice.kernel.identity import Stamp
 
-if TYPE_CHECKING:
-    pass
-
-_VALUES_VERIFIED: BoundedMemo[tuple[Stamp, str, tuple[str, ...] | None], bool] = BoundedMemo()
+_VALUES_VERIFIED: BoundedMemo[tuple[PanelValueProof, str, tuple[str, ...] | None], bool] = (
+    BoundedMemo()
+)
 """Panel value proofs for settled file versions and their expected row identities."""
 
 
@@ -35,8 +37,8 @@ def configure_panel_proof_memo(*, capacity: int | None = None) -> None:
     _VALUES_VERIFIED = BoundedMemo(capacity=capacity)
 
 
-def _validate_manifest_chunk(path: Path, manifest: dict[str, object], item: dict) -> None:
-    """Prove the chunk file `path` against the identity `manifest` records for its entry `item`:
+def _validate_manifest_chunk(part: PanelPart, manifest: dict[str, object], item: dict) -> None:
+    """Prove the admitted part against the identity `manifest` records for its entry `item`:
     schema hash, row count, the chunk hash over its row hashes, and its values against those row
     hashes (FeaturePanelReader._validate_chunk_content); raises ValueError on a mismatch."""
     summary = manifest.get("safe_summary")
@@ -46,7 +48,7 @@ def _validate_manifest_chunk(path: Path, manifest: dict[str, object], item: dict
     # recorded none, and every such writer used the snapshot's own binding.
     origin = item.get("origin_binding_hash")
     FeaturePanelReader._validate_chunk_content(
-        path,
+        part,
         expected_chunk_hash=str(item["chunk_hash"]),
         expected_schema_hash=str(manifest.get("schema_hash", "")),
         panel_binding_hash=str(
@@ -157,34 +159,28 @@ class FeaturePanelReader:
         self, manifest: dict[str, object], request: FeaturePanelReadRequest
     ) -> Iterator[pa.RecordBatch]:
         """Read verified immutable cells for this owner; research admission belongs to batches."""
-        import pyarrow.dataset as ds  # lazy: not at the Host's start
-
-        chunk_paths = self._qualified_chunk_paths(manifest, request)
-        if not chunk_paths:
+        parts = self._qualified_parts(manifest, request)
+        if not parts:
             raise ValueError("feature panel read range has no snapshot chunks")
-        dataset = ds.dataset(chunk_paths, format="parquet")
         columns = [
             *self._IDENTITY_COLUMNS,
             *request.factor_columns,
             *(["row_hash"] if request.include_row_hash else []),
         ]
-        missing = sorted(set(columns) - set(dataset.schema.names))
-        if missing:
-            raise ValueError(f"feature panel request contains unknown columns: {missing}")
-        predicate = (ds.field("session_date") >= pa.scalar(request.start_session)) & (
-            ds.field("session_date") <= pa.scalar(request.end_session)
-        )
-        if request.exact_sessions is not None:
-            predicate = predicate & ds.field("session_date").isin(request.exact_sessions)
-        scanner = dataset.scanner(
-            columns=columns,
-            filter=predicate,
+        read = PanelPartRead(
+            start_session=request.start_session,
+            end_session=request.end_session,
+            sessions=request.exact_sessions,
             batch_size=request.batch_size,
             batch_readahead=request.batch_readahead,
             fragment_readahead=request.fragment_readahead,
             use_threads=request.use_threads,
         )
-        yield from scanner.to_batches()
+        for part in parts:
+            missing = sorted(set(columns) - set(part.schema.names))
+            if missing:
+                raise ValueError(f"feature panel request contains unknown columns: {missing}")
+            yield from part.batches(columns, read)
 
     def available_sessions(self, manifest_ref: str) -> tuple[date, ...]:
         """Read the immutable panel calendar without consulting mutable authority.
@@ -281,17 +277,12 @@ class FeaturePanelReader:
         for item in raw_chunks:
             if not isinstance(item, dict):
                 raise ValueError("feature panel chunk entry is invalid")
-            path = self.resolver.resolve_feature_panel_chunk_ref(
-                uri=str(item["uri"]),
-                content_hash=str(item["chunk_hash"]),
-                metadata_hash=str(item["metadata_hash"]),
-            )
-            parquet = pq.ParquetFile(path)
-            if panel_schema_hash(parquet.schema_arrow) != schema_hash:
+            part = open_panel_manifest_part(self.resolver, item)
+            if panel_schema_hash(part.schema) != schema_hash:
                 raise ValueError("feature panel chunk schema hash mismatch")
-            if parquet.metadata.num_rows != int(item["row_count"]):
+            if part.row_count != int(item["row_count"]):
                 raise ValueError("feature panel chunk row count mismatch")
-            column = parquet.read(columns=["listing_id"]).column("listing_id")
+            column = part.rows(["listing_id"]).column("listing_id")
             observed.update(str(value) for value in column.unique().to_pylist())
         result = tuple(sorted(observed))
         if not result or listing_set_digest(result) != manifest.get("listing_set_hash"):
@@ -347,8 +338,6 @@ class FeaturePanelReader:
         Raises:
             ValueError: Catalog, admission, temporal identity, or chunk integrity is invalid.
         """
-        import pyarrow.dataset as ds  # lazy: not at the Host's start
-
         manifest = self.resolver.load_feature_panel_manifest(manifest_ref)
         summary = manifest.get("safe_summary")
         factors = summary.get("factor_catalog_summary") if isinstance(summary, dict) else None
@@ -365,24 +354,19 @@ class FeaturePanelReader:
         )
         self.admitted_manifest(manifest_ref, consumer="semantic index")
         self._validate_request_identity(manifest, request)
-        paths = self._qualified_chunk_paths(manifest, request)
-        dataset = ds.dataset(paths, format="parquet")
-        yield from dataset.scanner(
-            columns=["session_date", "listing_id", *(["row_hash"] if include_row_hash else [])],
-            batch_readahead=0,
-            fragment_readahead=0,
-            use_threads=True,
-        ).to_batches()
+        columns = ["session_date", "listing_id", *(["row_hash"] if include_row_hash else [])]
+        for part in self._qualified_parts(manifest, request):
+            yield from part.batches(columns)
 
-    def _qualified_chunk_paths(
+    def _qualified_parts(
         self,
         manifest: dict[str, object],
         request: FeaturePanelReadRequest,
-    ) -> list[str]:
+    ) -> list[PanelPart]:
         raw_chunks = manifest.get("chunks")
         if not isinstance(raw_chunks, list):
             raise ValueError("feature panel manifest has no chunk catalog")
-        paths: list[str] = []
+        entries = []
         for item in raw_chunks:
             if not isinstance(item, dict):
                 raise ValueError("feature panel chunk entry is invalid")
@@ -390,14 +374,11 @@ class FeaturePanelReader:
             last = date.fromisoformat(str(item["last_session"]))
             if last < request.start_session or first > request.end_session:
                 continue
-            path = self.resolver.resolve_feature_panel_chunk_ref(
-                uri=str(item["uri"]),
-                content_hash=str(item["chunk_hash"]),
-                metadata_hash=str(item["metadata_hash"]),
-            )
-            _validate_manifest_chunk(path, manifest, item)
-            paths.append(str(path))
-        return paths
+            entries.append(item)
+        parts = open_panel_manifest_parts(self.resolver, entries)
+        for part, item in zip(parts, entries, strict=True):
+            _validate_manifest_chunk(part, manifest, item)
+        return list(parts)
 
     @classmethod
     def _validate_request_identity(
@@ -452,7 +433,7 @@ class FeaturePanelReader:
 
     @staticmethod
     def _validate_chunk_content(
-        path: Path,
+        body: PanelPart,
         *,
         expected_chunk_hash: str,
         expected_schema_hash: str,
@@ -462,34 +443,27 @@ class FeaturePanelReader:
         expected_row_count: int,
         row_hash_factor_ids: tuple[str, ...] | None,
     ) -> None:
-        with path.open("rb") as handle:
-            before = file_value_reuse_stamp(handle)
-            parquet = pq.ParquetFile(handle)
-            logical_schema_hash = panel_schema_hash(parquet.schema_arrow)
-            if logical_schema_hash != expected_schema_hash:
-                raise ValueError("feature panel chunk schema hash mismatch")
-            identity = parquet.read(columns=["row_hash"])
+        if panel_schema_hash(body.schema) != expected_schema_hash:
+            raise ValueError("feature panel chunk schema hash mismatch")
+        with body.value_reader() as (proof, read):
+            identity = read(["row_hash"])
             if identity.num_rows != expected_row_count:
                 raise ValueError("feature panel chunk row count mismatch")
             actual = panel_chunk_hash(
                 identity,
                 panel_binding_hash=panel_binding_hash,
                 year=year,
-                schema=parquet.schema_arrow,
+                schema=body.schema,
                 part=part,
             )
             if actual != expected_chunk_hash:
                 raise ValueError("feature panel chunk logical content hash mismatch")
-            key = (before, expected_chunk_hash, row_hash_factor_ids) if before is not None else None
-            if (
-                key is not None
-                and key in _VALUES_VERIFIED
-                and file_value_reuse_stamp(handle) == before
-            ):
+            key = (proof, expected_chunk_hash, row_hash_factor_ids) if proof is not None else None
+            if key is not None and key in _VALUES_VERIFIED:
                 return
             if not panel_rows_match_their_hashes(
-                parquet.read(), row_hash_factor_ids=row_hash_factor_ids
+                read(None), row_hash_factor_ids=row_hash_factor_ids
             ):
                 raise ValueError("feature panel chunk values do not match their row hashes")
-            if key is not None and file_value_reuse_stamp(handle) == before:
-                _VALUES_VERIFIED[key] = True
+        if key is not None:
+            _VALUES_VERIFIED[key] = True

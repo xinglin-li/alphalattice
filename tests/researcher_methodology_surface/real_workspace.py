@@ -3,13 +3,10 @@
 Authority resolution is only worth proving against artifacts that the product
 actually wrote. Every step below is a production writer: universe onboarding,
 the composed workspace runtime, the feature foundation, the panel snapshot
-publisher, and the causal risk return publisher. The single fixture is the
-provider, which is the network edge, and it returns a seeded random walk rather
-than a flat price so covariance is non-degenerate.
-
-Nothing here hand-writes an artifact or mocks a handle, so the same
-``ArtifactResolver``, panel manifest, and universe manifest that production
-resolves are the ones a test resolves.
+publisher, and the causal risk return publisher. The provider returns a seeded
+random walk so covariance is non-degenerate. A fresh build admits its Panel
+parts in the Data catalog. The portable golden owns the pre-cutover file
+representation so a consumer can copy it onto an independent test machine.
 """
 
 from __future__ import annotations
@@ -28,13 +25,14 @@ import shutil
 import stat
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import numpy as np
@@ -57,6 +55,7 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.arrays import CARRIED
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.inputs.closure_source import (
     FeatureClosureSourceRepository,
@@ -107,7 +106,7 @@ from devtools.architecture.structural import (
 )
 from devtools.evaluation.golden_workspaces import remove_tree
 from tests._support import development_universe, sufficient_universe
-from tests._support.surfaces_0210 import keep_risk_return, surface_history
+from tests._support.surfaces_0210 import keep_legacy_panel_part, keep_risk_return, surface_history
 from tests.researcher_methodology_surface.golden_variants import (
     DEVELOPMENT_SYMBOLS,
     FACTOR_SCALE,
@@ -457,15 +456,18 @@ def build_real_risk_workspace(
     if (provider is not None or source_loader is not None) and not fresh:
         raise ValueError("a supplied provider or universe source builds only a fresh workspace")
     if fresh:
-        return _build_workspace(
-            root / "workspace",
-            installed_catalog,
-            installed_kernels,
-            symbols,
-            sector_size,
-            standard,
-            supplied=(provider, source_loader) if provider is not None else None,
-        )
+        workspace = root / "workspace"
+        workspace.mkdir(parents=True, exist_ok=True)
+        with _fresh_panel_history(workspace):
+            return _build_workspace(
+                workspace,
+                installed_catalog,
+                installed_kernels,
+                symbols,
+                sector_size,
+                standard,
+                supplied=(provider, source_loader) if provider is not None else None,
+            )
     _declared_variant(installed_catalog, installed_kernels, symbols, sector_size, standard)
     key = _golden_key(installed_catalog, installed_kernels, symbols, sector_size, standard)
     golden = _golden_root() / key
@@ -553,11 +555,11 @@ def session_fresh_seed(factory, symbols=SYMBOLS):
     )
 
 
-def copy_fresh_workspace(factory, target: Path, symbols=SYMBOLS) -> RealRiskWorkspace:
+def copy_fresh_workspace(seed, target: Path, symbols=SYMBOLS) -> RealRiskWorkspace:
     """Give one test a private writable copy, restored through product readers."""
     from tests.researcher_methodology_surface.session_workspace import copy_workspace
 
-    source, metadata = session_fresh_seed(factory, symbols)
+    source, metadata = seed
     workspace = copy_workspace(source / "workspace", target)
     return _restore(
         workspace,
@@ -1228,7 +1230,13 @@ def _materialize_golden(
         building.mkdir()
         from tests.pytest_environment import owning  # the build's own root, as a golden's
 
-        with _checked_build_sources(), owning(building):
+        with (
+            _checked_build_sources(),
+            owning(building),
+            patch.object(
+                PanelArtifactResolver, "publish_feature_panel_chunk", keep_legacy_panel_part
+            ),
+        ):
             record = _build_workspace(
                 building / "workspace", catalog, kernels, symbols, sector_size, standard
             )
@@ -1242,6 +1250,21 @@ def _materialize_golden(
         clear()
         if not held_before and history.holding() is not None:
             history.close_history()
+
+
+@contextmanager
+def _fresh_panel_history(workspace: Path) -> Iterator[None]:
+    """Hold the fixture's current machine through genuine Data publication."""
+    if history.recording():
+        history.workspace_on_log(workspace, workspace.name)
+        yield
+        return
+    identity = history.workspace_on_log(workspace, workspace.name)
+    history.open_history(identity, workspace.name, workspace)
+    try:
+        yield
+    finally:
+        history.release_history()
 
 
 def verify_golden_seal(golden: Path, key: str, build: Callable[[], None]) -> tuple[bool, dict]:

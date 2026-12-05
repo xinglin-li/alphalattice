@@ -41,9 +41,13 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     resolve_runtime_capacity_plan,
 )
 from alphalattice.control.workspace_runtime import reader_threads
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactResolver,
+    feature_panel_manifest_identity,
+)
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.foundation.causal_outcomes.execution.methods import build_one_session_recipe
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
@@ -102,6 +106,8 @@ from alphalattice.kernel.resources.cpu_budget import (
     current_allowed_logical_processors,
 )
 from alphalattice.protocols.research_authoring.contracts import DecisionCutoff, MarketPhase
+from tests._support.surfaces_0210 import keep_legacy_panel_part
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 
 ANNUALIZATION = math.sqrt(252.0)
 _SKIP_MOMENTUM = ("mom_126_21", "mom_252_21", "residual_mom_252_21")
@@ -1316,9 +1322,10 @@ def test_availability_and_execution_are_separate_owners() -> None:
         )
 
 
-def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog) -> str:
+def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog, legacy: bool = False) -> str:
     """A well-formed Panel whose identities the installed owners can re-derive."""
 
+    history.workspace_on_log(root.parent, root.parent.name)
     resolver = PanelArtifactResolver(root)
     registry = default_extension_kernel_registry()
     implementations = catalog_implementation_hashes(catalog, registry=registry)
@@ -1326,9 +1333,15 @@ def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog) -> str:
     clocks = catalog.clocks_by_factor
     table = pa.table({"listing_id": ["L0"], "session_date": [date(2026, 1, 5)]})
     chunk_hash = canonical_hash({"probe": "chunk"})
-    chunk = resolver.publish_feature_panel_chunk(
-        table=table, content_hash=chunk_hash, metadata={"year": "2026"}
-    )
+    metadata = {"year": "2026"}
+    if legacy:
+        chunk = keep_legacy_panel_part(
+            resolver, table=table, content_hash=chunk_hash, metadata=metadata
+        )
+    else:
+        chunk = resolver.publish_feature_panel_chunk(
+            table=table, content_hash=chunk_hash, metadata=metadata
+        )
     lineage = {
         "catalog_hash": catalog.binding.catalog_hash,
         "manifest_revision": "1" * 64,
@@ -1359,6 +1372,7 @@ def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog) -> str:
                 "chunk_hash": chunk_hash,
                 "metadata_hash": chunk.metadata_hash,
                 "uri": chunk.uri,
+                **({"storage": chunk.storage.to_payload()} if chunk.storage else {}),
                 "row_count": 1,
                 "first_session": "2026-01-05",
                 "last_session": "2026-01-05",
@@ -1377,7 +1391,7 @@ def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog) -> str:
             },
         },
     }
-    snapshot_hash = canonical_hash(payload)
+    snapshot_hash = feature_panel_manifest_identity(payload, ensure_ascii=False)
     resolver.publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": snapshot_hash}, snapshot_hash=snapshot_hash
     )
@@ -1412,14 +1426,16 @@ def _retarget_manifest(root: Path, snapshot_hash: str, mutate: Callable[[dict], 
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload.pop("snapshot_hash")
     mutate(payload)
-    forged = canonical_hash(payload)
+    forged = feature_panel_manifest_identity(payload, ensure_ascii=False)
     PanelArtifactResolver(root).publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": forged}, snapshot_hash=forged
     )
     return forged
 
 
-def test_recursive_verification_rejects_forged_clock_authority(tmp_path: Path) -> None:
+def test_recursive_verification_rejects_forged_clock_authority(
+    tmp_path: Path, panel_machine
+) -> None:
     """regression: a Panel may not answer for its own clock, catalog or index."""
 
     catalog = FeatureCatalog.load()
@@ -1468,12 +1484,14 @@ def test_recursive_verification_rejects_forged_clock_authority(tmp_path: Path) -
         assert result.snapshot_hash == forged
 
 
-def test_legacy_panel_readback_is_never_promoted_to_successor_authority(tmp_path: Path) -> None:
+def test_legacy_panel_readback_is_never_promoted_to_successor_authority(
+    tmp_path: Path, panel_machine
+) -> None:
     """requirement: an old Panel stays readable and cannot satisfy the successor."""
 
     catalog = FeatureCatalog.load()
     root = tmp_path / "artifacts"
-    snapshot_hash = _publish_probe_panel(root, catalog=catalog)
+    snapshot_hash = _publish_probe_panel(root, catalog=catalog, legacy=True)
     legacy = _retarget_manifest(
         root,
         snapshot_hash,

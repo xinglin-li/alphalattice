@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import json
-import tempfile
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactResolver,
+    artifact_metadata_hash,
+)
+from alphalattice.foundation.data_layer.panel_storage import replayed_panel_body
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -26,8 +27,7 @@ from alphalattice.foundation.feature_engine.contracts import (
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionBinding,
     PanelYearKeyAxis,
-    PreparedPanelChunk,
-    panel_content_identity,
+    panel_content_identity_from_parts,
 )
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
@@ -61,7 +61,6 @@ from alphalattice.foundation.feature_engine.producers.preprocessing.robust_cross
     allows_missing_source_rows,
     panel_ordered_members_identity,
 )
-from alphalattice.kernel.identity import SealingOutput, blake3_filename, canonical_hash
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -226,12 +225,10 @@ class ArtifactOnlyPanelRematerializer:
         )
         if binding.panel_binding_hash != recipe.panel_binding_hash:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
-        prepared: list[PreparedPanelChunk] = []
         evidence: list[RematerializedChunkEvidence] = []
-        temporary_paths: dict[str, Path] = {}
         replays = _Replays(_receipt_groups(availability_table))
-        with tempfile.TemporaryDirectory(prefix="panel-rematerialization-") as directory:
-            temp_root = Path(directory)
+
+        def rebuilt_parts() -> Iterator[pa.Table]:
             for expected in recipe.expected_chunks:
                 rows, actual_availability = self._rematerialize_year(
                     recipe=recipe,
@@ -302,36 +299,18 @@ class ArtifactOnlyPanelRematerializer:
                     **_calendar(expected),
                     b"alphalattice.schema_hash": schema_hash.encode("ascii"),
                 }
-                output = temp_root / f"{blake3_filename(expected.chunk_hash)}.parquet"
-                with SealingOutput(output) as sink:  # a temporary file: hashed as written
-                    pq.write_table(
-                        hashed.replace_schema_metadata(metadata), sink, compression="zstd"
-                    )
-                    physical_sha = sink.seal().digest
-                metadata_hash = _metadata_hash(metadata)  # the file's: Parquet keeps the map
-                if metadata_hash != expected.metadata_hash:
-                    raise PanelRematerializationMismatch(
-                        "feature_panel.rematerialization_physical_mismatch"
-                    )
-                if (
-                    physical_sha != expected.physical_digest
-                    or output.stat().st_size != expected.byte_count
+                physical_sha, byte_count = replayed_panel_body(
+                    hashed.replace_schema_metadata(metadata), storage=expected.storage
+                )
+                metadata_hash = artifact_metadata_hash(metadata)
+                if (physical_sha, byte_count, metadata_hash) != (
+                    expected.physical_digest,
+                    expected.byte_count,
+                    expected.metadata_hash,
                 ):
                     raise PanelRematerializationMismatch(
                         "feature_panel.rematerialization_physical_mismatch"
                     )
-                temporary_paths[chunk_hash] = output
-                prepared.append(
-                    PreparedPanelChunk(
-                        year=expected.year,
-                        first_session=expected.first_session,
-                        last_session=expected.last_session,
-                        row_count=expected.row_count,
-                        chunk_hash=chunk_hash,
-                        metadata_hash=metadata_hash,
-                        uri=f"temporary://{expected.year}",
-                    )
-                )
                 evidence.append(
                     RematerializedChunkEvidence(
                         year=expected.year,
@@ -339,37 +318,34 @@ class ArtifactOnlyPanelRematerializer:
                         chunk_hash=chunk_hash,
                         metadata_hash=metadata_hash,
                         physical_digest=physical_sha,
-                        byte_count=output.stat().st_size,
+                        byte_count=byte_count,
                     )
                 )
                 if progress is not None:
                     progress(len(evidence), len(recipe.expected_chunks), expected.year)
-            content = panel_content_identity(
-                binding=PanelCompositionBinding(
-                    manifest_revision=recipe.manifest_revision,
-                    sector_revision=recipe.sector_revision,
-                    catalog_hash=recipe.catalog_hash,
-                    policy_hash=recipe.policy_hash,
-                    panel_binding_hash=recipe.panel_binding_hash,
-                    history_start=recipe.history_start,
-                    as_of_session=recipe.as_of_session,
-                    # The current composition contract has a sorted factor
-                    # axis. Historical physical order was already replayed for
-                    # row hashes, and factor IDs are not part of this legacy
-                    # panel-content digest preamble.
-                    factor_ids=tuple(sorted(recipe.factor_ids)),
-                    row_identity_basis=recipe.identity_basis,
-                ),
-                chunks=prepared,
-                load_table=lambda chunk: pq.read_table(
-                    temporary_paths[chunk.chunk_hash]
-                ).replace_schema_metadata(None),
-                availability=availability_table,
-            )
-            if content.panel_content_hash != recipe.panel_content_hash:
-                raise PanelRematerializationMismatch(
-                    "feature_panel.rematerialization_content_mismatch"
-                )
+                yield hashed.select(["session_date", "listing_id", "row_hash"])
+
+        content = panel_content_identity_from_parts(
+            binding=PanelCompositionBinding(
+                manifest_revision=recipe.manifest_revision,
+                sector_revision=recipe.sector_revision,
+                catalog_hash=recipe.catalog_hash,
+                policy_hash=recipe.policy_hash,
+                panel_binding_hash=recipe.panel_binding_hash,
+                history_start=recipe.history_start,
+                as_of_session=recipe.as_of_session,
+                # The current composition contract has a sorted factor
+                # axis. Historical physical order was already replayed for
+                # row hashes, and factor IDs are not part of this legacy
+                # panel-content digest preamble.
+                factor_ids=tuple(sorted(recipe.factor_ids)),
+                row_identity_basis=recipe.identity_basis,
+            ),
+            row_tables=rebuilt_parts(),
+            availability=availability_table,
+        )
+        if content.panel_content_hash != recipe.panel_content_hash:
+            raise PanelRematerializationMismatch("feature_panel.rematerialization_content_mismatch")
         return PanelRematerializationResult(
             snapshot_hash=recipe.snapshot_hash,
             panel_content_hash=recipe.panel_content_hash,
@@ -1016,13 +992,6 @@ class ArtifactOnlyPanelRematerializer:
 
 def availability_rows(table: pa.Table) -> list[dict[str, object]]:
     return cast(list[dict[str, object]], table.to_pylist())
-
-
-def _metadata_hash(metadata: Mapping[bytes, bytes]) -> str:
-    normalized = {
-        key.decode("utf-8"): value.decode("utf-8") for key, value in sorted(metadata.items())
-    }
-    return canonical_hash(normalized)
 
 
 def recipe_sector_history(

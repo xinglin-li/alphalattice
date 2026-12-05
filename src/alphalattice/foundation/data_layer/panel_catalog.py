@@ -5,18 +5,26 @@ from __future__ import annotations
 import io
 import json
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import integrity_blake3, is_blake3, tagged_blake3
+from alphalattice.kernel.identity import (
+    identity_blake3,
+    integrity_blake3,
+    is_blake3,
+    tagged_blake3,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from contextlib import AbstractContextManager
     from typing import Any, Protocol
 
@@ -45,6 +53,7 @@ if TYPE_CHECKING:
 
 
 PART_KIND = "feature_panel_part"
+RECONCILIATION_KIND = "feature_panel_part_reconciliation"
 FEATURE_INPUT_KIND = "feature_input_snapshot"
 CLOSURE_KIND = "feature_panel_closure"
 CLOSURE_PROOF_KIND = "feature_panel_closure_proof"
@@ -61,6 +70,105 @@ class PanelAdmission:
 
     artifact_id: str
     catalog_snapshot: int
+
+
+@dataclass(frozen=True, slots=True)
+class PanelStorageBinding:
+    """The physical admission locator, independent of the semantic Panel identity."""
+
+    artifact_id: str
+    catalog_snapshot: int
+
+    def to_payload(self) -> dict[str, object]:
+        """Write the versioned binding of a direct Arrow part."""
+        return {
+            "format": "panel-arrow-v1",
+            "artifact_id": self.artifact_id,
+            "catalog_snapshot": self.catalog_snapshot,
+        }
+
+    @classmethod
+    def from_payload(cls, value: object) -> PanelStorageBinding:
+        """Refuse a malformed binding or an unknown storage form."""
+        if isinstance(value, Mapping) and value.get("format") == "panel-arrow-v1":
+            artifact_id = value.get("artifact_id")
+            snapshot = value.get("catalog_snapshot")
+            if isinstance(artifact_id, str) and type(snapshot) is int and snapshot > 0:
+                try:
+                    issued = UUID(artifact_id)
+                except ValueError:
+                    pass
+                else:
+                    if issued.version == 7 and str(issued) == artifact_id:
+                        return cls(artifact_id, snapshot)
+        raise ValueError("feature_panel.chunk_commitment_conflict: invalid storage binding")
+
+
+@dataclass(frozen=True, slots=True)
+class PanelReconciliation:
+    """The original locator and the admission that now serves it on this machine."""
+
+    source: PanelStorageBinding
+    destination: PanelStorageBinding
+    content_hash: str
+
+    def to_payload(self) -> dict[str, object]:
+        """Write the two locators and their shared logical chunk identity."""
+        return {
+            "source": self.source.to_payload(),
+            "destination": self.destination.to_payload(),
+            "content_hash": self.content_hash,
+        }
+
+    @classmethod
+    def from_payload(cls, payload: str) -> PanelReconciliation:
+        """Read the ledger's reconciliation with each locator's admission snapshot."""
+        value = json.loads(payload)
+        return cls(
+            PanelStorageBinding.from_payload(value["source"]),
+            PanelStorageBinding.from_payload(value["destination"]),
+            value["content_hash"],
+        )
+
+
+def _reconciliation_key(artifact_id: str) -> str:
+    return tagged_blake3(identity_blake3(artifact_id.encode("ascii")))
+
+
+def panel_reconciliation(read: Callable[..., Any], artifact_id: str) -> PanelReconciliation | None:
+    """Resolve a carried artifact ID to the one local admission recorded for it."""
+    rows = read(
+        "SELECT a.shape FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
+        " WHERE d.family = 'artifact_type' AND d.name = ? AND a.content_digest = ?",
+        (RECONCILIATION_KIND, _reconciliation_key(artifact_id)),
+    )
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise DataError(
+            f"Panel part {artifact_id} has several reconciliations",
+            code="data_layer.panel_incomplete",
+        )
+    record = PanelReconciliation.from_payload(rows[0][0])
+    if record.source.artifact_id != artifact_id:
+        raise DataError(
+            f"Panel part {artifact_id} has a different reconciliation",
+            code="data_layer.panel_incomplete",
+        )
+    return record
+
+
+def panel_carried_locators(
+    read: Callable[..., Any], binding: PanelStorageBinding
+) -> list[PanelStorageBinding]:
+    """Carry the locators that kept manifests and bindings can still name."""
+    rows = read(
+        "SELECT a.shape FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
+        " WHERE d.family = 'artifact_type' AND d.name = ?"
+        " AND json_extract(a.shape, '$.destination.artifact_id') = ? ORDER BY a.content_digest",
+        (RECONCILIATION_KIND, binding.artifact_id),
+    )
+    return [binding, *(PanelReconciliation.from_payload(row[0]).source for row in rows)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,14 +234,50 @@ class _DigestSink(io.RawIOBase):
         return len(payload)
 
 
-def _array_digest(rows: pa.Table) -> str:
+def _array_seal(rows: pa.Table) -> tuple[str, int]:
+    """Hash exact typed values, with no dependence on the input's batch cuts."""
+    digest, size, _ = _stream_seal(rows.schema, rows.to_batches(max_chunksize=_HASH_BATCH_ROWS))
+    return digest, size
+
+
+def _stream_seal(schema: pa.Schema, batches: Iterable[pa.RecordBatch]) -> tuple[str, int, int]:
+    """Apply the admission encoding to an ordered, bounded Arrow stream."""
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
     sink = _DigestSink()
-    with pa.PythonFile(sink, mode="w") as stream, pa.ipc.new_stream(stream, rows.schema) as writer:
-        for offset in range(0, rows.num_rows, _HASH_BATCH_ROWS):
-            writer.write_table(rows.slice(offset, _HASH_BATCH_ROWS).combine_chunks())
-    return tagged_blake3(sink.digest)
+    tail = None
+    count = 0
+    with pa.PythonFile(sink, mode="w") as stream, pa.ipc.new_stream(stream, schema) as writer:
+        for batch in batches:
+            table = pa.Table.from_batches([batch], schema=schema)
+            count += table.num_rows
+            if tail is not None:
+                table = pa.concat_tables([tail, table])
+            if table.num_rows >= _HASH_BATCH_ROWS:
+                _write_seal_batch(writer, table.slice(0, _HASH_BATCH_ROWS))
+                table = table.slice(_HASH_BATCH_ROWS).combine_chunks()
+            tail = table if table.num_rows else None
+        if tail is not None:
+            _write_seal_batch(writer, tail)
+    return tagged_blake3(sink.digest), sink.size, count
+
+
+def _write_seal_batch(writer: Any, rows: pa.Table) -> None:
+    """Normalize bytes under nulls and write one canonical batch."""
+    import numpy as np  # lazy: build the ordered indices carrying the validity mask
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    batch = rows.combine_chunks()
+    if any(column.null_count for column in batch.columns):
+        indices = np.arange(batch.num_rows, dtype=np.int32)
+        columns = [
+            column.take(pa.array(indices, mask=column.is_null().to_numpy(zero_copy_only=False)))
+            if column.null_count
+            else column
+            for column in batch.columns
+        ]
+        batch = pa.Table.from_arrays(columns, schema=batch.schema)
+    writer.write_table(batch)
 
 
 def _column(name: str) -> str:
@@ -202,29 +346,31 @@ def _register(port: _PanelPort, kind: str) -> int:
     )
     if current:
         return int(current[0][0])
-    spec = {
-        "storage": "table",
-        "table": "results.panel_body",
-        "retention": "while_active",
-    }
+    if kind == RECONCILIATION_KIND:
+        spec = {"storage": "none", "table": None, "retention": "forever"}
+        meaning = "An original Feature Panel locator reconciled to this machine's exact admission."
+    else:
+        spec = {"storage": "table", "table": "results.panel_body", "retention": "while_active"}
+        meaning = "An admitted Feature Panel body."
     attrs = key | {"version": 1}
     definition = attrs | {"spec": spec, "status": "standard", "owner": "host"}
     log.record(
         "definition.registered",
         ("definition", "artifact_type/" + kind),
         attrs,
-        text=json.dumps(definition | {"text": "An admitted Feature Panel body."}, sort_keys=True),
+        text=json.dumps(definition | {"text": meaning}, sort_keys=True),
         node="host",
     )
     return 1
 
 
-def _existing(port: _PanelPort, kind: str, content_hash: str) -> tuple | None:
+def _existing(port: _PanelPort, kind: str, content_hash: str, storage_form: str) -> tuple | None:
     found = storage.first(
         port.lake.execute(
             f"SELECT artifact_id, schema_wire, body_digest, row_count, storage_form,"
-            f" count(*) OVER () FROM {BODY_ROWS} WHERE kind = ? AND content_hash = ? LIMIT 1",
-            (kind, content_hash),
+            f" count(*) OVER () FROM {BODY_ROWS}"
+            " WHERE kind = ? AND content_hash = ? AND (kind <> ? OR storage_form = ?) LIMIT 1",
+            (kind, content_hash, PART_KIND, storage_form),
         )
     )
     if found is not None and found[-1] != 1:
@@ -241,6 +387,7 @@ def _name(
     catalog_snapshot: int | None,
     row_count: int,
     workspace: str | None,
+    body_bytes: int | None = None,
 ) -> PanelAdmission:
     log = port.log
     held = log.read("SELECT body_state, shape FROM artifact WHERE artifact_id = ?", (artifact_id,))
@@ -282,7 +429,10 @@ def _name(
             "storage": "table",
             "meaning": "An admitted Feature Panel body.",
             "content_digest": content_hash,
-            "shape": {"catalog_snapshot": catalog_snapshot},
+            "shape": {
+                "catalog_snapshot": catalog_snapshot,
+                **({"body_bytes": body_bytes} if body_bytes is not None else {}),
+            },
             "row_count": row_count,
             "held": workspace is not None,
         },
@@ -293,18 +443,81 @@ def _name(
     return PanelAdmission(artifact_id, catalog_snapshot)
 
 
-def _require_uncollected(port: _PanelPort, kind: str, content_hash: str) -> None:
+def _require_uncollected(port: _PanelPort, kind: str, content_hash: str, storage_form: str) -> None:
     if port.log.read(
         "SELECT 1 FROM artifact a JOIN definition d"
         " ON d.definition_id = a.type_id AND d.version = a.type_version"
-        " WHERE d.family = 'artifact_type' AND d.name = ? AND a.content_digest = ?",
-        (kind, content_hash),
+        " WHERE d.family = 'artifact_type' AND d.name = ? AND a.content_digest = ?"
+        " AND (d.name <> ? OR (json_extract(a.shape, '$.body_bytes') IS NOT NULL) = ?)",
+        (kind, content_hash, PART_KIND, storage_form == "arrow"),
     ):
         raise DataError("The Panel part was collected", code="data_layer.panel_collected")
 
 
+def _kept_panel_body_bytes(port: _PanelPort, artifact_id: str, rows: pa.Table, digest: str) -> int:
+    """Keep the first receipt for the same typed Panel values and exact schema."""
+    query, parameters, schema = panel_part_projection(artifact_id, rows.schema)
+    kept = port.lake.sql(query, params=parameters).to_arrow_table()
+    kept = kept.rename_columns(schema.names).cast(schema)
+    kept_digest, kept_bytes = _array_seal(kept)
+    receipt = "materialization_receipt_hash"
+    if (
+        kept_digest != digest
+        or receipt not in schema.names
+        or _array_seal(kept.drop_columns([receipt])) != _array_seal(rows.drop_columns([receipt]))
+    ):
+        raise DataError(
+            "Panel part commitment conflict", code="data_layer.panel_commitment_conflict"
+        )
+    return kept_bytes
+
+
+def record_panel_reconciliation(
+    port: _PanelPort,
+    source: PanelStorageBinding,
+    destination: PanelStorageBinding,
+    content_hash: str,
+) -> None:
+    """Keep one immutable translation after the destination admits an exact carried body."""
+    if source == destination:
+        return
+    log = port.log
+    with log.unit():
+        proposed = PanelReconciliation(source, destination, content_hash)
+        previous = panel_reconciliation(log.read, source.artifact_id)
+        if previous == proposed:
+            return
+        if previous is not None or log.read(
+            "SELECT 1 FROM artifact WHERE artifact_id = ?", (source.artifact_id,)
+        ):
+            raise DataError(
+                f"Panel part {content_hash} cannot reconcile source {source.artifact_id}",
+                code="data_layer.panel_commitment_conflict",
+            )
+        log.record(
+            "artifact.produced",
+            ("artifact", uuid7()),
+            {
+                "type": RECONCILIATION_KIND,
+                "type_version": _register(port, RECONCILIATION_KIND),
+                "identity_kind": "content",
+                "storage": "none",
+                "meaning": "An exact Feature Panel admission reconciled at the copy boundary.",
+                "content_digest": _reconciliation_key(source.artifact_id),
+                "shape": proposed.to_payload(),
+                "used": [destination.artifact_id],
+            },
+            node="host",
+        )
+
+
 def publish_panel_part(
-    port: _PanelPort, rows: pa.Table, *, content_hash: str, workspace: str | None
+    port: _PanelPort,
+    rows: pa.Table,
+    *,
+    content_hash: str,
+    workspace: str | None,
+    carried_digest: str | None = None,
 ) -> PanelAdmission:
     """Admit one Arrow part and its descriptor as one results commit."""
     import numpy as np  # lazy: build ordered row offsets on direct Arrow admission
@@ -313,7 +526,12 @@ def publish_panel_part(
     if not is_blake3(content_hash) or rows.num_rows == 0:
         raise DataError("Invalid sealed Panel part", code="data_layer.panel_part_invalid")
     schema = rows.schema.serialize().to_pybytes()
-    digest = _array_digest(rows)
+    digest, body_bytes = _array_seal(rows)
+    if carried_digest is not None and carried_digest != digest:
+        raise DataError(
+            f"Panel part commitment conflict: {content_hash}",
+            code="data_layer.panel_commitment_conflict",
+        )
     with port._writer:
         if port._block is not None:
             raise DataError(
@@ -321,16 +539,21 @@ def publish_panel_part(
                 code="data_layer.panel_admission_unsettled",
             )
         _tables(port)
-        held = _existing(port, PART_KIND, content_hash)
+        held = _existing(port, PART_KIND, content_hash, "arrow")
         if held is not None:
-            artifact_id, *facts = held
-            if tuple(facts) != (schema, digest, rows.num_rows, "arrow"):
+            artifact_id, sealed_schema, sealed_digest, sealed_rows, storage_form = held
+            if (sealed_schema, sealed_rows, storage_form) != (schema, rows.num_rows, "arrow") or (
+                carried_digest is not None and sealed_digest != digest
+            ):
                 raise DataError(
-                    "Panel part commitment conflict", code="data_layer.panel_commitment_conflict"
+                    f"Panel part commitment conflict: {content_hash}",
+                    code="data_layer.panel_commitment_conflict",
                 )
+            if sealed_digest != digest:
+                body_bytes = _kept_panel_body_bytes(port, artifact_id, rows, sealed_digest)
             snapshot = None
         else:
-            _require_uncollected(port, PART_KIND, content_hash)
+            _require_uncollected(port, PART_KIND, content_hash, "arrow")
             _tables(port, rows.schema)
             artifact_id = uuid7()
             descriptor = _descriptor_rows(
@@ -342,6 +565,7 @@ def publish_panel_part(
             ).append_column("row_no", pa.array(np.arange(rows.num_rows, dtype=np.int64)))
             commit = port.publish_results({"panel_body": descriptor, "panel_part": values})
             snapshot = commit.snapshot
+            _remember_panel_body(port.lake, artifact_id, digest, rows.num_rows)
         return _name(
             port,
             artifact_id=artifact_id,
@@ -350,6 +574,7 @@ def publish_panel_part(
             catalog_snapshot=snapshot,
             row_count=rows.num_rows,
             workspace=workspace,
+            body_bytes=body_bytes,
         )
 
 
@@ -377,9 +602,9 @@ def admit_panel_files(port: _PanelPort, seals: Sequence[PanelFileSeal], *, works
         names: dict[tuple[str, str], str] = {}
         fresh = []
         for key, seal in unique.items():
-            held = _existing(port, *key)
+            held = _existing(port, *key, seal.storage_form)
             if held is None:
-                _require_uncollected(port, *key)
+                _require_uncollected(port, *key, seal.storage_form)
                 artifact_id = uuid7()
                 fresh.append((artifact_id, *key, seal.facts))
             else:
@@ -408,7 +633,130 @@ def admit_panel_files(port: _PanelPort, seals: Sequence[PanelFileSeal], *, works
                 )
 
 
-def read_panel_part(port: _PanelPort, artifact_id: str) -> pa.Table:
+def panel_part_projection(
+    artifact_id: str,
+    schema: pa.Schema,
+    *,
+    columns: Sequence[str] | None = None,
+    start_session: date | None = None,
+    end_session: date | None = None,
+    sessions: Sequence[date] | None = None,
+    listings: Sequence[str] | None = None,
+) -> tuple[str, list[Any], pa.Schema]:
+    """Select sealed columns and cells without changing the original row order."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    selected = schema.names if columns is None else list(columns)
+    filters = (
+        ("session_date", ">= ?", start_session),
+        ("session_date", "<= ?", end_session),
+        ("session_date", "IN (SELECT unnest(?::DATE[]))", sessions),
+        ("listing_id", "IN (SELECT unnest(?::VARCHAR[]))", listings),
+    )
+    required = set(selected) | {name for name, _, value in filters if value is not None}
+    if not selected or len(set(selected)) != len(selected) or required - set(schema.names):
+        raise DataError(
+            f"Panel part {artifact_id} has an invalid projection: {selected!r}",
+            code="data_layer.panel_projection_invalid",
+        )
+    projected = pa.schema([schema.field(name) for name in selected], metadata=schema.metadata)
+    predicate = ["artifact_id = ?"]
+    parameters: list[Any] = [artifact_id]
+    for name, operation, value in filters:
+        if value is not None:
+            predicate.append(f"{_column(name)} {operation}")
+            parameters.append(value if isinstance(value, date) else list(value))
+    physical = ", ".join(_column(name) for name in selected)
+    where = " AND ".join(predicate)
+    return (
+        f"SELECT {physical} FROM {PART_ROWS} WHERE {where} ORDER BY row_no",
+        parameters,
+        projected,
+    )
+
+
+type _PanelFiles = tuple[tuple[Path, tuple[int, int, int, int, int]], ...]
+
+
+def _catalog_file_version(path: Path) -> tuple[int, int, int, int, int]:
+    """The file identity and stat facts for an immutable DuckLake data or delete file."""
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _panel_files(reader: Any, artifact_id: str, row_count: int) -> _PanelFiles | None:
+    """Name the exact immutable DuckLake files and delete masks serving a part."""
+    facts = storage.first(
+        reader.execute(
+            "WITH held AS (SELECT filename, count(*) AS extent"
+            f" FROM {PART_ROWS} WHERE artifact_id = ? GROUP BY filename),"
+            " matched AS (SELECT held.extent, f.data_file, f.delete_file FROM held"
+            " LEFT JOIN ducklake_list_files('lake', 'panel_part', schema => 'results') f"
+            " ON f.data_file = held.filename),"
+            " paths AS (SELECT data_file AS path FROM matched WHERE data_file IS NOT NULL"
+            " UNION SELECT delete_file FROM matched WHERE delete_file IS NOT NULL)"
+            " SELECT CASE WHEN sum(extent) = ? AND bool_and(data_file IS NOT NULL)"
+            " THEN (SELECT list(path ORDER BY path) FROM paths) END FROM matched",
+            (artifact_id, row_count),
+        )
+    )
+    if facts is None or facts[0] is None:
+        return None  # Inline rows have no immutable file stamp to reuse.
+    return tuple((path, _catalog_file_version(path)) for path in map(Path, facts[0]))
+
+
+def _body_conflict(artifact_id: str) -> DataError:
+    return DataError(
+        f"Panel part commitment conflict: {artifact_id}",
+        code="data_layer.panel_commitment_conflict",
+    )
+
+
+def _remember_panel_body(reader: Any, artifact_id: str, digest: str, row_count: int) -> None:
+    """Reuse the writer's proof only for the files committed by that admission."""
+    memo = open_stage_digests()
+    if memo is not None and (files := _panel_files(reader, artifact_id, row_count)) is not None:
+        memo["panel-body", artifact_id] = files, digest
+
+
+def require_panel_files(artifact_id: str, files: _PanelFiles | None) -> None:
+    """Refuse a physical body that changed while the transaction read it."""
+    if files is not None and any(_catalog_file_version(path) != stamp for path, stamp in files):
+        raise _body_conflict(artifact_id)
+
+
+def verify_panel_body(
+    reader: Any, artifact_id: str, schema: pa.Schema, digest: str, row_count: int
+) -> _PanelFiles | None:
+    """Check the ordered catalog values against their seal before a projected read."""
+    files = _panel_files(reader, artifact_id, row_count)
+    memo = open_stage_digests()
+    slot = ("panel-body", artifact_id)
+    if files is not None and memo is not None and memo.get(slot) == (files, digest):
+        return files
+    query, parameters, _ = panel_part_projection(artifact_id, schema)
+    with reader.sql(query, params=parameters).to_arrow_reader(_HASH_BATCH_ROWS) as rows:
+        actual, _, count = _stream_seal(
+            schema, (batch.rename_columns(schema.names).cast(schema) for batch in rows)
+        )
+    if (actual, count) != (digest, row_count):
+        raise _body_conflict(artifact_id)
+    require_panel_files(artifact_id, files)
+    if files is not None and memo is not None:
+        memo[slot] = files, digest
+    return files
+
+
+def read_panel_part(
+    port: _PanelPort,
+    artifact_id: str,
+    *,
+    columns: Sequence[str] | None = None,
+    start_session: date | None = None,
+    end_session: date | None = None,
+    sessions: Sequence[date] | None = None,
+    listings: Sequence[str] | None = None,
+) -> pa.Table:
     """Read an admitted body's exact typed Arrow schema and row order."""
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
@@ -417,27 +765,40 @@ def read_panel_part(port: _PanelPort, artifact_id: str) -> pa.Table:
             "SELECT body_state FROM artifact WHERE artifact_id = ?", (artifact_id,)
         )
         if not held or held[0][0] != "present":
-            raise DataError("Panel part is unavailable", code="data_layer.panel_part_unavailable")
+            raise DataError(
+                f"Panel part {artifact_id} is unavailable", code="data_layer.panel_part_unavailable"
+            )
         descriptor = storage.first(
             port.lake.execute(
-                f"SELECT schema_wire, row_count, storage_form, count(*) OVER () FROM {BODY_ROWS}"
-                " WHERE artifact_id = ? LIMIT 1",
-                (artifact_id,),
+                f"SELECT schema_wire, row_count, storage_form, count(*) OVER (), body_digest"
+                f" FROM {BODY_ROWS} WHERE artifact_id = ? AND kind = ? LIMIT 1",
+                (artifact_id, PART_KIND),
             )
         )
         if descriptor is None or descriptor[2] != "arrow" or descriptor[3] != 1:
-            raise DataError("Panel part has no Arrow admission", code="data_layer.panel_incomplete")
-        raw_schema, row_count, _, _ = descriptor
-        schema = pa.ipc.read_schema(pa.BufferReader(raw_schema))
-        columns = ", ".join(_column(name) for name in schema.names)
-        rows = (
-            port.lake.sql(
-                f"SELECT {columns} FROM {PART_ROWS} WHERE artifact_id = ? ORDER BY row_no",
-                params=(artifact_id,),
+            raise DataError(
+                f"Panel part {artifact_id} has no Arrow admission",
+                code="data_layer.panel_incomplete",
             )
-            .to_arrow_table()
-            .rename_columns(schema.names)
+        raw_schema, row_count, _, _, digest = descriptor
+        schema = pa.ipc.read_schema(pa.BufferReader(raw_schema))
+        files = verify_panel_body(port.lake, artifact_id, schema, digest, row_count)
+        query, parameters, projected = panel_part_projection(
+            artifact_id,
+            schema,
+            columns=columns,
+            start_session=start_session,
+            end_session=end_session,
+            sessions=sessions,
+            listings=listings,
         )
-        if rows.num_rows != row_count:
-            raise DataError("Panel part row count changed", code="data_layer.panel_incomplete")
-        return rows.cast(schema)
+        rows = port.lake.sql(query, params=parameters).to_arrow_table()
+        if (
+            start_session is end_session is sessions is listings is None
+            and rows.num_rows != row_count
+        ):
+            raise DataError(
+                f"Panel part {artifact_id} row count changed", code="data_layer.panel_incomplete"
+            )
+        require_panel_files(artifact_id, files)
+        return rows.rename_columns(projected.names).cast(projected)

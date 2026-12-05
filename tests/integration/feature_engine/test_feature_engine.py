@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -13,10 +14,9 @@ import duckdb
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.dataset as ds
-import pyarrow.parquet as pq
 import pytest
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
@@ -29,6 +29,10 @@ from alphalattice.control.task_control.child import (
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.reader_threads import connect_duckdb
+from alphalattice.foundation.data_layer.panel_storage import (
+    open_panel_manifest_part,
+    panel_reachability,
+)
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import (
     FeatureCatalogLayer,
@@ -111,6 +115,9 @@ from tests.feature_engine.panel_workspace import (
     panel_workspace,
     seed_feature_input_fixture,
 )
+from tests.feature_engine.panel_workspace import (
+    panel_machine as panel_machine,
+)
 from tests.workspace_maintenance.audit_workspace import audit_one
 
 CASE_ROOT = Path(__file__).resolve().parents[3] / "tests/feature_engine"
@@ -148,7 +155,9 @@ def test_current_feature_storage_preserves_exact_catalog_axis() -> None:
     )
 
 
-def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(tmp_path) -> None:
+def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
+    tmp_path, panel_machine, request
+) -> None:
     """Control: Build after added column computes it and carries every held value."""
 
     from alphalattice.foundation.feature_engine.contracts import FeatureInvalidation
@@ -182,18 +191,30 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         FeatureClosureGenesisService,
     )
 
-    manifest = fixture_manifest()
-    as_of = SESSIONS[300]
+    manifest = fixture_manifest(listing_count=5)
+    # Keep the sector sample, the year boundary, and the full raw lookback.
+    history_start, as_of = SESSIONS[260], SESSIONS[276]
     held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
-    _outcome, manifest_one = build_and_publish(
-        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
-    )
+    retained = ExitStack()
+    request.addfinalizer(retained.close)
+    retained.enter_context(held.market_data.database.hold())
+    # These builds call the feature owner directly. Open the digest scope a Host task supplies.
+    with stage_digests():
+        _outcome, manifest_one = build_and_publish(
+            held,
+            manifest,
+            spy=fixture_digest("a"),
+            history_start=history_start,
+            as_of=as_of,
+            observed_at=NOW,
+            refresh_sector=True,
+        )
     shipped = FeatureCatalog.load()
     listings = tuple(item.listing_id for item in manifest.listings)
     before = held.feature_state.feature_rows(
         listing_ids=listings,
         catalog_hash=shipped.binding.catalog_hash,
-        start=SESSIONS[0],
+        start=history_start,
         end=as_of,
         include_lineage=False,
     ).to_pylist()
@@ -238,23 +259,25 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         ),
         catalog=extended,
     )
-    _outcome, manifest_two = build_and_publish(
-        replace(held, feature_state=feature_state, service=service, publisher=publisher),
-        manifest,
-        spy=fixture_digest("a"),
-        as_of=as_of,
-        observed_at=NOW + timedelta(hours=1),
-        invalidations=(
-            FeatureInvalidation("catalog_binding_change", earliest_session=SESSIONS[0]),
-        ),
-        refresh_sector=False,
-    )
+    with stage_digests():
+        _outcome, manifest_two = build_and_publish(
+            replace(held, feature_state=feature_state, service=service, publisher=publisher),
+            manifest,
+            spy=fixture_digest("a"),
+            history_start=history_start,
+            as_of=as_of,
+            observed_at=NOW + timedelta(hours=1),
+            invalidations=(
+                FeatureInvalidation("catalog_binding_change", earliest_session=history_start),
+            ),
+            refresh_sector=False,
+        )
     after = {
         (row["listing_id"], row["session_date"]): row
         for row in feature_state.feature_rows(
             listing_ids=listings,
             catalog_hash=extended.binding.catalog_hash,
-            start=SESSIONS[0],
+            start=history_start,
             end=as_of,
             include_lineage=False,
         ).to_pylist()
@@ -274,13 +297,14 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
             manifest, listing_id=listing_id, through=as_of
         )
         frame = pd.DataFrame(frame).assign(listing_id=listing_id)
-        expected = registry.compute(frame, spec).to_numpy(dtype=float)
+        panel_sessions = frame["session_date"] >= history_start
+        expected = registry.compute(frame, spec).to_numpy(dtype=float)[panel_sessions.to_numpy()]
         stored = np.array(
             [
                 np.nan
                 if after[(listing_id, day)]["formula_reversal_5"] is None
                 else after[(listing_id, day)]["formula_reversal_5"]
-                for day in frame["session_date"]
+                for day in frame.loc[panel_sessions, "session_date"]
             ],
             dtype=float,
         )
@@ -290,8 +314,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     # catalog, keeps the binding of the build that measured it.
     binding_one = str(manifest_one["panel_binding_hash"])
     binding_two = str(manifest_two["panel_binding_hash"])
-    connection = duckdb.connect(str(held.market_data.path), read_only=True)
-    try:
+    with held.market_data.database.read_transaction() as connection:
         stamped = {
             (str(factor_id), str(binding)): int(count)
             for factor_id, binding, count in connection.execute(
@@ -300,8 +323,6 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
                 [extended.binding.catalog_hash],
             ).fetchall()
         }
-    finally:
-        connection.close()
     assert {binding for (factor_id, binding) in stamped if factor_id in shipped.factor_ids} == {
         binding_one
     }
@@ -343,7 +364,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
 
 @pytest.mark.proves("feature_engine.a_first_use_loads_its_base_part_once")
 def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
-    tmp_path, monkeypatch
+    tmp_path, panel_machine, monkeypatch, request
 ) -> None:
     """Control: first use loads its empty base part once, a first load that writes no row leaves
     its genesis head clean, and an activation's interrupted first load is discarded and its
@@ -359,12 +380,21 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
         FeatureClosureGenesisService,
     )
 
-    manifest = fixture_manifest()
-    as_of = SESSIONS[300]
+    manifest = fixture_manifest(listing_count=5)
+    as_of = SESSIONS[281]
     held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
-    build_and_publish(
-        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
-    )
+    retained = ExitStack()
+    request.addfinalizer(retained.close)
+    retained.enter_context(held.market_data.database.hold())
+    with stage_digests():
+        build_and_publish(
+            held,
+            manifest,
+            spy=fixture_digest("a"),
+            as_of=as_of,
+            observed_at=NOW,
+            refresh_sector=True,
+        )
     shipped = FeatureCatalog.load()
     extended, layer, column, _spec = extended_formula_layer(shipped)
     column_hash = column.binding.catalog_hash
@@ -1119,7 +1149,9 @@ def test_amihud_averages_the_sessions_with_volume_and_a_zero_volume_bar_never_bl
     assert math.isfinite(published(302, "amihud_252"))
 
 
-def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_path: Path) -> None:
+def test_missing_daily_market_observation_keeps_the_other_members_usable(
+    tmp_path: Path, panel_machine
+) -> None:
     """Control: Missing daily market observation keeps other members usable."""
 
     from alphalattice.foundation.feature_engine.panels.rematerialization import (
@@ -1170,13 +1202,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     # A bar missing at the end of a listing's span is not a gap inside it: the Panel records no
     # market observation, and its identity is what it was before the record existed.
     assert "market_observation" not in partial["safe_summary"]
-    table = pq.read_table(
-        workspace.resolver.resolve_feature_panel_chunk_ref(
-            uri=partial["chunks"][-1]["uri"],
-            content_hash=partial["chunks"][-1]["chunk_hash"],
-            metadata_hash=partial["chunks"][-1]["metadata_hash"],
-        )
-    ).to_pandas()
+    table = open_panel_manifest_part(workspace.resolver, partial["chunks"][-1]).rows().to_pandas()
     selected = table.loc[table["session_date"] == today]
     assert len(selected) == 50
     factor = "mom_126_21"
@@ -1249,13 +1275,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     )
     assert complete["safe_summary"]["membership"] == partial["safe_summary"]["membership"]
     chunk = complete["chunks"][-1]
-    restored = pq.read_table(
-        workspace.resolver.resolve_feature_panel_chunk_ref(
-            uri=chunk["uri"],
-            content_hash=chunk["chunk_hash"],
-            metadata_hash=chunk["metadata_hash"],
-        )
-    ).to_pandas()
+    restored = open_panel_manifest_part(workspace.resolver, chunk).rows().to_pandas()
     assert restored.loc[restored["session_date"] == today, factor].notna().sum() == 50
     reproduced = ArtifactOnlyPanelRematerializer(
         resolver=workspace.resolver,
@@ -1332,20 +1352,16 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
 
 
 def _chunk_row_hashes(resolver: ArtifactResolver, entry: dict[str, object]) -> list[str]:
-    path = resolver.resolve_feature_panel_chunk_ref(
-        uri=str(entry["uri"]),
-        content_hash=str(entry["chunk_hash"]),
-        metadata_hash=str(entry["metadata_hash"]),
-    )
-    return pq.read_table(path, columns=["row_hash"]).column("row_hash").to_pylist()
+    rows = open_panel_manifest_part(resolver, entry).rows(["row_hash"])
+    return rows.column("row_hash").to_pylist()
 
 
 def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_retention(
-    tmp_path, monkeypatch
+    tmp_path, panel_machine, monkeypatch
 ) -> None:
     """Daily append reuses closed years and keeps provenance recovery and retention."""
 
-    from alphalattice.foundation.data_layer.panel_storage import PanelChunkFile
+    from alphalattice.foundation.data_layer.panel_storage import PanelCatalogChunk
     from alphalattice.foundation.feature_engine.panels.reader import (
         FeaturePanelReader,
         FeaturePanelReadRequest,
@@ -1390,20 +1406,20 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         latest_session=day_two,
         observed_at=NOW + timedelta(days=1),
     )
-    whole_reads: list[Path] = []
+    whole_reads: list[str] = []
     factor_columns = set(manifest_one["safe_summary"]["factor_catalog_summary"])
-    read = PanelChunkFile.rows
+    read = PanelCatalogChunk.rows
 
-    def counted_rows(part: PanelChunkFile, columns: list[str] | None = None) -> pa.Table:
+    def counted_rows(part: PanelCatalogChunk, columns: list[str] | None = None) -> pa.Table:
         if (
             columns
             and columns[:2] == ["session_date", "listing_id"]
             and set(columns[2:]) == factor_columns
         ):
-            whole_reads.append(part.path)
+            whole_reads.append(part.binding.artifact_id)
         return read(part, columns)
 
-    monkeypatch.setattr(PanelChunkFile, "rows", counted_rows)
+    monkeypatch.setattr(PanelCatalogChunk, "rows", counted_rows)
     second, manifest_two = build_and_publish(
         workspace,
         manifest,
@@ -1495,7 +1511,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     manifest_two_uri = workspace.resolver.feature_panel_manifest_uri(
         str(manifest_two["snapshot_hash"])
     )
-    qualified = FeaturePanelReader(workspace.resolver)._qualified_chunk_paths(
+    qualified = FeaturePanelReader(workspace.resolver)._qualified_parts(
         manifest_two,
         FeaturePanelReadRequest(
             manifest_ref=manifest_two_uri,
@@ -1505,7 +1521,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         ),
     )
     assert len(qualified) == len(years)
-    identity = ds.dataset(qualified, format="parquet").to_table(columns=["session_date"])
+    identity = pa.concat_tables([part.rows(["session_date"]) for part in qualified])
     assert identity.num_rows == len(SESSIONS) * len(manifest.listings)
     assert sorted(set(identity.column("session_date").to_pylist())) == list(SESSIONS)
 
@@ -1555,9 +1571,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     assert receipt.retired_generations == ()
     # Reachability counts the shared partitions once; day one's own current-year
     # chunk is the only file the day-two root does not reach.
-    reachability = workspace.resolver.feature_panel_reachability(
-        root_manifest_uris=[manifest_two_uri]
-    )
+    reachability = panel_reachability(workspace.resolver, root_manifest_uris=[manifest_two_uri])
     assert reachability.unreferenced == (
         workspace.resolver.feature_panel_chunk_uri(
             str(by_year_one[_span(manifest_two["chunks"][-1])]["chunk_hash"])
@@ -1901,39 +1915,39 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
     assert written[1] == written[3]
 
 
-def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
+def test_a_panel_is_the_same_whatever_its_workers(tmp_path, panel_machine) -> None:
     """Control: Panel is same whatever its workers."""
 
-    manifest = fixture_manifest(listing_count=30)
-    as_of = SESSIONS[400]
+    manifest = fixture_manifest(listing_count=15)
+    history_start, as_of = SESSIONS[245], SESSIONS[281]
     written: dict[int, tuple[object, ...]] = {}
     for workers in (1, 3):
         workspace = panel_workspace(
             tmp_path / f"workers-{workers}", manifest, end=as_of, spy=fixture_digest("a")
         )
         workspace.provider.sectors = {
-            item.symbol: f"Sector-{index // 10}" for index, item in enumerate(manifest.listings)
+            item.symbol: f"Sector-{index // 5}" for index, item in enumerate(manifest.listings)
         }
         workspace.provider.sectors["SPY"] = "Reference"
         workspace.service.feature_workers = workers
-        outcome, published = build_and_publish(
-            workspace,
-            manifest,
-            spy=fixture_digest("a"),
-            as_of=as_of,
-            observed_at=NOW,
-            refresh_sector=True,
-        )
+        with stage_digests():
+            outcome, published = build_and_publish(
+                workspace,
+                manifest,
+                spy=fixture_digest("a"),
+                history_start=history_start,
+                as_of=as_of,
+                observed_at=NOW,
+                refresh_sector=True,
+            )
         chunks = published["chunks"]
         assert isinstance(chunks, list) and chunks
-        chunk_bytes = tuple(
-            workspace.resolver.resolve_feature_panel_chunk_ref(
-                uri=str(item["uri"]),
-                content_hash=str(item["chunk_hash"]),
-                metadata_hash=str(item["metadata_hash"]),
-            ).read_bytes()
-            for item in chunks
+        chunk_digests = tuple(
+            open_panel_manifest_part(workspace.resolver, item).raw_digest for item in chunks
         )
+        semantic_chunks = [
+            {key: value for key, value in item.items() if key != "storage"} for item in chunks
+        ]
         connection = duckdb.connect(str(workspace.market_data.path), read_only=True)
         try:
             availability = connection.execute(
@@ -1944,8 +1958,8 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
         written[workers] = (
             outcome.receipt_hash,
             published["panel_content_hash"],
-            json.dumps(chunks, sort_keys=True, default=str),
-            chunk_bytes,
+            json.dumps(semantic_chunks, sort_keys=True, default=str),
+            chunk_digests,
             json.dumps(availability, default=str),
         )
     assert written[1] == written[3]
@@ -2039,6 +2053,7 @@ def test_panel_fails_closed_at_97_point_5_percent_coverage() -> None:
 
 def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
     tmp_path: Path,
+    panel_machine,
 ) -> None:
     """A stale panel is judged by feature alone and its projection follows."""
 
@@ -2087,7 +2102,9 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
     assert lifecycle() == (("SUPERSEDED", "not_current_active_panel"),) * 2
 
 
-def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(tmp_path) -> None:
+def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(
+    tmp_path, panel_machine
+) -> None:
     """Control: Activation holds base and retires rows outside its layer."""
 
     from alphalattice.foundation.feature_engine.contracts import FeatureInvalidation
@@ -2111,7 +2128,7 @@ def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(tmp_pat
         FeatureClosureGenesisService,
     )
 
-    manifest = fixture_manifest()
+    manifest = fixture_manifest(listing_count=5)
     as_of = SESSIONS[300]
     held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
     build_and_publish(

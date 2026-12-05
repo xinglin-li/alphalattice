@@ -946,6 +946,7 @@
     "alphalattice.capabilities.data.calendar": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.foundation.data_layer.arrays": "Load the array door only when a lane is kept, read, carried or settled; dependencies: numpy, pyarrow and blake3.",
     "alphalattice.foundation.data_layer.inputs": "Load the research-input door only when a binding is kept, held, read, carried or upgraded; dependency: blake3.",
+    "alphalattice.foundation.data_layer.panel_storage": "Load the Panel verifier to keep or carry a legacy research input; dependency: pyarrow.",
     "alphalattice.foundation.data_layer.kept_files": "Load a workspace's kept files only when one is read, written, carried or named at admission; it loads the array door.",
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
     "alphalattice.foundation.data_layer.log": "Record a kept worker in its data root only when its first call names the root; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
@@ -1296,10 +1297,6 @@
       "count": 1,
       "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._validate_feature_panel_chunk::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
-    },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
       "count": 2,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
@@ -1412,30 +1409,6 @@
       "count": 1,
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader._admitted_batches::lake-file": {
-      "count": 4,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader._validate_chunk_content::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader.identity_batches::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader.listing_axis::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/recovery_binding.py::PanelRecoveryBindingPublisher.publish::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/rematerialization.py::ArtifactOnlyPanelRematerializer.rematerialize::lake-file": {
-      "count": 2,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_case_documents::attach-file": {
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
@@ -1451,10 +1424,6 @@
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::PreResearchDeltaService._panel_storage_evidence::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
     },
     "src/alphalattice/investment/alpha_research/candidates/artifacts.py::AlphaGoalResearchArtifactStore.load_sector_ema_manifest::lake-file": {
       "count": 1,

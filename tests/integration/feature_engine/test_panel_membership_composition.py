@@ -8,16 +8,17 @@ from that one on.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import open_panel_part
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
     PanelMembership,
@@ -29,6 +30,7 @@ from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionBinding,
     PreparedPanelComposition,
 )
+from tests._support.surfaces_0210 import surface_history
 
 FACTORS = ("factor_a", "factor_b")
 SECTORS = {"L1": "Energy", "L2": "Energy", "L3": "Tech", "L4": "Tech"}
@@ -119,6 +121,7 @@ def _manifest(composition: PreparedPanelComposition, *, spy_revision: str) -> di
                 "origin_binding_hash": chunk.origin_binding_hash,
                 "cross_sections": [item.to_payload() for item in chunk.cross_sections],
                 **({"part": chunk.part} if chunk.part else {}),
+                **({"storage": chunk.storage.to_payload()} if chunk.storage else {}),
             }
             for chunk in composition.chunks
         ],
@@ -148,12 +151,18 @@ def _manifest(composition: PreparedPanelComposition, *, spy_revision: str) -> di
     }
 
 
+@pytest.fixture
+def panel_workspace(tmp_path: Path) -> Iterator[Path]:
+    with surface_history(tmp_path):
+        yield tmp_path
+
+
 def test_membership_change_moves_only_the_sessions_from_its_effective_one(
-    tmp_path: Path,
+    panel_workspace: Path,
 ) -> None:
     """Membership change moves only the sessions from its effective one."""
 
-    resolver = ArtifactResolver(tmp_path / "artifacts")
+    resolver = ArtifactResolver(panel_workspace / "artifacts")
     owner = PanelArtifactCompositionOwner(resolver)
     sessions = (*YEAR_ONE, *YEAR_TWO)
     three = ("L1", "L2", "L3")
@@ -232,18 +241,18 @@ def test_membership_change_moves_only_the_sessions_from_its_effective_one(
     assert [item.member_count for item in day_two.chunks[1].cross_sections] == [3, 4]
     assert day_two.chunks[1].cross_sections[0].cross_section_identity == identity_one
     # The merged year keeps day one's row identities before the entry.
-    year_two_path = resolver.resolve_feature_panel_chunk_ref(
-        uri=day_two.chunks[1].uri,
-        content_hash=day_two.chunks[1].chunk_hash,
-        metadata_hash=day_two.chunks[1].metadata_hash,
+    merged, original = (
+        open_panel_part(
+            resolver,
+            uri=chunk.uri,
+            content_hash=chunk.chunk_hash,
+            metadata_hash=chunk.metadata_hash,
+            storage=chunk.storage,
+        )
+        .rows()
+        .to_pandas()
+        for chunk in (day_two.chunks[1], day_one.chunks[1])
     )
-    day_one_path = resolver.resolve_feature_panel_chunk_ref(
-        uri=day_one.chunks[1].uri,
-        content_hash=day_one.chunks[1].chunk_hash,
-        metadata_hash=day_one.chunks[1].metadata_hash,
-    )
-    merged = pq.read_table(year_two_path).to_pandas()
-    original = pq.read_table(day_one_path).to_pandas()
     before_entry = merged.loc[merged["session_date"] < entry]
     assert list(before_entry["row_hash"]) == list(
         original.loc[original["session_date"] < entry, "row_hash"]

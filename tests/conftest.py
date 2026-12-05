@@ -868,13 +868,27 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         (root := builder._golden_root()).mkdir(parents=True, exist_ok=True)
         with environment.project_scope(root, root):  # confined like any test's build
             builder.warm_real_risk_golden(*variants)
-        if any("fresh_workspace" in item.fixturenames for item in session.items):
+        fresh_panel = any("fresh_workspace" in item.fixturenames for item in session.items)
+        factor_development = any(
+            "input_seed" in item.fixturenames
+            and getattr(getattr(item, "callspec", None), "params", {}).get("input_seed")
+            == "development"
+            for item in session.items
+        )
+        if fresh_panel or factor_development:
             factory = session.config._tmp_path_factory
             base = factory.getbasetemp()
             if os.environ.get("PYTEST_XDIST_WORKER"):
                 base = base.parent
             with environment.project_scope(base, base):
-                builder.session_fresh_seed(factory)
+                if fresh_panel:
+                    builder.session_fresh_seed(factory, builder.DEVELOPMENT_SYMBOLS)
+                if factor_development:
+                    from tests._support.researcher_methodology_surface_fixtures import (
+                        session_factor_input_seed,
+                    )
+
+                    session_factor_input_seed(factory, "development")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

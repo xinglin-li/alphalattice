@@ -660,13 +660,207 @@ def _proved(seen: list[tuple[Path, str]]):
     )
 
 
+def _check_carried_legacy_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import pyarrow.parquet as pq
+
+    from alphalattice.control.workspace_runtime.artifacts import artifact_metadata_hash
+    from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+    from alphalattice.foundation.data_layer.governance import record_workspace_status
+    from alphalattice.foundation.data_layer.panel_storage import (
+        PanelArtifactResolver,
+        bind_panel_input,
+        open_panel_manifest_part,
+    )
+
+    source, target = tmp_path / "source-root", tmp_path / "target-root"
+    original, consumer, copy = (tmp_path / name for name in ("original", "consumer", "copy"))
+    for folder in (original, consumer, copy):
+        folder.mkdir()
+    logical, binding = fixture_digest("a"), fixture_digest("b")
+    schema_metadata = {
+        b"alphalattice.snapshot_kind": b"FeaturePanelChunk",
+        b"alphalattice.chunk_hash": logical.encode(),
+    }
+    expected = pa.table({"factor": [-0.0, None]}).replace_schema_metadata(schema_metadata)
+    resolver = PanelArtifactResolver(original / "artifacts")
+    body = resolver._feature_panel_chunk_path(logical)
+    body.parent.mkdir(parents=True)
+    pq.write_table(expected, body)
+    chunk = {
+        "uri": resolver.feature_panel_chunk_uri(logical),
+        "chunk_hash": logical,
+        "metadata_hash": artifact_metadata_hash(schema_metadata),
+    }
+    history.open_history("original", "original", original, source)
+    try:
+        holder, proofs = bind_panel_input(resolver, (chunk,))
+        assert proofs == ((logical, chunk["metadata_hash"], verified_file_digest(body), None),)
+    finally:
+        history.close_history()
+    history.open_history("consumer", "consumer", consumer, source)
+    try:
+        document = consumer / "binding.json"
+        document.write_text(
+            json.dumps({"panel_source_workspace_id": holder, "panel_parts": proofs}),
+            encoding="utf-8",
+        )
+        member = f"{blake3_filename(binding)}/manifest.json"
+        history.keep_research_input(binding, [(member, document)])
+        body.unlink()
+        log = history.held(source)
+        record_workspace_status(log, holder, "deleted")
+        log.flush()
+        view = history.research_input_root(binding, consumer) / blake3_filename(binding) / "source"
+        worker = PanelArtifactResolver(view / "artifacts")
+        protected = open_panel_manifest_part(worker, chunk)
+        assert protected.rows().equals(expected, check_metadata=True)
+        assert protected.raw_digest == proofs[0][2]
+        assert not worker._feature_panel_chunk_path(logical).exists()
+    finally:
+        history.close_history()
+
+    assert history.carry_research_inputs(consumer, copy, root=source) == 1
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(target))
+    try:
+        history.move_carried(copy, "copy")
+        assert not history.held().read("SELECT 1 FROM workspace WHERE workspace_id = ?", (holder,))
+        view = history.research_input_root(binding, copy) / blake3_filename(binding) / "source"
+        worker = PanelArtifactResolver(view / "artifacts")
+        restored = open_panel_manifest_part(worker, chunk)
+        assert restored.rows().equals(expected, check_metadata=True)
+        assert restored.raw_digest == proofs[0][2]
+        assert not worker._feature_panel_chunk_path(logical).exists()
+    finally:
+        history.close_history()
+
+
+def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
+    from alphalattice.foundation.data_layer.panel_storage import (
+        PanelArtifactResolver,
+        bind_panel_input,
+        open_panel_manifest_part,
+    )
+
+    source, target = tmp_path / "source-root", tmp_path / "target-root"
+    workspace, copy, other = (tmp_path / name for name in ("original", "copy", "other"))
+    for folder in (workspace, copy, other):
+        folder.mkdir()
+    logical, binding = fixture_digest("a"), fixture_digest("b")
+    rows = pa.table(
+        {"factor": [-0.0, None], "materialization_receipt_hash": ["original", "original"]}
+    )
+
+    def publish(folder, table):
+        return PanelArtifactResolver(folder / "artifacts").publish_feature_panel_chunk(
+            table=table, content_hash=logical, metadata={"proof": "original"}
+        )
+
+    history.open_history("original", "original", workspace, source)
+    try:
+        first = publish(workspace, rows)
+        assert first.storage is not None
+        entry = {
+            "uri": first.uri,
+            "chunk_hash": logical,
+            "metadata_hash": first.metadata_hash,
+            "storage": first.storage.to_payload(),
+        }
+        original = open_panel_manifest_part(PanelArtifactResolver(workspace / "artifacts"), entry)
+        expected_rows, expected_digest = original.rows(), original.raw_digest
+        wire = json.dumps(
+            {
+                "panel_source_workspace_id": "original",
+                "panel_parts": [
+                    [logical, first.metadata_hash, original.raw_digest, first.storage.artifact_id]
+                ],
+            }
+        ).encode()
+        binding_file = workspace / "binding.json"
+        binding_file.write_bytes(wire)
+        path = f"{blake3_filename(binding)}/manifest.json"
+        history.keep_research_input(binding, ((path, binding_file),))
+    finally:
+        history.close_history()
+
+    assert history.carry_research_inputs(workspace, copy, root=source) == 1
+    assert history.carry_results(workspace, copy, root=source) == 1
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(target))
+    existing = None
+    if scenario != "panel-fresh":
+        history.open_history("other", "other", other, target)
+        try:
+            values = (
+                rows
+                if scenario == "panel-same"
+                else rows.set_column(0, "factor", pa.array([17.0, None]))
+            )
+            existing = publish(other, values)
+            assert existing.storage is not None and existing.storage != first.storage
+        finally:
+            history.close_history()
+    try:
+        if scenario == "panel-conflict":
+            with pytest.raises(DataError) as refused:
+                history.move_carried(copy, "copy")
+            assert refused.value.failure.code == "data_layer.panel_commitment_conflict"
+            assert logical in str(refused.value)
+            assert not history.research_input_kept(binding, copy)
+        else:
+            history.move_carried(copy, "copy")
+            resolver = PanelArtifactResolver(copy / "artifacts")
+            restored = open_panel_manifest_part(resolver, entry)
+            assert restored.rows().equals(expected_rows, check_metadata=True)
+            assert restored.raw_digest == expected_digest
+            assert (history.research_input_root(binding, copy) / path).read_bytes() == wire
+            assert bind_panel_input(resolver, (entry,))[1] == (
+                (logical, first.metadata_hash, expected_digest, first.storage.artifact_id),
+            )
+            if existing is not None:
+                assert restored.binding == existing.storage
+                ledger = history.held()
+                pairs = ledger.read(
+                    "SELECT json_extract(a.shape, '$.source.artifact_id'),"
+                    " json_extract(a.shape, '$.destination.artifact_id') FROM artifact a"
+                    " JOIN definition_name d ON d.definition_id = a.type_id"
+                    " WHERE d.name = 'feature_panel_part_reconciliation'"
+                )
+                assert [tuple(row) for row in pairs] == [
+                    (first.storage.artifact_id, existing.storage.artifact_id)
+                ]
+        admissions = history.held().read(
+            "SELECT count(*) FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
+            " WHERE d.name = 'feature_panel_part' AND a.content_digest = ?",
+            (logical,),
+        )
+        assert admissions[0][0] == 1
+    finally:
+        history.close_history()
+
+
 @pytest.mark.proves("data_layer.copy_carries_its_catalog_results")
-@pytest.mark.parametrize("path", ["copy", "kept-file-refused", "borrowed-close-failed"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "copy",
+        "kept-file-refused",
+        "borrowed-close-failed",
+        "panel-fresh",
+        "panel-legacy",
+        "panel-same",
+        "panel-conflict",
+    ],
+)
 def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
 ):
     """A carried result is admitted once its owner proves it, held and committed before its file
     goes, and a refusal releases only the refusing opening's history."""
+    if path == "panel-legacy":
+        _check_carried_legacy_panel(tmp_path, monkeypatch)
+        return
+    if path.startswith("panel-"):
+        _check_carried_panel(tmp_path, monkeypatch, path)
+        return
     if path == "kept-file-refused":
         _check_refused_kept_file(tmp_path)
         return

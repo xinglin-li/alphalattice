@@ -2179,6 +2179,22 @@
       "size_contract": "nightly_only",
       "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
       "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
+      "owner": "tests.workspace_maintenance",
+      "reason": "The confirmed Data Update and readback of the removed member's final owed Panel row took 33.97 s in isolation on Windows develop f954cb7ea, with 31.47 s in the call.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_an_unknown_accumulated_listing_is_still_refused",
+      "owner": "tests.workspace_maintenance",
+      "reason": "The isolated Windows proof that a saved request cannot authorize an unknown listing took 37.76 s on develop f954cb7ea, including 28.40 s in setup for the maintained current-member workspace.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
     }
   ],
   "budget_admissions": [
@@ -2329,6 +2345,16 @@
     },
     {
       "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_an_unknown_accumulated_listing_is_still_refused",
       "value": 300,
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     }

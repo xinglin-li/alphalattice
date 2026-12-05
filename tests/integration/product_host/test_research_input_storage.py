@@ -1426,21 +1426,33 @@ def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatc
 def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
     """Four Panel generations (`c` current, `b` before the last data update) and a chunk no
     generation published (`e`); returns each chunk's workspace path by its letter."""
+    import pyarrow as pa
+
     from alphalattice.control.data_platform.maintenance.registry import (
         DuckDbWorkspaceMaintenanceRegistry,
     )
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
     from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+    from tests._support.surfaces_0210 import keep_legacy_panel_part
 
     panel_root = root / "artifacts/feature-panel"
     (panel_root / "manifests").mkdir(parents=True)
-    (panel_root / "chunks").mkdir()
     digests = {name: "blake3:" + name * 64 for name in "abcde"}
     filenames = {name: blake3_filename(digest) for name, digest in digests.items()}
+    parts = {}
+    resolver = PanelArtifactResolver(root / "artifacts")
     for name in "abcd":
         (panel_root / "manifests" / f"{filenames[name]}.json").write_text("{}")
-    for name, filename in filenames.items():
-        (panel_root / "chunks" / f"{filename}.parquet").write_bytes(name.encode())
+        part = keep_legacy_panel_part(
+            resolver, table=pa.table({"fixture": [name]}), content_hash=digests[name], metadata={}
+        )
+        parts[resolver.feature_panel_manifest_uri(digests[name])] = {
+            "chunk_hash": part.content_hash,
+            "uri": part.uri,
+            "metadata_hash": part.metadata_hash,
+        }
+    (panel_root / "chunks" / f"{filenames['e']}.parquet").write_bytes(b"e")
     monkeypatch.setattr(
         PanelStateRepository,
         "feature_panel_snapshot_for_active",
@@ -1463,7 +1475,7 @@ def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         ArtifactResolver,
         "load_feature_panel_manifest",
-        lambda _self, uri: {"chunks": [{"chunk_hash": uri.rsplit("/", 1)[-1]}]},
+        lambda _self, uri: {"chunks": [parts[uri]]},
     )
     return lambda name: f"artifacts/feature-panel/chunks/{filenames[name]}.parquet"
 

@@ -13116,6 +13116,16 @@
 "count": 2,
 "description": "The default number of chunks a search returns, the best by similarity, unless a caller names a limit."
 },
+"src/alphalattice/foundation/data_layer/panel_catalog.py::from_payload::7": {
+"class": "METHOD",
+"count": 1,
+"description": "A sealed Panel descriptor uses the Data log's canonical UUID version 7 artifact identity."
+},
+"src/alphalattice/foundation/data_layer/panel_storage.py::batch_size::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "The default ordered Panel projection yields at most 65536 rows in one Arrow batch."
+},
 "src/alphalattice/foundation/data_layer/panel_catalog.py::_HASH_BATCH_ROWS::4096": {
 "class": "LIMIT",
 "count": 1,

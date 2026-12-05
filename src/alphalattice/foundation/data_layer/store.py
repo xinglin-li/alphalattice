@@ -34,7 +34,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from importlib import resources
 from importlib.util import find_spec
 from itertools import chain
@@ -773,9 +773,26 @@ class StorePort:
         """Admit one typed Panel part by its immutable semantic identity."""
         return publish_panel_part(self, rows, content_hash=content_hash, workspace=workspace)
 
-    def read_panel_part(self, artifact_id: str) -> Any:
-        """Open the exact admitted Panel body in its original order."""
-        return read_panel_part(self, artifact_id)
+    def read_panel_part(
+        self,
+        artifact_id: str,
+        *,
+        columns: Sequence[str] | None = None,
+        start_session: date | None = None,
+        end_session: date | None = None,
+        sessions: Sequence[date] | None = None,
+        listings: Sequence[str] | None = None,
+    ) -> Any:
+        """Open an ordered projection of the exact admitted Panel body."""
+        return read_panel_part(
+            self,
+            artifact_id,
+            columns=columns,
+            start_session=start_session,
+            end_session=end_session,
+            sessions=sessions,
+            listings=listings,
+        )
 
     def publish_results(self, rows: Mapping[str, Any]) -> Committed:
         """Admit Arrow results together, with their rows already ordered at the SQL sink.

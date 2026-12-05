@@ -1696,7 +1696,11 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
     from alphalattice.control.workspace_runtime import artifacts
     from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 
-    values = {"kind": "FeaturePanelSnapshotManifest", "chunks": ["\u00e9"]}
+    values = {
+        "kind": "FeaturePanelSnapshotManifest",
+        "chunks": [],
+        "safe_summary": {"label": "\u00e9"},
+    }
     wire = json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     snapshot = "blake3:" + blake3(wire).hexdigest()
     payload = {**values, "snapshot_hash": snapshot}
@@ -1724,7 +1728,9 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
         value["chunks"] = ["caller edit"]
         assert resolver.load_feature_panel_manifest(uri) == payload
         assert proofs == [wire]
-        manifest.write_text(json.dumps({**payload, "chunks": ["other"]}), encoding="utf-8")
+        manifest.write_text(
+            json.dumps({**payload, "safe_summary": {"label": "other"}}), encoding="utf-8"
+        )
         with pytest.raises(ValueError, match="manifest payload hash is invalid"):
             resolver.load_feature_panel_manifest(uri)
     assert len(proofs) == 2

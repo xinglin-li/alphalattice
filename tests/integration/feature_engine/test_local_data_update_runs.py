@@ -1604,7 +1604,7 @@ def test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation(activated_
     from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 
     workspace = tmp_path / "workspace"
-    shutil.copytree(activated_seed, workspace)
+    admitted(shutil.copytree(activated_seed, workspace))
     shipped = FeatureCatalog.load()
     reversal = _formula("formula_reversal_5", "close / lag(close, 5) - 1")
     drift = _formula("formula_drift_10", "close / lag(close, 10) - 1")

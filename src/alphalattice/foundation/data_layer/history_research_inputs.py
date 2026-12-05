@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _query,
     held,
     holding,
+    workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
@@ -69,7 +71,14 @@ def keep_research_input(binding_hash: str, files: Iterable[tuple[str, Path]]) ->
         with _held_log() as found:
             current = found
         log, workspace, root = current if current is not None else (held(), None, data_root())
-        inputs.keep_binding(root, log, binding_hash, files, workspace=workspace)
+        inputs.keep_binding(
+            root,
+            log,
+            binding_hash,
+            files,
+            workspace=workspace,
+            legacy_panel_path=partial(_legacy_panel_path, root, log.read),
+        )
 
 
 def hold_research_input(binding_hash: str) -> None:
@@ -83,7 +92,13 @@ def hold_research_input(binding_hash: str) -> None:
         if current is None or current[1] is None:
             return
         log, workspace, root = current
-        inputs.hold(root, log, binding_hash, workspace)
+        inputs.hold(
+            root,
+            log,
+            binding_hash,
+            workspace,
+            legacy_panel_path=partial(_legacy_panel_path, root, log.read),
+        )
         log.flush()
 
 
@@ -97,7 +112,15 @@ def carry_research_inputs(workspace: Path, copy: Path, *, root: Path | None = No
 
     def carried(read: Callable[..., Any]) -> int:
         holder = _workspace_id(read, workspace)
-        return int(inputs.carry(read, where, holder, copy)) if holder else 0
+        if holder is None:
+            return 0
+        return inputs.carry(
+            read,
+            where,
+            holder,
+            copy,
+            legacy_panel_path=partial(_legacy_panel_path, where, read),
+        )
 
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
@@ -108,15 +131,24 @@ def carry_research_inputs(workspace: Path, copy: Path, *, root: Path | None = No
         return carried(_query(con))
 
 
+def _legacy_panel_path(
+    root: Path,
+    read: Callable[..., Any],
+    binding: str,
+    source: str,
+    proof: tuple[str, str, str, None],
+) -> Path:
+    """Resolve the verified body when a binding first holds it or carries it."""
+    import alphalattice.foundation.data_layer.panel_storage as panels  # lazy: legacy Panel proof
+
+    return panels.open_legacy_input_part(root, read, binding, source, proof).path
+
+
 def _workspace_id(read: Callable[..., Any], workspace: Path) -> str | None:
     """The active workspace the log records at `workspace`'s folder: a Windows extended spelling
     (as a bind's file I/O names it) is read as the ordinary one the log records."""
-    folder = str(workspace.resolve())
-    if folder.startswith("\\\\?\\UNC\\"):
-        folder = "\\\\" + folder[8:]
-    elif folder.startswith("\\\\?\\"):
-        folder = folder[4:]
     rows = read(
-        "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'", (folder,)
+        "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
+        (workspace_folder_key(workspace),),
     )
     return str(rows[0][0]) if rows else None

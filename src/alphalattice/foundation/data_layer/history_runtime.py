@@ -330,11 +330,7 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
     return surface
 
 
-@contextmanager
-def catalog_projection(
-    stage: str, query: str, parameters: Sequence[Any], *, root: Path | None = None
-) -> Iterator[Any | None]:
-    """Read one shaped result on the held catalog. Materialize it inside this context."""
+def _catalog_reader(root: Path | None) -> CatalogReader | None:
     with _catalog_lock:
         host_root = _open.get("root") if recording() else None
         where = (root or host_root or data_root()).resolve()
@@ -345,13 +341,42 @@ def catalog_projection(
                 surface = _open["catalog_reader"] = CatalogReader(
                     storage.cursor(port.lake, owner_lifetime=True)
                 )
-        else:
-            surface = _catalog_surface(where)
+            return surface
+        return _catalog_surface(where)
+
+
+@contextmanager
+def stream_catalog(query: str, parameters: Sequence[Any], *, root: Path) -> Iterator[Any | None]:
+    """Stream a shaped query without opening the Data writer."""
+    surface = _catalog_reader(root)
+    if surface is None:
+        yield None
+        return
+    with surface.stream(query, parameters) as result:
+        yield result
+
+
+@contextmanager
+def catalog_projection(
+    stage: str, query: str, parameters: Sequence[Any], *, root: Path | None = None
+) -> Iterator[Any | None]:
+    """Read one shaped result on the held catalog. Materialize it inside this context."""
+    surface = _catalog_reader(root)
     if surface is None:
         yield None
     else:
         with surface.projection(stage, query, parameters) as result:
             yield result
+
+
+def workspace_folder_key(workspace: Path) -> str:
+    """Use the ordinary workspace spelling for log identity, including Windows extended paths."""
+    folder = str(workspace.resolve())
+    if folder.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + folder[8:]
+    if folder.startswith("\\\\?\\"):
+        return folder[4:]
+    return folder
 
 
 def workspace_on_log(
@@ -363,7 +388,7 @@ def workspace_on_log(
     belongs to that workspace alone from then on. Without an id, the folder's workspace is the
     one the log knows by that folder, or a new one.
     """
-    log, where = held(root), str(folder.resolve())
+    log, where = held(root), workspace_folder_key(folder)
     with log.unit() as con:
         if workspace_id is None:
             known = con.execute(
@@ -824,7 +849,7 @@ def kept_file_workspace(folder: Path) -> str | None:
     with _array_reader() as (_root, read):
         rows = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-            (str(folder.resolve()),),
+            (workspace_folder_key(folder),),
         )
     return str(rows[0][0]) if len(rows) == 1 else None
 

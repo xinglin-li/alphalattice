@@ -589,12 +589,12 @@ class PreResearchStorageEvidence(_Contract):
     or historical reachability classified separately.
     """
 
-    compressed_bytes: int = Field(ge=0)
-    uncompressed_bytes: int = Field(ge=0)
+    compressed_bytes: int | None = Field(ge=0)
+    uncompressed_bytes: int | None = Field(ge=0)
     chunk_count: int = Field(ge=0)
     newly_written_chunks: int = Field(ge=0)
     content_reused_chunks: int = Field(ge=0)
-    cumulative_reachable_panel_bytes: int = Field(ge=0)
+    cumulative_reachable_panel_bytes: int | None = Field(ge=0)
     reachability_class: Literal["HEAD", "MILESTONE", "HISTORY"]
 
     @model_validator(mode="after")
@@ -610,7 +610,11 @@ class PreResearchStorageEvidence(_Contract):
         """
         if self.newly_written_chunks + self.content_reused_chunks != self.chunk_count:
             raise ValueError("Panel storage chunk disposition does not cover the snapshot")
-        if self.cumulative_reachable_panel_bytes < self.compressed_bytes:
+        if (
+            self.cumulative_reachable_panel_bytes is not None
+            and self.compressed_bytes is not None
+            and self.cumulative_reachable_panel_bytes < self.compressed_bytes
+        ):
             raise ValueError("reachable Panel bytes are smaller than the active snapshot")
         return self
 

@@ -22,12 +22,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal, cast
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_part
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     source_availability_is_current,
@@ -264,15 +264,11 @@ class FeaturePanelObservationClockVerifier:
         for chunk in chunks:
             reference = cast(Mapping[str, object], chunk)
             try:
-                path = self._resolver.resolve_feature_panel_chunk_ref(
-                    uri=str(reference["uri"]),
-                    content_hash=str(reference["chunk_hash"]),
-                    metadata_hash=str(reference["metadata_hash"]),
-                )
+                open_panel_manifest_part(self._resolver, reference)
+            except FileNotFoundError as error:
+                return refuse("feature_panel.chunk_absent", str(error), chunk_count=len(chunks))
             except ValueError as error:
                 return refuse("feature_panel.chunk_unresolved", str(error), chunk_count=len(chunks))
-            if not Path(path).is_file():
-                return refuse("feature_panel.chunk_absent", str(path), chunk_count=len(chunks))
         passed.append("durable_chunk_children_resolved")
 
         found = self._resolver.find_feature_panel_semantic_index(panel_snapshot_hash=snapshot_hash)

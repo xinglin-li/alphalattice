@@ -8,7 +8,7 @@ without a Host records its chunks in a history of the workspace's own.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -20,7 +20,13 @@ from alphalattice.capabilities.portfolio_inputs.tradability.contracts import (
     TradabilitySurfaceChunk,
 )
 from alphalattice.capabilities.portfolio_inputs.tradability.surface import TradabilityArtifactStore
+from alphalattice.control.workspace_runtime.artifacts import artifact_metadata_hash
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PublishedPanelChunk,
+    open_panel_chunk_file,
+)
 from alphalattice.foundation.market_data_ops.publication.session_marks import (
     SessionMarkArtifactStore,
     SessionMarkChunk,
@@ -45,6 +51,39 @@ def surface_history(workspace: Path) -> Iterator[None]:
 def _write(target: Path, table: pa.Table, metadata: dict[bytes, bytes]) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(table.replace_schema_metadata(metadata), target, compression="zstd")
+
+
+def keep_legacy_panel_part(
+    resolver: PanelArtifactResolver,
+    *,
+    table: pa.Table,
+    content_hash: str,
+    metadata: Mapping[str, str],
+) -> PublishedPanelChunk:
+    """Author a portable pre-cutover Panel fixture with its original file proof."""
+    path = resolver._feature_panel_chunk_path(content_hash)
+    if not path.is_file():
+        _write(
+            path,
+            table,
+            dict(table.schema.metadata or {})
+            | {
+                b"alphalattice.snapshot_kind": b"FeaturePanelChunk",
+                b"alphalattice.chunk_hash": content_hash.encode(),
+                **{
+                    f"alphalattice.{key}".encode(): value.encode()
+                    for key, value in metadata.items()
+                },
+            },
+        )
+    part = open_panel_chunk_file(path, content_hash)
+    return PublishedPanelChunk(
+        "feature-panel-chunk",
+        content_hash,
+        artifact_metadata_hash(part.schema.metadata or {}),
+        resolver.feature_panel_chunk_uri(content_hash),
+        None,
+    )
 
 
 def keep_risk_return(artifact_root: Path, chunk: CausalRiskReturnChunk) -> Path:

@@ -100,6 +100,10 @@ from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRecord
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelPathEscape,
+    verify_panel_manifest_parts,
+)
 from alphalattice.foundation.factor_research.publication.artifacts import (
     FactorResearchArtifactStore,
 )
@@ -194,7 +198,6 @@ def _confined_workspace(root: Path) -> Path:
         "market-data.duckdb",
         "artifacts",
         "artifacts/feature-panel/manifests",
-        "artifacts/feature-panel/chunks",
         "artifacts/factor-research",
         "yfinance-cache",
         "runtime",
@@ -434,17 +437,10 @@ def _read_workspace_inputs(
         raise ValueError("workspace_data_update.panel_binding_mismatch")
     resolver = ArtifactResolver(root / "artifacts")
     panel = resolver.load_feature_panel_manifest(str(snapshot["manifest_uri"]))
-    for chunk in panel.get("chunks", []):
-        path = resolver._feature_panel_chunk_path(str(chunk["chunk_hash"]))
-        try:
-            path.resolve().relative_to(root)
-        except ValueError as error:
-            raise ValueError("workspace_data_update.path_escapes_workspace") from error
-        resolver.resolve_feature_panel_chunk_ref(
-            uri=str(chunk["uri"]),
-            content_hash=str(chunk["chunk_hash"]),
-            metadata_hash=str(chunk["metadata_hash"]),
-        )
+    try:
+        verify_panel_manifest_parts(resolver, panel.get("chunks", []))
+    except PanelPathEscape as error:
+        raise ValueError("workspace_data_update.path_escapes_workspace") from error
     if (
         panel["snapshot_hash"] != snapshot["snapshot_hash"]
         # A Panel under another catalog this workspace made (an activation since) is rebuilt

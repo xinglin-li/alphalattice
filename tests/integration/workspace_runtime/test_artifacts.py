@@ -14,6 +14,7 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor,
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import keep_legacy_panel_part
 
 TEST_SOURCE = "src/alphalattice/control/workspace_runtime/artifacts.py"
 
@@ -30,7 +31,7 @@ def test_a_descriptor_of_another_kind_is_refused_as_not_a_panel_chunk(tmp_path: 
         uri=ArtifactResolver.feature_panel_chunk_uri(HASH),
     )
     with pytest.raises(ValueError, match="not a feature panel chunk"):
-        ArtifactResolver(tmp_path).resolve_feature_panel_chunk(descriptor)
+        PanelArtifactResolver(tmp_path).resolve_feature_panel_chunk(descriptor)
 
 
 @pytest.mark.proves("workspace_runtime.feature_panel_chunk_refuses_a_foreign_uri")
@@ -43,20 +44,21 @@ def test_a_uri_that_does_not_match_its_content_hash_is_refused(tmp_path: Path):
         uri=ArtifactResolver.feature_panel_chunk_uri(fixture_digest("b")),
     )
     with pytest.raises(ValueError, match="URI does not match its content hash"):
-        ArtifactResolver(tmp_path).resolve_feature_panel_chunk(descriptor)
+        PanelArtifactResolver(tmp_path).resolve_feature_panel_chunk(descriptor)
 
 
 @pytest.mark.proves("workspace_runtime.feature_panel_chunk_resolves_to_its_stored_file")
 def test_a_published_chunk_resolves_to_its_stored_parquet_file(tmp_path: Path):
-    """A chunk published with its descriptor resolves, by that descriptor, to the Parquet file the
-    publisher wrote under its content hash."""
-    resolver = PanelArtifactResolver(tmp_path)
-    descriptor = resolver.publish_feature_panel_chunk(
-        table=pa.table({"value": [1.0, 2.0]}), content_hash=HASH, metadata={}
+    """An old descriptor resolves to its original sealed file without a writer."""
+    resolver = PanelArtifactResolver(tmp_path / "artifacts")
+    descriptor = keep_legacy_panel_part(
+        resolver, table=pa.table({"value": [1.0, 2.0]}), content_hash=HASH, metadata={}
     )
     path = resolver.resolve_feature_panel_chunk(descriptor)
     assert path == resolver.root / "feature-panel" / "chunks" / f"{blake3_filename(HASH)}.parquet"
-    assert path.is_file()
+    assert resolver.open_feature_panel_chunk_ref(
+        uri=descriptor.uri, content_hash=HASH, metadata_hash=descriptor.metadata_hash
+    ).rows().column("value").to_pylist() == [1.0, 2.0]
 
 
 def _preprocessing_marker(resolver, revision, policy="e", receipt="c"):

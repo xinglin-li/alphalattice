@@ -224,7 +224,7 @@
     "src/alphalattice/foundation/market_data_ops/sources/manifest.py::type-ignore[misc]": 1,
     "src/alphalattice/foundation/market_data_ops/sources/universe.py::type-ignore[index]": 3,
     "src/alphalattice/foundation/market_data_ops/sources/universe.py::type-ignore[union-attr]": 3,
-    "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::type-ignore[index]": 3,
+    "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::type-ignore[index]": 1,
     "src/alphalattice/interface/local_application/activity.py::type-ignore[misc]": 1,
     "src/alphalattice/interface/local_application/activity.py::type-ignore[untyped-decorator]": 1,
     "src/alphalattice/interface/local_application/answers.py::type-ignore[misc]": 2,

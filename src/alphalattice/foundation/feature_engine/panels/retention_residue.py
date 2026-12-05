@@ -14,7 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
-from alphalattice.foundation.data_layer.panel_storage import publish_panel_retention_receipt
+from alphalattice.foundation.data_layer.panel_storage import (
+    panel_snapshot_missing_files,
+    publish_panel_retention_receipt,
+)
 from alphalattice.foundation.feature_engine.contracts import PANEL_ROW_IDENTITY_BY_CROSS_SECTION
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_partition_origins
 from alphalattice.kernel import storage
@@ -368,26 +371,9 @@ class PanelRetentionResidueOwner:
         manifest_uri: str,
         evicted: dict[Path, str],
     ) -> tuple[str, str | None]:
-        manifest_path = (
-            self.artifact_root
-            / "feature-panel"
-            / "manifests"
-            / f"{blake3_filename(snapshot_hash)}.json"
+        missing = panel_snapshot_missing_files(
+            self.resolver, snapshot_hash=snapshot_hash, manifest_uri=manifest_uri
         )
-        expected_paths = {manifest_path.resolve()}
-        if manifest_path.is_file():
-            manifest = self.resolver.load_feature_panel_manifest(manifest_uri)
-            for item in cast(list[dict[str, object]], manifest.get("chunks", [])):
-                chunk_hash = cast(str, item["chunk_hash"])
-                expected_paths.add(
-                    (
-                        self.artifact_root
-                        / "feature-panel"
-                        / "chunks"
-                        / f"{blake3_filename(chunk_hash)}.parquet"
-                    ).resolve()
-                )
-        missing = tuple(path for path in expected_paths if not path.is_file())
         if not missing:
             return "AVAILABLE", None
         plans = {evicted[path] for path in missing if path in evicted}

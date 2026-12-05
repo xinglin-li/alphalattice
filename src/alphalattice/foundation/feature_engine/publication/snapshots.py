@@ -19,7 +19,8 @@ from alphalattice.control.workspace_runtime.artifacts import (
     feature_panel_manifest_identity,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer.panel_catalog import PanelStorageBinding
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, open_panel_part
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
@@ -96,10 +97,15 @@ class FeaturePanelChunk:
     cross_sections: tuple[PanelCrossSectionRange, ...] = ()
     # The sub-year part the chunk holds (1-4); 0, and absent from the payload, for a whole year.
     part: int = 0
+    storage: PanelStorageBinding | None = None
 
     def to_payload(self) -> dict[str, object]:
         """Serialize chunk sessions and include only recorded optional bindings."""
         payload = asdict(self)
+        if self.storage is None:
+            del payload["storage"]
+        else:
+            payload["storage"] = self.storage.to_payload()
         if not self.part:
             del payload["part"]
         payload["first_session"] = self.first_session.isoformat()
@@ -1036,10 +1042,13 @@ def _listing_axis_from_chunks(
     rows it names.
     """
     listing_ids: set[str] = set()
-    parts = PanelArtifactResolver(resolver.root)
     for chunk in chunks:
-        part = parts.open_feature_panel_chunk_ref(
-            uri=chunk.uri, content_hash=chunk.chunk_hash, metadata_hash=chunk.metadata_hash
+        part = open_panel_part(
+            resolver,
+            uri=chunk.uri,
+            content_hash=chunk.chunk_hash,
+            metadata_hash=chunk.metadata_hash,
+            storage=chunk.storage,
         )
         table = part.rows(["listing_id"])
         listing_ids.update(
@@ -1070,6 +1079,7 @@ def _source_identity_from_composition(
             ),
             cross_sections=item.cross_sections,
             part=item.part,
+            storage=item.storage,
         )
         for item in prepared.chunks
     ]
@@ -1097,6 +1107,9 @@ def _feature_panel_chunk(payload: object) -> FeaturePanelChunk:
             for item in recorded
         ),
         part=int(str(payload.get("part") or 0)),
+        storage=PanelStorageBinding.from_payload(payload["storage"])
+        if "storage" in payload
+        else None,
     )
 
 

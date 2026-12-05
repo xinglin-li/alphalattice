@@ -6,7 +6,6 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
@@ -17,8 +16,12 @@ from pydantic import BaseModel
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelPart,
+    open_panel_manifest_part,
+    open_panel_part,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
     PanelSourceExclusion,
@@ -441,8 +444,12 @@ class PanelClosurePublisher:
         ]
 
         def load_identity_columns(chunk: PreparedPanelChunk) -> pa.Table:
-            part = self._resolver.open_feature_panel_chunk_ref(
-                uri=chunk.uri, content_hash=chunk.chunk_hash, metadata_hash=chunk.metadata_hash
+            part = open_panel_part(
+                self._resolver,
+                uri=chunk.uri,
+                content_hash=chunk.chunk_hash,
+                metadata_hash=chunk.metadata_hash,
+                storage=chunk.storage,
             )
             return part.rows(["session_date", "listing_id", "row_hash"])
 
@@ -480,11 +487,7 @@ class PanelClosurePublisher:
             assert isinstance(chunks, list)
             for item in chunks:
                 assert isinstance(item, dict)
-                part = self._resolver.open_feature_panel_chunk_ref(
-                    uri=str(item["uri"]),
-                    content_hash=str(item["chunk_hash"]),
-                    metadata_hash=str(item["metadata_hash"]),
-                )
+                part = open_panel_manifest_part(self._resolver, item)
                 tables.append(
                     part.rows(["session_date", "listing_id", "materialization_receipt_hash"])
                 )
@@ -551,12 +554,8 @@ class PanelClosurePublisher:
             assert isinstance(chunks, list)
             for item in chunks:
                 assert isinstance(item, dict)
-                path = self._resolver.resolve_feature_panel_chunk_ref(
-                    uri=str(item["uri"]),
-                    content_hash=str(item["chunk_hash"]),
-                    metadata_hash=str(item["metadata_hash"]),
-                )
-                expected.append(_expected_chunk(item, path))
+                part = open_panel_manifest_part(self._resolver, item)
+                expected.append(_expected_chunk(item, part))
             panel_content_hash = str(snapshot.manifest["panel_content_hash"])
             panel_binding_hash = str(snapshot.manifest["panel_binding_hash"])
             sealed_lineage = cast(dict[str, object], safe_summary_lineage(snapshot.manifest))
@@ -875,8 +874,8 @@ __all__ = [
 ]
 
 
-def _expected_chunk(item: Mapping[str, object], path: Path) -> ExpectedPanelChunk:
-    """A manifest chunk entry as the recipe expects its file: identity, bytes and origin."""
+def _expected_chunk(item: Mapping[str, object], part: PanelPart) -> ExpectedPanelChunk:
+    """A manifest chunk entry with the exact body and origin the recipe expects."""
     origin = item.get("origin_binding_hash")
     recorded_ranges = item.get("cross_sections") or None
     return ExpectedPanelChunk(
@@ -886,11 +885,12 @@ def _expected_chunk(item: Mapping[str, object], path: Path) -> ExpectedPanelChun
         row_count=int(cast(int, item["row_count"])),
         chunk_hash=str(item["chunk_hash"]),
         metadata_hash=str(item["metadata_hash"]),
-        physical_digest=verified_file_digest(path),
-        byte_count=path.stat().st_size,
+        physical_digest=part.raw_digest,
+        byte_count=part.byte_count,
         uri=str(item["uri"]),
         origin_binding_hash=str(origin) if origin is not None else None,
         part=panel_chunk_order(item)[1] or None,
+        storage=cast(dict[str, object] | None, item.get("storage")),
         cross_sections=(
             tuple(PanelCrossSectionRecord.model_validate(entry) for entry in recorded_ranges)
             if isinstance(recorded_ranges, list)

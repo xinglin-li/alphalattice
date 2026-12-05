@@ -19,8 +19,12 @@ from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
 from alphalattice.control.workspace_runtime import artifacts
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactResolver,
+    feature_panel_manifest_identity,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     TemporalKnowledgeBoundary,
@@ -54,6 +58,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.feature_input_gateway.gateway_support import (
     AS_OF,
     NOW,
@@ -1564,6 +1569,7 @@ def test_unique_verified_alias_and_last_known_good_are_host_bound() -> None:
 
 
 def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
+    history.workspace_on_log(root.parent, root.parent.name)
     resolver = PanelArtifactResolver(root)
     reader_temporal = TemporalKnowledgeBoundary(
         market_as_of_session=date(2026, 1, 2),
@@ -1628,6 +1634,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
                 "schema_hash": current_schema_hash,
             },
         )
+        assert artifact.storage is not None
         sessions = table.column("session_date").to_pylist()
         chunks.append(
             {
@@ -1638,6 +1645,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
                 "chunk_hash": chunk_hash,
                 "metadata_hash": artifact.metadata_hash,
                 "uri": artifact.uri,
+                "storage": artifact.storage.to_payload(),
             }
         )
     temporal = reader_temporal.identity_payload()
@@ -1686,7 +1694,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
             },
         },
     }
-    snapshot_hash = canonical_hash(payload)
+    snapshot_hash = feature_panel_manifest_identity(payload, ensure_ascii=False)
     artifact = resolver.publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": snapshot_hash}, snapshot_hash=snapshot_hash
     )
@@ -1703,7 +1711,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
 
 
 def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_reads(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, panel_machine
 ) -> None:
     resolver, manifest_ref = _publish_reader_fixture(tmp_path / "artifacts")
     request = FeaturePanelReadRequest(

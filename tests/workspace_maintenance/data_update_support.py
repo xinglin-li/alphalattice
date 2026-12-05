@@ -16,7 +16,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
 from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
-from alphalattice.foundation.data_layer.history import carry_arrays
+from alphalattice.foundation.data_layer.history import carry_arrays, carry_results
 from alphalattice.foundation.factor_research.publication.artifacts import (
     FactorResearchArtifactStore,
 )
@@ -293,6 +293,7 @@ def activated_seed(qualified, qualified_seed, tmp_path_factory):
         _run_data_update(workspace)
         # Its copies outlive this Host's log and carry what the update kept there.
         carry_arrays(workspace, workspace)
+        carry_results(workspace, workspace, root=machine)
         carry_market(workspace, machine)
     return workspace
 

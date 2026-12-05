@@ -121,6 +121,16 @@ class CatalogReader:
             return storage.cursor(self._connection)
 
     @contextmanager
+    def stream(self, query: str, parameters: Sequence[Any]) -> Iterator[Any]:
+        """Read a result on its own cursor while a caller consumes Arrow batches."""
+        cursor = self.cursor()
+        try:
+            with interruptible(cursor.interrupt):
+                yield cursor.sql(query.replace("lake.", f"{self._catalog}."), params=parameters)
+        finally:
+            cursor.close()
+
+    @contextmanager
     def projection(self, stage: str, query: str, parameters: Sequence[Any]) -> Iterator[Any]:
         """Execute on a fresh statement snapshot and consume it before sharing the cursor."""
         from duckdb import ConstantExpression  # lazy: the catalog needs the optional data extra

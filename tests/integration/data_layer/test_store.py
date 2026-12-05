@@ -1448,6 +1448,7 @@ def _check_panel_part_admission_and_workspace_holds(root):
             "session_date": pa.array([date(2024, 1, 3), date(2024, 1, 2)], type=pa.date32()),
             "listing_id": ["second", "first"],
             "row_hash": ["sha-second", "sha-first"],
+            "materialization_receipt_hash": ["original", "original"],
             "not_lexical": [-0.0, None],
             "another_factor": [None, 3.5],
         }
@@ -1458,7 +1459,12 @@ def _check_panel_part_admission_and_workspace_holds(root):
             log.record("workspace.created", ("workspace", workspace), {"name": workspace})
         first = port.publish_panel_part(rows, content_hash=content, workspace="w1")
         retry = port.publish_panel_part(rows, content_hash=content, workspace="w1")
-        held = port.publish_panel_part(rows, content_hash=content, workspace="w2")
+        replay = rows.set_column(
+            rows.schema.get_field_index("materialization_receipt_hash"),
+            "materialization_receipt_hash",
+            pa.array(["later", "later"]),
+        )
+        held = port.publish_panel_part(replay, content_hash=content, workspace="w2")
         assert first == retry == held
         assert first.catalog_snapshot > 0
         bodies = log.read("SELECT artifact_id FROM artifact WHERE content_digest = ?", (content,))
@@ -1472,12 +1478,28 @@ def _check_panel_part_admission_and_workspace_holds(root):
         restored = port.read_panel_part(first.artifact_id)
         assert restored.equals(rows, check_metadata=True)
         assert math.copysign(1.0, restored["not_lexical"][0].as_py()) == -1.0
-        with pytest.raises(DataError, match="Panel part commitment conflict"):
-            port.publish_panel_part(
-                rows.replace_schema_metadata({b"semantic": b"different"}),
-                content_hash=content,
-                workspace="w1",
-            )
+
+        projected = port.read_panel_part(
+            first.artifact_id,
+            columns=("not_lexical", "session_date"),
+            start_session=date(2024, 1, 2),
+            end_session=date(2024, 1, 3),
+            sessions=(date(2024, 1, 2), date(2024, 1, 3)),
+            listings=("first", "second"),
+        )
+        assert projected.equals(rows.select(("not_lexical", "session_date")), check_metadata=True)
+        assert math.copysign(1.0, projected["not_lexical"][0].as_py()) == -1.0
+        assert port.read_panel_part(
+            first.artifact_id, sessions=(date(2024, 1, 2),), listings=("first",)
+        ).equals(rows.slice(1), check_metadata=True)
+        for different in (
+            rows.replace_schema_metadata({b"semantic": b"different"}),
+            replay.set_column(
+                rows.schema.get_field_index("not_lexical"), "not_lexical", pa.array([0.0, None])
+            ),
+        ):
+            with pytest.raises(DataError, match="Panel part commitment conflict"):
+                port.publish_panel_part(different, content_hash=content, workspace="w1")
         assert port.read_panel_part(first.artifact_id).equals(rows, check_metadata=True)
 
 
