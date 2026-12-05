@@ -7,7 +7,9 @@ import json
 import os
 import struct
 import threading
+import zipfile
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -95,6 +97,48 @@ def test_a_legacy_packed_lane_reads_back_as_its_bytes_alone(tmp_path: Path) -> N
     with pytest.raises(DataError) as refused:
         arrays.read_columns(tmp_path, read, array.content_digest)
     assert refused.value.failure.code == "data_layer.array_profile_mismatch"
+
+
+@pytest.mark.proves("data_layer.array_door_keeps_every_lane_kind_bit_exact")
+@pytest.mark.parametrize("form", ["numpy", "stable"])
+def test_npz_lanes_keep_their_wire_and_decode_to_immutable_arrays(form: str) -> None:
+    """Each NPZ writer matches its existing wire and decodes its columns without changing bits."""
+    columns = {"values": np.array([1.5, -0.0]), "eligible": np.array([True, False])}
+    legacy = BytesIO()
+    if form == "numpy":
+        np.savez(legacy, **columns)
+        wire = arrays.npz_bytes(columns)
+    else:
+        with zipfile.ZipFile(legacy, "w", zipfile.ZIP_STORED) as archive:
+            for name, values in columns.items():
+                member = BytesIO()
+                np.save(member, values, allow_pickle=False)
+                archive.writestr(zipfile.ZipInfo(f"{name}.npy"), member.getvalue())
+        wire = arrays.stable_npz_bytes(columns)
+
+    assert wire == legacy.getvalue()
+    with zipfile.ZipFile(BytesIO(wire)) as archive:
+        decoded = [
+            (member, arrays.immutable_npy_array(archive.read(member)))
+            for member in archive.namelist()
+        ]
+    assert [
+        (name, values.dtype, values.tobytes(), values.flags.writeable) for name, values in decoded
+    ] == [
+        (f"{name}.npy", values.dtype, values.tobytes(), False) for name, values in columns.items()
+    ]
+
+
+@pytest.mark.proves("data_layer.array_door_keeps_every_lane_kind_bit_exact")
+def test_a_proved_npz_snapshot_names_the_files_stamp_and_bytes(tmp_path: Path) -> None:
+    """Proving a file returns its unchanged bytes and stamp only for the right digest."""
+    path = tmp_path / "lane.npz"
+    wire = arrays.npz_bytes({"value": np.array([1.5, -0.0])})
+    path.write_bytes(wire)
+
+    assert arrays.proved_array_snapshot(path, blake3_digest(wire)) == (file_stamp(path), wire)
+    assert arrays.proved_array_bytes(path, blake3_digest(b"a different body")) is None
+    assert path.read_bytes() == wire
 
 
 @pytest.mark.proves("data_layer.array_door_refuses_a_wrong_dtype_or_shape_by_name")

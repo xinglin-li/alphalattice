@@ -1326,7 +1326,7 @@
       ],
       "writers": [
         "data_layer.history_runtime:_carry",
-        "workspace_runtime.content_store:npz_bytes"
+        "data_layer.arrays:npz_bytes"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -3917,7 +3917,7 @@
         "data_layer.experiences:_keep",
         "data_layer.arrays:_place",
         "data_layer.arrays:_write_staged",
-        "data_layer.arrays:Described",
+        "data_layer.arrays:_encode_table",
         "data_layer.inputs:_keep",
         "data_layer.inputs:keep_binding",
         "data_layer.inputs:view"

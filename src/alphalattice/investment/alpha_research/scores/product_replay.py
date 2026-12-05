@@ -49,14 +49,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
-from alphalattice.control.workspace_runtime.content_store import (
-    immutable_npz_arrays,
-    proved_array_bytes,
-)
 from alphalattice.control.workspace_runtime.verified_facts import (
     full_proof,
     verified_bytes,
     verified_file_digest,
+)
+from alphalattice.foundation.data_layer.arrays import (
+    immutable_npz_arrays,
+    proved_array_bytes,
 )
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,

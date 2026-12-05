@@ -20,10 +20,6 @@ import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
-    immutable_npz_arrays,
-    iter_immutable_npz_arrays,
-    npz_bytes,
-    stable_npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_value,
@@ -32,6 +28,12 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.arrays import (
+    immutable_npz_arrays,
+    iter_immutable_npz_arrays,
+    npz_bytes,
+    stable_npz_bytes,
+)
 from alphalattice.foundation.data_layer.history_alpha_scores import (
     FrozenScoreKeys,
     FrozenScoreRegistrations,
@@ -655,7 +657,10 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self, content_hash: str
     ) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
         """One decode of a block's proved payload; the Work Census counts each (CALL_INPUTS)."""
-        return immutable_npz_arrays(self._frozen_payload("frozen-observation-arrays", content_hash))
+        decoded: tuple[tuple[str, npt.NDArray[Any]], ...] = immutable_npz_arrays(
+            self._frozen_payload("frozen-observation-arrays", content_hash)
+        )
+        return decoded
 
     @staticmethod
     def _frozen_blocks(
@@ -853,6 +858,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     ) -> tuple[HeterogeneousVintageFeatureSurface, ...]:
         arrays = verified_npz_arrays(
             payload,
+            decode=immutable_npz_arrays,
             identity=(
                 "alpha-current",
                 str(self.root),

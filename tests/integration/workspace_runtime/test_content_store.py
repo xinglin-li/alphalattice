@@ -46,7 +46,6 @@ from alphalattice.control.workspace_runtime.content_store import (
     CommittedKind,
     ContentAddressedStore,
     ContentAddressedStoreError,
-    columns_digest,
     full_content_proof,
     verified_model_read_scope,
     verified_npz_arrays,
@@ -57,7 +56,12 @@ from alphalattice.control.workspace_runtime.content_store import (
     verify_source_checks,
 )
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase, table_columns
+from alphalattice.foundation.data_layer import arrays as array_door
 from alphalattice.foundation.data_layer import backup
+from alphalattice.foundation.data_layer.arrays import (
+    digest as columns_digest,
+)
+from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import FileDigestTrust, Sealed, blake3_filename, file_stamp
 from alphalattice.kernel.identity import file_facts as digests
@@ -386,17 +390,43 @@ def test_a_lane_is_parquet_named_by_its_packed_bytes_and_reads_back_bit_for_bit(
     values = np.concatenate([[1.5, -0.0, np.nan, -np.nan, np.inf], signalling_nan])
     table = {"scores": np.arange(6.0).reshape(2, 3), "eligible": np.eye(2, 3, dtype=bool)}
 
-    lane = store.publish_columns(category="lanes/x", columns={"value": values})
-    joint = store.publish_columns(category="tables", columns=table)
+    identity = "blake3:" + blake3(values.tobytes()).hexdigest()
+    legacy = store.artifact_path(category="lanes/old", content_hash=identity, extension="parquet")
+    legacy.parent.mkdir(parents=True)
+    table_wire = pa.table({"value": values}).replace_schema_metadata({"shape": "[6]"})
+    pq.write_table(table_wire, legacy, use_dictionary=False, compression="snappy")
+    old_bytes = legacy.read_bytes()
+    with full_content_proof():
+        assert (
+            store.load_packed_bytes(
+                category="lanes/old", content_hash=identity, array_port=array_door
+            )
+            == values.tobytes()
+        )
+    assert legacy.read_bytes() == old_bytes
 
-    assert lane == ("blake3:" + blake3(values.tobytes()).hexdigest())
-    assert (tmp_path / "store/lanes/x" / f"{blake3_filename(lane)}.parquet").is_file()
-    assert store.load_packed_bytes(category="lanes/x", content_hash=lane) == values.tobytes()
+    lane = store.publish_columns(
+        category="lanes/x", columns={"value": values}, array_port=array_door
+    )
+    joint = store.publish_columns(category="tables", columns=table, array_port=array_door)
+
+    expected = pa.BufferOutputStream()
+    pq.write_table(table_wire, expected, use_dictionary=False, compression="none")
+    assert lane == identity
+    path = tmp_path / "store/lanes/x" / f"{blake3_filename(lane)}.parquet"
+    assert path.read_bytes() == expected.getvalue().to_pybytes()
+    assert (
+        store.load_packed_bytes(category="lanes/x", content_hash=lane, array_port=array_door)
+        == values.tobytes()
+    )
     assert joint == columns_digest(table)
-    read = store.load_columns(category="tables", content_hash=joint)
+    read = store.load_columns(category="tables", content_hash=joint, array_port=array_door)
     assert read["eligible"].dtype == np.bool_
     assert read["scores"].reshape(2, 3).tobytes() == table["scores"].tobytes()
-    assert store.publish_columns(category="lanes/x", columns={"value": values}) == lane
+    assert (
+        store.publish_columns(category="lanes/x", columns={"value": values}, array_port=array_door)
+        == lane
+    )
 
 
 @pytest.mark.proves("workspace_runtime.pre_blake3_artifact_names_are_refused")
@@ -411,7 +441,9 @@ def test_a_store_refuses_earlier_sha256_lane_and_document_names(tmp_path: Path) 
 
     with pytest.raises(ContentAddressedStoreError, match=r"content_store\.identity_invalid"):
         store.load_packed_bytes(
-            category="lanes/old", content_hash=hashlib.sha256(packed).hexdigest()
+            category="lanes/old",
+            content_hash=hashlib.sha256(packed).hexdigest(),
+            array_port=array_door,
         )
     with pytest.raises(ContentAddressedStoreError, match=r"content_store\.identity_invalid"):
         store.load_document(
@@ -425,10 +457,10 @@ def test_a_store_refuses_earlier_sha256_lane_and_document_names(tmp_path: Path) 
 
 
 def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatch) -> None:
-    from alphalattice.control.workspace_runtime import content_store as owner
-
     store = _store(tmp_path)
-    lane = store.publish_columns(category="lanes/x", columns={"value": np.array([1.0, 2.0, 3.0])})
+    lane = store.publish_columns(
+        category="lanes/x", columns={"value": np.array([1.0, 2.0, 3.0])}, array_port=array_door
+    )
     path = tmp_path / "store/lanes/x" / f"{blake3_filename(lane)}.parquet"
     written = path.read_bytes()
     stat = path.stat()
@@ -441,7 +473,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
     original_read = pq.read_table
 
     calls = []
-    original_digest = owner.columns_digest
+    original_digest = array_door.digest
 
     def new_producer(columns):
         """A captured producer that records each call."""
@@ -451,19 +483,21 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
     # A lane's bytes are proved under full proof: an export, a stage's check, the scrub (EV2).
     with full_content_proof():
         with monkeypatch.context() as changing:
-            changing.setattr(owner, "columns_digest", new_producer)
-            store.load_columns(category="lanes/x", content_hash=lane)
-            store.load_columns(category="lanes/x", content_hash=lane)
+            changing.setattr(array_door, "digest", new_producer)
+            store.load_columns(category="lanes/x", content_hash=lane, array_port=array_door)
+            store.load_columns(category="lanes/x", content_hash=lane, array_port=array_door)
             assert calls == [True, True]  # an undeclared captured producer never reuses
         first = (value + "A" for value in ()).gi_code
         second = (value + "B" for value in ()).gi_code
-        assert owner._column_fact_kind((first,), ()) != owner._column_fact_kind((second,), ())
+        assert array_door._column_fact_kind((first,), ()) != array_door._column_fact_kind(
+            (second,), ()
+        )
         doc_changed = new_producer.__code__.replace(
             co_consts=("changed doc", *new_producer.__code__.co_consts[1:])
         )
-        assert owner._column_fact_kind((new_producer.__code__,), ()) == owner._column_fact_kind(
-            (doc_changed,), ()
-        )
+        assert array_door._column_fact_kind(
+            (new_producer.__code__,), ()
+        ) == array_door._column_fact_kind((doc_changed,), ())
 
         def returns_a():
             return "A"
@@ -472,20 +506,20 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
             co_consts=tuple("B" if item == "A" else item for item in returns_a.__code__.co_consts)
         )
         # A returned string is a constant, not a docstring, however the interpreter lays it out.
-        assert owner._column_fact_kind((returns_a.__code__,), ()) != owner._column_fact_kind(
-            (returns_b,), ()
-        )
-        original_kind = owner._column_kind(store)
+        assert array_door._column_fact_kind(
+            (returns_a.__code__,), ()
+        ) != array_door._column_fact_kind((returns_b,), ())
+        original_kind = array_door._column_kind()
 
-        original_environment = owner.recorded_environment
+        original_environment = array_door.recorded_environment
 
         def changed_environment(packages):
             result = original_environment(packages)
             return {**result, "packages": {**result["packages"], "numpy": "changed"}}
 
         with monkeypatch.context() as changing:
-            changing.setattr(owner, "recorded_environment", changed_environment)
-            assert owner._column_kind(store) != original_kind
+            changing.setattr(array_door, "recorded_environment", changed_environment)
+            assert array_door._column_kind() != original_kind
 
         def move_during_read(target):
             result = original_read(target)
@@ -498,22 +532,28 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
             with pytest.raises(
                 ContentAddressedStoreError, match=r"content_store\.artifact_tampered"
             ):
-                store.load_columns(category="lanes/x", content_hash=lane)
+                store.load_columns(category="lanes/x", content_hash=lane, array_port=array_door)
         path.write_bytes(replacement)
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         with pytest.raises(ContentAddressedStoreError, match=r"content_store\.artifact_tampered"):
-            store.load_columns(category="lanes/x", content_hash=lane)
+            store.load_columns(category="lanes/x", content_hash=lane, array_port=array_door)
 
         for changed in (written[:-1], bytes([written[0] ^ 1]) + written[1:]):
             path.write_bytes(changed)
             with pytest.raises(
                 ContentAddressedStoreError, match=r"content_store\.artifact_tampered"
             ):
-                store.load_packed_bytes(category="lanes/x", content_hash=lane)
+                store.load_packed_bytes(
+                    category="lanes/x", content_hash=lane, array_port=array_door
+                )
     with pytest.raises(ContentAddressedStoreError, match=r"content_store\.artifact_missing"):
-        store.load_packed_bytes(category="lanes/x", content_hash="blake3:" + "0" * 64)
+        store.load_packed_bytes(
+            category="lanes/x", content_hash="blake3:" + "0" * 64, array_port=array_door
+        )
     with pytest.raises(ContentAddressedStoreError, match=r"content_store\.columns_invalid"):
-        store.publish_columns(category="lanes/x", columns={"a": np.zeros(2), "b": np.zeros(3)})
+        store.publish_columns(
+            category="lanes/x", columns={"a": np.zeros(2), "b": np.zeros(3)}, array_port=array_door
+        )
 
 
 def test_a_shared_file_is_replaced_through_a_reader_holding_it_open(tmp_path: Path) -> None:
@@ -584,10 +624,12 @@ def test_every_content_reader_distinguishes_missing_corrupt_and_malformed(
 
         def load(value: str) -> object:
             return (store.load_columns if reader == "columns" else store.load_packed_bytes)(
-                category=category, content_hash=value
+                category=category, content_hash=value, array_port=array_door
             )
 
-        identity = store.publish_columns(category=category, columns={"value": np.arange(3.0)})
+        identity = store.publish_columns(
+            category=category, columns={"value": np.arange(3.0)}, array_port=array_door
+        )
         target = store.root / category / f"{blake3_filename(identity)}.parquet"
     assert load(identity) is not None
     with pytest.raises(ContentAddressedStoreError, match=r"^content_store.identity_invalid$"):
@@ -1348,7 +1390,9 @@ def test_complete_source_owner_retains_decoded_values_without_a_second_process_c
     def build():
         current = path.read_bytes()
         assert ("blake3:" + blake3(current).hexdigest()) == expected
-        arrays = verified_npz_arrays(current, identity=(str(path), expected))
+        arrays = verified_npz_arrays(
+            current, identity=(str(path), expected), decode=immutable_npz_arrays
+        )
         return tuple(arrays.items())
 
     def read(key):
@@ -1390,7 +1434,9 @@ def _assert_nested_npz_readers(tmp_path, monkeypatch):
 
     def read(name):
         def build():
-            arrays = verified_npz_arrays(path.read_bytes(), identity=(str(path), "result"))
+            arrays = verified_npz_arrays(
+                path.read_bytes(), identity=(str(path), "result"), decode=immutable_npz_arrays
+            )
             return tuple(arrays.items())
 
         return dict(verified_source_value((name,), (path,), build, nbytes=64))["values"]

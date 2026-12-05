@@ -41,14 +41,20 @@ place (`read_file`) is proved by its SHA-256 against its name.
 
 from __future__ import annotations
 
+import base64
+import inspect
 import json
+import marshal
 import os
 import threading
-from collections.abc import Callable, Iterator, Mapping
+import zipfile
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Final
+from types import CodeType
+from typing import Any, Final, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -56,7 +62,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.capabilities.domain_contracts.environment import recorded_environment
+from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_fact,
+    record_file_fact,
+    verified_file_digest,
+)
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import (
@@ -65,8 +77,11 @@ from alphalattice.foundation.data_layer.root import (
     publish_body,
     sync_body,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
+    FileDigestTrust,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
@@ -108,6 +123,82 @@ _writing = threading.Lock()
 _unplaced: dict[Path, Path] = {}
 """This process's bodies whose profiles wait in the log's open batch, by their place: each is
 staged until its profile commits."""
+
+
+def proved_array_bytes(path: Path, digest: str) -> bytes | None:
+    """Read the named array body once and keep only the bytes that prove its declared digest."""
+    with storage.outside(path):
+        return FileDigestTrust.proven_bytes(path, digest)
+
+
+def proved_array_snapshot(path: Path, digest: str) -> tuple[Stamp, bytes] | None:
+    """Prove one array body and keep its change stamp for a deferred decode."""
+    with storage.outside(path):
+        _, before = FileDigestTrust.version(path)
+        if before is None:
+            return None
+        payload = FileDigestTrust.proven_bytes(path, digest)
+        if payload is None or FileDigestTrust.version(path) != (True, before):
+            return None
+        return before, payload
+
+
+def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """Encode arrays in their supplied order using NumPy's NPZ format."""
+    stream = BytesIO()
+    np.savez(stream, **arrays)
+    return stream.getvalue()
+
+
+def stable_npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
+        for name, values in arrays.items():
+            member = BytesIO()
+            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
+            archive.writestr(zipfile.ZipInfo(f"{name}.npy"), member.getvalue())
+    return payload.getvalue()
+
+
+def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
+    """Keep the archive's arrays in its order, backed by immutable bytes."""
+    return tuple(iter_immutable_npz_arrays(payload))
+
+
+def iter_immutable_npz_arrays(
+    payload: bytes | memoryview,
+) -> Generator[tuple[str, npt.NDArray[Any]]]:
+    """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
+    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
+        for member in archive.zip.infolist():
+            if not member.filename.endswith(".npy"):
+                raise ValueError(f"{member.filename} is not an array")
+            yield (
+                member.filename.removesuffix(".npy"),
+                immutable_npy_array(archive.zip.read(member)),
+            )
+
+
+def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
+    """View an NPY body's ordinary values directly in immutable bytes."""
+    header = BytesIO(payload)
+    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
+    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
+    if dtype is None or dtype.hasobject:
+        header.seek(0)
+        decoded = np.lib.format.read_array(header, allow_pickle=False)
+        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
+    count = int(np.prod(shape, dtype=np.int64))
+    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
+    return array.reshape(shape, order="F" if fortran else "C")
+
+
+_NPY_HEADERS: Final = {
+    (1, 0): np.lib.format.read_array_header_1_0,
+    (2, 0): np.lib.format.read_array_header_2_0,
+}
+"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
@@ -195,31 +286,20 @@ class Described:
         and max would copy it twice, a reader proves it by its BLAKE3 instead, and Parquet drops
         them past 4 KiB. A body written compressed earlier reads as before."""
         statistics = self.profile["kind"] != PACKED
-        pq.write_table(
-            self.table(),
-            sink,
-            use_dictionary=False,
-            compression=compression,
-            write_statistics=statistics,
-        )
+        _encode_table(self.table(), sink, compression, statistics=statistics)
 
 
 def describe(columns: Mapping[str, npt.NDArray[Any]]) -> Described:
     """Numerical columns of one shape as one array: its profile, the digest documents cite, its
     artifact_id and its body. Refused by name unless the columns are one or more of one shape."""
-    arrays = {name: np.ascontiguousarray(values) for name, values in columns.items()}
-    shapes = {array.shape for array in arrays.values()}
-    if not arrays or len(shapes) != 1:
-        raise DataError(
-            "an array's columns are one or more of one shape", code="data_layer.array_invalid"
-        )
+    arrays, shape = column_buffers(columns)
     described = {
         "kind": "columns",
-        "shape": list(shapes.pop()),
+        "shape": shape,
         "columns": [[name, array.dtype.str] for name, array in arrays.items()],
     }
     buffers = [memoryview(array).cast("B") for array in arrays.values()]
-    return _described(described, buffers, lambda: _columns_table(arrays, described))
+    return _described(described, buffers, lambda: _columns_table(arrays, shape))
 
 
 def describe_packed(payload: bytes | memoryview) -> Described:
@@ -411,10 +491,7 @@ def _decoded(path: Path) -> dict[str, npt.NDArray[Any]] | bytes:
     try:
         table = pq.ParquetFile(path).read()
         shape = json.loads((table.schema.metadata or {}).get(b"shape", b"null"))
-        return {
-            name: np.ascontiguousarray(table.column(name).to_numpy()).reshape(shape)
-            for name in table.column_names
-        }
+        return {name: array.reshape(shape) for name, array in _flat_columns(table).items()}
     except (OSError, ValueError, TypeError, pa.ArrowException) as error:
         raise _tampered(path.stem) from error
 
@@ -701,10 +778,192 @@ def _place(target: Path, payload: bytes | memoryview) -> None:
     publish_body(staged, target, sealed=seal_bytes(staged, payload))
 
 
-def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], described: dict[str, Any]) -> Any:
+# Content-addressed column files predate the catalog's artifact profiles. Their
+# callers still place and name the files; they use this door for the same body wire and proof.
+_HELD_CODECS = frozenset({"SNAPPY", "ZSTD", "GZIP", "LZ4", "BROTLI"})
+
+
+def column_buffers(
+    columns: Mapping[str, npt.NDArray[Any]],
+) -> tuple[dict[str, npt.NDArray[Any]], list[int]]:
+    """Take contiguous buffers and their common shape, refusing empty or inconsistent columns."""
+    arrays = {name: np.ascontiguousarray(values) for name, values in columns.items()}
+    shapes = {array.shape for array in arrays.values()}
+    if len(shapes) != 1:
+        raise DataError(
+            "an array's columns are one or more of one shape", code="data_layer.array_invalid"
+        )
+    return arrays, list(shapes.pop())
+
+
+def _encode_table(table: Any, sink: Any, codec: str, *, statistics: bool) -> None:
+    pq.write_table(
+        table, sink, use_dictionary=False, compression=codec, write_statistics=statistics
+    )
+
+
+def _held_codec(held: Path | None) -> str:
+    # Encode like the held body so the placer can share equal files. New bodies are uncompressed.
+    if held is not None and held.is_file():
+        try:
+            written = str(pq.ParquetFile(held).metadata.row_group(0).column(0).compression)
+            if written in _HELD_CODECS:
+                return written.lower()
+        except (OSError, ValueError, IndexError, pa.ArrowException):
+            pass
+    return "none"
+
+
+def write_column_file(
+    path: Path,
+    columns: Mapping[str, npt.NDArray[Any]],
+    shape: list[int],
+    content_digest: str,
+    *,
+    held: Path | None,
+    place: Callable[[bytes], object],
+    keep_fact: bool,
+) -> None:
+    """Encode the columns as the door writes them and seal the bytes placed by the caller."""
+    kind = _column_kind() if keep_fact else None
+    with span("serialize", "columns"):
+        table = _columns_table(columns, shape)
+        sink = pa.BufferOutputStream()
+        _encode_table(table, sink, _held_codec(held), statistics=True)
+    payload = sink.getvalue().to_pybytes()
+    place(payload)
+    if kind is not None:
+        record_file_fact(
+            path,
+            kind,
+            content_digest,
+            written=True,
+            _content=tagged_blake3(integrity_blake3(payload)),
+        )
+
+
+def _flat_columns(table: Any) -> dict[str, npt.NDArray[Any]]:
+    return {
+        name: np.ascontiguousarray(table.column(name).to_numpy()) for name in table.column_names
+    }
+
+
+def read_column_file(path: Path) -> dict[str, npt.NDArray[Any]]:
+    """Read the legacy addressed table's columns flat, keeping the two format checks."""
+    try:
+        with span("read", "columns"):
+            with path.open("rb") as handle:
+                magic = b"PAR1"
+                if handle.read(len(magic)) != magic:
+                    raise _tampered(path.stem)
+            return _flat_columns(pq.read_table(path))
+    except pa.ArrowException as error:
+        raise _tampered(path.stem) from error
+
+
+def _stable_columns(path: Path) -> tuple[dict[str, npt.NDArray[Any]], str]:
+    """Bind the decoded table to its bytes without keeping a changed read as a proof."""
+    before = FileDigestTrust.fresh_digest(path)
+    columns = read_column_file(path)
+    if FileDigestTrust.fresh_digest(path) != before:
+        raise _tampered(path.stem)
+    return columns, before
+
+
+_INSTALLED_COLUMN_PROOF = (digest, _cited, read_column_file, _flat_columns, _stable_columns)
+
+
+def prove_column_file(
+    path: Path, content_digest: str, *, keep_fact: bool
+) -> dict[str, npt.NDArray[Any]]:
+    """Read flat columns and prove them against the digest in their address."""
+    kind = _column_kind() if keep_fact else None
+    stat = os.stat(path) if path.is_file() else None
+    columns, content = _stable_columns(path)
+    if kind is None or file_fact(path, kind, _content=content) != content_digest:
+        with span("hash", "columns"):
+            found = digest(columns)
+        if found != content_digest:
+            raise _tampered(content_digest)
+        if stat is not None and kind is not None:
+            record_file_fact(path, kind, content_digest, stat=stat, _content=content)
+    return columns
+
+
+def reuse_column_file(
+    path: Path,
+    columns: Mapping[str, npt.NDArray[Any]],
+    content_digest: str,
+    *,
+    keep_fact: bool,
+) -> None:
+    """Confirm a placed legacy file can be reused at this address."""
+    kind = _column_kind() if keep_fact else None
+    if kind is not None and file_fact(path, kind) == content_digest:
+        return
+    stat = os.stat(path)
+    existing, content = _stable_columns(path)
+    if b"".join(values.tobytes() for values in existing.values()) != b"".join(
+        values.tobytes() for values in columns.values()
+    ):
+        raise DataError(
+            f"array digest {content_digest} already names other bytes",
+            code="data_layer.array_digest_reused",
+        )
+    if kind is not None:
+        record_file_fact(path, kind, content_digest, stat=stat, _content=content)
+
+
+def _column_fact_kind(codes: tuple[CodeType, ...], toolchain: tuple[object, ...]) -> str:
+    """The actual loaded proof code and toolchain, included in a reusable column fact."""
+
+    def normalized(code: CodeType) -> CodeType:
+        constants = tuple(
+            normalized(value) if isinstance(value, CodeType) else value for value in code.co_consts
+        )
+        if code.co_flags & inspect.CO_HAS_DOCSTRING:
+            constants = (None, *constants[1:])  # docstrings do not decide a proof
+        return code.replace(co_consts=constants, co_filename="", co_firstlineno=1, co_linetable=b"")
+
+    payload = [
+        toolchain,
+        [base64.b64encode(marshal.dumps(normalized(code))).decode("ascii") for code in codes],
+    ]
+    return "columns-v2:" + json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+
+
+def _column_kind() -> str | None:
+    """Name the installed producer closure used to key legacy column proofs."""
+    functions = (digest, _cited, read_column_file, _flat_columns, _stable_columns)
+    if functions != _INSTALLED_COLUMN_PROOF:
+        return None  # an overridden reader has no declared producer closure
+    functions = (*functions, FileDigestTrust.fresh_digest)
+    if any(
+        getattr(getattr(function, "__func__", function), "__closure__", None)
+        for function in functions
+    ):
+        return None  # captured runtime state is not described by the code object
+    codes = tuple(
+        getattr(getattr(function, "__func__", function), "__code__", None) for function in functions
+    )
+    if not all(isinstance(code, CodeType) for code in codes):
+        return None  # an unknown producer cannot reuse a held proof
+    environment = recorded_environment(("numpy", "pyarrow"))
+    toolchain = (
+        environment["python"],
+        environment["implementation"],
+        environment["platform"],
+        environment["architecture"],
+        environment["byte_order"],
+        tuple(sorted(cast(dict[str, str], environment["packages"]).items())),
+    )
+    return _column_fact_kind(cast(tuple[CodeType, ...], codes), toolchain)
+
+
+def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], shape: list[int]) -> Any:
     """The columns as one table over their own buffers: Arrow wraps a contiguous numeric array."""
     table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
-    return table.replace_schema_metadata({"shape": json.dumps(described["shape"])})
+    return table.replace_schema_metadata({"shape": json.dumps(shape)})
 
 
 def _packed_table(payload: bytes | memoryview) -> Any:

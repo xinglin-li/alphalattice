@@ -15,7 +15,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
     seal_scoped_model,
 )
-from alphalattice.control.workspace_runtime.content_store import columns_digest
+from alphalattice.foundation.data_layer.arrays import digest as columns_digest
 from alphalattice.investment.alpha_research.publication.contracts import (
     FrozenComponentScoreSnapshot,
 )

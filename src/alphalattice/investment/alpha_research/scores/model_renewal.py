@@ -48,13 +48,16 @@ from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, sto
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
-    iter_immutable_npz_arrays,
-    npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_proof,
     verified_source_value,
     verify_source_checks,
+)
+from alphalattice.foundation.data_layer.arrays import (
+    immutable_npz_arrays,
+    iter_immutable_npz_arrays,
+    npz_bytes,
 )
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
@@ -192,6 +195,7 @@ def _array_values(
 ) -> dict[str, FloatArray]:
     values = verified_npz_arrays(
         payload,
+        decode=immutable_npz_arrays,
         identity=(
             "alpha-development",
             str(store.root),

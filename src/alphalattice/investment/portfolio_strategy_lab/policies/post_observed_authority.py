@@ -20,7 +20,7 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.workspace_runtime.content_store import (
+from alphalattice.foundation.data_layer.arrays import (
     immutable_npy_array,
     proved_array_bytes,
 )

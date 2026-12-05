@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
     lane_upgrade_family,
@@ -27,7 +27,9 @@ def _old_workspace(workspace: Path) -> dict[str, str]:
     packed lane, and files that are no lane of this store."""
     lab = workspace / "research-experiments" / "portfolio-1" / "portfolio-strategy-lab"
     old = ContentAddressedStore(lab, uri_prefix="playpen://portfolio-strategy-lab")
-    digest = old.publish_columns(category="development/authored-lanes", columns={"value": LANE})
+    digest = old.publish_columns(
+        category="development/authored-lanes", columns={"value": LANE}, array_port=arrays
+    )
     files = {
         "parquet": lab / "development" / "authored-lanes" / f"{blake3_filename(digest)}.parquet"
     }
@@ -78,8 +80,9 @@ def test_a_workspace_whose_lanes_the_door_lacks_reads_its_own_files(tmp_path: Pa
     (tmp_path / artifacts.MANIFEST).write_text("{}", encoding="utf-8")
     carried = np.array([3.0, -0.0])
     digest = ContentAddressedStore(
-        tmp_path / "artifacts" / "portfolio-strategy-lab", uri_prefix="playpen://x"
-    ).publish_columns(category="carried", columns={"value": carried})
+        tmp_path / "artifacts" / "portfolio-strategy-lab",
+        uri_prefix="playpen://x",
+    ).publish_columns(category="carried", columns={"value": carried}, array_port=arrays)
     store = PortfolioResearchArtifactStore(tmp_path / "research-experiments" / "portfolio-1")
     category = "development/authored-lanes"
     assert store.load_packed_bytes(category=category, content_hash=files["parquet"]) == (

@@ -381,7 +381,7 @@ class PortfolioResearchArtifactStore:
         if found is None or written:
             load = self._content.load_packed_bytes if packed else self._content.load_columns
             try:
-                return load(category=category, content_hash=content_hash)
+                return load(category=category, content_hash=content_hash, array_port=arrays)
             except ContentAddressedStoreError as error:
                 raise PortfolioPublicationError(_load_refusal(error)) from error
         try:

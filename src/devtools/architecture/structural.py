@@ -2006,11 +2006,6 @@ _LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
                 "plugin_guard::read_slice",
             )
         },
-        **{
-            f"alphalattice.control.workspace_runtime.content_store::{unit}": "the content"
-            " store's packed-column body, the array door's own"
-            for unit in ("ContentAddressedStore.publish_columns", "ContentAddressedStore._columns")
-        },
     },
     "npz": {
         f"alphalattice.foundation.data_layer.knowledge::{unit}": "the Recall matrix's own npz:"
@@ -2037,7 +2032,6 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "npz": frozenset(
         {
             "alphalattice.foundation.data_layer.arrays",  # the array door
-            "alphalattice.control.workspace_runtime.content_store",  # its proved decodes
             *_LAWFUL_BYPASSES["npz"],
         }
     ),

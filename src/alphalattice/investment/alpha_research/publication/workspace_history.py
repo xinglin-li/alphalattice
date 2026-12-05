@@ -762,7 +762,9 @@ class _WorkspaceObservationHistoryStore:
                         metadata = pq.read_metadata(path)
                         shape = json.loads((metadata.metadata or {})[b"shape"])
                         values = self.content.load_columns(
-                            category=f"{_PARTS}/{path.parent.name}", content_hash=digest
+                            category=f"{_PARTS}/{path.parent.name}",
+                            content_hash=digest,
+                            array_port=arrays,
                         )
                         if (
                             not isinstance(shape, list)

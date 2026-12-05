@@ -53,6 +53,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.investment.alpha_research.calibration.return_unit import (
@@ -750,6 +751,7 @@ class AlphaDevelopmentArtifactStore:
             payload, file_identity = self._frozen_payload_with_identity(category, content_hash)
             arrays = verified_npz_arrays(
                 payload,
+                decode=immutable_npz_arrays,
                 identity=("alpha-packed-arrays", str(self.root), category, *file_identity),
                 sealed=self._packed_is_door(category),
             )

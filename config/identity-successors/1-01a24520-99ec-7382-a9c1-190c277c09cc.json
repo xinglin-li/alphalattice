@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:c3f2519368bf8d8f6a84cb547f6ec7a543217ab9ebb5ac183bbb5d291d82305c",
+   "successor": "blake3:adf00bab489a65794438df199af50ae66230976846ce5f23ee49489d0d69687f",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:e81ff9a69699d693d2b90ad99897013840d5878f7a52022f3d2e49a4ffd1d7f7",
+   "successor": "blake3:e0f93e4916958d44063338373c1d59db28e039dd311c66210a6ece1ed7ecbdc9",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c4ee9ff05ccf651aa8825152bd738814dd7155b6e1fa7058001a3fc602db922a",
+   "successor": "blake3:6bc5aa59d631285da4714a7a64c395dc6c0c6e231ff382ab6f7e98dc5f79e548",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3df09d262e3d428aea3a6fc492354d3061721c2eae26e2f3ec3c01357e10a6b4",
+   "successor": "blake3:a7bad8a9866735f020bb8c60612095f2897056db8b6b9b2679c7a0a3271de20b",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:3de45e5b78fc1e3923b5e82a8c14cbc6eb8e8dc38a89f7f2f436dae5db7723dc",
+   "successor": "blake3:c27637307f1f10449dc6054fbd342999700f383ff02809f947826a9af437f073",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:df4c02a2fa458059e542455e57e0b484c47eade2042cd7a27269e2298b74820d",
+   "successor": "blake3:554c273d3c2bdf02dc4ca9ee400630c408b7411f7afdf4efa2b2ba5d55cd6c3b",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c951d843bfc6f87d750d7cf3ded984b97f8a295b72f28ab94ca8610dccca398e",
+   "successor": "blake3:4325de3d36f7d634cf568aa3989e0ef9b8e1bbede5f54f987cb38358d4bc108c",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:2fedac3baee02adb8cdc7db0b04bec437af3f3d293d52282ad026f6239d2eea6",
+   "successor": "blake3:d44a6d1d3cab27abfcfc35fe7c45a5d34980f4c5d93560641257855bd2b9a5a0",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:36e074b32234783083690711b6a92e01a64706ae18e1700e3e3198f7416ead3b",
+   "successor": "blake3:183d902972abb8a27b74331ab0ff25e2f49a4886f33deae4bf6da9113aff7668",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e60f248e62cd2d1ce97253334337c294f346e142c4150f1c9134932cb3c46df1",
+   "successor": "blake3:f060ec281072aca4f1d9c25e92079ab2803b4cb9417752ff735386a47cf10e40",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e60f248e62cd2d1ce97253334337c294f346e142c4150f1c9134932cb3c46df1",
+   "successor": "blake3:f060ec281072aca4f1d9c25e92079ab2803b4cb9417752ff735386a47cf10e40",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:384a70bd959c5b4622133f94db3ce548a384903f477888418eda1ed2b6c35378",
+   "successor": "blake3:161e5b477aff4c411e19c18841616bcfd8fe5105dda19b54e92ea4ef874ecfe6",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:e412d93e5c58951b69e3c198aef39987884131d09ec5a09acfe9cd5d31c8a8ef",
+   "successor": "blake3:36f72fa55f64d48d3ca9f436547625b34173b3d320bbf2a65ebe2ee79bf919a2",
+   "change": "Use a shared reader and writer for existing and new array files",
+   "reason": "Arrays are read through one door that requires the column codec, with their checks at the owner; results are unchanged, the development replays reading all equal over 47,372 records and 11 listing families"
+  }
+ ]
+}

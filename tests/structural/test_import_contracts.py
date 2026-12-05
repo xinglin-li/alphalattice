@@ -1054,6 +1054,24 @@ def _held_cases() -> dict[str, tuple[str, str, list[str], dict[str, int]]]:
             )
     for index, (kind, module, source) in enumerate(_HELD_PASSING):
         cases[f"a-{kind}-owner-lawful-row-or-lookalike-passes-{index}"] = (module, source, [], {})
+    store = "alphalattice.control.workspace_runtime.content_store"
+    for kind, method, statement in (
+        ("lake-file", "publish_columns", "pq.write_table(value, value)"),
+        ("lake-file", "_columns", "pq.read_table(value)"),
+        ("npz", "npz_bytes", "np.savez(value)"),
+    ):
+        imported = "import pyarrow.parquet as pq" if kind == "lake-file" else "import numpy as np"
+        unit = f"ContentAddressedStore.{method}"
+        source = (
+            f"{imported}\nclass ContentAddressedStore:\n"
+            f"    def {method}(self, value):\n        {statement}\n"
+        )
+        cases[f"content-store-{method}-uses-the-array-door"] = (
+            store,
+            source,
+            [f"{store}:4: owner-bypass {kind} {unit}; {_REPAIRS[kind]}"],
+            {},
+        )
     log = "alphalattice.foundation.data_layer"
     cases["a-relative-import-of-the-log-reader-is-refused"] = (
         f"{log}.reading",
