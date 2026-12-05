@@ -758,11 +758,12 @@ class FeatureFoundationService:
                     self.catalog.binding.catalog_hash,
                     connection=base_connection,
                 )
-                # A part that holds no row yet (an activation's new column) has no stored row a
-                # build could reuse, so its listings skip the read of their verified rows; and a
-                # column part that holds none under its genesis head is loaded whole, its rows
-                # written as computed with no per-key transition, its head attesting their
-                # digest once the stage has written them all.
+                # A part that holds no row yet (an activation's new column, or first use's base
+                # part) has no stored row a build could reuse, so its listings skip the read of
+                # their verified rows; and a part that holds none under its genesis head is
+                # loaded whole, its rows written as computed with no per-key transition, its head
+                # attesting their digest once the stage has written them all. An interrupted
+                # load is discarded at the next build's reconciliation and built again.
                 parts_holding_rows = frozenset(
                     part.binding.catalog_hash
                     for part in self.layer.parts
@@ -778,7 +779,7 @@ class FeatureFoundationService:
                 first_loads = self.feature_persistence.begin_first_loads(
                     tuple(
                         part.binding.catalog_hash
-                        for part in self.layer.columns
+                        for part in self.layer.parts
                         if part.binding.catalog_hash in part_invalidations
                         and part.binding.catalog_hash not in parts_holding_rows
                     ),

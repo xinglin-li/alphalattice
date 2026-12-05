@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:6bc5aa59d631285da4714a7a64c395dc6c0c6e231ff382ab6f7e98dc5f79e548",
+   "successor": "blake3:a06bfef6808589f40de7bf754550e506081308c3be2997a6e2aa140f455e9bff",
+   "change": "First use writes its base Feature rows once, as they are computed",
+   "reason": "The base Feature rows of a first use are written once as computed and their closure head moved once to their digest; results are unchanged, the development replay reading all equal over 47,373 records and 11 listing families"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:f33cf16474f975f22d87fcdf0a2b0076a30e19e1b1eb6240afe19bec96d9592c",
+   "successor": "blake3:8e634dacc79e06fe6c22c6e9274a96466cdcbc6c58c793367fd0a9e8f0a8af5b",
+   "change": "First use writes its base Feature rows once, as they are computed",
+   "reason": "The base Feature rows of a first use are written once as computed and their closure head moved once to their digest; results are unchanged, the development replay reading all equal over 47,373 records and 11 listing families"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:183d902972abb8a27b74331ab0ff25e2f49a4886f33deae4bf6da9113aff7668",
+   "successor": "blake3:d665bb8818dba03c8d6a47f2a3d4d3a45f3a338b0b69257fa6570a319966140a",
+   "change": "First use writes its base Feature rows once, as they are computed",
+   "reason": "The base Feature rows of a first use are written once as computed and their closure head moved once to their digest; results are unchanged, the development replay reading all equal over 47,373 records and 11 listing families"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:9cf69b28cb43a807aeba0912f8d55fe3981e9652ae4fd23e32d6ca81d7695332",
+   "successor": "blake3:061ba42e04e7eb2afa4e600b294d7d3835a134a3379d545eca7d61e3e7a59ec7",
+   "change": "First use writes its base Feature rows once, as they are computed",
+   "reason": "The base Feature rows of a first use are written once as computed and their closure head moved once to their digest; results are unchanged, the development replay reading all equal over 47,373 records and 11 listing families"
+  }
+ ]
+}

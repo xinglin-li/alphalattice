@@ -336,10 +336,13 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     ]
 
 
+@pytest.mark.proves("feature_engine.a_first_use_loads_its_base_part_once")
 def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
     tmp_path, monkeypatch
 ) -> None:
-    """Control: Interrupted first load is discarded and its column built again."""
+    """Control: first use loads its empty base part once, a first load that writes no row leaves
+    its genesis head clean, and an activation's interrupted first load is discarded and its
+    column built again."""
 
     from alphalattice.foundation.feature_engine.inputs.closure_source import (
         FeatureClosureSourceRepository,
@@ -361,6 +364,11 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
     extended, layer, column, _spec = extended_formula_layer(shipped)
     column_hash = column.binding.catalog_hash
     source = FeatureClosureSourceRepository(held.market_data.database.path)
+    base = held.ledger.require_head(shipped.binding.catalog_hash)
+    assert base.transition_cursor == 1  # one transition from genesis, to its stored rows' digest
+    assert base.feature_row_hash_digest == source.feature_row_hash_digest(
+        catalog_hash=shipped.binding.catalog_hash
+    )
     FeatureClosureGenesisService(
         panel_state=held.panel_state, source=source, ledger=held.ledger
     ).open_genesis(manifest=manifest, catalog=column)
@@ -373,6 +381,13 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
     persistence = FeatureLayerClosures(
         store=feature_state, source=source, ledger=held.ledger, layer=layer
     )
+    with feature_state.feature_build_connection() as connection:  # a load that writes no row
+        begun = persistence.begin_first_loads(
+            (column_hash,), idempotency_key="empty", observed_at=NOW, connection=connection
+        )
+        persistence.complete_first_loads(begun, connection=connection)
+    assert begun == (column_hash,) and held.ledger.require_head(column_hash) == genesis
+    assert held.ledger.pending_first_load(column_hash) is None
     service = FeatureFoundationService(
         market_data=held.market_data,
         feature_state=feature_state,

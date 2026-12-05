@@ -798,16 +798,18 @@ class FeatureStateRepository(WorkspaceRepository):
     def discard_part_rows(
         self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection
     ) -> int:
-        """Delete the rows and runs an interrupted first load wrote for a column part.
+        """Delete the rows and runs an interrupted first load wrote for a part: an activation's
+        column or first use's base.
 
         Its genesis head attests no row, so the part goes back to empty and its build writes it
-        again. Only a column part of the installed catalog's layer is discarded, never the base.
+        again. Only a part of the installed catalog's layer is discarded, and only by the closure
+        coordinator's reconciliation of a first load whose genesis head is still current.
 
         Returns:
             The number of rows deleted.
         """
-        columns = {part.binding.catalog_hash for part in self._resolve_catalog_layer().columns}
-        if catalog_hash not in columns:
+        parts = {part.binding.catalog_hash for part in self._resolve_catalog_layer().parts}
+        if catalog_hash not in parts:
             raise ValueError("feature.catalog_outside_layer")
         with storage.transaction(_connection):
             counted = storage.first(
