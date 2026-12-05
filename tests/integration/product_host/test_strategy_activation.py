@@ -32,6 +32,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.interface.local_application.cli import main
+from alphalattice.interface.local_application.cli_contract import error_projection
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
@@ -218,10 +219,10 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
             method="POST",
             payload={"automation_enabled": True, "automation_package_ids": [PACKAGE]},
         )
-        assert (status, json.loads(body)) == (
-            400,
-            {"refused": "research_update.automation_package_not_installed"},
-        )
+        # The refusal reads through the registered projection the HTTP seam answers with, so a
+        # field the projection later registers moves both sides together (1205-T1-6).
+        refused = {"refused": "research_update.automation_package_not_installed"}
+        assert (status, json.loads(body)) == (400, {**refused, **error_projection(refused)})
         recovery = operations.execute(
             PortfolioResearchOperationRequest(
                 **explain("research_update.automation_package_not_installed")["next_requests"][
