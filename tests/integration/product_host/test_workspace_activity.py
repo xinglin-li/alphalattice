@@ -58,6 +58,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
 )
 from alphalattice.interface.local_application.client import LocalResearchClient
+from alphalattice.interface.local_application.failure_codes import FAILURE_DETAIL_WITHHELD
 from alphalattice.interface.local_application.native_bridge import BINDING_NAME
 from alphalattice.interface.local_application.native_bridge import (
     CHILD_USAGE_BINDING_UNVERIFIED as UNVERIFIED,
@@ -308,11 +309,23 @@ def test_selected_session_product_facts_share_its_span_and_paging(live, tmp_path
         bundle_directory=str(tmp_path),
         agent_answer={"text": "Fixture answer", "references": []},
     ).to_operation_request()
+    private_detail = "/synthetic/private-activity-detail"
+    returns = (
+        ("task_control.task_not_found", "task_control.task_not_found", "NOT_FOUND"),
+        (
+            "local_web.serving_host_unverified",
+            "local_web.serving_host_unverified",
+            "FAILED_PRECONDITION",
+        ),
+        ("legacy.unregistered_refusal", "legacy.unregistered_refusal", None),
+        (f"task_control.task_not_found: {private_detail}", FAILURE_DETAIL_WITHHELD, "INTERNAL"),
+        (None, None, None),
+    )
     token = REQUEST_PROVENANCE.set(RequestProvenance(vendor="codex", session="session-a"))
     try:
         client.publish_event(_event(0, subject={"native_session_id": "session-a"}))
         span = observer.entered(request, caller="EXTERNAL_AUTOMATION")
-        observer.returned(span, {"status": "ACCEPTED"})
+        observer.returned(span, {"status": "REFUSED", "failure_code": returns[0][0]})
         usage = {"native_session_id": "session-a", "input_tokens": "5", "cache_read_tokens": "3"}
         client.publish_event(_event(2, subject=usage))
         page = _json(live, "/api/activity/external?native_session_id=session-a&limit=2")
@@ -325,12 +338,53 @@ def test_selected_session_product_facts_share_its_span_and_paging(live, tmp_path
             "RETURNED",
         }
         monkeypatch.setattr(observer, "clock", lambda: datetime(2026, 9, 14, 12, 0, 3, tzinfo=UTC))
-        observer.returned(span, {"status": "ACCEPTED"})
-        assert len(client.read_external(native_session_id="session-a")["product_items"]) == 3
+        for supplied, _, _ in returns[1:]:
+            observer.returned(
+                span,
+                {
+                    "status": "REFUSED" if supplied else "ACCEPTED",
+                    "failure_code": supplied,
+                    "message": private_detail,
+                },
+            )
+        product = client.read_external(native_session_id="session-a")["product_items"]
+        assert len(product) == 1 + len(returns)
         assert client.read_external(native_session_id="session-b")["product_items"] == []
         observer.refused("AGENT_ANSWER_SUBMIT", "local_web.fixture_refusal", caller="HUMAN")
-        (refusal,) = observer.refusals(days=1)["refusals"]
+        rollup = observer.refusals(days=1)
+        (refusal,) = rollup["refusals"]
         assert (refusal["count"], refusal["vendor"]) == (1, "codex")
+        history.flush()
+        persisted = (
+            "SELECT seq, CAST(attrs AS BLOB) FROM event"
+            " WHERE seq > ? AND type = 'product.operation' ORDER BY seq"
+        )
+        with closing(sqlite3.connect(log)) as con:
+            saved = con.execute(persisted, (before,)).fetchall()
+            start = min(item["ordinal"] for item in product)
+            activity = client.activity(after=f"{page['epoch']}:{start}", limit=2)
+            records = activity["items"]
+            assert activity["more"] and len(records) == 2
+            assert activity["cursor"] == f"{page['epoch']}:{records[-1]['ordinal']}"
+            continuation = client.activity(after=activity["cursor"], limit=50)
+            assert not continuation["more"]
+            records += continuation["items"]
+            returned = [item for item in records if item["payload"].get("phase") == "RETURNED"]
+            assert len(records) == len(returns) + 1  # one external event shares the page
+            for item, (_, code, category) in zip(returned, returns, strict=True):
+                assert item["payload"].get("failure_code") == code
+                assert item["payload"]["subject"]["agent_session"] == "session-a"
+                assert private_detail not in json.dumps(item)
+                if category is None:
+                    assert "error_info" not in item
+                else:
+                    assert item.get("error_info", {}).get("reason") == code
+                    assert item["error_info"]["category"] == category
+                    assert item["error_info"]["field_violations"] == []
+            assert len(saved) == 1 + len(returns)
+            assert all(b'"error_info"' not in attrs for _, attrs in saved)
+            assert con.execute(persisted, (before,)).fetchall() == saved
+        assert observer.refusals(days=1) == rollup
     finally:
         REQUEST_PROVENANCE.reset(token)
     history.close_history()  # commits the Host's batch
@@ -343,9 +397,9 @@ def test_selected_session_product_facts_share_its_span_and_paging(live, tmp_path
             (before,),
         ).fetchall()
     fact = ("agent.activity", None, "codex-adapter", _event(0)["summary"])
-    phases = ("started", "completed", "completed")
+    phases = ("started",) + ("completed",) * len(returns)
     operation = [("product.operation", phase, "host", None) for phase in phases]
-    assert [row[:4] for row in traced] == [fact, *operation[:2], fact, operation[2]]
+    assert [row[:4] for row in traced] == [fact, *operation[:2], fact, *operation[2:]]
     genai = {"gen_ai.conversation.id": "session-a", "gen_ai.usage.cache_read.input_tokens": 3}
     assert json.loads(traced[3][4]).items() >= (genai | {"gen_ai.usage.input_tokens": 8}).items()
 
