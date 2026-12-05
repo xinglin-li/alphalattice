@@ -19,6 +19,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.data_preparation import input_capture
+from alphalattice.control.product_host.research_authoring import input_revisions
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
@@ -422,18 +423,20 @@ def test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged(
         # declared input's healthy history visible. Neither file's body can safely supply an
         # input_id. Strict selectors still use publications() and are exercised separately.
         publication_dir = root / "research-inputs" / "publications"
-        malformed = publication_dir / f"{'e' * 64}.json"
-        unavailable = publication_dir / f"{'f' * 64}.json"
+        malformed_hash = f"blake3:{'e' * 64}"
+        unavailable_hash = f"blake3:{'f' * 64}"
+        malformed = publication_dir / f"{blake3_filename(malformed_hash)}.json"
+        unavailable = publication_dir / f"{blake3_filename(unavailable_hash)}.json"
         malformed.write_text("{", encoding="utf-8", newline="\n")
         unavailable.write_text("{}", encoding="utf-8", newline="\n")
-        original_read_text = Path.read_text
+        original_read_sealed = input_revisions.read_sealed
 
         def fail_one_publication(path, *args, **kwargs):
             if path.resolve() == unavailable.resolve():
                 raise OSError("simulated publication read failure")
-            return original_read_text(path, *args, **kwargs)
+            return original_read_sealed(path, *args, **kwargs)
 
-        monkeypatch.setattr(Path, "read_text", fail_one_publication)
+        monkeypatch.setattr(input_revisions, "read_sealed", fail_one_publication)
         try:
             discovered = _json(live, "/api/research-inputs")
             assert discovered["status"] == "AVAILABLE"
@@ -453,9 +456,11 @@ def test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged(
                 "research_input.publication_invalid"
             )
             refusals = {row["publication_hash"]: row for row in discovered["refusals"]}
-            assert set(refusals) == {"e" * 64, "f" * 64}
-            assert refusals["e" * 64]["failure_code"] == "research_input.publication_invalid"
-            assert refusals["f" * 64]["failure_code"] == "research_input.publication_unavailable"
+            assert set(refusals) == {malformed_hash, unavailable_hash}
+            assert refusals[malformed_hash]["failure_code"] == "research_input.publication_invalid"
+            assert refusals[unavailable_hash]["failure_code"] == (
+                "research_input.publication_unavailable"
+            )
             for row in refusals.values():
                 assert "input_id" not in row
                 assert row["status"] == "REFUSED" and row["detail"]
@@ -465,7 +470,7 @@ def test_update_capture_copy_and_recovery_leave_defaults_and_reports_unchanged(
                 assert row["next_requests"]["backups"] == {"operation": "WORKSPACE_BACKUPS"}
                 assert row["next_requests"]["storage"] == {"operation": "STORAGE_READBACK"}
         finally:
-            monkeypatch.setattr(Path, "read_text", original_read_text)
+            monkeypatch.setattr(input_revisions, "read_sealed", original_read_sealed)
             malformed.unlink(missing_ok=True)
             unavailable.unlink(missing_ok=True)
 
