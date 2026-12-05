@@ -242,6 +242,8 @@ def test_a_wait_past_its_time_box_while_the_task_runs_is_waited_again(
         "tasks-kind",
         "tasks-lifecycle",
         "tasks-empty",
+        "tasks-own",
+        "tasks-own-id",
         "packages-good",
         "packages-id",
         "packages-empty",
@@ -328,13 +330,18 @@ def test_an_injected_refusal_recovers_only_the_original_bound_step(
         read_data = {"items": [] if recovery == "activity-empty" else [{"payload": payload}]}
     elif recovery.startswith("tasks-"):
         task = dict(
-            task_id="task-2" if recovery == "tasks-id" else "task-1",
+            task_id="task-2" if recovery in {"tasks-id", "tasks-own-id"} else "task-1",
             task_kind="portfolio_run"
             if recovery == "tasks-kind"
             else "portfolio_public_watermark_advancement",
             lifecycle="RUNNING" if recovery == "tasks-lifecycle" else "SUCCEEDED",
         )
         read_data = {"tasks": [] if recovery == "tasks-empty" else [task]}
+        if recovery.startswith("tasks-own"):
+            # A read of one Task: the list restores the Task it names, whatever its kind.
+            required = "task_id"
+            request = {"operation": "DATA_UPDATE_READBACK", required: "task-1"}
+            task["task_kind"] = "workspace_data_update"
     original = json.loads(json.dumps(request))
     sent: list[dict[str, Any]] = []
     repaired = dict(request)
@@ -470,6 +477,7 @@ def test_an_injected_refusal_recovers_only_the_original_bound_step(
         "walk",
         "activity-good",
         "tasks-good",
+        "tasks-own",
         "packages-good",
     }
     assert bool(explorer.findings) != clean
@@ -505,7 +513,16 @@ def test_an_injected_refusal_recovers_only_the_original_bound_step(
 
 
 @pytest.mark.parametrize(
-    "state", ["SUCCEEDED", "RUNNING", "other-task", "stopped-read", "wrong-read"]
+    "state",
+    [
+        "SUCCEEDED",
+        "RUNNING",
+        "other-task",
+        "stopped-read",
+        "wrong-read",
+        "listed",
+        "listed-running",
+    ],
 )
 def test_a_retired_recovery_offer_is_settled_only_by_its_completed_source(tmp_path, state):
     """A correction keeps its Task and read; old recovery ends only after its source completes."""
@@ -514,6 +531,9 @@ def test_a_retired_recovery_offer_is_settled_only_by_its_completed_source(tmp_pa
     code = "portfolio_research.recovery_task_id_invalid"
     if state in {"stopped-read", "wrong-read"}:
         original = {"operation": "TASK_RECOVERY", "task_id": "source"}
+        read = {"operation": "TASKS"}
+    if state.startswith("listed"):
+        original["recovery_task_hash"] = "blake3:" + "a" * 64
         read = {"operation": "TASKS"}
     refused = {
         "outcome": "REFUSED",
@@ -535,6 +555,11 @@ def test_a_retired_recovery_offer_is_settled_only_by_its_completed_source(tmp_pa
             return refused
         if state in {"stopped-read", "wrong-read"}:
             return {"outcome": "OK", "data": {"tasks": [{"task_id": "source"}]}}
+        if state.startswith("listed"):
+            # The source ran on past the state its offer confirmed: its hash moved.
+            lifecycle = "RUNNING" if state == "listed-running" else "SUCCEEDED"
+            row = {"task_id": "source", "lifecycle": lifecycle, "task_record_hash": "blake3:b"}
+            return {"operation": "TASKS", "outcome": "OK", "data": {"tasks": [row]}}
         return {
             "operation": "TASK_RECOVERY",
             "outcome": "OK",
@@ -555,13 +580,14 @@ def test_a_retired_recovery_offer_is_settled_only_by_its_completed_source(tmp_pa
     )
     field = "task_id" if state in {"stopped-read", "wrong-read"} else "recovery_task_id"
     explorer.inject(original, "recovery", kinds={"value-change"}, fields={field})
-    assert bool(explorer.findings) == (state not in {"SUCCEEDED", "stopped-read"})
+    assert bool(explorer.findings) == (state not in {"SUCCEEDED", "stopped-read", "listed"})
 
 
 IDENTITIES = (
     *("same", "update-plan", "different", "missing", "cancelled", "cancelled-read"),
     *("successor", "recovered-same", "recovered-task", "recovered-message"),
     *("read-same", "read-update", "read-message", "read-empty"),
+    *("reused-same", "reused-finished", "reused-other"),
 )
 
 
@@ -578,6 +604,8 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
         baseline["data"]["lifecycle"] = "CANCELLED"
         if identity == "cancelled-read":
             request["operation"] = "COMMITTEE_READ"
+    if identity == "reused-same":
+        baseline = {"outcome": "OK", "data": {"task_id": None, "publication_task_id": "original"}}
     if identity == "update-plan":
         request = {"operation": "RESEARCH_UPDATE_PLAN"}
         key = "update_plan_hash"
@@ -618,6 +646,11 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
                 "detail": "same admission",
                 "next_requests": {"retry": request},
             }
+        if identity.startswith("reused-"):
+            # Work reused whole admits no Task: it names the Task that holds it.
+            held = "different" if identity == "reused-other" else "original"
+            data = {"status": "REUSED_EXACT", "task_id": None, "publication_task_id": held}
+            return {"operation": request["operation"], "outcome": "OK", "data": data}
         data = (
             {}
             if identity == "missing"
@@ -644,11 +677,14 @@ def test_a_duplicate_is_clean_only_when_it_reuses_the_original_identity(
         assert sent == [request, {"operation": "COMMITTEE_READ", "update_task_id": "task-1"}]
     else:
         listed = [{"operation": "TASKS"}] * (
-            identity in {"different", "successor", "recovered-task"}
+            identity in {"different", "successor", "recovered-task", "reused-other"}
         )
         assert sent == [request] * (2 if identity.startswith("recovered-") else 1) + listed
     assert bool(explorer.findings) == (
         identity
-        not in {"same", "successor", "recovered-same", "read-same", "update-plan", "cancelled-read"}
+        not in {
+            *("same", "successor", "recovered-same", "read-same", "update-plan", "cancelled-read"),
+            *("reused-same", "reused-finished"),
+        }
     )
     assert len(explorer.mutation_checks) == 1

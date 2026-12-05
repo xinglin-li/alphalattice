@@ -447,6 +447,15 @@ def _data(answer: dict[str, Any]) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _admission(answer: dict[str, Any]) -> dict[str, Any]:
+    """An answer's data with its Task: work reused whole names the Task that holds it as
+    `publication_task_id`, admitting no Task of its own."""
+    data = _data(answer)
+    if data.get("task_id") is None and data.get("publication_task_id") is not None:
+        return {**data, "task_id": data["publication_task_id"]}
+    return data
+
+
 def _state(answer: dict[str, Any]) -> str:
     data = _data(answer)
     return str(data.get("lifecycle") or answer.get("status") or data.get("status") or "")
@@ -674,10 +683,10 @@ class Explorer:
                 request, answer, where, content and words_state_rule, baseline
             )
         if kind == "duplicate" and (not refused or corrected is not None):
-            before = _data(baseline or {})
+            before = _admission(baseline or {})
             keys = ("task_id", "message_id", "plan_hash", "update_plan_hash", "result_hash")
             identities = {k: before[k] for k in keys if before.get(k) is not None}
-            repeated = _data(corrected or answer)
+            repeated = _admission(corrected or answer)
             same = identities and all(repeated.get(k) == v for k, v in identities.items())
             if (
                 operation not in self.read_operations
@@ -750,7 +759,8 @@ class Explorer:
         )
 
     def _listed_task_binding(self, original: dict[str, Any], sent: dict[str, Any]) -> bool:
-        """Task discovery preserves the completed committee source or recovery identity."""
+        """Task discovery preserves the completed committee source or the Task a request names:
+        its own, or its recovery source at the hash it confirmed."""
         if str(original["operation"]).startswith("COMMITTEE_"):
             return any(
                 task.get("task_id") == original.get("update_task_id")
@@ -760,21 +770,16 @@ class Explorer:
                 for task in _data(sent).get("tasks", [])
                 if isinstance(task, dict)
             )
-        if original["operation"] in {"TASK_RECOVERY", "RECOVER"} or original.get(
-            "recovery_task_id"
-        ):
-            task_id = original.get("recovery_task_id") or original.get("task_id")
-            return any(
-                task.get("task_id") == task_id
-                and task_id
-                and (
-                    not original.get("recovery_task_hash")
-                    or task.get("task_record_hash") == original["recovery_task_hash"]
-                )
-                for task in _data(sent).get("tasks", [])
-                if isinstance(task, dict)
+        task_id = original.get("recovery_task_id") or original.get("task_id")
+        return bool(task_id) and any(
+            task.get("task_id") == task_id
+            and (
+                not original.get("recovery_task_hash")
+                or task.get("task_record_hash") == original["recovery_task_hash"]
             )
-        return False
+            for task in _data(sent).get("tasks", [])
+            if isinstance(task, dict)
+        )
 
     def _bound_read(
         self,
@@ -837,6 +842,24 @@ class Explorer:
             and request["operation"] == "TASK_RECOVERY"
             and request.get("task_id") == task_id
             and _data(sent).get("task_id") == task_id
+        )
+
+    def _completed_source(
+        self, original: dict[str, Any], request: dict[str, Any], sent: dict[str, Any]
+    ) -> bool:
+        """An old recovery offer retires once its source Task completed, read by its recovery or
+        in the task list; its confirmed hash then names a state the Task has left."""
+        if self._recovery_source(original, request, sent):
+            return _state(sent) == "SUCCEEDED"
+        task_id = original.get("recovery_task_id")
+        return bool(
+            task_id
+            and request["operation"] == "TASKS"
+            and any(
+                task.get("task_id") == task_id and task.get("lifecycle") == "SUCCEEDED"
+                for task in _data(sent).get("tasks", [])
+                if isinstance(task, dict)
+            )
         )
 
     @staticmethod
@@ -914,11 +937,11 @@ class Explorer:
                     original, request, sent
                 ):
                     return "correction re-admits wrong work", None
-                if edit and not self._bound_read(original, request, sent):
-                    return "read does not expose the original bound context", None
-                if self._recovery_source(original, request, sent) and _state(sent) == "SUCCEEDED":
+                if self._completed_source(original, request, sent):
                     self.events[-1].attributes["alphalattice.retired_offer"] = True
                     return None, sent
+                if edit and not self._bound_read(original, request, sent):
+                    return "read does not expose the original bound context", None
                 read = True
             elif _way(sent) == _way(answer):
                 return "offered correction repeats refusal", None
