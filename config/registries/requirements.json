@@ -294,6 +294,13 @@
       "lower_layer": "The replay sends SEC responses through the HTTP retry owner and reads the verified source cache across runtime opens.",
       "seconds": 5
     },
+    "alternative_evidence.sec_preflight_leaves_room_for_commits": {
+      "description": "A fitting SEC preflight shares the invocation's storage measure with its commits and does not charge the projected bytes as a write.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "lower_layer": "The holder passes the real SEC preflight and body commits through the Host's capacity binding and shared inventory.",
+      "seconds": 5
+    },
     "alternative_evidence.source_objects_kept_under_one_lock": {
       "description": "A set of documents' original bytes is kept under one acquisition of the workspace writer lock, with the same references and bytes as one document at a time.",
       "lower_layer": "The writer lock is a real OS file lock whose owner record is written and synced, which a unit double cannot prove.",

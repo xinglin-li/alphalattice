@@ -531,6 +531,12 @@ class ResearchInputStorage:
             additional_bytes=max(0, int(additional_bytes)),
         )
 
+    def preflight_evidence_bytes(self, additional_bytes: int) -> None:
+        """Check estimated evidence growth before any write is admitted."""
+        require_storage_capacity(
+            self.workspace, additional_bytes=max(0, int(additional_bytes)), charge=False
+        )
+
     def plan(self) -> dict[str, Any]:
         """Publish an exact human-confirmation cleanup plan under mutation ownership.
 

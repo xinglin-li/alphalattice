@@ -5348,6 +5348,7 @@ class PortfolioResearchOperations:
         adapter = None if self.review is None else self.review.evidence_task_adapter
         if adapter is not None:
             adapter.runtime.storage_admission = self.storage.admit_evidence_bytes
+            adapter.runtime.storage_preflight = self.storage.preflight_evidence_bytes
             # A preparation's counts reach the workspace's progress projection, as a
             # data preparation's do (the stage, its count and unit, the unit it is).
             publisher = WorkspaceProgressPublisher(self.workspace_session.workspace / "artifacts")

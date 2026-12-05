@@ -739,6 +739,8 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
         -- a source set, canonical blobs, a vector payload, an index -- is
         admitted through it before it is placed. Unbound, nothing is admitted
         and nothing is refused: a library use without a Host has no budget."""
+        self.storage_preflight: Callable[[int], None] | None = None
+        """The Host's check for projected transfer growth before writes."""
         self.documents = AlternativeEvidenceDocumentPublisher(workspace_root)
         self._world_port = world_reads.serving()  # this runtime borrows the Host's writer
         self.record_days = record_days(self.artifacts)
@@ -1078,10 +1080,9 @@ class AlternativeEvidenceDocumentIntelligenceRuntime:
             # The issuer's transfers at every layer, put to the storage owner
             # once before the first of them; the writes that follow are each
             # admitted again at their own size.
-            if self.storage_admission is not None:
-                self.storage_admission(
-                    int(expected_fetch_bytes * self.storage_expansion.peak_per_raw)
-                )
+            check = self.storage_preflight or self.storage_admission
+            if check is not None:
+                check(int(expected_fetch_bytes * self.storage_expansion.peak_per_raw))
 
         def known_excerpt(document: AcquiredEvidenceDocument) -> str | None:
             # A sealed citation of these exact bytes under this extraction
