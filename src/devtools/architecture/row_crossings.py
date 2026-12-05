@@ -15,6 +15,7 @@ one record by its named forms (``SINGLE_RECORD``) and refuses by name every form
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass
 
 CROSSINGS = frozenset({"to_pylist", "fetchall"})
@@ -28,10 +29,16 @@ COLUMNS = frozenset({"tolist", "to_pylist", "to_list", "to_numpy", "column"})
 
 SINGLE_RECORD = (
     "fetchone() or storage.first() outside a loop",
+    "one bounded SQL control or DuckDB INSERT effects count in Data and Market storage",
     "fetchmany(1)",
     "as_py() outside a loop, or on one cell indexed by a constant (column[0].as_py())",
 )
 """The single-record reads ``conversions`` credits: one record, never a walk over rows."""
+
+_SCALAR_CONTROL_OWNERS = (
+    "src/alphalattice/foundation/data_layer/",
+    "src/alphalattice/foundation/market_data_ops/",
+)
 
 REPAIRS = {
     "fetchone-in-loop": ("a fetchone() or storage.first() per loop turn reads rows one at a time"),
@@ -136,10 +143,77 @@ def _column(node: ast.AST, bound: set[str]) -> bool:
     return _called(node) in COLUMNS
 
 
+def _is_run(node: ast.AST | None) -> bool:
+    """Recognize the DuckDB runner used by the storage owner for scoped statements."""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "run"
+
+
+def _single_result(call: ast.Call, *, storage_first: bool) -> bool:
+    """Credit the declared SQL shapes that produce at most one control row."""
+    if storage_first:
+        query = call.args[0] if call.args else None
+    else:
+        query = call.func.value if isinstance(call.func, ast.Attribute) else None
+    if not isinstance(query, ast.Call) or not query.args:
+        return False
+    if _called(query) != "execute" and not (storage_first and _is_run(query)):
+        return False
+    statement = query.args[0]
+    if isinstance(statement, ast.Constant) and isinstance(statement.value, str):
+        text = statement.value
+    elif isinstance(statement, ast.JoinedStr):
+        text = "".join(
+            node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else "?"
+            for node in statement.values
+        )
+    else:
+        return False
+    if any(delimiter in text for delimiter in ("--", "/*", ";")):
+        return False
+    text = " ".join(text.upper().split())
+    if text.startswith("SELECT ") and text.endswith(" LIMIT 1"):
+        return True
+    if any(quote in text for quote in ("'", '"')):
+        return False  # only the unquoted aggregate and effect-counter forms below
+    level = _outer_sql(text)
+    if level is None:
+        return False
+    keywords = set(re.findall(r"[A-Z_][A-Z_0-9]*", level))
+    if storage_first and level.startswith(("INSERT INTO ", "INSERT OR REPLACE INTO ")):
+        return "RETURNING" not in keywords
+    if keywords & {"GROUP", "OVER", "UNION", "INTERSECT", "EXCEPT"}:
+        return False
+    if level.startswith("SELECT COUNT() FROM "):
+        return True
+    level = level.replace("EXISTS (SELECT)", "EXISTS()").replace("EXISTS(SELECT)", "EXISTS()")
+    level = level.replace("EXISTS ()", "EXISTS()")
+    return level in {"SELECT EXISTS()", "SELECT EXISTS() OR EXISTS()", "SELECT (SELECT), (SELECT)"}
+
+
+def _outer_sql(text: str) -> str | None:
+    """Keep the SQL outside and distinguish scalar subqueries from other parentheses."""
+    outer: list[str] = []
+    depth = 0
+    for offset, char in enumerate(text):
+        if char == "(":
+            if depth == 0:
+                subquery = text.startswith(("SELECT ", " SELECT "), offset + 1)
+                outer.append("(SELECT)" if subquery else "()")
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0:
+            outer.append(char)
+    return "".join(outer) if depth == 0 else None
+
+
 def conversions(path: str, text: str) -> list[Finding]:
     """Every form outside ``findings`` that turns columnar data into Python rows, in one Python
     source; the ``SINGLE_RECORD`` forms are credited and not counted."""
     placed = _placed(ast.parse(text, path))
+    scalar_controls = path.startswith(_SCALAR_CONTROL_OWNERS)
     walked: dict[ast.AST, set[str]] = {}  # each scope's names bound to a row-yielding call
     columns: dict[ast.AST, set[str]] = {}  # each scope's names bound to a column, or a list of them
     raised: set[ast.AST] = set()
@@ -184,20 +258,34 @@ def conversions(path: str, text: str) -> list[Finding]:
         if not isinstance(node, ast.Call):
             continue
         name, form = _called(node), None
-        first_row = name == "fetchone" or (
+        storage_first = (
             name == "first"
             and isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
             and node.func.value.id == "storage"
         )
-        if first_row and loops:
-            form = "fetchone-in-loop"
+        if (name == "fetchone" or storage_first) and loops:
+            controls = columns.get(scope, set())
+            control = scalar_controls and all(
+                not isinstance(loop, ast.While)
+                and not over_rows(loop, scope)
+                and not any(_column(source, controls) for source in _iters(loop))
+                for loop in loops
+            )
+            if not (control and _single_result(node, storage_first=storage_first)):
+                form = "fetchone-in-loop"
         elif name == "fetchmany":
             one = node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == 1
             form = None if one else "fetchmany"
         elif name == "as_py" and loops and isinstance(node.func, ast.Attribute):
             cell = node.func.value
-            fixed = isinstance(cell, ast.Subscript) and isinstance(cell.slice, ast.Constant)
+            index = cell.slice if isinstance(cell, ast.Subscript) else None
+            fixed = isinstance(index, ast.Constant) or (
+                isinstance(index, ast.UnaryOp)
+                and isinstance(index.op, ast.USub)
+                and isinstance(index.operand, ast.Constant)
+                and type(index.operand.value) is int
+            )
             form = None if fixed else "as_py-in-loop"
         elif name in {"iterrows", "itertuples"}:
             form = name

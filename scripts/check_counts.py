@@ -167,6 +167,10 @@ def write(ratchet: Ratchet, counts: dict[str, int]) -> None:
             }
             if admissions:
                 payload["admissions"] = admissions
+        if ratchet is ROW_CONVERSIONS and destination.is_file():
+            old = json.loads(destination.read_text(encoding="utf-8"))
+            if "credits" in old:
+                payload["credits"] = old["credits"]
         destination.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 

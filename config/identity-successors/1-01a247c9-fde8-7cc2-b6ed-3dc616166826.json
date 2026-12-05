@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:3a8ecea505c43799a78e9c8fcfed05b49c6eb7bce38566a8875c2925ea9f88b2",
+   "successor": "blake3:d6b91d8c6bf330c79958d8a23451eee8e8f96a018ae27484a7acaf3cd8a82699",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b9d1163a7b8533bde6c55901c942da12ee69962adecb72a6db51ff6a307763d1",
+   "successor": "blake3:3ade0de91c00c944b49ba7b196174ae10ace71eb2f14c315c9caf339030740b4",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:414d94b7d4e40d9a1b349e62f37a932a0fd71eb4fbf1ab62717fa0d7f0d9c075",
+   "successor": "blake3:473f673158dce918df2431c7804d691dca57dd58b764161647a7ea558d70ed27",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprint only. The pinned replay reads the same market families, ordered typed Panel parts, preparation receipts, next-day status and named semantic seals."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:663397bdb9ac4f0adfb87d5c73d73493088765d751bca6a7b7f2171e6fbd7baf",
+   "successor": "blake3:4eea8e9f54c67e7ff622422492b5cb15ccc2e849628c5181a6275a1a6de72418",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8304c3fb1a630d1f34ad9a3ed7e194afc4aea695b0a9a812be5ced6d97ecba77",
+   "successor": "blake3:4f7825f8c853c580fc55d256a676afe8967ae4299f20c9f4f18ed270a3680547",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ef28a9901620654069807e8778c990b7383f77a0ac703d98d9426f8c48a45e7d",
+   "successor": "blake3:4a2e83ac50cb1d118ac6009dcc557f077a390bd8579c397abd6d0e3f16bcd9e6",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a28dd1f0b66bd1f4f1c5b85e51e14f4413c64bdecb863b5dd04e8ea79fbaace5",
+   "successor": "blake3:ca357d76589826384e251fa8d73d7f9f2004364523bf3bdabeb1c0c192591d65",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:cac16a2d8c4d8bb4fa7539348b4a0d96a5233d37c08e94d0565838c664c0885b",
+   "successor": "blake3:ddbd453bb1d572d837a1ed1fae158f7a38a38c07a74c6974289e9fbcb013e307",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:522b6b40750a1ef5ca092da81ed1bc13da958acf0141428a1d28852108f0579d",
+   "successor": "blake3:a0ce577ddd69c6ff2b520190766fd0efafdf76ca3c4b8be6469699c461dd68bd",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:0bd0c68c1f8d66b62333cb4ad8e5d47f9bcad7fbc5fa2d2e874a35603e2a7fca",
+   "successor": "blake3:8849a61830aa98e0c8d66ed5cbe1f20f423da529943f117a66143073abb09929",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5e780c91fd426806a4f7f7d4dd6082ee3fb9e157756041117d350abf5276fc8d",
+   "successor": "blake3:1a507ff9d4e2d1a95da7a957e22af2ffc2a6c5541922c58ea6281e6a9e6229f8",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:7edadba649579c5f98c5ca4ef122db92aa14afa8b000f3d6e995e4a63534c196",
+   "successor": "blake3:612aab5af1fc1f94a4a70f36fca9d1af1820f8e15ab53c97eaca46c1b6e451d4",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:30b7e553c41823a1252ca137c6d3732a55ae4fda5efbb89942ec84251a11db73",
+   "successor": "blake3:0bbd96eb9f0167bba800703c0073f2cc2feb5490fb233ab81f6b821039324adf",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:65b25f5ff77585f3f7ff4f6c6d7b9f2d5ffa0dedd6f6b9374d2156fe1fdc89e7",
+   "successor": "blake3:32039949bcf939510842d3caec495b203e56cdb1147aa734709ba14c62f8f26b",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:8033e60c73f9a3107820311ba6738ec722f39f211a04e21d6ff40bd528fd38ff",
+   "successor": "blake3:3b6401517f18da799f76288628c45d4a1e8c910f47f7246f51304f9232c05c7f",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e70e6e7c0632e21a7eb4935d5be83564f6d22ac9d2c0798a0c6375a922045ff6",
+   "successor": "blake3:89b6ceb9af9380397c8746445a9fa3cd71a64a912543ef960d9f58656b614d25",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e70e6e7c0632e21a7eb4935d5be83564f6d22ac9d2c0798a0c6375a922045ff6",
+   "successor": "blake3:89b6ceb9af9380397c8746445a9fa3cd71a64a912543ef960d9f58656b614d25",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f60c602351c09720b6390524ddc489d222c7c8fe0746bc233809b68989e955fe",
+   "successor": "blake3:00c4d83800ec3037eca93bdd147b65049e280534f21256eedaaff1ae8d3491de",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:794c1a7063c9a16c875997ef77d24667acfc1b7ae038a54e46550bdfdd674550",
+   "successor": "blake3:e45f57bba98caf269c23d7052264c110067dcb9758226087fcb5782db5c0ab55",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:9d796c56d2a9dcb59960b9bf6d1f4516d49fba838f7039fa814b5b4f076ea50d",
+   "successor": "blake3:9d9c34cbf51462727234a02eee555156e3c30dae2fb919ff4ac61733c98dda73",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:ddc6c1b34f0a0b67429ae70b8cc94fb09d36587f72c5cfd6593aecee0f7809a9",
+   "successor": "blake3:0d7093cb0d38533a8e90844a171ec161002aecc7c027d3d6944bb2189acb5bfa",
+   "change": "Read sealed Feature Panels directly from Data",
+   "reason": "The composed sources change only installed fingerprints. Development replay matches all 47372 records and the ordered Panel values and semantic seals. Both read censuses pass, and the original legacy workspace reopens with identical files and the Data writer unavailable."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:c825a7352860447c43be67b4e59be60a1d490a2b4ceb07837b8b3db4b59cf64d",
+   "successor": "blake3:f622e88232fde06f3f7ff1d463c331e46ce51f50167cdfdfa6b4481c44f02ec0",
+   "change": "Read sealed Feature Panel parts directly through Data.",
+   "reason": "Source fingerprints advance from the installed file-replacement tree. The pinned development replay reads all 47,372 records, nine typed Panel parts, their manifests and named semantic seals equal. Both verification censuses pass."
+  }
+ ]
+}

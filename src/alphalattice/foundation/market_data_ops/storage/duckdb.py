@@ -134,7 +134,7 @@ def _evidence_number(value: float | None) -> object:
 
 FeaturePersistenceTimingSink = Callable[[str, float], None]
 _ONBOARDING_ACTIONS = ", ".join(item.name for item in fields(CorporateActionEvent))
-_RAW_BAR_READ_ROWS: Final = 4_096
+_RAW_BAR_READ_ROWS: Final = market_snapshots.RECORD_BATCH_ROWS
 _MAPPING_EVIDENCE_COLUMNS = ("provider_symbol", "effective_from", "effective_to", "lifecycle_state")
 _ACTION_EVIDENCE_COLUMNS = ("effective_date", "action_kind", "payload_hash", "status")
 _ACTION_REVISION_COLUMNS = (
@@ -697,45 +697,8 @@ def _selected_providers(
     return dict(zip(selected["listing_id"].tolist(), selected["provider"].tolist(), strict=True))
 
 
-def _read_market_records[T](
-    reader: Iterable[pa.RecordBatch], publish: Callable[[tuple[Any, ...]], T]
-) -> Iterator[T]:
-    """Build the public record at its returning boundary, one Arrow batch at a time."""
-    for batch in reader:
-        columns = []
-        for column in batch.columns:
-            kind = column.type
-            # Arrow's NumPy bridge casts a nullable integer to double unless its
-            # bitmap is carried separately. Preserve the full integer payload.
-            values = (
-                pc.fill_null(column, pa.scalar(0, kind))
-                if pa.types.is_integer(kind) and column.null_count
-                else column
-            ).to_numpy(zero_copy_only=False)
-            if pa.types.is_date(kind):
-                values = values.astype("datetime64[D]")
-            elif pa.types.is_timestamp(kind):
-                values = values.astype("datetime64[us]")
-            boxed = values.astype(object)
-            if column.null_count:
-                boxed[pc.is_null(column).to_numpy(zero_copy_only=False)] = None
-            columns.append(boxed)
-        yield from map(publish, zip(*columns, strict=True))
-
-
-@contextmanager
-def _market_records[T](
-    connection: duckdb.DuckDBPyConnection,
-    query: str,
-    params: Sequence[object],
-    publish: Callable[[tuple[Any, ...]], T],
-) -> Iterator[Iterator[T]]:
-    """Keep a projected read open until its market records have been consumed."""
-    with (
-        closing(connection.sql(query, params=params)) as relation,
-        relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
-    ):
-        yield _read_market_records(reader, publish)
+_read_market_records = market_snapshots.read_records
+_market_records = market_snapshots.records
 
 
 def _market_evidence_batches(
@@ -4864,10 +4827,11 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         onboarding_id: str,
         observed_at: datetime,
-    ) -> None:
+    ) -> dict[str, date]:
         """Retain sanitized payloads for audit/resume without publishing canonical rows: each of
         its own listings and with its own ingestion id, in one transaction, each listing's stage
-        replaced and its unit RAW_READY through its last session."""
+        replaced and its unit RAW_READY through its last session. Return the committed through
+        dates by listing for the unit observer."""
         payload = pa.concat_tables(
             batch.bars.append_column(
                 "ingestion_id", pa.array([ingestion_id] * batch.bars.num_rows, pa.string())
@@ -4886,7 +4850,7 @@ class MarketDataRepository(WorkspaceRepository):
                 self._assert_manifest_scope(manifest, staged)
                 if (found["owners"] != 1).any():
                     raise ValueError("payloads staged together must name distinct listings")
-                listings = list(
+                through_by_listing = dict(
                     zip(staged, found["through"].astype("datetime64[D]").tolist(), strict=True)
                 )
                 for table in ("onboarding_raw_stage", "onboarding_action_stage"):
@@ -4919,10 +4883,14 @@ class MarketDataRepository(WorkspaceRepository):
                     connection.unregister("onboarding_actions")
             self.update_current_universe_onboarding_listing(
                 onboarding_id=onboarding_id,
-                units=[(listing, "RAW_READY", None, through) for listing, through in listings],
+                units=[
+                    (listing, "RAW_READY", None, through)
+                    for listing, through in through_by_listing.items()
+                ],
                 observed_at=observed_at,
                 _connection=connection,
             )
+        return through_by_listing
 
     def _onboarding_bar_table(
         self, onboarding_id: str, listing_ids: Sequence[str], *, through: date

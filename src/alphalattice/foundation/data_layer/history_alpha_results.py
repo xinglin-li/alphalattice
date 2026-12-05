@@ -353,6 +353,7 @@ def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:
         ids = sorted(str(profile[1]) for profile in profiles.values())
         params = [ids[0], ids[-1], ids, *(lane_ids[name] for name in _ALPHA_LANES)]
         rows = cursor.sql(_ALPHA_BREAKDOWN, params=params).to_arrow_table()
+    valid = pa.scalar(True)
     result = {}
     for digest, (_, artifact, _, raw_shape, expected) in profiles.items():
         shape = json.loads(raw_shape)
@@ -362,9 +363,9 @@ def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:
         lanes = 4 if "score" in schema.names else 3 if has_returns else 1
         if (
             selected.num_rows != expected
-            or not pc.all(selected["v1"]).as_py()
-            or not pc.all(pc.equal(selected["n_lanes"], 1 + has_returns)).as_py()
-            or not pc.all(pc.equal(selected["lanes"], lanes)).as_py()
+            or not pc.all(selected["v1"]).equals(valid)
+            or not pc.all(pc.equal(selected["n_lanes"], 1 + has_returns)).equals(valid)
+            or not pc.all(pc.equal(selected["lanes"], lanes)).equals(valid)
         ):
             raise ValueError(f"alpha_research.development_breakdown_count_changed: {digest}")
         result[digest] = (

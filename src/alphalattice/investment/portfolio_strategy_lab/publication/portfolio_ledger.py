@@ -1289,7 +1289,8 @@ class PortfolioLedgerStore(ObservationStore):
         for field in _EXECUTION_SERIES:
             mask = pc.equal(fields, field)
             indexes = pc.filter(ordinals, mask)
-            if pc.count_distinct(indexes).as_py() != len(indexes):
+            distinct = pc.count_distinct(indexes)
+            if not distinct.equals(pa.scalar(len(indexes), type=distinct.type)):
                 raise PortfolioLedgerStoreError("portfolio_application.execution_series_invalid")
             mapping = pc.index_in(pa.array(range(len(sessions))), value_set=indexes)
             values = pc.take(pc.filter(rows["value"], mask), mapping)

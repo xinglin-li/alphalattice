@@ -50,7 +50,7 @@
 "count": 1,
 "description": "Cap a batch of stored Feature cells or sector revisions."
 },
-"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_BAR_READ_ROWS::4096": {
+"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::RECORD_BATCH_ROWS::4096": {
 "class": "LIMIT",
 "count": 1,
 "description": "Limit each DuckDB read block to 4096 decoded raw-bar or evidence rows while preserving listing order."

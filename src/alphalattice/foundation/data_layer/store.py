@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import sqlite3
 import threading
@@ -2626,13 +2627,15 @@ legacy judging of an admitting block reads the same ones, so the block holds eac
 def _named_files(lake: Any) -> frozenset[str]:
     """The name of every file the catalog names: data, deletes, and those DuckLake will clean up.
     DuckLake names each file by a fresh UUIDv7, so a name is unique under data/."""
-    rows = lake.execute(
-        " UNION ALL ".join(
-            f"SELECT path FROM {METADATA}.ducklake_{table}"
-            for table in ("data_file", "delete_file", "files_scheduled_for_deletion")
-        )
-    ).fetchall()
-    return frozenset(Path(row[0]).name for row in rows)
+    paths = " UNION ALL ".join(
+        f"SELECT path FROM {METADATA}.ducklake_{table}"
+        for table in ("data_file", "delete_file", "files_scheduled_for_deletion")
+    )
+    separator = "both_slash" if os.name == "nt" else "forward_slash"
+    names = lake.execute(
+        f"SELECT DISTINCT parse_filename(path, false, '{separator}') AS name FROM ({paths})"
+    ).fetchnumpy()
+    return frozenset(names["name"])
 
 
 def _unreadable(error: OSError) -> None:

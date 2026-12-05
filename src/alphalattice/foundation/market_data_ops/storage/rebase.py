@@ -25,6 +25,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import canonical_hash
 
 PRICES = ("open", "high", "low", "close")
@@ -359,22 +360,31 @@ def ex_date_deltas(
     listings, provider = [item.listing_id for item in manifest.listings], manifest.profile.provider
     return [
         (r.listing_id, r.ex_date, r.receipt_hash, r.receipt_hash, r.observed_at)
-        for r in recorded(connection, listings)
-        if r.provider == provider and r.observed_at > after and r.ex_date <= through
+        for r in recorded(connection, listings, provider=provider, after=after, through=through)
     ]
 
 
 def recorded(
-    connection: Any, listing_ids: Sequence[str], ingested: str = ""
+    connection: Any,
+    listing_ids: Sequence[str],
+    ingested: str = "",
+    *,
+    provider: str | None = None,
+    after: datetime | None = None,
+    through: date | None = None,
 ) -> tuple[RawBarRebase, ...]:
     """These listings' rebases in the order the store applied them: observed, then by ex-date.
 
     With `ingested`, only those an ingestion id beginning so wrote: a maintenance cycle's own,
-    which a restart after the bars' commit reads back to disclose.
+    which a restart after the bars' commit reads back to disclose. Provider and date bounds
+    select the rebases that contribute to a manifest's semantic deltas.
     """
-    if not connection.execute(
-        "SELECT 1 FROM duckdb_tables() WHERE table_name = 'raw_bar_rebase'"
-    ).fetchall():
+    if (
+        storage.first(
+            connection.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = 'raw_bar_rebase'")
+        )
+        is None
+    ):
         return ()
     rows = connection.execute(
         """
@@ -382,8 +392,11 @@ def recorded(
                volume_factor, largest_difference, observed_at
         FROM raw_bar_rebase
         WHERE listing_id IN (SELECT unnest(?)) AND starts_with(ingestion_id, ?)
+          AND (? IS NULL OR provider = ?)
+          AND (? IS NULL OR observed_at > ?)
+          AND (? IS NULL OR ex_date <= ?)
         ORDER BY observed_at, ex_date, listing_id
         """,
-        [list(listing_ids), ingested],
+        [list(listing_ids), ingested, provider, provider, after, after, through, through],
     ).fetchall()
     return tuple(RawBarRebase(*row) for row in rows)

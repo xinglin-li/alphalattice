@@ -389,7 +389,7 @@ def _log_connection(root: Path | None = None) -> Iterator[sqlite3.Connection | N
         with held.reading() as con:
             if (
                 root is None
-                or Path(con.execute("PRAGMA database_list").fetchall()[0][2]).resolve()
+                or Path(con.execute("PRAGMA database_list").fetchone()[2]).resolve()
                 == (root / "machine" / "log.sqlite").resolve()
             ):
                 yield con
@@ -1074,7 +1074,9 @@ def _retire_manifest_stage(
     for manifest in manifests:
         key = manifest.manifest_id
         pending = storage.first(
-            connection.execute("SELECT * FROM universe_manifest WHERE manifest_id = ?", [key])
+            connection.execute(
+                "SELECT * FROM universe_manifest WHERE manifest_id = ? LIMIT 1", [key]
+            )
         )
         if pending != manifest_values(manifest):
             continue  # this workspace still owns a legacy field the registered manifest lacks
@@ -1896,11 +1898,14 @@ def sector_map(
     return found or {}
 
 
-def sector_transitions(listings: Sequence[str], *, cutoff_us: int, cursor: Any) -> tuple[Any, ...]:
+def sector_transitions(
+    listings: Sequence[str], *, cutoff_us: int, cursor: Any
+) -> tuple[SectorReclassification, ...]:
     """The changes in force for the selected listings among versions known at the cutoff."""
     if not listings:
         return ()
-    rows = cursor.execute(
+    with market_snapshots.records(
+        cursor,
         "WITH facts AS (SELECT DISTINCT a.symbol, s.scheme_id, s.valid_from, s.sector_code"
         " FROM sector_asof(?) s JOIN provider_symbol_asof(?) a ON a.listing_id = s.listing_id"
         " WHERE a.provider_id = ? AND a.symbol IN (SELECT unnest(?))),"
@@ -1909,8 +1914,9 @@ def sector_transitions(listings: Sequence[str], *, cutoff_us: int, cursor: Any) 
         " FROM facts) SELECT symbol, valid_from, prior, sector_code FROM changes"
         " WHERE prior IS NOT NULL AND prior <> sector_code ORDER BY valid_from, symbol",
         [cutoff_us, LATEST, _lineage("provider", LISTING_ALIAS), list(listings)],
-    ).fetchall()
-    return tuple(SectorReclassification(*row) for row in rows)
+        lambda row: SectorReclassification(*row),
+    ) as transitions:
+        return tuple(transitions)
 
 
 def _revisions(port: Any, workspace_id: str) -> None:
@@ -1929,20 +1935,22 @@ def _revisions(port: Any, workspace_id: str) -> None:
                 "durable": False,
             },
         )
-        ids = storage.first(
-            run(f"SELECT coalesce(list(revision_id), []) FROM {WORKSPACE}.{table}")
-        )[0]
-        held = port.log.read(
-            "SELECT subject_id FROM event WHERE type = ? AND workspace_id = ?"
-            " AND subject_id IN (SELECT value FROM json_each(?))",
-            (type_, workspace_id, json.dumps(ids)),
+        # Pass the key sets to each engine's JSON table function as whole SQL values.
+        (ids,) = storage.first(
+            run(f"SELECT to_json(coalesce(list(revision_id), [])) FROM {WORKSPACE}.{table}")
         )
+        with port.log.reading() as log:
+            held = log.execute(
+                "SELECT json_group_array(subject_id) FROM event WHERE type = ? AND workspace_id = ?"
+                " AND subject_id IN (SELECT value FROM json_each(?))",
+                (type_, workspace_id, ids),
+            ).fetchone()[0]
         rows = run(
             f"SELECT {', '.join('r.' + name for name in columns)}, epoch_us(r.observed_at)"
             f" FROM {WORKSPACE}.{table} r WHERE r.revision_id NOT IN"
-            " (SELECT unnest(?::VARCHAR[]))"
+            " (SELECT json_extract_string(value, '$') FROM json_each(?))"
             " ORDER BY r.observed_at, r.revision_id",
-            [[row[0] for row in held]],
+            [held],
         ).fetchall()
         for row in rows:
             attrs = {
@@ -2051,23 +2059,13 @@ def _admit(
         if done.rewritten:
             rewritten[table] = rewritten.get(table, 0) + done.rewritten
 
-    sessions = _sessions(run, dated, days)
+    sessions = _sessions(run, dated, days, latest=latest)
     markets = {mic: port.market_id(mic, provider_ids[CALENDARS]) for mic in sessions}
     arrow = import_module("pyarrow")  # lazy: the optional data extra, only for admission
-    reach = max(days.values(), default=None) if days else None
     for mic, batch in sessions.items():
-        table = _arrow(
-            [
-                row | _known(days.get(date.fromisoformat(row["session_date"]), reach))
-                if days is not None
-                else row | _known(latest)
-                for row in batch
-            ]
-        )
-        table = table.drop(["market"]).append_column(
-            "market_id", arrow.repeat(markets[mic], table.num_rows)
-        )
-        commit("session", CALENDARS, table, None)
+        if batch is not None:
+            table = batch.append_column("market_id", arrow.repeat(markets[mic], batch.num_rows))
+            commit("session", CALENDARS, table, None)
     for provider, batch in _grouped(
         (
             row[4],
@@ -2123,8 +2121,8 @@ def _grouped(pairs: Iterable[tuple[str, dict[str, Any]]]) -> dict[str, list[dict
 
 
 def _sessions(
-    run: Any, dated: list[tuple[Any, ...]], days: Mapping[date, int] | None = None
-) -> dict[str, list[dict[str, Any]]]:
+    run: Any, dated: list[tuple[Any, ...]], days: Mapping[date, int] | None, *, latest: int | None
+) -> dict[str, Any]:
     """Each market's sessions over every valid date the tables hold, from every calendar its
     profiles name; with a delta publish's `days`, only those days and the calendar's reach past
     the last, since world holds the sessions between. Calendars disagreeing on a session are
@@ -2144,44 +2142,71 @@ def _sessions(
         )
     )
     if first is None:  # rows of no date: their markets' sessions are world's already
-        return {market: [] for market in sorted(codes)}
+        return dict.fromkeys(sorted(codes))
     get_calendar = import_module("exchange_calendars").get_calendar  # lazy: untyped calendars
     calendar_version = dict(package_versions(("exchange-calendars",)))["exchange-calendars"]
-
+    arrow = import_module("pyarrow")  # lazy: the optional data extra
+    pc = import_module("pyarrow.compute")  # lazy: the optional data extra
+    timestamp = arrow.timestamp("us", "UTC")
+    full_day = arrow.scalar(FULL_DAY, type=arrow.duration("us"))
+    observed = arrow.array(list(days) if days is not None else [], type=arrow.date32())
+    times = arrow.array(list(days.values()) if days is not None else [], type=arrow.int64())
+    reach = max(days.values(), default=None) if days is not None else None
     start, end = first, last + CALENDAR_REACH
-    clocks: dict[str, dict[date, tuple[datetime, datetime]]] = {}
+    clocks = {}
     for market, named in codes.items():
-        times: dict[date, tuple[datetime, datetime]] = {}
+        schedule = None
         for code in sorted(named):
-            exchange = get_calendar(code, start=start, end=end)
-            clock = exchange.schedule[["open", "close"]]  # the sessions it was built for
-            for session, opened, closed in clock.itertuples(index=True, name=None):
-                day = session.date()
-                pair = (opened.to_pydatetime(), closed.to_pydatetime())  # in UTC, as it gives them
-                if times.setdefault(day, pair) != pair:
-                    raise DataError(
-                        f"the calendars {', '.join(sorted(named))} of market {market} disagree"
-                        f" on {day}; give its profiles calendars that agree, then open the"
-                        " workspace again",
-                        code="market_data.market_calendar_ambiguous",
-                    )
-        clocks[market] = times
-    return {
-        market: [
-            {
-                "market": market,
-                "session_date": day.isoformat(),
-                "open_utc": opened.isoformat(),
-                "close_utc": closed.isoformat(),
-                "half_day": closed - opened < FULL_DAY,
-                "calendar_origin": "exchange_calendars",
-                "calendar_version": calendar_version,
-            }
-            for day, (opened, closed) in sorted(clocks[market].items())
-            if days is None or day in days or day > last
-        ]
-        for market in sorted(clocks)
-    }
+            clock = get_calendar(code, start=start, end=end).schedule
+            candidate = arrow.table(
+                {
+                    "session_date": arrow.array(clock.index).cast(arrow.date32()),
+                    "open_utc": arrow.array(clock["open"]).cast(timestamp, safe=False),
+                    "close_utc": arrow.array(clock["close"]).cast(timestamp, safe=False),
+                }
+            )
+            if schedule is None:
+                schedule = candidate
+                continue
+            overlap = pc.index_in(candidate["session_date"], value_set=schedule["session_date"])
+            prior = schedule.take(overlap)
+            changed = candidate.filter(
+                pc.or_(
+                    pc.not_equal(prior["open_utc"], candidate["open_utc"]),
+                    pc.not_equal(prior["close_utc"], candidate["close_utc"]),
+                )
+            )
+            if changed.num_rows:
+                day = changed["session_date"][0].as_py()
+                raise DataError(
+                    f"the calendars {', '.join(sorted(named))} of market {market} disagree"
+                    f" on {day}; give its profiles calendars that agree, then open the"
+                    " workspace again",
+                    code="market_data.market_calendar_ambiguous",
+                )
+            schedule = arrow.concat_tables((schedule, candidate.filter(pc.is_null(overlap))))
+        schedule = schedule.sort_by("session_date")
+        known = None
+        if days is not None:
+            selected = pc.index_in(schedule["session_date"], value_set=observed)
+            keep = pc.or_(pc.is_valid(selected), pc.greater(schedule["session_date"], last))
+            schedule = schedule.filter(keep)
+            if reach is not None:
+                known = pc.fill_null(pc.take(times, selected.filter(keep)), reach)
+        elif latest is not None:
+            known = arrow.repeat(latest, schedule.num_rows)
+        half_day = pc.less(pc.subtract(schedule["close_utc"], schedule["open_utc"]), full_day)
+        session_date = schedule["session_date"].cast(arrow.string())
+        schedule = schedule.set_column(0, "session_date", session_date)
+        schedule = schedule.append_column("half_day", half_day)
+        schedule = schedule.append_column(
+            "calendar_origin", arrow.repeat("exchange_calendars", schedule.num_rows)
+        )
+        schedule = schedule.append_column(
+            "calendar_version", arrow.repeat(calendar_version, schedule.num_rows)
+        )
+        clocks[market] = schedule if known is None else schedule.append_column(KNOWN, known)
+    return dict(sorted(clocks.items()))
 
 
 def _symbols(

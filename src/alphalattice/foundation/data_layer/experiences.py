@@ -227,7 +227,7 @@ def render_pending(log: HostLog, blobs: Path) -> list[str]:
             if (
                 version == 0
                 and con.execute(
-                    "SELECT 1 FROM experience_version WHERE note_seq = ?", (note_seq,)
+                    "SELECT 1 FROM experience_version WHERE note_seq = ? LIMIT 1", (note_seq,)
                 ).fetchone()
             ):
                 continue

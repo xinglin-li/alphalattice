@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import struct
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +19,9 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import canonical_json, fold_file, identity_blake3, tagged_blake3
+
+RECORD_BATCH_ROWS: Final = 4_096
+"""Keep a projected Market record read within one batch of rows."""
 
 VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
@@ -51,6 +54,47 @@ OVERLAYS = {
     ),
     "provider_symbol_mapping": ("committed_mappings", "listing_id, provider, effective_from"),
 }
+
+
+def read_records[T](
+    reader: Iterable[pa.RecordBatch], publish: Callable[[tuple[Any, ...]], T]
+) -> Iterator[T]:
+    """Build a returned Market record at the boundary, one Arrow batch at a time."""
+    for batch in reader:
+        columns = []
+        for column in batch.columns:
+            kind = column.type
+            # Arrow's NumPy bridge casts a nullable integer to double unless its
+            # bitmap is carried separately. Preserve the full integer payload.
+            values = (
+                pc.fill_null(column, pa.scalar(0, kind))
+                if pa.types.is_integer(kind) and column.null_count
+                else column
+            ).to_numpy(zero_copy_only=False)
+            if pa.types.is_date(kind):
+                values = values.astype("datetime64[D]")
+            elif pa.types.is_timestamp(kind):
+                values = values.astype("datetime64[us]")
+            boxed = values.astype(object)
+            if column.null_count:
+                boxed[pc.is_null(column).to_numpy(zero_copy_only=False)] = None
+            columns.append(boxed)
+        yield from map(publish, zip(*columns, strict=True))
+
+
+@contextmanager
+def records[T](
+    connection: Any,
+    query: str,
+    params: Sequence[object],
+    publish: Callable[[tuple[Any, ...]], T],
+) -> Iterator[Iterator[T]]:
+    """Keep a projected read open until its Market records have been consumed."""
+    with (
+        closing(connection.sql(query, params=params)) as relation,
+        relation.to_arrow_reader(RECORD_BATCH_ROWS) as reader,
+    ):
+        yield read_records(reader, publish)
 
 
 def install(connection: Any) -> None:

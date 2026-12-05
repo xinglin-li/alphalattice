@@ -78,6 +78,10 @@ SQLITE_READERS = {
         "hold_catalog": {"held"},
         "require_log_schema": {"connection", "reader"},
     },
+    "foundation/market_data_ops/storage/world.py": {
+        "_log_connection": {"con"},
+        "_revisions": {"log"},
+    },
 }
 
 

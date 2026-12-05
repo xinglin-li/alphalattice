@@ -64,12 +64,15 @@ def _snapshot_set(con: Connection, workspace: Path) -> bytes | None:
     revisions = []
     for document, revision, metadata, body, source, version, kind, known, seal in con.execute(
         "SELECT w.document_id, w.revision, w.metadata, t.text, v.source_id, v.version,"
-        " s.kind, v.known_us, v.body_digest FROM knowledge_workspace_source w"
+        " s.kind, v.known_us, v.body_digest FROM json_each(?) j"
+        " CROSS JOIN knowledge_workspace_source w ON w.workspace_id = ?"
+        " AND w.document_id = json_extract(j.value, '$[0]')"
+        " AND w.revision = json_extract(j.value, '$[1]')"
         " JOIN knowledge_source_version v USING (version_id)"
         " JOIN knowledge_source s USING (source_id)"
-        " LEFT JOIN event_text t ON t.seq = v.body_seq WHERE w.workspace_id = ?"
+        " LEFT JOIN event_text t ON t.seq = v.body_seq"
         " ORDER BY w.document_id, w.revision",
-        (named,),
+        (canonical(list(needed)).decode(), named),
     ):
         if (document, revision) not in needed:
             continue

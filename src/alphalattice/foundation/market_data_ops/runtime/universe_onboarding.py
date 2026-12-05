@@ -1160,7 +1160,7 @@ class CurrentUniverseOnboarding:
         audit those that pass in one transaction; each unit ends where it ends alone. Returns
         the provider-wide refusals."""
         persistence_started = time.perf_counter()
-        self.store.stage_onboarding_batch(
+        through_by_listing = self.store.stage_onboarding_batch(
             self.acquisition_manifest,
             [
                 (batch, f"{self.onboarding_id}:raw:{item.listing_id}")
@@ -1178,11 +1178,11 @@ class CurrentUniverseOnboarding:
                     "row_count": sum(batch.bars.num_rows for _item, batch, _evidence in acquired),
                 },
             )
-        for item, batch, _evidence in acquired:
+        for item, _batch, _evidence in acquired:
             self._announce(
                 item,
                 state="RAW_READY",
-                raw_through=pc.max(batch.bars.column("session_date")).as_py(),
+                raw_through=through_by_listing[item.listing_id],
                 observed_at=observed_at,
                 origin="ACQUIRED",
             )
@@ -1311,7 +1311,7 @@ class CurrentUniverseOnboarding:
                 batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
                 if batch is None:
                     return "FAILED"
-                self.store.stage_onboarding_batch(
+                through_by_listing = self.store.stage_onboarding_batch(
                     self.acquisition_manifest,
                     ((batch, f"{self.onboarding_id}:retained-tail:{listing.listing_id}"),),
                     onboarding_id=self.onboarding_id,
@@ -1322,7 +1322,7 @@ class CurrentUniverseOnboarding:
                     state="RAW_READY",
                     observed_at=observed_at,
                     origin="RETAINED",
-                    raw_through=pc.max(batch.bars.column("session_date")).as_py(),
+                    raw_through=through_by_listing[item.listing_id],
                     tail_acquired=True,
                 )
                 if not self._complete_retained_action_audit(
