@@ -672,7 +672,7 @@
       "lower_layer": "It plants a change in a published study's evidence and drives reads, an export and the scrub through a real Host."
     },
     "composition.sealed_review_update_verified_once": {
-      "description": "Concurrent readers of one sealed review update share one verification, each with its own copy, and a failed verification is never kept.",
+      "description": "Readers of one sealed review update share one verification, each with its own copy: concurrent ones its flight, later ones the held result until the Task's record or evidence hashes change; a failed verification is never kept.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 30

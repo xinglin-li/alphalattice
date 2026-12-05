@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:023cfeedce5468f4def48a28339c521b4df23921d7f09341db5de2bc36468cb7",
+   "successor": "blake3:8304c3fb1a630d1f34ad9a3ed7e194afc4aea695b0a9a812be5ced6d97ecba77",
+   "change": "Verify the day's sealed update once per session for every reader",
+   "reason": "Each update owner gained final_names, a read of its Task record that changes no result; the development replay reads ALL EQUAL over 47,372 records at ea579d287 against 474914aa8 with a clean head tree"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:310b71836c5c0c0b212904f071a355b419306be9895396eb88220beddb587d37",
+   "successor": "blake3:ef28a9901620654069807e8778c990b7383f77a0ac703d98d9426f8c48a45e7d",
+   "change": "Verify the day's sealed update once per session for every reader",
+   "reason": "Each update owner gained final_names, a read of its Task record that changes no result; the development replay reads ALL EQUAL over 47,372 records at ea579d287 against 474914aa8 with a clean head tree"
+  }
+ ]
+}

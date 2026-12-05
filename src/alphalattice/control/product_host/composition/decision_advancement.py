@@ -2304,6 +2304,21 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.publication_task_ambiguous")
         return matches[0] if matches else None
 
+    def final_names(self, task_id: UUID) -> tuple[str, ...]:
+        """The names of the publication a succeeded advancement task's readback reads as its
+        final, from its record (its final stage's last product): its content hash and its
+        reviews' digest; none for another Task or before its final stage is recorded, whose
+        readback refuses by its own first missing stage."""
+        task = self.session.task_control_registry.task(task_id)
+        if task.input.input_schema_id != SCHEMA or task.lifecycle is not TaskLifecycle.SUCCEEDED:
+            return ()
+        step = self._step(self._plan_of(task, current=False), STAGES[5])
+        products = () if step is None else step.products
+        if not products:
+            return ()
+        final = self._load("decision-candidates", products[-1], PortfolioUpdatePublication)
+        return final.content_hash, final.review_name
+
     def produced(self, task_id: UUID, name: str) -> bool:
         """Whether a succeeded advancement task's own final stage produced the publication a
         review names, by its content hash or its rendering-free digest."""

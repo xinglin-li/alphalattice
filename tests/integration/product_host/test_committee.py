@@ -1999,10 +1999,14 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         verified.append((task_id, publication_hash))
         return books[task_id]
 
+    def final_names(task_id):
+        value = PortfolioUpdatePublication.model_validate(books[task_id]["publication"])
+        return value.content_hash, value.review_name
+
     app = SimpleNamespace(
         readbacks=VerifiedReadbacks(),
         review=object(),
-        research_updates=SimpleNamespace(readback=verify),
+        research_updates=SimpleNamespace(readback=verify, final_names=final_names),
         updates=object(),
         dispatcher=SimpleNamespace(clock=lambda: NOW),
         goals=SimpleNamespace(store=store),
@@ -2093,12 +2097,9 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert any(at in line for line in readings["review re-ask"] or ())
     assert readings["new generation"] != readings["review re-ask"]
     assert not binding_reads
-    from alphalattice.control.product_host.composition.review_updates import bundle_update
-
-    held = len(verified)  # the bundle's held book answers a review's name and its store's alike
-    with bundle_update(later):
-        for name in (later_publication.review_name, later_publication.content_hash):
-            app._advancement_readback(later, publication_hash=name)
+    held = len(verified)  # the held book answers a review's name and its store's alike
+    for name in (later_publication.review_name, later_publication.content_hash):
+        app._advancement_readback(later, publication_hash=name)
     assert len(verified) == held
 
 
@@ -2228,7 +2229,10 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         readbacks=VerifiedReadbacks(),
         review=None,
         updates=object(),
-        research_updates=SimpleNamespace(readback=lambda *_, **__: {**readback, **facts}),
+        research_updates=SimpleNamespace(
+            readback=lambda *_, **__: {**readback, **facts},
+            final_names=lambda _: (publication["content_hash"], publication["publication_hash"]),
+        ),
         dispatcher=SimpleNamespace(clock=lambda: now[0]),
         goals=SimpleNamespace(store=store),
         data_issues=SimpleNamespace(rule_decisions=read),

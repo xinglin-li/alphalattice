@@ -1047,6 +1047,16 @@ class PortfolioUpdateApplication:
             lifecycle=None if completed else task.lifecycle.value,
         )
 
+    def final_names(self, task_id: UUID) -> tuple[str, ...]:
+        """The names of a succeeded update task's own publication, which its readback reads as
+        its final, from its record: its content hash and its reviews' digest; none for another
+        Task or when it issued none."""
+        task = self.session.task_control_registry.task(task_id)
+        if task.task_kind != TASK_KIND or task.lifecycle is not TaskLifecycle.SUCCEEDED:
+            return ()
+        own = self._publication(self._plan_of(task, current=False))
+        return () if own is None else (own.content_hash, own.review_name)
+
     def publication_task(self, value: PortfolioUpdatePublication) -> UUID | None:
         """Resolve the unique succeeded task that issued a publication plan.
 

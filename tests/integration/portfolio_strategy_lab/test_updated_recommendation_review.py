@@ -11,6 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlencode
 from uuid import UUID, uuid4
@@ -770,9 +771,8 @@ def _in_process(service, path, *, method="GET", payload=None, token="valid"):
 def test_a_sealed_review_update_is_verified_once_for_its_concurrent_readers(
     tmp_path, numerical, monkeypatch
 ):
-    """Fifteen readers of one sealed update share one verification, each with its own copy, and a
-    failed verification is never kept. On 11-04 every one of 15 Analyst submits re-verified the
-    reviewed update, about 165 s apiece, and none answered within its deadline."""
+    """Readers of one sealed update share one verification of the publication they name, each
+    with its own copy, until the Task's record or evidence hashes change or a full proof reads."""
     monkeypatch.setattr(LocalWebService, "start", lambda _self: "http://127.0.0.1:12345/")
     monkeypatch.setattr(_Service, "request", _in_process)
     workspace, _ = build_workspace(tmp_path)
@@ -823,15 +823,20 @@ def test_a_sealed_review_update_is_verified_once_for_its_concurrent_readers(
         bodies = fifteen_readers()  # the failure was not kept: verified afresh, once for all 15
         assert len(verified) == before + 1 and all(b == bodies[0] for b in bodies)
         bodies[0]["publication"] = None  # each reader holds its own copy
+        held = operations._read_review_update(task, publication)  # a later, serial reader
+        assert held == bodies[1] and len(verified) == before + 1  # answered by the held one
+        held["publication"] = None
         assert operations._read_review_update(task, publication) == bodies[1]
-        assert len(verified) == before + 2  # a completed flight is not kept
-        from alphalattice.control.product_host.composition.review_updates import update_readbacks
+        from alphalattice.control.product_host.composition import review_updates
 
-        with update_readbacks():
-            held = operations._read_review_update(task, publication)
-            held["publication"] = None
+        sealed = review_updates.sealed_update_key
+        with monkeypatch.context() as moved:  # another record or evidence hash verifies afresh
+            moved.setattr(review_updates, "sealed_update_key", lambda *a: (sealed(*a)[0], "x", ()))
             assert operations._read_review_update(task, publication) == bodies[1]
-            assert len(verified) == before + 3
+        assert len(verified) == before + 2
+        assert operations._read_review_update(task, publication) == bodies[1]  # held again
+        from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
+
         path = operations.updates.store.content.artifact_path(
             category="decision-updates", content_hash=publication
         )
@@ -840,11 +845,27 @@ def test_a_sealed_review_update_is_verified_once_for_its_concurrent_readers(
             path.write_bytes(b"tampered")
             with pytest.raises(ValueError):
                 real(task, publication_hash=publication)
-            with update_readbacks(), pytest.raises(ValueError):
+            with full_content_proof(), pytest.raises(ValueError, match="content_store"):  # EV2
+                operations._read_review_update(task, publication)
+            # The next Host holds nothing: its first read of the update is cold and refuses.
+            monkeypatch.setattr(operations, "readbacks", verified_readbacks.VerifiedReadbacks())
+            with pytest.raises(ValueError):
                 operations._read_review_update(task, publication)
         finally:
             path.write_bytes(original_bytes)
-        with update_readbacks():
-            assert operations._read_review_update(task, publication) == bodies[1]
+        assert operations._read_review_update(task, publication) == bodies[1]
+        readbacks, named = verified_readbacks.VerifiedReadbacks(), []
+        final, parent = ({"publication": {"content_hash": n}} for n in ("f", "p"))
+
+        def owner(name):
+            named.append(name)
+            return parent if name == "p" else final
+
+        book = partial(readbacks.book, verify=owner, final=lambda: ("f",))
+        assert book(task, "p") == parent and named == ["p"]  # an earlier one by its name alone
+        assert book(task, None) == final and book(task, "p") and book(task, None) == final
+        assert named == ["p", None, "p"]  # an earlier one never displaces the held final
+        assert book(publication, "f") == final and book(publication, None) == final
+        assert named[3:] == ["f"]  # the final named by its hash, then read as the final: once
     finally:
         service.session.stop()

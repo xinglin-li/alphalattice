@@ -32,7 +32,6 @@ from alphalattice.control.product_host.composition.portfolio_research_operations
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body,
 )
-from alphalattice.control.product_host.composition.review_updates import bundle_update
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -73,8 +72,7 @@ def execute(
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
-                with bundle_update(request.task_id):
-                    dated = operations._dated(str(request.task_id))
+                dated = operations._dated(str(request.task_id))
             now, store, file = (
                 operations.dispatcher.clock(),
                 operations.goals.store,

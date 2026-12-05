@@ -85,9 +85,8 @@ from alphalattice.control.product_host.composition.resource_estimates import (
     gate_for,
 )
 from alphalattice.control.product_host.composition.review_updates import (
-    bundle_book_key,
     read_review_update,
-    update_readbacks,
+    sealed_readback,
 )
 from alphalattice.control.product_host.composition.strategy_tasks import (
     StrategyRead,
@@ -1808,7 +1807,6 @@ class PortfolioResearchOperations:
                 with (
                     edge_proof(request.operation),
                     source_role_acquisition(fresh=True),
-                    update_readbacks(),
                     verified_model_read_scope(),
                     model_renewal.verified_lifecycle_admissions(),
                     verified_study_evidence(),
@@ -3652,17 +3650,17 @@ class PortfolioResearchOperations:
     def _advancement_readback(
         self, task_id: UUID, *, publication_hash: str | None = None
     ) -> dict[str, object]:
-        """Keep one verified advancement readback while the bundle reads its sealed book."""
+        """The advancement readback, a sealed update verified once per Host for every reader."""
 
-        def verify() -> dict[str, object]:
+        assert self.research_updates is not None
+        final = partial(self.research_updates.final_names, task_id)
+
+        def read(name: str | None) -> dict[str, object]:
             assert self.research_updates is not None
-            return self.research_updates.readback(task_id, publication_hash=publication_hash)
+            return self.research_updates.readback(task_id, publication_hash=name)
 
-        registry = self.workspace_session.task_control_registry
-        key = bundle_book_key(registry, task_id)
-        if key is None:
-            return verify()
-        return self.readbacks.book(key, publication_hash, verify)
+        body = sealed_readback(self, task_id, publication_hash, read, final)
+        return cast(dict[str, object], body)
 
     def _positions(
         self,
