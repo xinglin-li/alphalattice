@@ -316,6 +316,22 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
     },
+    "research_experiment.input_file_replaced_during_verification": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A file of the research input changed while the Host was proving it, so nothing was planned. Make sure no other program writes the workspace's input files, then send the same request again: the Host proves the files afresh.", "zh-CN": "研究输入的某个文件在主机验证期间发生了变化，因此没有生成计划。请确认没有其他程序在写入工作区的输入文件，然后再次发送同一请求：主机会重新验证这些文件。"}
+    },
+    "research_experiment.input_file_removed_during_verification": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A file of the research input was removed while the Host was proving it, so nothing was planned. Restore the file, or bind the input again (`alphalattice input plan`, which a person confirms), then plan again.", "zh-CN": "研究输入的某个文件在主机验证期间被删除，因此没有生成计划。请恢复该文件，或重新绑定输入（`alphalattice input plan`，需由人确认），然后重新规划。"}
+    },
+    "research_experiment.input_file_unavailable": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A file of the research input is not where its binding names it, so nothing was planned. Restore the file, or bind the input again (`alphalattice input plan`, which a person confirms), then plan again.", "zh-CN": "研究输入的某个文件不在其绑定所指的位置，因此没有生成计划。请恢复该文件，或重新绑定输入（`alphalattice input plan`，需由人确认），然后重新规划。"}
+    },
+    "research_experiment.source_changed_during_binding": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A source file changed while the Host was binding the research input, so nothing was bound. Make sure no other program writes the workspace's data, then send the same request again.", "zh-CN": "主机绑定研究输入期间某个源文件发生了变化，因此没有完成绑定。请确认没有其他程序在写入工作区数据，然后再次发送同一请求。"}
+    },
     "research_update.risk_estimator_unavailable": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The Daily could not read the Risk estimator linked to the activated Portfolio book. Check the linked Risk study and restore its verified estimator in the workspace, then plan the update again. The last published target still stands.", "zh-CN": "每日更新无法读取已启用投资组合账簿所关联的风险估计器。请检查关联的风险研究，在工作区恢复通过验证的估计器，然后重新规划更新。上次发布的目标仍然有效。"}

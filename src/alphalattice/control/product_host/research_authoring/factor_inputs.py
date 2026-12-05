@@ -228,12 +228,13 @@ def _read_file_proofs(paths: tuple[Path, ...]) -> dict[Path, _FileProof | None]:
             ) from error
         with stream as handle:
             stamp = FileDigestTrust.stamp(path, handle=handle)
-            if stamp[:4] != identities[path] or (
-                os.name != "nt" and stamp[4] != initial[path].st_ctime_ns
-            ):
+            if stamp[:4] != identities[path]:
                 return None
             answer = verified_file_digest(path, handle=handle)
-            return (answer, stamp) if FileDigestTrust.stamp(path, handle=handle) == stamp else None
+            after = FileDigestTrust.stamp(path, handle=handle)
+        if after == stamp:
+            return answer, stamp
+        return _same_bytes(path, (answer, stamp)) if after[:4] == stamp[:4] else None
 
     distinct = tuple(dict.fromkeys(first_of.values()))
     if len(distinct) <= 1:
@@ -250,6 +251,27 @@ def _read_file_proofs(paths: tuple[Path, ...]) -> dict[Path, _FileProof | None]:
     return {path: digests[first_of[path]] for path in paths}
 
 
+def _same_bytes(path: Path, proof: _FileProof) -> _FileProof | None:
+    """The proof again when only the file's change time moved, else None.
+
+    Making, removing or renaming a hard link moves the change time of every name of the file and
+    never its bytes, and the Host's own views, doors and staging link the very files a plan
+    proves, on other threads too. So a moved change time alone is settled by the bytes: one fresh
+    read of the same file whose digest is the proof's keeps it, with the stamp it has now. A
+    rewrite, even one that restores the modification time, reads other bytes and is refused."""
+    try:
+        with path.open("rb") as handle:
+            stamp = FileDigestTrust.stamp(path, handle=handle)
+            answer = FileDigestTrust.fresh_digest(path, handle=handle)
+            after = FileDigestTrust.stamp(path, handle=handle)
+    except FileNotFoundError as error:
+        raise AuthoringError(
+            "research_experiment.input_file_removed_during_verification"
+        ) from error
+    held = stamp[:4] == after[:4] == proof[1][:4]
+    return (answer, after) if held and answer == proof[0] else None
+
+
 def _file_proofs_match_paths(proofs: Mapping[Path, _FileProof | None]) -> bool:
     # Removing a hard link can change the surviving file's change time.
     # Check for removed paths before refusing any changed version.
@@ -261,9 +283,12 @@ def _file_proofs_match_paths(proofs: Mapping[Path, _FileProof | None]) -> bool:
                 proof is not None
                 and _stat_identity(current) == proof[1][:4]
                 and (
-                    FileDigestTrust.stamp(path) == proof[1]
-                    if os.name == "nt"
-                    else current.st_ctime_ns == proof[1][4]
+                    (
+                        FileDigestTrust.stamp(path) == proof[1]
+                        if os.name == "nt"
+                        else current.st_ctime_ns == proof[1][4]
+                    )
+                    or _same_bytes(path, proof) is not None
                 )
             )
         except FileNotFoundError as error:

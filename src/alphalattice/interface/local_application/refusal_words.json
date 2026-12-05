@@ -871,6 +871,26 @@
   "detail": "A file of the research input no longer holds the content its binding recorded; restore the file, or bind the input again (`alphalattice input plan`, which a person confirms) and plan from the new binding.",
   "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
  },
+ "research_experiment.input_file_replaced_during_verification": {
+  "message_id": "research_experiment.input_file_replaced_during_verification",
+  "detail": "research_experiment.input_file_replaced_during_verification",
+  "next_action": "SEND_THE_REQUEST_AGAIN"
+ },
+ "research_experiment.input_file_removed_during_verification": {
+  "message_id": "research_experiment.input_file_removed_during_verification",
+  "detail": "research_experiment.input_file_removed_during_verification",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
+ "research_experiment.input_file_unavailable": {
+  "message_id": "research_experiment.input_file_unavailable",
+  "detail": "research_experiment.input_file_unavailable",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
+ "research_experiment.source_changed_during_binding": {
+  "message_id": "research_experiment.source_changed_during_binding",
+  "detail": "research_experiment.source_changed_during_binding",
+  "next_action": "SEND_THE_REQUEST_AGAIN"
+ },
  "research_experiment.insufficient_listing_support": {
   "detail": "The input holds fewer listings than the study needs ({subject}, held below needed); widen the universe, or plan on an input with more listings.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"

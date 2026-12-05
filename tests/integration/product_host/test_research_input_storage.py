@@ -148,12 +148,18 @@ def _try_replace(source: Path, target: Path) -> bool:
     return True
 
 
-@pytest.mark.parametrize("check", ["deduplicated-links", "changed-representative"])
+@pytest.mark.parametrize(
+    "check",
+    ["deduplicated-links", "changed-representative", "link-while-read", "link-before-check"],
+)
 def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str
 ) -> None:
     if check == "changed-representative":
         _check_file_digests_after_worker_closes(tmp_path, monkeypatch)
+        return
+    if check.startswith("link-"):
+        _check_a_link_made_while_proved(tmp_path, monkeypatch, check)
         return
 
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
@@ -255,6 +261,49 @@ def _check_file_digests_after_worker_closes(
             file_digests([target, other])
     after = FileDigestTrust.stamp(target)
     assert changed == [True] and before[:4] == after[:4] and before[4] != after[4]
+
+
+def _check_a_link_made_while_proved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    """A hard link made to a file while it is proved moves its change time, never its bytes, as
+    the Host's own views and doors link the files a plan proves: the proof answers its digest."""
+    import alphalattice.control.product_host.research_authoring.factor_inputs as owner
+    from alphalattice.kernel.identity import FileDigestTrust
+
+    target, other = tmp_path / "panel", tmp_path / "outcomes"
+    target.write_bytes(b"panel-bytes-" * 100)
+    other.write_bytes(b"outcomes-bytes-" * 100)
+    expected = {target: owner.file_digest(target), other: owner.file_digest(other)}
+    before = FileDigestTrust.stamp(target)
+    links: list[Path] = []
+
+    def link_once() -> None:
+        if not links:
+            links.append(tmp_path / "view-link")
+            os.link(target, links[0])
+
+    if moment == "link-while-read":
+        read = owner.verified_file_digest
+
+        def read_then_link(path: Path, **kwargs: object) -> str:
+            answer = read(path, **kwargs)
+            if path == target:
+                link_once()
+            return answer
+
+        monkeypatch.setattr(owner, "verified_file_digest", read_then_link)
+    else:  # the final check reads the path's stat once the proofs are in: link just before it
+        real_stat = Path.stat
+
+        def link_then_stat(path: Path, *args: object, **kwargs: object) -> os.stat_result:
+            if path == target:
+                link_once()
+            return real_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", link_then_stat)
+    assert owner.file_digests([target, other]) == expected
+    assert links and FileDigestTrust.stamp(target)[:4] == before[:4]
 
 
 def test_an_alias_replaced_after_grouping_never_answers_another_objects_digest(
