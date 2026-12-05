@@ -1325,7 +1325,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
 ) -> None:
     """Daily append reuses closed years and keeps provenance recovery and retention."""
 
-    from alphalattice.foundation.feature_engine.panels import logical_identity
+    from alphalattice.foundation.data_layer.panel_storage import PanelChunkFile
     from alphalattice.foundation.feature_engine.panels.reader import (
         FeaturePanelReader,
         FeaturePanelReadRequest,
@@ -1370,19 +1370,20 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         latest_session=day_two,
         observed_at=NOW + timedelta(days=1),
     )
-    whole_reads: list[object] = []
+    whole_reads: list[Path] = []
+    factor_columns = set(manifest_one["safe_summary"]["factor_catalog_summary"])
+    read = PanelChunkFile.rows
 
-    class CountedParquet:
-        def __getattr__(self, name: str) -> object:
-            return getattr(pq, name)
+    def counted_rows(part: PanelChunkFile, columns: list[str] | None = None) -> pa.Table:
+        if (
+            columns
+            and columns[:2] == ["session_date", "listing_id"]
+            and set(columns[2:]) == factor_columns
+        ):
+            whole_reads.append(part.path)
+        return read(part, columns)
 
-        def read_table(self, path: object, **kwargs: object) -> object:
-            # A year's content: its sessions and values, not the listing axis alone.
-            columns = kwargs.get("columns")
-            whole_reads.extend([path] if columns is None or "session_date" in columns else [])
-            return pq.read_table(path, **kwargs)
-
-    monkeypatch.setattr(logical_identity, "pq", CountedParquet())
+    monkeypatch.setattr(PanelChunkFile, "rows", counted_rows)
     second, manifest_two = build_and_publish(
         workspace,
         manifest,
