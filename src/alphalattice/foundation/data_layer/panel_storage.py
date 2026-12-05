@@ -193,7 +193,7 @@ def publish_panel_chunk_file(
             sealed = output.seal()
         with staged.open("r+b") as handle:
             os.fsync(handle.fileno())
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         record_sealed_file(target, sealed, published=True)  # a content-addressed body
     finally:
         staged.unlink(missing_ok=True)
@@ -207,7 +207,7 @@ def publish_feature_input_file(target: Path, table: pa.Table) -> None:
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
         pq.write_table(table, staged, compression="zstd")
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
     finally:
         staged.unlink(missing_ok=True)
 
@@ -299,7 +299,7 @@ def publish_panel_retention_receipt(
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
         staged.write_bytes(serialized)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
     finally:
         staged.unlink(missing_ok=True)
 
@@ -395,7 +395,7 @@ def place_feature_input_file(
         schema, row_count = _feature_input_facts(target, content_hash, placed=True)
         staged.unlink(missing_ok=True)
     else:
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         schema, row_count = _feature_input_facts(target, content_hash, placed=True)
     admit_workspace_panel_files(
         workspace,

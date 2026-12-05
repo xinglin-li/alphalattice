@@ -2426,6 +2426,19 @@
       "layer": "integration",
       "seconds": 5
     },
+    "files.a_held_reader_delays_a_replace_never_refuses_it": {
+      "description": "A replace that another program's reader refuses while it holds the target open waits that reader out and lands; one that outlasts the retries refuses as catalog.replace_blocked with the target untouched.",
+      "owner": "alphalattice.kernel.files",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "files.only_the_files_owner_replaces_a_file": {
+      "description": "No source outside alphalattice.kernel.files replaces a file with a raw os.replace, which refuses a reader's handle at once on Windows; the guard names each offender as files.raw_replace.",
+      "owner": "alphalattice.kernel.files",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It reads every product source file in the checkout, which a unit test may not open outside its temporary directory."
+    },
     "identity.recorded_json_wires_are_stable": {
       "description": "The kernel's recorded JSON formats preserve exact digests across Unicode, numeric spelling, and the named register and ledger formats.",
       "owner": "alphalattice.kernel.identity",

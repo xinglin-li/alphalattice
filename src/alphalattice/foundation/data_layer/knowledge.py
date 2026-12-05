@@ -8,7 +8,6 @@ workspace or rebuild reads that same vector. Each int8 batch has one scale per d
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
 import time
@@ -28,6 +27,7 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
+    replace_with_retry,
     retry_held,
 )
 from alphalattice.foundation.data_layer.chain import canonical, digest
@@ -1637,7 +1637,7 @@ class NumpyVectorIndex:
                 sources=np.array([source for source, _ in self._places]),
                 ordinals=np.array([ordinal for _, ordinal in self._places], dtype=np.int64),
             )
-        os.replace(names, self._stem.with_suffix(".npz"))
+        replace_with_retry(names, self._stem.with_suffix(".npz"))
         tail.unlink(missing_ok=True)  # its records follow an earlier sidecar: never read again
         self._base_rows, self._tail_bytes = len(self._ids), 0
 

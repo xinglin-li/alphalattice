@@ -39,6 +39,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
+from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.execution import Events
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
@@ -335,7 +336,7 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
             real_replace(source, destination)
 
         monkeypatch.setattr(persistence.os, "replace", flaky)
-        monkeypatch.setattr(persistence, "pause", lambda _: None)
+        monkeypatch.setattr(kernel_files, "pause", lambda _: None)
         values = app._save(task, "progress", {"completed": 1}, progress=True)
         assert len(calls) == 3
         assert app._load(task.task_id, "progress") == values
@@ -652,7 +653,7 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
             real_replace(source, destination)
 
         monkeypatch.setattr(persistence.os, "replace", refused)
-        monkeypatch.setattr(persistence, "pause", lambda _: None)
+        monkeypatch.setattr(kernel_files, "pause", lambda _: None)
         confirmed = agent.request(continuation)
         assert confirmed["task_id"] == str(stopped.task_id), confirmed
         live.dispatcher.drain_for_tests(timeout=900)
@@ -1336,7 +1337,6 @@ def test_listing_delivery_stays_cheap_under_persistent_refusal(
 ) -> None:
     """Listing delivery stays cheap under persistent refusal."""
 
-    from alphalattice.capabilities.domain_contracts import persistence
     from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
     from alphalattice.control.data_platform.task_telemetry import TaskTelemetry
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
@@ -1359,7 +1359,7 @@ def test_listing_delivery_stays_cheap_under_persistent_refusal(
         real_record(path, data)
 
     monkeypatch.setattr(TaskTelemetry, "record_json", staticmethod(record))
-    monkeypatch.setattr(persistence, "pause", sleeps.append)
+    monkeypatch.setattr(kernel_files, "pause", sleeps.append)
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         app = WorkspacePreparationApplication(
             session,

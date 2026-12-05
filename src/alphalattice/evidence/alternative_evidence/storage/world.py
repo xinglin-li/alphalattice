@@ -36,7 +36,11 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, write_new
+from alphalattice.capabilities.domain_contracts.persistence import (
+    fsync_directory,
+    replace_with_retry,
+    write_new,
+)
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
     WORLD_OBJECT,
@@ -619,7 +623,7 @@ def _keep(blobs: Path, digest: str, content: bytes) -> None:
     staged = blobs / f".{digest}.{os.getpid()}.staging"
     staged.unlink(missing_ok=True)
     write_new(staged, content)
-    os.replace(staged, target)
+    replace_with_retry(staged, target)
     fsync_directory(blobs)
 
 

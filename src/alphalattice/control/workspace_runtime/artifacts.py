@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import stat
 from collections.abc import Mapping, Sequence
@@ -17,6 +16,7 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.identity_successors import latest
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.content_store import verified_request_value
 from alphalattice.control.workspace_runtime.paths import (
@@ -285,7 +285,7 @@ class ArtifactResolver:
             }
         with publication if publication is not None else nullcontext():
             if source is staged_dir:
-                os.replace(staged_dir, target)
+                replace_with_retry(staged_dir, target)
         if source is staged_dir:
             try:
                 for relative, seal in sealed.items():
@@ -339,7 +339,7 @@ class ArtifactResolver:
                 raise ValueError("feature panel semantic index identity was reused")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="feature-panel-semantic-index",
@@ -396,7 +396,7 @@ class ArtifactResolver:
                 raise ValueError("panel preprocessing binding identity was reused")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="panel-preprocessing-binding",
@@ -469,7 +469,7 @@ class ArtifactResolver:
                 raise ValueError("panel clipping evidence identity was reused")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="panel-clipping-evidence",
@@ -565,7 +565,7 @@ class ArtifactResolver:
                 raise ValueError("panel clip observation receipt was reused")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="panel-clip-observation",
@@ -718,7 +718,7 @@ class ArtifactResolver:
             target.parent.mkdir(parents=True, exist_ok=True)
             staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
             staged.write_bytes(marker_bytes)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
             staged.unlink(missing_ok=True)
         return ArtifactDescriptor(
             kind="panel-preprocessing-marker",
@@ -827,7 +827,7 @@ class ArtifactResolver:
                 raise ValueError("adjusted-return revision identity was reused")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
         pointer_payload = {
@@ -842,7 +842,7 @@ class ArtifactResolver:
         )
         pointer_staged = pointer.with_name(f".{pointer.name}.{uuid4().hex}.tmp")
         pointer_staged.write_bytes(pointer_bytes)
-        os.replace(pointer_staged, pointer)
+        replace_with_retry(pointer_staged, pointer)
         pointer_staged.unlink(missing_ok=True)
         self.load_current_adjusted_return_semantic_revision()
         return ArtifactDescriptor(

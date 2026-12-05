@@ -20,6 +20,7 @@ from pyarrow import compute as pc
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_row_hashes
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -271,7 +272,7 @@ class TradabilityArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     def _path(self, category: str, content_hash: str, suffix: str) -> Path:

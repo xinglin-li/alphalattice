@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, is_blake3
@@ -1521,7 +1522,7 @@ class PreResearchHeadStore:
                 raise ValueError("content-addressed artifact identity collision")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
         durable = type(value).model_validate(self._read_json(target))
         if durable.model_dump(mode="json", exclude=self._NON_IDENTITY_FIELDS) != value.model_dump(
@@ -1540,7 +1541,7 @@ class PreResearchHeadStore:
         staged.write_text(
             json.dumps(payload, sort_keys=True, separators=(",", ":")), encoding="utf-8"
         )
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, object]:

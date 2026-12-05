@@ -18,6 +18,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
     resolve_playpen_root,
     resource_path,
@@ -1025,7 +1026,7 @@ def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical)
         }
         partial.write_text(json.dumps(text, ensure_ascii=False), encoding="utf-8")
         own = blake3_hex(FileDigestTrust.fresh_digest(partial))
-        os.replace(partial, folder / f"{stem}.{own}.json")
+        replace_with_retry(partial, folder / f"{stem}.{own}.json")
     except OSError:
         with suppress(OSError):
             partial.unlink(missing_ok=True)

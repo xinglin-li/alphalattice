@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from uuid import uuid4
@@ -12,6 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.observation_runtime.contracts import (
     ObservationAuthorityReadback,
     ObservationAuthorityReference,
@@ -625,7 +625,7 @@ class AlphaGoalResearchArtifactStore:
         staging = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
         try:
             staging.write_bytes(value)
-            os.replace(staging, path)
+            replace_with_retry(staging, path)
         finally:
             staging.unlink(missing_ok=True)
 

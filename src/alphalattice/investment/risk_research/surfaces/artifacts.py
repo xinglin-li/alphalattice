@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
@@ -17,6 +16,7 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.foundation.data_layer import history, risk_history
@@ -67,7 +67,7 @@ class RiskArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     @staticmethod

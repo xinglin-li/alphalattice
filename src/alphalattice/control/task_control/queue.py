@@ -8,7 +8,6 @@ the machine. Task Control reads it each time it admits a Task.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.kernel.resources import inherited_posix_cpu_count, logical_cpu_count
 
 if TYPE_CHECKING:
@@ -139,7 +139,7 @@ def write_queue_setting(
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f"{path.name}.{uuid4().hex}.partial")
     staged.write_text(setting.model_dump_json(), encoding="utf-8")
-    os.replace(staged, path)
+    replace_with_retry(staged, path)
     return setting
 
 

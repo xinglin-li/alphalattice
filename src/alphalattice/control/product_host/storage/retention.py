@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.kernel.identity import (
     blake3_filename,
@@ -313,7 +314,7 @@ class BoundedStorageRetentionOwner:
             )
         if not target.exists():
             staged.write_bytes(content)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
             record_sealed(target, identity)
         staged.unlink(missing_ok=True)
 

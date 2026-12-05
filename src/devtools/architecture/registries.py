@@ -37,6 +37,7 @@ from devtools.architecture.structural import (
     grown_bypasses,
     import_contract_violations,
     load_storage_authority_registry,
+    parent_bypass_counts,
     table_writer_violations,
     vacated_bypasses,
 )
@@ -1396,14 +1397,27 @@ def census_check(
     guard = "src/devtools/architecture/structural.py"
     held = inputs.view([basis + architecture, basis + guard])
     parent = json.loads(held.get(basis + architecture, "{}")).get("owner_bypasses")
+    named = data[architecture].get("owner_bypasses", {})
+    before = (
+        None
+        if parent is None
+        else moved_allowances({k: r["count"] for k, r in parent.items()}, pairing)
+    )
+    # A unit above the parent's names is read in the parent's source by this tree's reader:
+    # a site the parent already held is no growth when the reader widens.
+    above = {
+        key.split("::", 1)[0]
+        for key, row in named.items()
+        if before is not None and row["count"] > before.get(key, 0)
+    }
+    parents = inputs.view([basis + path for path in sorted(above)])
     out.extend(
         grown_bypasses(
-            data[architecture].get("owner_bypasses", {}),
-            None
-            if parent is None
-            else moved_allowances({k: r["count"] for k, r in parent.items()}, pairing),
+            named,
+            before,
             # a kind the target's guard did not scan holds its first list; unread, none does
             bypass_kinds(held[basis + guard]) if basis + guard in held else None,
+            parent_bypass_counts({k.removeprefix(basis): t for k, t in parents.items()}),
         )
     )
     if "HEAD:" + baseline not in blobs and base["source_sha"] != inputs.objects["HEAD"]:

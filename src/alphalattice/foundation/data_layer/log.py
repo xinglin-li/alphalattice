@@ -48,6 +48,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_digest,
     stage_digests,
 )
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.foundation.data_layer.admit import admit
 from alphalattice.foundation.data_layer.chain import (
     CHAIN_VERSION,
@@ -819,7 +820,7 @@ def record_worker(root: Path, *, host: int) -> None:
     target = folder / f"{me.pid}.json"
     staged = target.with_name(f".{target.name}.{me.pid}.tmp")
     staged.write_text(json.dumps(record), encoding="utf-8")
-    os.replace(staged, target)
+    replace_with_retry(staged, target)
 
 
 def await_workers(root: Path) -> None:

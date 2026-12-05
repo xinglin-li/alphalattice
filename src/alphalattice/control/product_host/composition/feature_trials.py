@@ -33,6 +33,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_experiments import (
     ENVELOPE_SCHEMA_ID,
@@ -244,7 +245,9 @@ class FeatureTrials:
             if str(error) != "feature_trial.record_damaged":
                 raise
         with self._io_lock:
-            os.replace(path, path.with_name(f"{path.name}.damaged-{self.clock():%Y%m%dT%H%M%S%f}"))
+            replace_with_retry(
+                path, path.with_name(f"{path.name}.damaged-{self.clock():%Y%m%dT%H%M%S%f}")
+            )
         return None
 
     def _save(self, trial: FeatureTrial) -> None:

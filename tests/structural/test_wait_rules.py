@@ -71,6 +71,9 @@ def test_each_wait_rule_refuses_its_case_and_passes_its_repair(rule):
     if rule == "while-true":  # the one way to wait holds the loop and sleep no one else may write
         owner = "while True:\n    time.sleep(period)\n"
         assert waits.findings(waits.PRIMITIVE, owner) == []
+    if rule == "sleep-outside-wait":  # the kernel's pause sleeps below the wait owner, and only
+        kernel = refused + "while True:\n    x()\n"
+        assert [f.rule for f in waits.findings(waits.KERNEL_PAUSE, kernel)] == ["while-true"]
 
 
 @pytest.mark.proves("architecture.wait_baseline_only_falls")

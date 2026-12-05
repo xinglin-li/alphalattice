@@ -13,6 +13,7 @@ import numpy.typing as npt
 from pydantic import BaseModel
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
@@ -239,7 +240,7 @@ class PortfolioResearchArtifactStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         staged.unlink(missing_ok=True)
 
     def publish(

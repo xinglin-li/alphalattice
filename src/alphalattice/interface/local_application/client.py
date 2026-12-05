@@ -22,6 +22,7 @@ from threading import Timer
 from typing import Any, Final, Literal, Self, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
 from alphalattice.interface.local_application import cli_invocation
@@ -1424,7 +1425,7 @@ def _write_new(path: Path, payload: bytes, *, replace: bool = False) -> None:
         if replace:
             staged = path.with_name(path.name + ".tmp")
             staged.write_bytes(payload)
-            os.replace(staged, path)
+            replace_with_retry(staged, path)
             return
         with path.open("xb") as stream:
             stream.write(payload)

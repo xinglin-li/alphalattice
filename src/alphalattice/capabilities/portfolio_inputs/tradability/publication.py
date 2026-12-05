@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 
 from .contracts import (
@@ -381,7 +382,7 @@ class CurrentTradabilityDataService:
         self.pointer_path.parent.mkdir(parents=True, exist_ok=True)
         staged = self.pointer_path.with_name(f".{self.pointer_path.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, self.pointer_path)
+        replace_with_retry(staged, self.pointer_path)
         staged.unlink(missing_ok=True)
 
 

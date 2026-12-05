@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
@@ -238,7 +237,7 @@ def _write_manifest(path: Path, manifest: BaseModel) -> None:
         json.dumps(manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":")),
         encoding="utf-8",
     )
-    os.replace(staged, path)
+    replace_with_retry(staged, path)
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -1150,7 +1149,7 @@ class DevelopmentFeatureOverlayService:
         if final_directory != directory:
             if final_directory.exists():
                 raise ValueError("FEATURE_OVERLAY_ALREADY_EXISTS")
-            os.replace(directory, final_directory)
+            replace_with_retry(directory, final_directory)
             directory = final_directory
         _write_manifest(directory / "manifest.json", manifest)
         return manifest

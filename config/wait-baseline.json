@@ -18,7 +18,6 @@
     "src/alphalattice/control/product_host/composition/feature_trials.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/first_use_road.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/goal_check.py::swallowed-in-loop": 1,
-    "src/alphalattice/control/product_host/composition/model_sandbox.py::call-without-timeout": 1,
     "src/alphalattice/control/product_host/composition/portfolio_research_operations.py::swallowed-in-loop": 2,
     "src/alphalattice/control/product_host/composition/portfolio_result_context.py::swallowed-in-loop": 1,
     "src/alphalattice/control/product_host/composition/strategy_activation.py::swallowed-in-loop": 1,
@@ -45,7 +44,6 @@
     "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::swallowed-in-loop": 6,
     "src/alphalattice/evidence/alternative_evidence/sources/campaign.py::call-without-timeout": 1,
     "src/alphalattice/evidence/alternative_evidence/sources/sec_edgar.py::swallowed-in-loop": 1,
-    "src/alphalattice/foundation/causal_outcomes/execution/publication.py::call-without-timeout": 2,
     "src/alphalattice/foundation/factor_research/research_loop/development_curation.py::swallowed-in-loop": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure.py::swallowed-in-loop": 1,
     "src/alphalattice/foundation/feature_engine/producers/reference_data.py::call-without-timeout": 1,
@@ -63,7 +61,6 @@
     "src/devtools/evaluation/golden_workspaces.py::swallowed-in-loop": 1,
     "src/devtools/evaluation/host_resource.py::swallowed-in-loop": 1,
     "src/devtools/evaluation/leg_report.py::swallowed-in-loop": 1,
-    "src/devtools/evaluation/receipts.py::sleep-outside-wait": 1,
     "src/devtools/pipeline/health.py::swallowed-in-loop": 2,
     "src/devtools/pipeline/receipt.py::swallowed-in-loop": 1,
     "src/devtools/testing/collection.py::swallowed-in-loop": 4

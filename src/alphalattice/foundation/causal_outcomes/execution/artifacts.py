@@ -13,6 +13,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -424,7 +425,7 @@ class _ExecutionOutcomeArtifactStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
 
     def _uri(self, category: str, value: str) -> str:
         return f"{self._PREFIX}{category}/{value}"

@@ -19,7 +19,6 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts import persistence
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
 from alphalattice.capabilities.knowledge import model_store
@@ -34,6 +33,7 @@ from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.encoders import Reranker, RerankScores, StaticEncoder
 from alphalattice.foundation.data_layer.knowledge import HybridSearch, KnowledgeStore, SourceOrigin
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.kernel import files as kernel_files
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/knowledge.py"
 
@@ -1007,7 +1007,7 @@ def test_a_lexical_commit_waits_out_a_reader_holding_its_meta(
         if len(paused) == released_at:
             os.close(scanner.pop())
 
-    monkeypatch.setattr(persistence, "pause", pause)
+    monkeypatch.setattr(kernel_files, "pause", pause)
     with HostLog.open(root) as log:
         log.record("workspace.created", ("workspace", "w1"), {"name": "first"})
         store = KnowledgeStore(log)

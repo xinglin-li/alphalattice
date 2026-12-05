@@ -9,7 +9,6 @@ durable campaign's ledger lives beside the Evidence artifact store.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.network_access import (
     NetworkAccess,
     network_access,
@@ -169,7 +169,7 @@ def record_evidence_source_consent(
     target.parent.mkdir(parents=True, exist_ok=True)
     staged = target.with_name(f"{target.name}.partial")
     staged.write_text(json.dumps(consent.body(), sort_keys=True), encoding="utf-8")
-    os.replace(staged, target)
+    replace_with_retry(staged, target)
     return consent
 
 

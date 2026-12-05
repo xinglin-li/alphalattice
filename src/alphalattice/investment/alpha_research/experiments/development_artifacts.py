@@ -38,6 +38,7 @@ from alphalattice.capabilities.causal_inputs.contracts import (
 )
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
 )
@@ -467,7 +468,7 @@ class AlphaDevelopmentArtifactStore:
             target.parent.mkdir(parents=True, exist_ok=True)
             staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
             staged.write_bytes(content)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
             staged.unlink(missing_ok=True)
 
     @classmethod
@@ -2735,7 +2736,7 @@ class AlphaDevelopmentArtifactStore:
             staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
             if not target.exists():
                 pq.write_table(table.replace_schema_metadata(metadata), staged, compression="zstd")
-                os.replace(staged, target)
+                replace_with_retry(staged, target)
             staged.unlink(missing_ok=True)
         read = self._resolve_development_chunk(
             reference=reference,

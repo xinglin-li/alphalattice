@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 
 
 class StorageCapSetting(BaseModel):  # type: ignore[misc]
@@ -96,7 +97,7 @@ class StorageCapStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         staged = self.path.with_suffix(".partial")
         staged.write_bytes(setting.model_dump_json().encode("utf-8"))
-        os.replace(staged, self.path)
+        replace_with_retry(staged, self.path)
         return setting
 
     def capacity(self, *, measured_data_bytes: int) -> StorageCapacity:

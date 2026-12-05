@@ -19,7 +19,6 @@ import contextlib
 import copy as copying
 import io
 import json
-import os
 import shutil
 import time
 from pathlib import Path
@@ -27,6 +26,7 @@ from typing import Any, cast
 
 import yaml  # type: ignore[import-untyped]
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.foundation.data_layer.history import own_root
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.telemetry import MemoryPeak
@@ -51,12 +51,12 @@ def _probe(copy: Path, work: Path, out: Path) -> dict[tuple[str, str, str], str]
     harvest.mkdir()
     try:
         # The harness reads each workspace under a harvest; the copy is linked in, not copied.
-        os.replace(copy, harvest / copy.name)
+        replace_with_retry(copy, harvest / copy.name)
         # The harness's progress stays out of the command's one envelope.
         with contextlib.redirect_stdout(io.StringIO()):
             probe(harvest, work, out)
     finally:
-        os.replace(harvest / copy.name, copy)
+        replace_with_retry(harvest / copy.name, copy)
         shutil.rmtree(harvest, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
     return _verdicts(out)

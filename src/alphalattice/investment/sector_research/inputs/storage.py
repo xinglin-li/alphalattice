@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.kernel.identity import blake3_filename, integrity_blake3, tagged_blake3
 
@@ -43,7 +44,7 @@ class SectorContextStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         staged.unlink(missing_ok=True)
 
     def publish(self, *, manifest: SectorContextManifest, payload: bytes) -> None:

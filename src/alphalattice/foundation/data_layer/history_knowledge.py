@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.history_runtime import _open, holding
 from alphalattice.foundation.data_layer.knowledge import KnowledgeStore, SourceOrigin
@@ -112,7 +112,7 @@ def carry_knowledge_snapshots(
         with NamedTemporaryFile(dir=target.parent, prefix=".knowledge-", delete=False) as stream:
             pending = Path(stream.name)
             stream.write(payload)
-        os.replace(pending, target)
+        replace_with_retry(pending, target)
     finally:
         if pending is not None:
             pending.unlink(missing_ok=True)

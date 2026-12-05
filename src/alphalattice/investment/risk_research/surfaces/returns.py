@@ -21,6 +21,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
@@ -154,7 +155,7 @@ class RiskReturnArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     @staticmethod

@@ -26,7 +26,7 @@ from pathlib import Path
 from queue import Queue
 from threading import Barrier, BoundedSemaphore, Event, Lock, Semaphore, Thread, current_thread
 from time import time_ns
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 from uuid import uuid4
 
 import numpy as np
@@ -36,6 +36,7 @@ import pytest
 from blake3 import blake3
 from pydantic import BaseModel, ConfigDict
 
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.source_identity import (
     open_source_role_acquisition,
     source_role_acquisition,
@@ -62,6 +63,7 @@ from alphalattice.foundation.data_layer.arrays import (
     digest as columns_digest,
 )
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
+from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import FileDigestTrust, Sealed, blake3_filename, file_stamp
 from alphalattice.kernel.identity import file_facts as digests
@@ -556,12 +558,43 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
         )
 
 
-def test_a_shared_file_is_replaced_through_a_reader_holding_it_open(tmp_path: Path) -> None:
+def test_a_shared_file_is_replaced_through_a_reader_holding_it_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """regression (overlapping trial reads): on Windows a replace fails while
     another handle reads the file, and a Host's concurrent requests hold one as they read a
     trial record or the verification ledger; the replace waits out the read and lands."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
 
+    from alphalattice.control.product_host.composition.research_experiments import (
+        ResearchExperimentApplication,
+    )
     from alphalattice.control.workspace_runtime.content_store import replace_shared_file
+    from alphalattice.kernel import files as kernel_files
+
+    entry = tmp_path / "ledger" / "study.json"
+    raw = os.replace
+
+    def held(source: object, target: object) -> None:
+        if Path(str(target)) == entry:
+            raise PermissionError(13, "the ledger entry is open elsewhere")
+        raw(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", held)
+        patch.setattr(kernel_files, "pause", lambda _seconds: None)
+        dump = SimpleNamespace(model_dump=lambda mode: {"mode": mode})
+        study = SimpleNamespace(
+            evidence=dump, original=dump, currency={}, view={}, record_hash="r",
+            verified_at=datetime(2026, 1, 1, tzinfo=UTC), implementation="i",
+        )  # fmt: skip
+        keeper = SimpleNamespace(_ledger_path=lambda _key: entry)
+        # Held past every retry, the study's verification ledger is a cache: the read stands
+        # and its staged file goes.
+        keep = ResearchExperimentApplication._keep_on_disk
+        keep(cast(ResearchExperimentApplication, keeper), (uuid4(), False), cast(Any, study))
+    assert not entry.exists() and list(entry.parent.iterdir()) == []
 
     destination = tmp_path / "record.json"
     destination.write_text("old", encoding="utf-8")
@@ -2126,18 +2159,19 @@ def _failed_replace_stays_due(facts, target, clock, tmp_path, monkeypatch) -> st
         clock.settle(path)
     gone.unlink()
     journal = workspace / facts.FILE_TRUST
-    replace, failed = os.replace, []
+    replace, held = os.replace, [True]
 
-    def shared_once(src, dst):
-        if Path(dst) == journal and not failed:
-            failed.append(dst)
+    def shared(src, dst):  # held past every retry of the first run, then let go
+        if Path(dst) == journal and held[0]:
             raise PermissionError("the journal is open elsewhere")
         return replace(src, dst)
 
-    monkeypatch.setattr(facts.os, "replace", shared_once)
+    monkeypatch.setattr(facts.os, "replace", shared)
+    monkeypatch.setattr(kernel_files, "pause", lambda _seconds: None)
     scrub = _file_scrub(facts, workspace)
-    with pytest.raises(PermissionError, match="open elsewhere"):
+    with pytest.raises(WorkspaceConflictError, match="blocked by an open handle"):
         scrub.run(lambda: True)
+    held[0] = False
     assert "gone.parquet" in journal.read_text(encoding="utf-8")
     assert [name for name in os.listdir(journal.parent) if name.endswith(".partial")] == []
     assert scrub.run(lambda: True)  # still due: the retry compacts

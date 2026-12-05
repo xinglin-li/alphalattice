@@ -333,9 +333,9 @@ def test_the_local_web_build_answers_an_asset_it_cannot_write(
     def denied(*_arguments: object, **_options: object) -> None:
         raise PermissionError(13, "Permission denied")
 
-    from alphalattice.capabilities.domain_contracts import persistence
+    from alphalattice.kernel import files  # the act persistence's replace passes on
 
-    monkeypatch.setattr(persistence, "replace_with_retry", denied)
+    monkeypatch.setattr(files, "replace_with_retry", denied)
     assert build.main([]) == 2
     refusal = _refusal(capsys)
     assert refusal["failure_code"] == "local_web.assets_unwritable:PermissionError"

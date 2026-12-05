@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -64,7 +65,7 @@ def test_a_set_aside_killed_after_any_move_resumes_into_its_one_directory(
     for name in names:  # a set kept before: this one goes beside it
         (runtime / RETIRED_DIRECTORY / name).write_bytes(b"older")
         (runtime / name).write_bytes(name.encode())
-    real, done = upgrade.os.replace, []
+    real, done = os.replace, []
 
     def killed(source: object, target: object) -> None:
         if len(done) == moves:
@@ -72,7 +73,7 @@ def test_a_set_aside_killed_after_any_move_resumes_into_its_one_directory(
         real(source, target)
         done.append(target)
 
-    monkeypatch.setattr(upgrade.os, "replace", killed)
+    monkeypatch.setattr(os, "replace", killed)  # the files owner's replace
     with pytest.raises(_Killed):
         upgrade.set_aside(runtime, (runtime / name for name in names))
     monkeypatch.undo()

@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import sec_campaign_line_hash
@@ -221,7 +222,7 @@ class SecCampaignLedger:
     def _write_head(self) -> None:
         staged = self._head_path.with_name(self._head_path.name + ".tmp")
         staged.write_text(self._previous, encoding="utf-8")
-        os.replace(staged, self._head_path)
+        replace_with_retry(staged, self._head_path)
 
     def _matches(self, line: dict[str, object]) -> bool:
         declared = self.declaration

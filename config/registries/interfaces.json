@@ -5700,6 +5700,25 @@
       },
       "stability": "internal"
     },
+    "port:files": {
+      "conformance_suite": [],
+      "consumers": [
+        "domain_contracts",
+        "execution",
+        "identity",
+        "kernel_resources"
+      ],
+      "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
+      "implementations": [
+        "alphalattice.kernel.files"
+      ],
+      "kind": "port",
+      "owner": "alphalattice.kernel.files",
+      "schema": {
+        "FilesPort": []
+      },
+      "stability": "internal"
+    },
     "port:identity": {
       "conformance_suite": [],
       "consumers": [

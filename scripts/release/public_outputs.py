@@ -11,6 +11,7 @@ _BUILDER = "scripts/build_local_web_ui.py"
 _SETUP = "src/alphalattice/interface/local_application/native_setup.py"
 _BRIDGE = "src/alphalattice/interface/local_application/native_bridge.py"
 _PERSISTENCE = "src/alphalattice/capabilities/domain_contracts/persistence.py"
+_FILES = "src/alphalattice/kernel/files/__init__.py"
 _ASSETS = "src/alphalattice/interface/local_application/assets"
 
 
@@ -106,13 +107,27 @@ def _asset_loops(build: ast.FunctionDef) -> Iterator[tuple[int, ast.For]]:
                 yield index, node
 
 
-def _asset_writer(build: ast.FunctionDef, tree: ast.Module, persistence: ast.Module | None):
-    replace = _function(persistence, "replace_with_retry") if persistence is not None else None
-    replaces = replace is not None and any(
+def _passes_on(function: ast.FunctionDef | None, callee: str) -> bool:
+    """The function calls ``callee`` with its own source and target, in that order."""
+    return function is not None and any(
         isinstance(node, ast.Call)
-        and ast.unparse(node.func) == "os.replace"
+        and ast.unparse(node.func) == callee
         and [_parts(arg) for arg in node.args[:2]] == [("$source",), ("$target",)]
-        for node in ast.walk(replace)
+        for node in ast.walk(function)
+    )
+
+
+def _asset_writer(
+    build: ast.FunctionDef,
+    tree: ast.Module,
+    persistence: ast.Module | None,
+    files: ast.Module | None,
+):
+    replace = _function(persistence, "replace_with_retry") if persistence is not None else None
+    owner_replace = _function(files, "replace_with_retry") if files is not None else None
+    # The replace stages by name itself, or passes its source and target to the files owner's.
+    replaces = _passes_on(replace, "os.replace") or (
+        _passes_on(replace, "files.replace_with_retry") and _passes_on(owner_replace, "os.replace")
     )
     owner = ("alphalattice.capabilities.domain_contracts.persistence", "replace_with_retry")
     local_import = _imported(build.body, *owner)
@@ -310,7 +325,12 @@ def generated_outputs(blobs: Mapping[str, bytes], public: Collection[str]) -> di
         assets = _value(names.get("ASSETS", ast.Constant(None)), names, _BUILDER)
         manifest = _value(names.get("MANIFEST", ast.Constant(None)), names, _BUILDER)
         if build is not None and assets == "/__checkout__/" + _ASSETS:
-            writer = _asset_writer(build, builder, _tree(_PERSISTENCE, blobs, public))
+            writer = _asset_writer(
+                build,
+                builder,
+                _tree(_PERSISTENCE, blobs, public),
+                _tree(_FILES, blobs, public),
+            )
             if writer is not None:
                 for node in _output_declarations(build, builder, writer):
                     for target in node.targets:

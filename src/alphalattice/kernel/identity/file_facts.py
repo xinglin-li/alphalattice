@@ -17,6 +17,8 @@ from tempfile import NamedTemporaryFile
 from threading import Lock, RLock
 from typing import BinaryIO, Protocol
 
+from alphalattice.kernel.files import replace_with_retry
+
 from ._digests import (
     BLAKE3_TAG,
     Blake3Digest,
@@ -326,7 +328,7 @@ def _replace_keyed_bytes(path: Path, payload: bytes) -> None:
         with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as stream:
             staged = Path(stream.name)
             stream.write(payload)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
     finally:
         if staged is not None:
             staged.unlink(missing_ok=True)
@@ -373,7 +375,7 @@ def publish_keyed_file(path: Path, payload: bytes) -> None:
                 _replace_keyed_bytes(seal, previous)
         _replace_keyed_bytes(staged, payload)
         _replace_keyed_bytes(seal, (previous or b"") + b"\n" + digest)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         _replace_keyed_bytes(seal, digest)
 
 

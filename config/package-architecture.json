@@ -580,6 +580,17 @@
       "physical_namespace_target": "alphalattice.kernel.clock"
     },
     {
+      "package_id": "files",
+      "product_area": "kernel",
+      "capability_owner": "Kernel Files Port",
+      "role": "CROSS_DOMAIN_PROTOCOL",
+      "dependency_level": -5,
+      "authority_kind": "KERNEL_PORT",
+      "allowed_peer_dependencies": [],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.kernel.files"
+    },
+    {
       "package_id": "config",
       "product_area": "kernel",
       "capability_owner": "Kernel Config Port",
@@ -1357,6 +1368,10 @@
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
     },
+    "src/alphalattice/foundation/data_layer/inputs.py::view::unrecorded-seal": {
+      "count": 2,
+      "reason": "a view places links to a kept binding's members, each the bytes its manifest's digest names; it writes no new bytes, so there is no new seal to record"
+    },
     "src/alphalattice/foundation/data_layer/store.py::StorePort.telemetry_batch::catalog-write": {
       "count": 1,
       "reason": "a native export's one atomic catalog snapshot, which owes no admission event and so has nothing for repair to append, named by design"
@@ -1380,6 +1395,10 @@
     "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::lake-file": {
       "count": 2,
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
+    },
+    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::unrecorded-seal": {
+      "count": 1,
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::_write_parquet::lake-file": {
       "count": 1,

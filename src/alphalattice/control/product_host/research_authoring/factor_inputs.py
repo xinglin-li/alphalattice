@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -681,7 +682,7 @@ def _share_bound_artifacts(
                 with staging_directory(local.parent) as pending:
                     alias = Path(pending) / local.name
                     os.link(body, alias)
-                    os.replace(alias, local)
+                    replace_with_retry(alias, local)
         except OSError as error:
             # The binding stays readable when the filesystem cannot share an inode.
             logging.getLogger(__name__).warning("research_input.content_sharing_held: %s", error)

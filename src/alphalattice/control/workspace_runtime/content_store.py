@@ -43,12 +43,13 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     open_source_role_acquisition,
     source_role_acquisition,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.capabilities.domain_contracts.waits import CEILING, pause
+from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.workspace_runtime.verified_facts import (
     _FULL_PROOF,
     file_fact,
@@ -76,7 +77,7 @@ from alphalattice.kernel.identity import (
 )
 from alphalattice.kernel.resources import worker_width
 
-_WINDOWS_REPLACE_ATTEMPTS = 6
+_SHARED_REPLACE_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 _VERIFIED_MODEL_CACHE_LIMIT = 128
 _VERIFIED_MODEL_KEY = tuple[object, ...]
 _VERIFIED_MODEL_SCOPE: ContextVar[dict[_VERIFIED_MODEL_KEY, BaseModel] | None] = ContextVar(
@@ -838,16 +839,8 @@ def replace_shared_file(staged: Path, destination: Path) -> None:
 
     Windows refuses to replace a file another handle holds open, and a Host's concurrent reads
     hold one while they read: the replace waits out short backoffs before it gives up.
-    Elsewhere the first replace stands.
     """
-    for attempt in range(_WINDOWS_REPLACE_ATTEMPTS):
-        try:
-            os.replace(staged, destination)
-            return
-        except PermissionError:
-            if os.name != "nt" or attempt + 1 == _WINDOWS_REPLACE_ATTEMPTS:
-                raise
-            pause(0.01 * (2**attempt))
+    replace_with_retry(staged, destination, delays=_SHARED_REPLACE_DELAYS)
 
 
 class ContentAddressedStoreError(ValueError):
@@ -989,7 +982,7 @@ class ContentAddressedStore:
             path.parent.mkdir(parents=True, exist_ok=True)
             staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
             staged.write_bytes(content)
-            os.replace(staged, path)
+            replace_with_retry(staged, path)
             staged.unlink(missing_ok=True)
 
     def publish_keyed_file(self, path: Path, content: bytes) -> None:

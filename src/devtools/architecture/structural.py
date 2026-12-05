@@ -2322,19 +2322,34 @@ def grown_bypasses(
     named: Mapping[str, Mapping[str, Any]],
     before: Mapping[str, int] | None,
     scanned: Collection[str] | None = None,
+    held: Mapping[str, int] | None = None,
 ) -> list[str]:
     """Each named bypass above its parent's count (``before``, each unit's count, carried across
     moves): a named bypass only shrinks, so a new unit or a higher count is a new bypass. A parent
     that names none holds the first list, and so does a kind the parent's guard did not scan
-    (``scanned``, its kinds; None: every kind this guard scans)."""
+    (``scanned``, its kinds; None: every kind this guard scans). A unit the parent's tree already
+    held (``held``: this reader's count over the parent's source, `parent_bypass_counts`) is no
+    growth up to that count, so a reader that widens never turns a pre-existing site into one."""
     known = _BYPASS_REPAIRS.keys() if scanned is None else scanned
+    held = held or {}
     return [
         f"owner-bypass: a named bypass grew {key}"
         for key, row in named.items()
         if before is not None
         and key.rpartition("::")[2] in known
-        and row["count"] > before.get(key, 0)
+        and row["count"] > max(before.get(key, 0), held.get(key, 0))
     ]
+
+
+def parent_bypass_counts(sources: Mapping[str, str]) -> dict[str, int]:
+    """Each unit's bypass count when this tree's reader reads the parent's source of a module
+    (``sources``: its path to its text at the parent), keyed as the named bypasses are."""
+    counts: Counter[str] = Counter()
+    for path, text in sources.items():
+        module = path.removeprefix("src/").removesuffix(".py").replace("/", ".")
+        for _line, kind, scope in _owner_sites(text.encode("utf-8"), module):
+            counts[f"{path}::{scope}::{kind}"] += 1
+    return dict(counts)
 
 
 def bypass_kinds(source: str) -> frozenset[str] | None:
@@ -2460,6 +2475,26 @@ def _import_sites(data: bytes, qualified: str) -> list[list[Any]]:
     return sites
 
 
+def _import_bindings(nodes: Iterable[ast.AST], module: str) -> dict[str, str]:
+    """Each name a module's imports bind, to the dotted name it stands for (``import os as o``
+    binds ``o`` to ``os``; ``from os import replace`` binds ``replace`` to ``os.replace``)."""
+    bindings: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.partition(".")[0]
+                bindings[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom) and (node.module or node.level):
+            base = node.module or ""
+            if node.level:  # relative: resolved against this module's package
+                if not module:
+                    continue
+                package = module.rsplit(".", node.level)[0]
+                base = f"{package}.{base}" if base else package
+            bindings.update({a.asname or a.name: f"{base}.{a.name}" for a in node.names})
+    return bindings
+
+
 def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     """One module's converged-owner bypass sites from its bytes: [line, kind, scope], each kind
     one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
@@ -2502,19 +2537,7 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         for node in (tree.body if home else ())
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
     }
-    for node in nodes:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.partition(".")[0]
-                bindings[alias.asname or root] = alias.name if alias.asname else root
-        elif isinstance(node, ast.ImportFrom) and (node.module or node.level):
-            base = node.module or ""
-            if node.level:  # relative: resolved against this module's package
-                if not module:
-                    continue
-                package = module.rsplit(".", node.level)[0]
-                base = f"{package}.{base}" if base else package
-            bindings.update({a.asname or a.name: f"{base}.{a.name}" for a in node.names})
+    bindings.update(_import_bindings(nodes, module))
     signal_readers = {  # the module's functions that return an operational Task heartbeat
         node.name
         for node in tree.body
@@ -3017,12 +3040,66 @@ def _argument(call: ast.Call, position: int, keyword: str) -> ast.AST | None:
     return next((k.value for k in call.keywords if k.arg == keyword), None)
 
 
+def raw_replaces(sources: Mapping[str, str]) -> list[str]:
+    """Each file replacement outside the files owner (``src/alphalattice/kernel/files``), by
+    path and line: a reference to ``os.replace`` however its import binds it, or a path's
+    one-argument ``replace``. A raw replace refuses a reader's handle at once on Windows. A name
+    its imports bind to ``os`` or ``os.replace`` and to another module in different scopes is
+    refused by name, since one map cannot tell which binding a reference reads."""
+    found = []
+    for path, text in sorted(sources.items()):
+        if path.startswith("src/alphalattice/kernel/files/"):
+            continue
+        nodes = list(ast.walk(ast.parse(text, filename=path)))
+        module = path.removeprefix("src/").removesuffix(".py").replace("/", ".")
+        bound_to: dict[str, dict[str, int]] = {}
+        for node in nodes:
+            if isinstance(node, ast.Import | ast.ImportFrom):
+                for name, target in _import_bindings([node], module).items():
+                    bound_to.setdefault(name, {}).setdefault(target, node.lineno)
+        for name, targets in sorted(bound_to.items()):
+            if len(targets) > 1 and {"os", "os.replace"} & targets.keys():
+                line = min(targets.values())
+                found.append(f"{path}:{line} ({name} is bound to {', '.join(sorted(targets))})")
+        bindings = _import_bindings(nodes, module)
+        for node in nodes:
+            if isinstance(node, ast.Name | ast.Attribute) and isinstance(node.ctx, ast.Load):
+                head, _, rest = ast.unparse(node).partition(".")
+                bound = bindings.get(head, head)
+                if (f"{bound}.{rest}" if rest else bound) == "os.replace":
+                    found.append(f"{path}:{node.lineno}")
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "replace"
+                and len(node.args) == 1
+                and not node.keywords
+            ):
+                found.append(f"{path}:{node.lineno}")
+    return found
+
+
+_OWNER_REPLACES = frozenset(
+    f"{owner}.{name}"
+    for owner in (
+        "alphalattice.kernel.files",
+        "alphalattice.capabilities.domain_contracts.persistence",
+    )
+    for name in ("replace_with_retry", "replace_durably")
+)
+"""The files owner's replaces and persistence's names for them, which layers above the kernel
+call."""
+
+
 def _placed(call: ast.Call, resolved: Callable[[ast.Call], str]) -> ast.AST | None:
-    """The destination a call places a file at: ``os.replace``'s second argument, the store's
-    ``atomic_write`` path, or a one-argument path ``replace`` or ``rename``'s target."""
+    """The destination a call places a file at: ``os.replace``'s second argument, a files
+    owner replace's target, the store's ``atomic_write`` path, or a one-argument path
+    ``replace`` or ``rename``'s target."""
     if resolved(call) == "os.replace":
         return _argument(call, 1, "dst")
     func = call.func
+    if resolved(call) in _OWNER_REPLACES:
+        return _argument(call, 1, "target")
     if (getattr(func, "attr", None) or getattr(func, "id", None)) == "atomic_write":
         return _argument(call, 0, "path")
     if (
@@ -3354,7 +3431,8 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
     """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09) and the `module:name` entry; dynamic ones."""
+    adopted 2026-11-09), the kernel's standard-library files owner and the `module:name` entry;
+    dynamic ones."""
     (module, _, name), failures = entry.partition(":"), []
     for path, text in sources.items():
         for node in ast.walk(ast.parse(text)):
@@ -3369,6 +3447,7 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                 if not (
                     imported.split(".")[0] in sys.stdlib_module_names | {"yaml", "inspect_ai"}
                     or imported.startswith("devtools.evaluation.")
+                    or imported == "alphalattice.kernel.files"
                 ):
                     failures.append((path, getattr(node, "lineno", 0), imported))
             if isinstance(node, ast.Call) and (
@@ -3409,7 +3488,9 @@ __all__ = [
     "package_architecture_violations",
     "package_dependency_components",
     "package_root_file_violations",
+    "parent_bypass_counts",
     "physical_namespace_violations",
+    "raw_replaces",
     "resource_owner_violations",
     "storage_registry_violations",
     "store_surface_violations",

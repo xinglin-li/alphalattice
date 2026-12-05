@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:5e99d301239b5f18afdc8ce2c015cbfa2bf67938d4f16195f505d54a708da854",
+   "successor": "blake3:3a8ecea505c43799a78e9c8fcfed05b49c6eb7bce38566a8875c2925ea9f88b2",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:adf00bab489a65794438df199af50ae66230976846ce5f23ee49489d0d69687f",
+   "successor": "blake3:b9d1163a7b8533bde6c55901c942da12ee69962adecb72a6db51ff6a307763d1",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:b48160422fdce63a0b44ea2f833b64f0ef05c71fa546c8979c6549b2ad374a02",
+   "successor": "blake3:32544f8dab81628af72bd71ac471011b8d07a3bf83e29f9fd9751f29764a449a",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "alternative_evidence.publication_binding",
+   "predecessor": "blake3:dfa3f7a4ca788dd9235192c003dadfa5609ddcd1f4eed8c5a4f2652381a2848b",
+   "successor": "blake3:0baefb4b5ea3449ed76dacfb5c20ce381f5b589bb0836e3b0e98578807f85e86",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:e0f93e4916958d44063338373c1d59db28e039dd311c66210a6ece1ed7ecbdc9",
+   "successor": "blake3:8433c7cbd2169116bb9793fe860bd34d4993f34f99297e3e6c7c610a07da465b",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d64301ed28665edda9a467366acae0fe1010f3c405f30116b7e478b71b0b5085",
+   "successor": "blake3:5726376fe7cf800ce0c315c57a8c89c910d9d68366abe6d840fed5d14a0a860f",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:a7bad8a9866735f020bb8c60612095f2897056db8b6b9b2679c7a0a3271de20b",
+   "successor": "blake3:0e0107e88b862157fa3e07130a5dcbc3ed875290298c5c33ad403f764438f68d",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:c27637307f1f10449dc6054fbd342999700f383ff02809f947826a9af437f073",
+   "successor": "blake3:14bb90286f9b5deb70cf60405c09c6e604ad497b1ab3f3c545a7780e417975c8",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:554c273d3c2bdf02dc4ca9ee400630c408b7411f7afdf4efa2b2ba5d55cd6c3b",
+   "successor": "blake3:ae712cd66080e4683c7f098ea3173010f8e74c003282fb1d245bab3a40f2fed3",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:53378d5adc1075f2050c2dca4b389eff3ed8d588f64981bd3a2a54567c92045c",
+   "successor": "blake3:37120c2d04290d7bebc6da786a5c849293fbf06ea0bb09e6adb61457fa8ef84f",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:4325de3d36f7d634cf568aa3989e0ef9b8e1bbede5f54f987cb38358d4bc108c",
+   "successor": "blake3:a9fd570af419811a9260248951f2b6203ac07b196978fb5d6337638c9264eec7",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:7c3e08274dd8abd250034affb27663811c6074926718beb13e3a4350c5a65944",
+   "successor": "blake3:3953d98552ac09c7593052808674aa27c05bd78dabc2a39157a030ff4d3cc4ca",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:5e696d9575d343c8aeaede6ee55728cb25cb0b8bf199a8e47b37dbfd6022f21c",
+   "successor": "blake3:2857d20b44068085e6a10188929403d367a662ab319a3ab51378f5154e632250",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1d686227962ac11ff5db89ed0ffb8a7a96c99da314f9b236176eb877f5c49864",
+   "successor": "blake3:06caefa813befe9a8833a18420c2448ac7cb9b6bdc7c3400c0e6a273e5530b32",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f060ec281072aca4f1d9c25e92079ab2803b4cb9417752ff735386a47cf10e40",
+   "successor": "blake3:e70e6e7c0632e21a7eb4935d5be83564f6d22ac9d2c0798a0c6375a922045ff6",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f060ec281072aca4f1d9c25e92079ab2803b4cb9417752ff735386a47cf10e40",
+   "successor": "blake3:e70e6e7c0632e21a7eb4935d5be83564f6d22ac9d2c0798a0c6375a922045ff6",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:161e5b477aff4c411e19c18841616bcfd8fe5105dda19b54e92ea4ef874ecfe6",
+   "successor": "blake3:f60c602351c09720b6390524ddc489d222c7c8fe0746bc233809b68989e955fe",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:3ef240eeeecec79c01dcc23fc2ba7c2a9303ca2ea16093fd3dfac567d38aea17",
+   "successor": "blake3:794c1a7063c9a16c875997ef77d24667acfc1b7ae038a54e46550bdfdd674550",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:36f72fa55f64d48d3ca9f436547625b34173b3d320bbf2a65ebe2ee79bf919a2",
+   "successor": "blake3:81b137350f67b723bdc248e6972e0c49af77b1bbebce00442db96938dc8d15eb",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:b5101b56d0b819528a876b3c5fdda72242f5039a2ce3f874076b940f96a8eca5",
+   "successor": "blake3:fbd026b65bb2d0b6096f018d2076c81999405a109f27efa3a26b33419ea79b33",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:65c7244e2208a8fe2ddf924ac03d558a4156920a611f0147d3c8f5ba4afc4adb",
+   "successor": "blake3:c825a7352860447c43be67b4e59be60a1d490a2b4ceb07837b8b3db4b59cf64d",
+   "change": "A file another program holds open is replaced once it lets go",
+   "reason": "Every file replacement goes through one owner with the same retries; a blocked replace is still the same refusal and still the error callers caught before; the roles move only through their source fingerprints and the development replay reads all records equal. (carried across composition on f954cb7eae101c0b3d34fd16f2e547496f4800f4)"
+  }
+ ]
+}

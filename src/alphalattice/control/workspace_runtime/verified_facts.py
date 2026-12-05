@@ -52,7 +52,10 @@ from alphalattice.capabilities.domain_contracts.domain.errors import (
     WorkspaceSecurityError,
 )
 from alphalattice.capabilities.domain_contracts.environment import file_trust
-from alphalattice.capabilities.domain_contracts.persistence import replace_durably
+from alphalattice.capabilities.domain_contracts.persistence import (
+    replace_durably,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.sealing import proved_file_model_seal
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import table_columns
@@ -272,7 +275,7 @@ class _TrustJournal:
                 return
             try:
                 if _size(journal) == size:
-                    os.replace(staged, journal)
+                    replace_with_retry(staged, journal)
                     replaced = True
                     with _LOCK:  # under the writer, before a later append is counted
                         _TRUST_LINES[root] = len(held)
@@ -624,7 +627,7 @@ def _journal(
         staged = path.with_name(f"{path.name}.{os.getpid()}.partial")
         try:
             staged.write_text("".join(map(line, entries.items())), encoding="utf-8")
-            os.replace(staged, path)
+            replace_with_retry(staged, path)
         except OSError:
             staged.unlink(missing_ok=True)
     return entries, len(lines)
@@ -936,7 +939,7 @@ class FileTrustScrub:
         def replace() -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             staged.write_text(payload, encoding="utf-8")
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
 
         if not publish(replace):
             return False

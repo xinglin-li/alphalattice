@@ -31,7 +31,10 @@ from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
-from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
+from alphalattice.capabilities.domain_contracts.persistence import (
+    fsync_directory,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.workspace_runtime.verified_facts import (
     published_body,
@@ -254,7 +257,7 @@ def publish_body(
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
     else:
         os.rename(staged, target)
     fsync_directory(target.parent)

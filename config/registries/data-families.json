@@ -3895,7 +3895,7 @@
       "summary": "the 0.2.8 data root's databases: the event log with its definition registry, the search index, and the Host's lock",
       "class": "event-log",
       "tier": 1,
-      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
+      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
       "location": "machine-data-root",
       "bytes": null,
       "writers": [
@@ -3920,7 +3920,8 @@
         "data_layer.arrays:_encode_table",
         "data_layer.inputs:_keep",
         "data_layer.inputs:keep_binding",
-        "data_layer.inputs:view"
+        "data_layer.inputs:view",
+        "product_host.composition.local_web_connection:publish_client_connection"
       ],
       "readers": [
         "data_layer.backup:backup_data_root",
@@ -3932,7 +3933,8 @@
   "helpers": {
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
-    "domain_contracts.persistence:replace_durably": "the shared durable atomic replacement; each caller is a family's writer",
+    "files:replace_with_retry": "the kernel's one file replacement, retried past a reader's brief hold; each caller is a family's writer",
+    "files:replace_durably": "the kernel's durable file replacement; each caller is a family's writer",
     "identity.file_facts:SealingOutput": "the shared sealing write: a writer's new private file, hashed as each byte is written; each caller is a family's writer",
     "identity.file_facts:seal_bytes": "the shared sealing write of bytes in hand into a new private file; each caller is a family's writer",
     "identity.file_facts:seal_file": "the shared seal of a private file its publisher staged: hashed and synced off one open; each caller is a family's writer",

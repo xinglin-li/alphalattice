@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Final
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.capabilities.knowledge.hybrid_contracts import (
     BGE_MODEL_ARTIFACT_SHA256,
@@ -369,7 +370,7 @@ def remember_store(store: Path) -> None:
         ) as handle:
             staged = Path(handle.name)
             json.dump({"store": str(store.resolve())}, handle)
-        os.replace(staged, pointer)
+        replace_with_retry(staged, pointer)
     except OSError as error:
         if staged is not None:
             try:
@@ -654,7 +655,7 @@ def hub_fetcher(
                             "installing again continues it"
                         ) from error
                     pause(min(30.0, 2.0**attempt))
-        os.replace(partial, destination)
+        replace_with_retry(partial, destination)
         return destination
 
     return fetch
@@ -862,9 +863,9 @@ def relink_retained_copy(
     if retired.exists():
         if not root.exists():
             if not staging.exists():
-                os.replace(retired, root)
+                replace_with_retry(retired, root)
                 return 0
-            os.replace(staging, root)
+            replace_with_retry(staging, root)
         released = _tree_bytes(retired)
         shutil.rmtree(retired)
         return released
@@ -888,12 +889,12 @@ def relink_retained_copy(
                 raise ModelStoreError(f"model_store.retained_copy_differs:{status.pack.pack_id}")
     bind_retained_recipe(store, staging, packs=(encoder.pack, reranker.pack))
     try:
-        os.replace(root, retired)
+        replace_with_retry(root, retired)
     except OSError as error:
         _unlink_links(staging)
         shutil.rmtree(staging)
         raise ModelStoreError("model_store.retained_copy_in_use") from error
-    os.replace(staging, root)
+    replace_with_retry(staging, root)
     released = _tree_bytes(retired)
     shutil.rmtree(retired)
     return released
