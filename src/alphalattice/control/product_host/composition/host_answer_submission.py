@@ -43,8 +43,9 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     STALE_PACKET,
     stale_packet_refusal,
 )
+from alphalattice.control.product_host.composition.roads import FILING
 from alphalattice.control.workspace_runtime.mutation_gate import GateBusy, current_deadline
-from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, worded
 from alphalattice.interface.local_application.failure_codes import bind_request_failure
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
@@ -79,6 +80,8 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
         if bundle is None:
             missing: dict[str, object] = agent_bundle_refusal("agent_bundle.not_prepared")
             return missing
+        if (received := _road_received(self, request, bundle)) is not None:
+            return received
         binding = {"role": "bundle-submit", "bundle_reference": bundle.record_hash}
         turn = (
             self.review._answer_turn(binding)
@@ -171,6 +174,41 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
         }
     finally:
         SUBMISSION_DEADLINE.reset(scope)
+
+
+def _road_received(self: Any, request: Any, bundle: Any) -> dict[str, object] | None:
+    """An answer to a road's brief, kept in its inbox and ACCEPTED at once; None for any other.
+
+    The road files it under the workspace's gate on its own thread, in the order answers came,
+    so a sub-agent never meets that gate. Validated first as the filing will be; an answer that
+    does not hold its shape takes today's path, which names what is wrong."""
+    if FILING.get() or request.committee_key is not None:
+        return None
+    folder = str(request.bundle_directory)
+    if (held := self.roads.holding(folder)) is None:
+        return None
+    answer, _read = answer_read(request.agent_answer or {})
+    if bundle.role in ANSWER_FIELDS:
+        try:
+            validate_request_document({**bundle.submission, ANSWER_FIELDS[bundle.role]: answer})
+        except ValidationError:
+            return None
+    provenance = REQUEST_PROVENANCE.get()
+    submitter = {} if provenance is None else provenance.subject()
+    submitter.pop("delegation", None)  # the Host's, never the submitter's to carry
+    road_id, checkpoint = held
+    if not self.roads.receive(road_id, checkpoint, folder, answer_digest(answer), submitter):
+        return None
+    return {
+        "status": "ACCEPTED",
+        "answer_status": "ACCEPTED",
+        "agent_role": bundle.role,
+        "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+        "message": (
+            "The review road received this answer and files it itself; tell your lead it is "
+            "sent. Nothing more to send."
+        ),
+    }
 
 
 def _cut_short(

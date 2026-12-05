@@ -89,6 +89,10 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Serve this research workspace before retrying the plugin command.", "zh-CN": "请先启动这个研究工作区，再重试插件命令。"}
     },
+    "road.answers_need_correction": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "An owner asked for corrections to answers the road filed; `checkpoint.corrections` names each folder. Have each named specialist correct its own answer and send it again: the road holds here and goes on once they are in.", "zh-CN": "有负责方要求更正路线已提交的答复；`checkpoint.corrections` 列出了每个文件夹。请让每位被点名的专员更正自己的答复并重新发送：路线在此等待，收齐后继续。"}
+    },
     "road.checkpoint_moved": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road has moved on from the checkpoint this decision names; run the road to read its current one and decide on that.", "zh-CN": "该路线已越过此决定所指的检查点；请运行路线读取当前检查点，再就其作出决定。"}

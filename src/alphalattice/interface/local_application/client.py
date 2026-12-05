@@ -2961,7 +2961,7 @@ def _answer_folders(root: Path, package: str | None) -> list[Path]:
 
 def _review_published(
     chain: _Chain,
-    args: argparse.Namespace,
+    package: str | None,
     evidence: dict[str, Any],
     receipts: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -2979,7 +2979,6 @@ def _review_published(
         "steps": chain.steps,
         "next_action": "REPORT_THE_REVIEW",
     }
-    package = getattr(args, "strategy_package_id", None)
     if package:
         controls = chain.send(
             "activation", {"operation": "CONTROLS", "strategy_package_id": str(package)}
@@ -3027,9 +3026,32 @@ def _free_or_folder(path: Path) -> bool:
 
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Submit written answers to their first correction or publication, then follow its offer."""
-    root = Path(args.bundle_root).resolve()
-    chain = _chain(client, args, "review_continue")
-    if (root / BUNDLE_WORKSPACE).is_file() and not (root / "answer.json").is_file():
+    cro = getattr(args, "cro_root", None)
+    return review_continue(
+        _chain(client, args, "review_continue"),
+        Path(args.bundle_root).resolve(),
+        package=args.strategy_package_id,
+        cro_root=None if cro is None else Path(cro).resolve(),
+    )
+
+
+def review_continue(
+    chain: _Chain,
+    root: Path,
+    *,
+    package: str | None,
+    cro_root: Path | None,
+    answers: Mapping[Path, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The review's answers sent from their folders to their first correction or publication,
+    then its offer followed: the CRO's bundle after the Analysts', the publication after the
+    CRO's. The command finds the folders under `root` and reads each answer as it sends it;
+    the Host's evidence-review road gives the exact answers it checked (`answers`)."""
+    if (
+        answers is None
+        and (root / BUNDLE_WORKSPACE).is_file()
+        and not (root / "answer.json").is_file()
+    ):
         reads = chain.send(
             "analyst_reads", {"operation": "ANALYST_READS", "bundle_directory": str(root)}
         )
@@ -3044,7 +3066,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
                 "steps": chain.steps,
                 **pending,
             }
-    folders = _answer_folders(root, args.strategy_package_id)
+    folders = _answer_folders(root, package) if answers is None else list(answers)
     receipts: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
     published: list[dict[str, Any]] = []
@@ -3052,7 +3074,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     book: dict[str, Any] | None = None
     followed = 0
     for folder in folders:
-        answer = _document(folder / "answer.json")
+        answer = _document(folder / "answer.json") if answers is None else dict(answers[folder])
         submit = {
             "operation": "AGENT_ANSWER_SUBMIT",
             "bundle_directory": str(folder),
@@ -3102,7 +3124,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
         return chain.stop("submit", published[-1])
     evidence = chain.send("evidence", book)
     if roles == {"CRO"}:
-        return _review_published(chain, args, evidence, receipts)
+        return _review_published(chain, package, evidence, receipts)
     remaining = len(analyst_bundle_requests(evidence))
     dossier_request = chain.offered(evidence, "dossier")
     if dossier_request is None:
@@ -3128,9 +3150,9 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     cro_request = offered_requests(dossier).get("cro_bundle")
     if not isinstance(cro_request, dict):
         return chain.stop("dossier", {**dossier, "remaining_bundles": remaining})
-    if getattr(args, "cro_root", None) is None:
+    if cro_root is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
-    written = _cro_bundle(chain, cro_request, Path(args.cro_root).resolve())
+    written = _cro_bundle(chain, cro_request, cro_root)
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
         return chain.stop("cro_bundle", {**written, "remaining_bundles": remaining})

@@ -392,9 +392,13 @@ class ArtifactReference:
     artifact_hash: str
 
 
+_REVIEW_TASK_KIND: Final = "chief_risk_officer.portfolio_review"
+"""The CRO review's publication Task (`portfolio_review_task.TASK_KIND`), read back to its
+publication."""
 _PUBLISHED_ARTIFACTS: dict[str, str] = {
     PORTFOLIO_RUN_COMMAND: "PortfolioResearchResult",
     RESEARCH_EXPERIMENT_TASK_KIND: "ResearchExecutionEvidence",
+    _REVIEW_TASK_KIND: "PortfolioReviewPublication",
 }
 """The command kinds whose result `artifact_reference` opens, and the artifact each publishes."""
 _Observed = TypeVar("_Observed")
@@ -3509,6 +3513,9 @@ class PortfolioResearchOperations:
             # What the person can already see, a read to send when they ask; never an input.
             body["preview"] = {"operation": "PREPARATION_PREVIEW", "task_id": str(task_id)}
         body.update(self._evidence_completion(projection))
+        if projection.task_kind == _REVIEW_TASK_KIND:  # the review it published, by its hash
+            succeeded = self.dispatcher.final_lifecycle(projection) is TaskLifecycle.SUCCEEDED
+            body["artifact"] = self._read_back(projection) if succeeded else None
         body["worker_failure"] = self.dispatcher.failure(task_id)
         body["task_record_hash"] = projection.task_record_hash
         body["resume_refusal"] = self._resume_refusal(projection)
@@ -4761,7 +4768,8 @@ class PortfolioResearchOperations:
     def artifact_reference(self, command_kind: str, task_id: UUID) -> ArtifactReference | None:
         """Open the owner's published result for a returned command, if it has one.
 
-        Only the two kinds the workbench opens directly are named; another answers `None`
+        Only the kinds the workbench or a road opens directly are named (a CRO review's Task
+        opens the review its own question published); another answers `None`
         (lifecycle only), read through its own readback route. The reference is the opened
         artifact's own identity: the Portfolio result is read through REPORT's owner readback, so
         an index entry alone never counts; an experiment's evidence is what its Task's last stage
@@ -4781,6 +4789,14 @@ class PortfolioResearchOperations:
         published = _PUBLISHED_ARTIFACTS.get(command_kind)
         if published is None:
             return None
+        if command_kind == _REVIEW_TASK_KIND:  # the review its own question (input) published
+            if self._review is None:
+                return None
+            task = self.workspace_session.task_control_registry.task(task_id)
+            view = self._review.review_publications.find_for_review_key(task.input.input_hash)
+            if view is None:
+                return None
+            return ArtifactReference(published, view.publication.publication_hash)
         if command_kind == PORTFOLIO_RUN_COMMAND:
             if self.service is None or self.application is None:
                 return None

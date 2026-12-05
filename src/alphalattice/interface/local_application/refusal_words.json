@@ -2198,6 +2198,11 @@
   "detail": "road.no_checkpoint",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.answers_need_correction": {
+  "message_id": "road.answers_need_correction",
+  "detail": "road.answers_need_correction",
+  "next_action": "CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN"
+ },
  "road.checkpoint_moved": {
   "message_id": "road.checkpoint_moved",
   "detail": "road.checkpoint_moved",

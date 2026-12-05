@@ -387,7 +387,14 @@ def test_scene_shows_the_same_context_refusals_correction_and_owner_readback(
         ("CRO_REVIEW_SUBMIT", "REQUESTED", None, None, []),
         ("CRO_REVIEW_SUBMIT", "RETURNED", "ADMITTED", None, []),
         ("SUCCEEDED", None, None, None, ["CRO_REVIEW_SUBMIT"]),
+        (None, None, None, None, ["CRO_REVIEW_SUBMIT"]),  # the review's publication, verified
     ]
+    verified = session["facts"][-1]
+    assert (verified["schema"], verified["artifact"]) == (
+        "ArtifactVerificationObserved",
+        "PortfolioReviewPublication",
+    )
+    assert verified["named"] == [review_entry["review_publication_hash"]]
     withheld = session["facts"][8]
     assert withheld["observation"] and "unknown_span_reference" not in json.dumps(
         withheld

@@ -355,10 +355,16 @@ class WorkspaceActivity:
 
     def queue_road_advance(self, road_id: str) -> None:
         """Walk a road on the wake thread, one advance at a time, never on a caller's thread:
-        a call records what moves the road and waits on its events."""
+        a call records what moves the road (an approval, a decision, an answer received) and
+        waits on its events; answers are filed in the order they arrive."""
         with self._wake_lock:
             if self._wake_sender is not None and (operations := self._operations) is not None:
                 self._wake_sender.submit(self._isolated, lambda: operations.roads.advance(road_id))
+
+    def queue_road_advance_at_release(self, road_id: str) -> None:
+        """Walk a road the workspace's gate refused once that gate is next let go: its holder's
+        release is the road's event, as a Task's end is the event of a road waiting on it."""
+        self.gate.after_release(lambda: self.queue_road_advance(road_id))
 
     def queue_road_wake(self, thread: str, line: str) -> None:
         """Queue one road answer's Host-authored line to its Codex thread, once, on the wake

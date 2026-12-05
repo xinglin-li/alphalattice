@@ -5,6 +5,7 @@
 "road.inputs_invalid": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give only the inputs the road declares; road propose lists them."},
 "road.inputs_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give every input the road requires; road propose lists them."},
 "road.no_checkpoint": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A decision names the checkpoint it answers; run the road without a decision otherwise."},
+"road.answers_need_correction": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Have each named specialist correct its own answer and send it again; the road files the answers sent again."},
 "road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},

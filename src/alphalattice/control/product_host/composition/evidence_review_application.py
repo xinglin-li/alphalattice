@@ -607,6 +607,12 @@ def agent_answer_result(
                     else {}
                 ),
                 "task_id": task,
+                # The review this answer published, by its owner's hash, once it exists.
+                **(
+                    {"review_publication_hash": body["review_publication_hash"]}
+                    if isinstance(body.get("review_publication_hash"), str)
+                    else {}
+                ),
                 "accepted_items": accepted,
                 "dropped_items": len(dropped),
                 **left,

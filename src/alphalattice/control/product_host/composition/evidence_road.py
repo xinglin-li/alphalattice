@@ -12,21 +12,27 @@ from __future__ import annotations
 
 import argparse
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+import os
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
 
 from alphalattice.control.product_host.composition.roads import (
+    FILING,
     WAITING,
     RoadSpec,
     RoadStep,
     RoadWalk,
+    folder_answer,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
     WAIT_EXITS,
+    RequestProvenance,
     outcome_of,
     task_state,
 )
@@ -34,6 +40,7 @@ from alphalattice.interface.local_application.client import (
     ReviewPreparation,
     ReviewSubject,
     _Chain,
+    review_continue,
     review_preparation,
     review_subject,
 )
@@ -66,6 +73,8 @@ class _HostChain(_Chain):
 
     operations: Any = None
     caller: OperationCaller = "EXTERNAL_AUTOMATION"
+    submitters: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    """Each filed answer's submitting Session, by folder: a filing names its submitter alone."""
 
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
         """Issue one step's request as the road's approver; a document the Host's contract
@@ -78,11 +87,32 @@ class _HostChain(_Chain):
                 **located_failure(error, "local_client.request_invalid", request=document),
             }
         else:
-            body = self.operations.execute(request, caller=self.caller)
+            with self._as_submitter(document):
+                body = self.operations.execute(request, caller=self.caller)
         self.steps.append(
             {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
         )
         return body
+
+    @contextmanager
+    def _as_submitter(self, document: Mapping[str, Any]) -> Iterator[None]:
+        """A road's filing of an answer runs under the Session that submitted it, never the
+        Session that ran the road; other requests run as they are."""
+        if not FILING.get() or document.get("operation") != "AGENT_ANSWER_SUBMIT":
+            yield
+            return
+        folder = os.path.normcase(os.path.abspath(str(document.get("bundle_directory"))))
+        sent = self.submitters.get(folder) or {}
+        provenance = RequestProvenance(
+            vendor=sent.get("agent_vendor"),
+            session=sent.get("agent_session"),
+            goal_id=sent.get("goal_id"),
+        )
+        token = REQUEST_PROVENANCE.set(provenance)
+        try:
+            yield
+        finally:
+            REQUEST_PROVENANCE.reset(token)
 
     def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:
         """The admitted Task's end, read once; a live Task stops the walk there (`WAITING`)."""
@@ -124,6 +154,108 @@ def _arguments(inputs: Mapping[str, Any]) -> argparse.Namespace:
 def _root(walk: RoadWalk) -> Path:
     named = Path(str(walk.inputs["bundle_directory"]))
     return named if named.is_absolute() else walk.chain.client.workspace / named
+
+
+def _cro_root(walk: RoadWalk) -> Path:
+    """The CRO's folder: the one named, else beside the Analysts' collection."""
+    named = walk.inputs.get("cro_directory")
+    if named:
+        path = Path(str(named))
+        return path if path.is_absolute() else walk.chain.client.workspace / path
+    root = _root(walk)
+    return root.parent / f"{root.name}-cro"
+
+
+def _received(walk: RoadWalk, folders: list[str]) -> dict[Path, dict[str, Any]] | None:
+    """Each folder's answer as it holds it now, read once, when every one is the answer the
+    road received for it; None until then: an answer rewritten after it was sent waits for its
+    own send. These exact answers are the ones the road files."""
+    answers: dict[Path, dict[str, Any]] = {}
+    for folder in folders:
+        digest = walk.inbox.get(os.path.normcase(os.path.abspath(folder)))
+        if digest is None or (now := folder_answer(folder)) is None or now[1] != digest:
+            return None
+        answers[Path(folder)] = now[0]
+    return answers
+
+
+def _continued(
+    walk: RoadWalk, root: Path, cro_root: Path | None, answers: dict[Path, dict[str, Any]]
+) -> dict[str, Any]:
+    """The review's own continuation over the answers the road checked, filed as the road's
+    (FILING), each under its own submitting Session."""
+    token = FILING.set(True)
+    walk.chain.submitters = walk.submitters
+    try:
+        return review_continue(
+            walk.chain,
+            root,
+            package=walk.inputs["strategy_package_id"],
+            cro_root=cro_root,
+            answers=answers,
+        )
+    except LocalResearchClientError as error:
+        return _refused(error)
+    finally:
+        FILING.reset(token)
+
+
+def _analyses(walk: RoadWalk) -> dict[str, Any]:
+    """Once each Analyst's answer is in, file them in order and follow them to the CRO's
+    bundle; until then the road holds at the Analysts' briefs."""
+    bundles = walk.held.get("analyst_bundles") or []
+    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
+    if not folders or (answers := _received(walk, folders)) is None:
+        return {"status": WAITING}
+    final = _continued(walk, _root(walk), _cro_root(walk), answers)
+    if final.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":  # held here for the resends
+        final["analyst_bundles"] = bundles
+    if "book" not in final and walk.held.get("book"):  # the publication reads its review
+        final["book"] = dict(walk.held["book"])
+    return final
+
+
+def _publication(walk: RoadWalk) -> dict[str, Any]:
+    """Once the CRO's answer is in, file it and publish the review."""
+    cro = walk.held.get("cro_bundle") or {}
+    folder = cro.get("bundle_directory")
+    if not folder or (answers := _received(walk, [str(folder)])) is None:
+        return {"status": WAITING}
+    final = _continued(walk, Path(str(folder)), None, answers)
+    if final.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":  # held here for the resend
+        final["cro_bundle"] = cro
+        final["book"] = walk.held.get("book")
+    elif final.get("status") == "REVIEW_PUBLISHED":
+        final["publication"] = _published(walk, str(folder), final.get("receipts") or [])
+    return final
+
+
+def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The review the CRO's filed answer published, by the hash its owners name: the answer's
+    receipt, or its publication Task's read-back; its state read by that exact hash, never by
+    the book alone, whose newest review may since be another."""
+    receipt = next((one for one in receipts if one.get("bundle_directory") == folder), {})
+    published = receipt.get("review_publication_hash")
+    if published is None and receipt.get("task_id"):
+        task = walk.chain.send(
+            "publication_task", {"operation": "STATUS", "task_id": receipt["task_id"]}
+        )
+        published = (task.get("artifact") or {}).get("artifact_hash")
+    book = walk.held.get("book") or {}
+    if not published or not book.get("result_hash"):
+        return {}
+    view = walk.chain.send(
+        "publication_read",
+        {
+            "operation": "EVIDENCE_CRO",
+            "result_hash": book["result_hash"],
+            "review_publication_hash": published,
+        },
+    )
+    return {
+        "review_publication_hash": published,
+        **({"state": view["state"]} if "state" in view else {}),
+    }
 
 
 def _refused(error: LocalResearchClientError) -> dict[str, Any]:
@@ -184,6 +316,22 @@ _KEPT: Final = (
 """What a checkpoint keeps of the review's own answer: its kind's words and the Task it names."""
 
 
+def _correction(correction: Mapping[str, Any]) -> dict[str, Any]:
+    """What the specialist corrects: its folder and role, the owner's problems as the owner
+    named them (it bounds them, at 256) and the rounds the owner still reads."""
+    problems = [
+        dict(problem)
+        for problem in correction.get("problems") or []
+        if isinstance(problem, Mapping)
+    ]
+    kept = {
+        key: correction.get(key)
+        for key in ("bundle_directory", "agent_role", "rounds_left")
+        if correction.get(key) is not None
+    }
+    return {**kept, "problems": problems}
+
+
 def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     """References to what the review's owners recorded, never their outputs: the book's run
     and result, the Evidence preparation as its owner names it (the review's Evidence view
@@ -209,6 +357,20 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
             {key: bundle.get(key) for key in ("unit", "bundle_directory", "answer_file")}
             for bundle in bundles
         ]
+        refs["answer_folders"] = [str(b.get("bundle_directory")) for b in bundles]
+    if isinstance(cro := final.get("cro_bundle"), dict):
+        refs["cro_bundle"] = {
+            key: cro[key]
+            for key in ("bundle_directory", "answer_file", "bundle_reference")
+            if key in cro
+        }
+        refs["answer_folders"] = [str(cro.get("bundle_directory"))]
+    if receipts := final.get("receipts"):
+        refs["receipts"] = list(receipts)
+    if corrections := final.get("corrections"):
+        refs["corrections"] = [_correction(c) for c in corrections]
+    if isinstance(published := final.get("publication"), dict) and published:
+        refs["publication"] = published
     if isinstance(stop := final.get("evidence_review"), dict):
         refs["stopped_at"] = stop.get("stopped_at")
     return refs
@@ -216,12 +378,13 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
 
 EVIDENCE_REVIEW = RoadSpec(
     name="evidence-review",
-    version=1,
+    version=2,
     inputs=(
         "strategy_package_id",
         "bundle_directory",
         "evidence_as_of",
         "preparation_binding_hash",
+        "cro_directory",
     ),
     required=("strategy_package_id", "bundle_directory"),
     steps=(
@@ -240,12 +403,33 @@ EVIDENCE_REVIEW = RoadSpec(
             _briefs,
             after=("preparation",),
         ),
+        RoadStep(
+            "analyses",
+            "answers",
+            (
+                "AGENT_ANSWER_SUBMIT",
+                "STATUS",
+                "EVIDENCE",
+                "EVIDENCE_DOSSIER",
+                "AGENT_BUNDLE_PREPARE",
+            ),
+            _analyses,
+            after=("briefs",),
+        ),
+        RoadStep(
+            "publication",
+            "answers",
+            ("AGENT_ANSWER_SUBMIT", "STATUS", "EVIDENCE", "CONTROLS", "EVIDENCE_CRO"),
+            _publication,
+            after=("analyses",),
+        ),
     ),
     way_on={
         "task_control.queue_full": "WAIT_FOR_A_PLACE",
+        "agent_bundle.admission_busy": "WAIT_FOR_THE_GATE",
         "alternative_evidence.preparation_superseded": "WALK_AGAIN",
     },
     walk=_chain,
     refs=_refs,
 )
-"""The review's preparation as a road; the CRO and publication join it in its next version."""
+"""The review as a road: its preparation, the Analysts' answers, the CRO's and the publication."""

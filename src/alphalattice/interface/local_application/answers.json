@@ -8702,7 +8702,7 @@
     "name": "message",
     "kind": "string",
     "required": true,
-    "meaning": "The Host's reply to the agent, in words: what to correct, or that the answer was taken and the receipt goes back to the lead."
+    "meaning": "The Host's reply to the agent, in words: what to correct, that the answer was taken and the receipt goes back to the lead, or that a review road received it and files it itself."
    },
    {
     "name": "next_action",
@@ -8756,7 +8756,7 @@
     "name": "receipt",
     "kind": "object",
     "required": false,
-    "meaning": "What the agent returns to its lead: `agent_role`, `verdict`, `task_id`, and how many items were accepted and dropped; once the Host has taken the answer."
+    "meaning": "What the agent returns to its lead: `agent_role`, `verdict`, `task_id`, the `review_publication_hash` of the review it published once that exists, and how many items were accepted and dropped; once the Host has taken the answer; absent when a review road received the answer, which files it itself."
    },
    {
     "name": "task_id",
@@ -12030,7 +12030,19 @@
     "name": "checkpoint",
     "kind": "object",
     "required": false,
-    "meaning": "References to what the step's owners recorded, never their outputs: for the evidence review, its `next_action`, `detail`, each Analyst bundle's folder and answer file, the book's run and result hash, the Evidence preparation, and the person's question when one is asked; an ended road's own references."
+    "meaning": "References to what the step's owners recorded, never their outputs: for the evidence review, its `next_action`, `detail`, each Analyst bundle's folder and answer file, the CRO's bundle, the folders whose answers the road files (`answer_folders`), the receipts, the corrections an owner asked for (each folder's role, the owner's problems and the rounds it still reads), the published review's `publication` (`review_publication_hash`), the book's run and result hash, the Evidence preparation, and the person's question when one is asked; an ended road's own references."
+   },
+   {
+    "name": "answers_awaited",
+    "kind": "integer",
+    "required": false,
+    "meaning": "At a checkpoint whose answers the road files: how many answer folders it names."
+   },
+   {
+    "name": "answers_received",
+    "kind": "integer",
+    "required": false,
+    "meaning": "Of those folders, how many answers the road has received; it goes on once each answer is in as its folder holds it."
    },
    {
     "name": "failure_code",
