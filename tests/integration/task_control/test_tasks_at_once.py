@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -13,8 +14,9 @@ from typing import Any, Never
 from uuid import uuid4
 
 import pytest
-from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
+from threadpoolctl import OpenBLASController, threadpool_limits  # type: ignore[import-untyped]
 
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
 from alphalattice.capabilities.domain_contracts.environment import (
     numerical_thread_limit,
@@ -36,6 +38,7 @@ from alphalattice.control.task_control.registry import (
     TaskTransitionRejected,
     resolve_task_control_database,
 )
+from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.evidence.alternative_evidence.runtime import execution
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
@@ -54,6 +57,20 @@ from tests.workspace_task_runner.task_control_support import (
 NOW = datetime(2026, 10, 9, 15, tzinfo=UTC)
 
 
+HOST_PROCESSORS = 8
+"""The processors these holders assume, pinned through the owner's reader rather than read from the
+machine: a Task's grant keeps one processor for foreground work, so on a four-processor runner a
+budget of four holds three cores, and two Tasks beside each other one each."""
+
+
+@pytest.fixture(autouse=True)
+def _host_processors(monkeypatch: pytest.MonkeyPatch) -> None:
+    capacity = execution.runtime_machine_capacity().model_copy(
+        update={"allowed_logical_processor_ids": tuple(range(HOST_PROCESSORS))}
+    )
+    monkeypatch.setattr(execution, "runtime_machine_capacity", lambda: capacity)
+
+
 def _places(runtime: Path, running: str) -> None:
     for field, value in (("tasks_waiting", "8"), ("tasks_running", running)):
         write_queue_setting(runtime, value, chosen_by="HUMAN", chosen_at=NOW, field=field)
@@ -65,11 +82,19 @@ class _Study:
 
     command_kind = "factor_research"
 
-    def __init__(self, session: Any, salt: str, adapter: Any, waiting: Event | None = None):
+    def __init__(
+        self,
+        session: Any,
+        salt: str,
+        adapter: Any,
+        waiting: Event | None = None,
+        study: dict[str, Any] | None = None,
+    ):
         self.session, self.salt, self.adapter, self.waiting = session, salt, adapter, waiting
+        self.study = study
 
     def admit(self) -> CommandAdmission:
-        envelope, goal, plan = task_contract(salt=self.salt)
+        envelope, goal, plan = task_contract(salt=self.salt, study=self.study)
         task = self.session.task_control_registry.admit(
             input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW
         ).record
@@ -210,25 +235,102 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
             check_end(live, UUID(str(sent["task_id"])), training.task_kind)
 
 
+_KINDS = {"factor": "factor.screening-development", "risk": "risk.covariance-development"}
+_KINDS["alpha"] = "alpha.model-development"
+
+
+@pytest.mark.parametrize(
+    ("kinds", "at_once", "ends", "held"),
+    [
+        (("factor", "factor"), True, ("SUCCEEDED", "SUCCEEDED"), None),
+        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), None),
+        (("alpha", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), None),
+        (("risk", "alpha"), True, ("SUCCEEDED", "RECOVERY_REQUIRED"), None),
+        (("risk", "alpha"), True, ("CANCELLED", "SUCCEEDED"), None),
+        (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), "os"),
+        (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), 8_200_000_000),
+        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), 6_900_000_000),
+    ],
+    ids=[
+        "two-beside",
+        "risk-beside-alpha",
+        "alpha-after-alpha",
+        "one-fails",
+        "a-cancel",
+        "memory",
+        "memory-tree-full",
+        "memory-tree-room",
+    ],
+)
 def test_the_host_runs_two_studies_at_once_within_the_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    kinds,
+    at_once,
+    ends,
+    held,
 ) -> None:
-    """requirement: with two running places two Tasks that may run beside others run at once,
-    their leases within the CPU budget and the process's priority kept in the execution log."""
+    """requirement: two Tasks that may run beside each other (a Risk study beside an Alpha study,
+    never two Alpha studies) run at once within the CPU budget, one failing or cancelled leaves
+    the other to finish, and when memory admits none beside, the second runs after the first."""
+    from alphalattice.capabilities.alpha_modeling.runtime.lightgbm_threads import (
+        lightgbm_fit_threads,
+    )
+    from alphalattice.control.product_host.composition import (
+        application_session,
+        research_experiments,
+    )
+    from alphalattice.control.product_host.composition.local_web_session import runs_beside
+    from tests._support.identity_fixtures import fixture_digest
+
+    case = request.node.callspec.id
+    expected_fit_threads = {"risk-beside-alpha": 1, "alpha-after-alpha": 4}.get(case)
+    if held == "os":
+        monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: True)
+    if isinstance(held, int):  # 8.2 GB held leaves no room in 10 GB; pc1's 6.9 GB leaves it
+        monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: False)
+        monkeypatch.setattr(application_session, "tree_reading", lambda _: {"private_bytes": held})
+        monkeypatch.setattr(
+            application_session.spawn,
+            "tree_memory",
+            lambda _kind: SimpleNamespace(budget_bytes=10_000_000_000),
+        )
     _places(tmp_path / "runtime", "2")
     execution.CpuBudgetStore(tmp_path / "runtime").write(4, chosen_by="HUMAN", chosen_at=NOW)
-    both, leased = Barrier(2, timeout=60), []
+    both, leased, order = Barrier(2, timeout=60), [], []
+    first_runs, second_leases = Event(), Event()
     load_samples: list[object] = []
 
     def sample_load(**kwargs):
         load_samples.append(kwargs)
         return 0.0
 
+    def study(task: Any) -> Any:  # a study Task, as the Host's hooks read one
+        return SimpleNamespace(task_kind="research_experiment", input=task.input)
+
     class Meeting(FixtureTaskAdapter):
         def execute_stage(self, *, task, execution, work_item):
+            salt = task.input.payload["salt"]
             if work_item.stage_id == "resolve_inputs":
                 leased.append(TASK_LEASES.current())
-                both.wait()  # each stage waits for the other Task's: they run at once
+                order.append(salt)
+                if at_once:
+                    both.wait()  # each stage waits for the other Task's: they run at once
+                elif salt == f"{kinds[0]}-0":  # the second is sent and asks its cores meanwhile
+                    first_runs.set()
+                    assert second_leases.wait(60)
+                if expected_fit_threads is not None and salt.startswith("alpha"):
+                    application = research_experiments.ResearchExperimentApplication
+                    with application._fit_threads(fit, fixture_digest(salt)):
+                        fit_threads.append(lightgbm_fit_threads())
+            elif ends[sent.index(task.task_id)] == "RECOVERY_REQUIRED":
+                raise RuntimeError("simulated process interruption")
+            elif ends[sent.index(task.task_id)] == "CANCELLED":
+                assert dispatcher.request_cancel(task.task_id)
+                return StageExecutionResult(StageDisposition.CANCELLED)
+            else:
+                order.append(f"{salt}:end")
             return super().execute_stage(task=task, execution=execution, work_item=work_item)
 
     import platform
@@ -243,8 +345,13 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
 
     monkeypatch.setattr(platform, "processor", processor)
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
+        fit = SimpleNamespace(session=session, clock=lambda: NOW)
+        fit_threads: list[int] = []
         assert len(processor_calls) == 1  # the persisted value is acquired at Host start
         monkeypatch.setattr(execution, "busy_logical_processors", sample_load)
+        monkeypatch.setattr(
+            research_experiments, "machine_load", lambda: execution.machine_load(sample_busy=False)
+        )
         events = []
         watching = [True]
 
@@ -254,18 +361,29 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
 
         sys.addaudithook(audit)
         registry = session.task_control_registry
-        registry.overlapping = lambda _task: True
+        registry.overlapping = lambda task: runs_beside_others(study(task))
+        registry.beside = lambda first, second: runs_beside(study(first), study(second))
         dispatcher = LocalBackgroundDispatcher(
             registry, version_moved_error=TaskTransitionRejected, workers=lambda: 2
         )
         registry.started = dispatcher.drive_waiting
+        lease = TASK_LEASES.lease
+
+        def leasing(task_id, *args, **kwargs):
+            if TASK_LEASES.holders():
+                second_leases.set()
+            return lease(task_id, *args, **kwargs)
+
+        monkeypatch.setattr(TASK_LEASES, "lease", leasing)
+        sent: list[Any] = []
         try:
-            sent = [
-                dispatcher.submit(_Study(session, s, Meeting())).task_id for s in ("one", "two")
-            ]
+            for index, kind in enumerate(kinds):
+                assert at_once or not index or first_runs.wait(60)
+                plan = {"program": {"kind": _KINDS[kind]}, "qualification_family": None}
+                command = _Study(session, f"{kind}-{index}", Meeting(), study=plan)
+                sent.append(dispatcher.submit(command).task_id)
             dispatcher.drain_for_tests()
-            for task_id in sent:
-                assert registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
+            assert [registry.task(task_id).lifecycle.value for task_id in sent] == list(ends)
         finally:
             watching[0] = False
             dispatcher.close()
@@ -280,15 +398,28 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     assert all(
         line["cpu_budget"] == 4 and line["machine"]["busy_processors"] is None for line in lines
     )
+    assert sorted(leased) == sorted(line["cores"] for line in lines)
+    if expected_fit_threads is not None:
+        assert fit_threads == [expected_fit_threads] * kinds.count("alpha")
+    if not at_once:  # the second starts once the first has ended, with the whole budget
+        first, second = (f"{kind}-{index}" for index, kind in enumerate(kinds))
+        assert order == [first, f"{first}:end", second, f"{second}:end"]
+        assert [line["running_beside"] for line in lines] == [0, 0]
+        assert ("memory admits none beside them: available memory" in lines[1]["reason"]) == (
+            case == "memory"
+        )
+        assert ("the Host's tree holds 8200000000" in lines[1]["reason"]) == (
+            case == "memory-tree-full"
+        )
+        return
     # Either task can observe the other after both have started; the barrier above
     # proves overlap, while each snapshot must stay within the two-place budget.
     assert sorted(line["running_beside"] for line in lines) in ([0, 1], [1, 1])
-    assert sorted(leased) == sorted(line["cores"] for line in lines)  # the fits' cores
     assert sum(line["cores"] for line in lines) <= lines[0]["cpu_ceiling"]
-    lowered = [
-        line["running_beside"] > 0 for line in lines if "thread below_normal" in line["priority"]
-    ]
-    assert all(lowered) and bool(lowered) == (sys.platform == "win32")
+    assert sorted(line["cores"] for line in lines) == [2, 2]
+    assert all(
+        ("thread below_normal" in line["priority"]) == (sys.platform == "win32") for line in lines
+    )
 
 
 @pytest.mark.parametrize(
@@ -416,28 +547,126 @@ def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> Non
     )
 
 
-def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited() -> None:
-    """regression: the limit is the process's, and a scope that closed first restored the
-    counts from before it while another Task's scope was still open."""
+_PRELOADED_INSIDE = """import json
+import numpy  # numpy's BLAS is loaded before any scope opens
+from alphalattice.capabilities.domain_contracts.environment import (
+    numerical_thread_limit, numerical_thread_pools)
+def pools(): return sorted((p["internal_api"], p["num_threads"]) for p in numerical_thread_pools())
+with numerical_thread_limit(2, preload_models=False):  # loads SciPy's BLAS, not OpenMP
+    outer = pools()
+    with numerical_thread_limit(3):  # its preload loads scikit-learn's OpenMP inside the scope
+        inner = pools()
+print(json.dumps({"outer": outer, "inner": inner}))
+"""
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param("this-thread", id="this-thread"),
+        pytest.param("set-first", id="a-live-thread-set-first"),
+        pytest.param("preloaded-inside", id="a-nested-scopes-preload-is-held"),
+        pytest.param("blas-inside", id="a-blas-pool-loaded-inside-is-refused"),
+        pytest.param("refused-at-close", id="a-discovery-refused-at-close-still-restores"),
+    ],
+)
+def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """regression: the limit is the process's, so no scope closing first, no other live thread
+    holding OpenBLAS's pool and no nested scope's preload leaves it unlimited; a BLAS pool that
+    bypassed the preload is refused by name at the close of the scope it appeared in."""
 
     def counts() -> list[int]:
         return [pool["num_threads"] for pool in numerical_thread_pools()]
 
+    if case in {"blas-inside", "refused-at-close"}:  # a stubbed pool report through the owner
+        pools = [{"user_api": "blas", "filepath": "preloaded-blas"}]
+        limited: list[tuple[list[str], int]] = []
+        restored: list[int] = []
+
+        class View:  # the owner's pool view: what it reports and what it limits
+            def info(self) -> list[dict]:
+                return list(pools)
+
+            def limit(self, limits: int) -> View:
+                limited.append((sorted(pool["filepath"] for pool in pools), limits))
+                return self
+
+            def restore_original_limits(self) -> None:
+                restored.append(len(limited))
+
+        def read() -> View:  # a new view each read, as a module load gives
+            if case == "refused-at-close" and limited:
+                raise RuntimeError("numerical thread-pool module snapshot unavailable")
+            return View()
+
+        owner = "alphalattice.kernel.resources.numerical"
+        monkeypatch.setattr(f"{owner}._thread_pool_controller", read)
+    if case == "refused-at-close":  # the close's discovery refuses: its setting is still undone
+        with pytest.raises(RuntimeError, match="unavailable"), numerical_thread_limit(1):
+            pass
+        assert (limited, restored) == ([(["preloaded-blas"], 1)], [1])
+        return
+    if case == "blas-inside":  # real BLAS is all preloaded at entry: a stub shows a late one
+        outer = numerical_thread_limit(1, preload_models=False)
+        outer.__enter__()
+        with (  # the looser scope: its close alone would not set the pools again
+            pytest.raises(RuntimeError, match="late-blas"),
+            numerical_thread_limit(2, preload_models=False),
+        ):
+            pools.append({"user_api": "blas", "filepath": "late-blas"})
+        assert limited[-1] == (["late-blas", "preloaded-blas"], 1)  # held, not at full width
+        with pytest.raises(RuntimeError, match="late-blas"):  # absent at its open too
+            outer.__exit__(None, None, None)
+        return
+    if case == "preloaded-inside":  # a fresh interpreter: this one has loaded every library
+        probe = spawn.run(
+            [sys.executable, "-c", _PRELOADED_INSIDE],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert probe.returncode == 0, probe.stdout + probe.stderr
+        read = json.loads(probe.stdout)
+        assert "openmp" not in dict(read["outer"]) and "openmp" in dict(read["inner"])
+        assert {threads for _, threads in read["inner"]} == {2}, read
+        return
+
+    def fitted_once() -> None:  # a Host thread that ran one fit and stays alive
+        with numerical_thread_limit(2):
+            pass
+        fitted.set()  # its scope closed: the counts below are read with no scope of it open
+        assert ended.wait(30)
+
+    set_first = case == "set-first"
+    fitted, ended = Event(), Event()
+    other = Thread(target=fitted_once, daemon=True)
     with numerical_thread_limit(1):  # the first scope loads the libraries it holds; this does
         pass
-    with threadpool_limits(limits=3):  # a known count above one for the scopes to narrow
-        before = counts()
-        assert before and max(before) > 1
-        first, second = numerical_thread_limit(2), numerical_thread_limit(1)
-        first.__enter__()
-        second.__enter__()
-        first.__exit__(None, None, None)
-        assert set(counts()) == {1}
-        with pytest.raises(RuntimeError), numerical_thread_limit(2):
-            raise RuntimeError("a fit that failed inside its scope")
-        assert set(counts()) == {1}
-        second.__exit__(None, None, None)
-        assert counts() == before
+    if set_first:  # as at a Host's start, no thread has set the pool before the other's fit
+        OpenBLASController.clear_controlling_thread(force=True)
+        other.start()
+        assert fitted.wait(30)
+    try:
+        with threadpool_limits(limits=3):  # a known count above one for the scopes to narrow
+            before = counts()
+            assert before and max(before) > 1
+            first, second = numerical_thread_limit(2), numerical_thread_limit(1)
+            first.__enter__()
+            second.__enter__()
+            first.__exit__(None, None, None)
+            assert set(counts()) == {1}
+            with pytest.raises(RuntimeError), numerical_thread_limit(2):
+                raise RuntimeError("a fit that failed inside its scope")
+            assert set(counts()) == {1}
+            second.__exit__(None, None, None)
+            assert counts() == before
+    finally:
+        ended.set()
+        if set_first:
+            other.join(30)
 
 
 def _dispatch_case(tmp_path: Path, *, width, extra, expected) -> None:
@@ -447,6 +676,12 @@ def _dispatch_case(tmp_path: Path, *, width, extra, expected) -> None:
     begun = Barrier(width + 1, timeout=20)
     release, queued_started = Event(), Event()
     order: list[str] = []
+    lease = TASK_LEASES.lease
+
+    def request_one_core(task_id, _cores, places, **policy):
+        # These synthetic Tasks only hold their places while the dispatcher queues work.
+        policy["workers"] = 1
+        return lease(task_id, 1, places, **policy)
 
     class Held(FixtureTaskAdapter):
         def execute_stage(self, *, task, execution, work_item):
@@ -462,7 +697,11 @@ def _dispatch_case(tmp_path: Path, *, width, extra, expected) -> None:
                 order.append(task.input.payload["salt"])
             return super().execute_stage(task=task, execution=execution, work_item=work_item)
 
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with (
+        pytest.MonkeyPatch.context() as fixture,
+        WorkspaceApplicationSession.acquire(tmp_path) as session,
+    ):
+        fixture.setattr(TASK_LEASES, "lease", request_one_core)
         registry = session.task_control_registry
         registry.overlapping = lambda _task: True
         dispatcher = LocalBackgroundDispatcher(

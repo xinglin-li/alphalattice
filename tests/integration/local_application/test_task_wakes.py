@@ -402,7 +402,7 @@ _VERB_ARGUMENTS = {
 """Each agent verb's own arguments beside its folder, where it takes one."""
 
 
-@pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS))
+@pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS), ids=str)
 def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answer(
     live, codex, tmp_path, monkeypatch, capsys, verb, setup_done
 ) -> None:
@@ -441,7 +441,8 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
     monkeypatch.setattr(LocalResearchClient, "request", request)
     folder = tmp_path / "answer bundles"
     folder.mkdir()
-    (folder / "answer.json").write_text("{}\n", encoding="utf-8")
+    if verb == "review continue":
+        (folder / "answer.json").write_text("{}\n", encoding="utf-8")
     output = tmp_path / "receipt.json"
     line = [
         *("--workspace", str(live.workspace), "--view", "full", "--lang", "zh"),
@@ -472,14 +473,15 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
     assert codex.calls() == []
 
 
-@pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS))
+@pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS), ids=str)
 def test_an_agent_verb_refuses_unavailable_wakes_before_any_work(
     live, codex, monkeypatch, capsys, tmp_path, verb
 ):
     """An unavailable wake stops an agent verb before it changes the workspace."""
     folder = tmp_path / "answer bundles"
     folder.mkdir()
-    (folder / "answer.json").write_text("{}\n", encoding="utf-8")
+    if verb == "review continue":
+        (folder / "answer.json").write_text("{}\n", encoding="utf-8")
     monkeypatch.setenv("PATH", "")
     sent = []
     original = LocalResearchClient.request

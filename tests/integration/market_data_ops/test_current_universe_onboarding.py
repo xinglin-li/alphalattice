@@ -69,8 +69,10 @@ def test_bulk_calendar_preserves_scalar_clocks_hashes_and_cutoff(monkeypatch):
     import pyarrow as pa
 
     from alphalattice.capabilities.data.calendar import (
+        calendar_read_scope,
         calendar_schedule_schema,
         canonicalize_calendar_schedule,
+        load_calendar_schedule,
     )
     from alphalattice.capabilities.data.errors import DataQualityError
 
@@ -114,6 +116,60 @@ def test_bulk_calendar_preserves_scalar_clocks_hashes_and_cutoff(monkeypatch):
             (" xnys ", "XNAS", "XNYS"), start=start, end=end, as_of_timestamp=observed
         )
         assert actual.equals(expected)
+    clock_owners = {id(calendar): calendar for calendar in calendars.values()}
+    reads: dict[int, list[tuple[date, date]]] = {owner: [] for owner in clock_owners}
+
+    def counted_range(owner, original):
+        def read(start, end):
+            reads[owner].append((start, end))
+            return original(start, end)
+
+        return read
+
+    with monkeypatch.context() as scoped:
+        for owner, calendar in clock_owners.items():
+            scoped.setattr(
+                calendar, "sessions_in_range", counted_range(owner, calendar.sessions_in_range)
+            )
+        with calendar_read_scope():
+            for i in (1, 2, 0, 3):
+                start, end, observed = periods[i]
+                actual = materialize_calendar_schedule(
+                    ("XNYS", "XNAS"), start=start, end=end, as_of_timestamp=observed
+                )
+                assert actual.equals(references[i])
+        expected_reads = [
+            (periods[1][0], periods[1][1]),
+            (periods[0][0], periods[1][0] - timedelta(days=1)),
+            (periods[1][1] + timedelta(days=1), periods[0][1]),
+        ]
+        assert all(ranges == expected_reads for ranges in reads.values())
+        start, end, observed = periods[1]
+        assert materialize_calendar_schedule(
+            ("XNYS", "XNAS"), start=start, end=end, as_of_timestamp=observed
+        ).equals(references[1])
+        assert all(ranges == [*expected_reads, (start, end)] for ranges in reads.values())
+        for ranges in reads.values():
+            ranges.clear()
+        disjoint = (3, 1, 3)
+        with calendar_read_scope():
+            for i in disjoint:
+                start, end, observed = periods[i]
+                actual = materialize_calendar_schedule(
+                    ("XNYS", "XNAS"), start=start, end=end, as_of_timestamp=observed
+                )
+                assert actual.equals(references[i])
+        assert all(ranges == [periods[i][:2] for i in disjoint] for ranges in reads.values())
+    shared = load_calendar_schedule(("XNYS", "XNAS"), start=periods[0][0], end=periods[0][1])
+
+    def no_new_read(*_args, **_kwargs):
+        raise AssertionError("a retained slice reloaded the exchange schedule")
+
+    with monkeypatch.context() as retained:
+        for calendar in calendars.values():
+            retained.setattr(calendar, "sessions_in_range", no_new_read)
+        for (start, end, observed), expected in zip(periods, references, strict=True):
+            assert shared.closed(start=start, end=end, as_of_timestamp=observed).equals(expected)
     assert references[1].num_rows + 2 == references[2].num_rows
     for calendars_arg, start, end, observed, code in (
         (("UNKNOWN",), *periods[0], "data.provider_schema_drift"),
@@ -1533,32 +1589,84 @@ def test_resumed_quality_audit_holds_no_writable_connection(
     assert live_workspace_connections(store.path) is None
 
 
-def test_rate_limit_stops_before_submitting_the_next_chunk(tmp_path) -> None:
-    symbols = tuple(f"S{index:02d}" for index in range(26))
+@pytest.mark.proves("market_data_ops.history_download_refills_under_the_provider_limit")
+@pytest.mark.parametrize("form", ["slow", "limit", "late-limit", "listing-failed"])
+def test_history_download_streams_with_a_bounded_provider_width(
+    tmp_path, session_dates, form, monkeypatch
+):
+    """Use a fake provider through the real onboarding and durable deferral boundary."""
+    symbols = tuple(f"S{index:02d}" for index in range(26 if form == "slow" else 8))
+    beyond_old_chunk = threading.Event()
+    slow_released_by_peer = []
+    elapsed = 0.0
+    late_seconds = 420.0
+    limited = form in {"limit", "late-limit"}
+    if form == "late-limit":
+        monkeypatch.setattr(
+            onboarding_module, "time", SimpleNamespace(perf_counter=lambda: elapsed)
+        )
 
-    class AlwaysRateLimited(HydrationFixtureProvider):
+    class Fixture(HydrationFixtureProvider):
         def fetch_hydration(self, **kwargs):
-            provider_symbol = str(kwargs["provider_symbol"])
-            with self._lock:
-                self.hydration_calls[provider_symbol] = (
-                    self.hydration_calls.get(provider_symbol, 0) + 1
-                )
-            raise ProviderFetchError("data.rate_limited", "fixture 429", retryable=True)
+            nonlocal elapsed
+            symbol = kwargs["provider_symbol"]
+            if form == "slow":
+                if symbol == symbols[0]:
+                    slow_released_by_peer.append(beyond_old_chunk.wait(timeout=4.0))
+                elif symbol == symbols[-1]:
+                    beyond_old_chunk.set()
+            if limited:
+                with self._lock:
+                    elapsed = late_seconds
+                    self.hydration_calls[symbol] = self.hydration_calls.get(symbol, 0) + 1
+                raise ProviderFetchError("data.rate_limited", "fixture 429", retryable=True)
+            if form == "listing-failed" and symbol == symbols[0]:
+                raise ProviderFetchError("data.empty_payload", "fixture empty", retryable=False)
+            return super().fetch_hydration(**kwargs)
 
-    provider = AlwaysRateLimited((), provider_wide_failures=0)
+    provider = Fixture(session_dates, provider_wide_failures=0)
+    store = MarketDataRepository(tmp_path / "workspace")
     onboarding = CurrentUniverseOnboarding(
-        store=MarketDataRepository(tmp_path / "workspace"),
+        store=store,
         bootstrap=_bootstrap(symbols),
         profile_path=PROFILE,
         provider=provider,
         as_of_session=AS_OF,
-        hydration_chunk_size=25,
-        hydration_workers=4,
     )
     outcome = onboarding.run(observed_at=OBSERVED_AT)
-    assert outcome.status is CurrentUniverseOnboardingStatus.DEFERRED
-    assert set(provider.hydration_calls) == set(symbols[:25])
-    assert symbols[25] not in provider.hydration_calls
+    if limited:
+        assert outcome.status is CurrentUniverseOnboardingStatus.DEFERRED
+        assert outcome.failure_code == "data.rate_limited"
+        assert outcome.next_workers == 3
+        assert set(provider.hydration_calls) == set(symbols[:6])
+        assert store.hydration_worker_limit(onboarding.onboarding_id) == 3
+        assert outcome.retry_after_at is not None
+        calls_before_resume = sum(provider.hydration_calls.values())
+        if form == "late-limit":
+            settled_at = OBSERVED_AT + timedelta(seconds=late_seconds)
+            durable = store.current_hydration_deferred(onboarding.onboarding_id)
+            assert durable is not None and durable.created_at == settled_at
+            assert outcome.retry_after_at >= settled_at + timedelta(minutes=5)
+            early = settled_at + timedelta(minutes=4)
+            assert onboarding.run(observed_at=early) == outcome
+            assert sum(provider.hydration_calls.values()) == calls_before_resume
+        resumed = onboarding.run(observed_at=outcome.retry_after_at)
+        assert resumed.next_workers == 1
+        assert sum(provider.hydration_calls.values()) - calls_before_resume == 3
+        assert store.hydration_worker_limit(onboarding.onboarding_id) == 1
+    else:
+        assert outcome.status is CurrentUniverseOnboardingStatus.COMPLETED
+        expected = len(symbols) - (form == "listing-failed")
+        assert outcome.feature_ready == expected
+        if form == "slow":
+            assert slow_released_by_peer == [True]
+        else:
+            (failure,) = [
+                item
+                for item in store.current_universe_onboarding_listings(onboarding.onboarding_id)
+                if item.state == "RAW_FAILED"
+            ]
+            assert (failure.symbol, failure.failure_code) == (symbols[0], "data.empty_payload")
 
 
 def test_a_market_profile_is_read_by_its_typed_contract(tmp_path: Path) -> None:

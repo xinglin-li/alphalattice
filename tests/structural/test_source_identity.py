@@ -5,8 +5,10 @@ import importlib
 import json
 import sys
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -827,7 +829,7 @@ def _assert_shared_advancement_source_stamp(model, identity, monkeypatch):
         assert versions.count(model) == 0  # each call, each acquisition: the process's read
         with source_identity.source_role_acquisition():
             assert identity("COLD_FIRST") != identity("COLD_SECOND")
-        assert versions.count(model) == 2  # one opening and one stability check
+        assert versions.count(model) == 1  # both roles use the scope's proved observation
         replace_source(original.replace("SHIFT = 1", "SHIFT = 2"))
         with source_identity.source_role_acquisition(fresh=True):
             assert implementation(None) == before  # this process runs the code it imported
@@ -949,6 +951,8 @@ CACHE_CASES = (
     "changed between reads",
     "changed canonicaliser",
     "changed bytes",
+    "settled source stamp",
+    "recent source stamp",
 )
 
 
@@ -979,6 +983,93 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
         ("alphalattice.investment.desk.model",),
         NumberDecidingRule(frozenset({"desk"}), frozenset()),
     )
+    if case == "recent source stamp":
+        helper = tree / "src" / "alphalattice" / "investment" / "desk" / "helper.py"
+        stamp = source_identity.FileDigestTrust.stamp(helper)
+        now = max(stamp[-2:]) + 1
+        monkeypatch.setattr(source_identity, "wall_time_ns", lambda: now)
+        monkeypatch.setenv(CACHE_ROOT_ENV, str(tmp_path / "stamp-cache"))
+        with source_identity.source_syntax_proofs():
+            original = source_identity.source_syntax_digest(helper)
+            assert source_identity.source_syntax_digest(helper) == original
+            before = canonical_closure(entry, root=tree, rule=rule)
+            closure = source_identity._ClosureInputs(source_identity.open_source_role_acquisition())
+            assert closure.is_file(helper)
+            closure.canonical(helper, "alphalattice.investment.desk")
+            helper.write_text("def scale():\n    return 300\n", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"source_identity_unsettled:.*helper\.py"):
+                source_identity.source_syntax_digest(helper)
+            with pytest.raises(ValueError, match=r"source_identity_unsettled:.*helper\.py"):
+                canonical_closure(entry, root=tree, rule=rule)
+            with pytest.raises(ValueError, match=r"source_identity_unsettled:.*helper\.py"):
+                closure.canonical(helper, "alphalattice.investment.desk")
+        assert source_identity.source_syntax_digest(helper) != original
+        assert canonical_closure(entry, root=tree, rule=rule) != before
+        return
+    if case == "settled source stamp":
+        _settled_clock(monkeypatch)
+        monkeypatch.setenv(CACHE_ROOT_ENV, str(tmp_path / "stamp-cache"))
+        sources = tree / "src" / "alphalattice"
+        helper = sources / "investment" / "desk" / "helper.py"
+        trust = source_identity.FileDigestTrust
+        original_read = Path.read_bytes
+        original_stamp = trust.stamp
+        original_version = trust.version
+        reads: list[Path] = []
+        observed: list[Path] = []
+
+        def counted(path: Path) -> bytes:
+            if path.is_relative_to(sources):
+                reads.append(path)
+            return original_read(path)
+
+        def bracketed(path: Path, *, handle=None):
+            if handle is not None and path.is_relative_to(sources):
+                reads.append(path)
+            return original_stamp(path, handle=handle)
+
+        def observe(path: Path):
+            observed.append(path)
+            return original_version(path)
+
+        monkeypatch.setattr(Path, "read_bytes", counted)
+        monkeypatch.setattr(trust, "stamp", staticmethod(bracketed))
+        monkeypatch.setattr(trust, "version", staticmethod(observe))
+
+        def identities() -> tuple[str, dict[str, str]]:
+            return source_identity.source_syntax_digest(helper), canonical_closure(
+                entry, root=tree, rule=rule
+            )
+
+        original = identities()
+        assert helper in reads
+        warm_bytes = original_read(helper)
+        reads.clear()
+        observed.clear()
+        with source_identity.source_syntax_proofs() as proofs:
+            assert identities() == original
+            assert identities() == original
+            assert reads == []
+            closure = source_identity._ClosureInputs(source_identity.open_source_role_acquisition())
+            assert closure.is_file(helper)
+            closure.canonical(helper, "alphalattice.investment.desk")
+            closure.canonical(helper, "alphalattice.investment.desk.other")
+            assert closure.stable()
+            assert observed.count(helper) == 1
+            helper.write_text("def scale():\n    return 3\n", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"source_identity_unsettled:.*helper\.py"):
+                source_identity._parsed(helper, "alphalattice.investment.desk.cold")
+        assert proofs[(warm_bytes, "", ())][0] == original[0]
+        reads.clear()
+        changed = identities()
+        assert all(before != after for before, after in zip(original, changed, strict=True))
+        assert reads and set(reads) == {helper}
+        reads.clear()
+        monkeypatch.setenv("ALPHALATTICE_FILE_TRUST", "0")
+        assert identities() == changed
+        assert helper in reads
+        return
+
     # each call keys its process memo anew, as a new process would, unique to this run
     monkeypatch.setattr(source_identity, "change_xxh3_128_hex", lambda _: uuid4().hex)
     parses: list[str] = []
@@ -1307,6 +1398,103 @@ def test_a_schema_hash_binds_the_structure_and_never_the_prose() -> None:
     ]
     for value, expected in golden:
         assert canonical_hash(value) == expected
+
+
+@pytest.mark.proves("identity.recorded_json_wires_are_stable")
+def test_kernel_encoding_retains_recorded_json_digests() -> None:
+    """Previously recorded JSON values keep their digests through the kernel owner."""
+    from alphalattice.capabilities.domain_contracts.domain.errors import DomainValidationError
+    from alphalattice.capabilities.domain_contracts.domain.serialization import normalize_json
+    from alphalattice.capabilities.validation.contracts import holdout_sessions_hash
+    from alphalattice.kernel.identity import (
+        blake3_digest,
+        canonical_hash,
+        canonical_json,
+        cro_review_register_hash,
+        provider_adjusted_close_wire_hash,
+        sec_campaign_line_hash,
+    )
+
+    unicode_name = "\u682a"
+    document = {"kind": "Manifest", "name": unicode_name, "n": -0.0}
+    utf8 = {"kind": "retained", "reason": unicode_name, "at": date(2026, 1, 2)}
+    publication = [{"listing_id": unicode_name, "provider": "sample", "date": "2026-01-02"}]
+    rebase = {"listing_id": unicode_name, "observed_at": datetime(2026, 1, 2, tzinfo=UTC)}
+    campaign = {"kind": "OBSERVATION", "previous": "prior", "name": unicode_name}
+    cases = (
+        ("metadata", canonical_hash({"label": unicode_name, "unit": "USD"}),
+         "2d3c5d502832b41e32a643c296eb2c2bb3f4ddb4b0ca4c15f5ba296bc409f5f5"),
+        ("market publication", canonical_hash(publication),
+         "598b98a5f0e23b787239ab654dd8fe28ef3a9d97e7a7242c3b818511b7ce66e9"),
+        ("rebase receipt", canonical_hash(rebase),
+         "4d601beee6c6f69d629e77594ceef586bfe9b21b00bb9e7ca5e96547067a0960"),
+        ("escaped file seal", canonical_hash(document),
+         "4b3ab6456c61c99e85ac02bd9e333b8f9a49840454480172d794f93e759d72af"),
+        ("UTF-8 file seal", blake3_digest(canonical_json(document, ensure_ascii=False).encode()),
+         "d863f626622fc5dc39dbb2320419c6885d91a2f0c64e47e55babd6723f5cd06d"),
+        ("UTF-8 identity", canonical_hash(utf8, ensure_ascii=False),
+         "7781d516ef88e9d52ed7a9c86e67b13f02c7dfcc364009ac6827357fb1e4b202"),
+        ("CRO register", cro_review_register_hash({"entry": unicode_name, "ok": True}),
+         "0442a38df730c01f608429d52ea745df428281487bcbc1f91d18507a54f7d543"),
+        ("SEC chain", sec_campaign_line_hash("prior", campaign),
+         "6b43683cd445970b3971fcb1681ab85b509df59fdf802ede8f31f34a0806f391"),
+    )  # fmt: skip
+    for name, actual, recorded in cases:
+        assert actual == f"blake3:{recorded}", name
+
+    sessions = (date(2026, 1, 2), date(2026, 1, 5))
+    strict_wires = (
+        ({"sessions": sessions}, '{"sessions":["2026-01-02","2026-01-05"]}'),
+        (
+            {
+                "host": "e\u0301-node",
+                "owner_token": "owner",
+                "pid": 42,
+                "process_started_at": datetime(2026, 1, 2, tzinfo=UTC),
+            },
+            '{"host":"é-node","owner_token":"owner","pid":42,'
+            '"process_started_at":"2026-01-02T00:00:00.000000Z"}',
+        ),
+        (
+            {"confidence": -0.0, "findings": ("e\u0301", unicode_name)},
+            '{"confidence":0.0,"findings":["é","株"]}',
+        ),
+        (
+            {"decision": "KEEP", "major_negatives": ["e\u0301"]},
+            '{"decision":"KEEP","major_negatives":["é"]}',
+        ),
+        (["e\u0301", -0.0], '["é",0.0]'),
+    )
+    for value, recorded in strict_wires:
+        assert canonical_json(normalize_json(value), ensure_ascii=False).encode("utf-8") == (
+            recorded.encode("utf-8")
+        )
+    assert holdout_sessions_hash(sessions) == (
+        "blake3:d174ce1f953f46ef2f6129ca28d25625be1fb830adb9922e89806a26fa65c07a"
+    )
+    for bad, code in (
+        ({"e\u0301": 0, "é": 1}, "json.key_collision"),
+        ({"bad": float("nan")}, "json.non_finite"),
+        ({"at": datetime(2026, 1, 2)}, "json.naive_time"),
+    ):
+        with pytest.raises(DomainValidationError) as refusal:
+            normalize_json(bad)
+        assert refusal.value.failure.code == code
+
+    for value, recorded in (
+        (1e-7, "82cad03c2ef2be4fe03d80e17a807ea7dca172d7e6d088eb648f0f1a5cf804fb"),
+        (float("inf"), "ce05d9e42ca416eb4bdd92d4379142368c0230cddf156a2b0efd330f67f02826"),
+    ):
+        points = [
+            SimpleNamespace(
+                listing_id=unicode_name,
+                provider='p"q',
+                session_date=date(2026, 1, day),
+                adjusted_close=close,
+            )
+            for day, close in ((5, value), (2, -0.0))
+        ]
+        assert provider_adjusted_close_wire_hash(points) == f"blake3:{recorded}"
 
 
 # Raw schemas below are display-only; hashes use the kernel schema_structure (SH).

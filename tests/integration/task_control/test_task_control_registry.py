@@ -61,6 +61,7 @@ from alphalattice.control.task_control.runner import (
     StageExecutionResult,
     TaskControlRunner,
     TaskHeartbeatReadout,
+    task_last_seen,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
@@ -264,7 +265,6 @@ def test_canonical_task_collection_keeps_peers_but_complete_authority_refuses(
         lambda: registry.task_with_work_items(damaged.task_id),
         lambda: registry.read_existing_tasks(registry.database_path),
         registry.active_task,
-        lambda: registry.stale_active_tasks(observed_at=now + timedelta(hours=1)),
     ):
         with pytest.raises(
             TaskRecordAuthorityError, match="database_authority_unreadable"
@@ -1058,6 +1058,7 @@ def test_runner_returns_resources_before_publishing_success(
 def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from joblib.externals import loky
 
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
     from alphalattice.kernel.execution import pool as execution_pool
 
     class Workers:
@@ -1120,6 +1121,8 @@ def _check_fold_settlement(tmp_path: Path, scenario: str, monkeypatch: pytest.Mo
     class Adapter(_FixtureTaskAdapter):
         def verify_stage(self, *, task, execution, work_item, evidence):
             if work_item.stage_id == "publish_result":
+                if scenario == "alone":
+                    stage_canonical_digest({"task": str(task.task_id), "stage": work_item.stage_id})
                 open_folds()
             return evidence
 
@@ -1442,7 +1445,9 @@ def test_execution_refuses_a_heartbeat_that_outlives_its_scope(
     assert all(not watcher.is_alive() for watcher in watchers)
     assert refusal == f"spawn.tree_not_stopped: heartbeat for {execution.execution_id}"
     assert runner.heartbeat_signal(execution.execution_id) == first
-    assert tuple(record.task_id for record in runner.stale_active_tasks()) == (task.task_id,)
+    durable = registry.execution(execution.execution_id).last_heartbeat_at
+    seen = task_last_seen(durable, first.observed_at, clock[0])
+    assert seen is not None and seen.is_stale
 
 
 def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(

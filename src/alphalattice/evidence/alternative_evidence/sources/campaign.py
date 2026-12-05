@@ -37,7 +37,7 @@ from pathlib import Path
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import blake3_digest
+from alphalattice.kernel.identity import sec_campaign_line_hash
 
 CAMPAIGN_LEDGER_ROOT = "sec-campaigns"
 """The directory under the artifact root that holds one ledger per campaign."""
@@ -364,8 +364,9 @@ class SecCampaignLedger:
 
 
 def _line_hash(previous: str, content: dict[str, object]) -> str:
-    body = json.dumps({k: v for k, v in content.items() if k != "line_hash"}, sort_keys=True)
-    return blake3_digest((previous + body).encode("utf-8"))
+    return sec_campaign_line_hash(
+        previous, {key: value for key, value in content.items() if key != "line_hash"}
+    )
 
 
 __all__ = [

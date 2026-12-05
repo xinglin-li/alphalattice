@@ -754,7 +754,7 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
     )
     monkeypatch.setattr(setup, "codex_queue_readiness", lambda: {"present": True})
     monkeypatch.setattr(model_store, "recipe_readiness", lambda *_: {"ready": True})
-    from alphalattice.interface.local_application import cli, client, host_lookup
+    from alphalattice.interface.local_application import cli, host_lookup, thin_cli
 
     good, stale = tmp_path / "workspaces" / "served", tmp_path / "workspaces" / "stale"
     launched = tmp_path / "alphalattice-workspace"  # the documented launch's own folder
@@ -763,14 +763,11 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
         (directory / "research-workspace.json").write_text("{}", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("", encoding="utf-8")  # a file is no workspace
 
-    class Host:
-        def __init__(self, workspace, **_):
-            self.workspace = workspace
+    def contact(workspace, _timeout, *, mode, provenance):
+        assert mode == "discover"
+        return thin_cli.HostContact("SERVING" if workspace in {good, launched} else "REFUSED")
 
-        def request(self, document):
-            return {"status": "SERVING" if self.workspace in {good, launched} else "REFUSED"}
-
-    monkeypatch.setattr(client, "LocalResearchClient", Host)
+    monkeypatch.setattr(host_lookup, "connect_current_host", contact)
     monkeypatch.chdir(tmp_path)
     items = {item["key"]: item for item in setup.host_readiness(tmp_path, "codex", None)}
     assert "windows_long_paths" in items and "model_store_scope" in items

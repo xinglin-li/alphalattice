@@ -36,8 +36,6 @@ import time
 import webbrowser
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
-from datetime import datetime
-from http.client import HTTPException
 from pathlib import Path
 from threading import Lock
 from typing import Any, BinaryIO
@@ -57,23 +55,29 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.cli_contract import (
     add_residency_options,
+    agent_provenance_headers,
     agent_session,
+    client_refusal,
     terminal_serve_command,
     worded,
     worded_refusal,
 )
-from alphalattice.interface.local_application.failure_codes import safe_failure_code
+from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
 from alphalattice.interface.local_application.request_offers import join, shell
-from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.thin_cli import (
+    DETACHED_BREAKAWAY_DENIED,
     HOST_RESIDENT_INVALID,
+    HOST_START_REPLY_PREFIX,
+    HOST_START_REPLY_VARIABLE,
+    HostContact,
+    HostStartOutcome,
     configured_residency,
+    confirm_host_activity,
     connect_current_host,
     connection_path,
     ended_path,
-    matches_host_build,
-    resident_host,
 )
+from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
@@ -81,7 +85,12 @@ from alphalattice.interface.local_application.web import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, consume_secret, data_root
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import bound_native_threads, raise_open_file_limit
+from alphalattice.kernel.resources import (
+    bound_native_threads,
+    raise_open_file_limit,
+    safe_intra_op_threads,
+    workspace_cpu_ceiling,
+)
 
 from .process_job import ChildJob
 from .workspace_folder import holds_foreign_files
@@ -211,11 +220,14 @@ def _refusal(
     launch_context: dict[str, int | None] | None = None,
     cause: str | None = None,
     host_log: str | None = None,
+    occupied_host: OccupiedHost | None = None,
     workspaces: list[str] | None = None,
-) -> int:
+    launch_binding: dict[str, str] | None = None,
+    reply_to_parent: bool = False,
+) -> HostStartOutcome:
     """Print a launch's refusal as an answer: its code, its words and its way on."""
     answer: dict[str, object] = {
-        "status": "REFUSED",
+        "status": HostStartOutcome.REFUSED.name,
         "failure_code": failure_code,
         "detail": detail,
         "next_action": next_action,
@@ -236,8 +248,13 @@ def _refusal(
         answer["host_log"] = host_log
     if workspaces is not None:
         answer["workspaces"] = workspaces
-    print(json.dumps(answer), flush=True)
-    return 2
+    line = json.dumps(answer | (launch_binding or {}) | (occupied_host or {}))
+    if reply_to_parent:
+        # The implicit launcher reserves this diagnostic line for the typed refusal.
+        print(HOST_START_REPLY_PREFIX.decode("ascii") + line, file=sys.stderr, flush=True)  # noqa: TID251
+    else:
+        print(line, flush=True)
+    return HostStartOutcome.REFUSED
 
 
 def refuse_residency_setting() -> int:
@@ -377,8 +394,12 @@ def _open_launch_log(path: Path) -> BinaryIO:
 
 
 def _detach(
-    arguments: argparse.Namespace, host_interpreter: Path | None = None, new_research: bool = False
-) -> int:
+    arguments: argparse.Namespace,
+    host_interpreter: Path | None = None,
+    new_research: bool = False,
+    *,
+    reply_to_parent: bool = False,
+) -> HostStartOutcome:
     """Start a detached Host and return once it serves, as a daemon's start does.
 
     This launch makes the Host's launch key and hands it over in the environment; the Host
@@ -387,13 +408,14 @@ def _detach(
     shell: `alphalattice host stop` stops the Host. The log sits in the temporary directory,
     since a new workspace must be empty until the Host initializes it.
     """
-    with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
-        existing = connect_current_host(arguments.workspace.resolve(), READY_SECONDS)
-        if existing is not None:
-            existing[1].close()
+    if (reuse := _reuse_before_launch(arguments.workspace)) is not None:
+        return reuse
     descriptor, name = tempfile.mkstemp(prefix="alphalattice-host-", suffix=".log")
     os.close(descriptor)
     log_path, key = Path(name), secrets.token_urlsafe(32)
+    residency = ["--resident"] if getattr(arguments, "resident", False) else []
+    if getattr(arguments, "no_resident", False):
+        residency.append("--no-resident")
     command = [
         str(host_interpreter) if host_interpreter is not None else sys.executable,
         "-m",
@@ -403,8 +425,7 @@ def _detach(
         "--port",
         str(arguments.port),
         *(["--no-browser"] if arguments.no_browser else []),
-        *(["--resident"] if getattr(arguments, "resident", False) else []),
-        *(["--no-resident"] if getattr(arguments, "no_resident", False) else []),
+        *residency,
     ]
     reader, writer = os.pipe()
     try:
@@ -412,30 +433,38 @@ def _detach(
             host = _spawn_detached(command, log, key, writer)
     except PermissionError as error:
         os.close(reader)
-        from alphalattice.interface.local_application import client
-
-        with suppress(client.LocalResearchClientError, OSError):
-            if client.LocalResearchConnection.path(arguments.workspace).exists():
-                with log_path.open("a", encoding="utf-8") as failed:
-                    failed.write("local_web.detached_breakaway_denied\n")
-                return _failed_start(arguments.workspace, None, "", log_path)
+        raced = connect_current_host(arguments.workspace, READY_SECONDS)
+        if raced.status != "ABSENT" or raced.record is not None:
+            return _report_reuse(raced, log_path)
         log_path.unlink(missing_ok=True)
         panel_host = process_config().get("ALPHALATTICE_TERMINAL_PANEL_HOST", "")
         capability = runtime_json("config/registries/host-capabilities.json")["entries"].get(
             f"{panel_host}.product-host.terminal-panel", {}
         )
         panel = os.name == "nt" and capability.get("availability") == "probed"
-        message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
-        if sys.platform == "win32":
-            win32_error = error.winerror
-        else:
-            win32_error = None
+        session = agent_session(process_config().public)
+        codex = session is not None and session[0] == "codex"
+        message_id = "host.start.breakaway_denied"
+        if codex:
+            message_id += ".codex"
+        elif panel:
+            message_id += ".panel"
+        win32_error = error.winerror if sys.platform == "win32" else None
+        root = str(data_root().resolve())
         terminal_environment = None
         with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
             if recorded_data_root(arguments.workspace) is None:
-                terminal_environment = {DATA_ROOT_ENV: str(data_root().resolve())}
+                terminal_environment = {DATA_ROOT_ENV: root}
+        routes = runtime_json("config/registries/refusals.json")["entries"][
+            DETACHED_BREAKAWAY_DENIED
+        ]
+        terminal = terminal_serve_command(
+            arguments.workspace, port=arguments.port, new_research=new_research, foreground=codex
+        )
+        if codex:
+            terminal.extend(residency)
         return _refusal(
-            "local_web.detached_breakaway_denied",
+            DETACHED_BREAKAWAY_DENIED,
             str(worded(message_id)),
             "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
             message_id=message_id,
@@ -445,16 +474,13 @@ def _detach(
                 if sys.platform == "win32"
                 else None,
             },
-            terminal_routes=[
-                dict(route)
-                for route in runtime_json("config/registries/refusals.json")["entries"][
-                    "local_web.detached_breakaway_denied"
-                ]["terminal_routes"]
-            ],
-            terminal_command=terminal_serve_command(
-                arguments.workspace, port=arguments.port, new_research=new_research
-            ),
+            terminal_routes=routes["codex_terminal_routes" if codex else "terminal_routes"],
+            terminal_command=terminal,
             terminal_environment=terminal_environment,
+            launch_binding={"workspace": str(arguments.workspace.resolve()), "data_root": root}
+            if codex
+            else None,
+            reply_to_parent=reply_to_parent and codex,
         )
     except BaseException:
         os.close(reader)
@@ -470,7 +496,7 @@ def _heard_from(
     reader: int,
     log_path: Path,
     key: str,
-) -> int:
+) -> HostStartOutcome:
     """The detached start's answer from its Host: served once its ready byte came and it serves
     `HOST_STOP`; its own refusal, read from the log it left, once it ended; else stopped as not
     ready. One deadline holds the byte, the Host's exit and the serving check together."""
@@ -543,7 +569,7 @@ def _served(
     launch: str,
     host: subprocess.Popen[bytes],
     log_path: Path,
-) -> int:
+) -> HostStartOutcome:
     """Say plainly that it STARTED, where and at which address; relay the launch line, say how
     it lives, and name the next step."""
     address = re.search(r"http://[^/\s?#]+/", launch)
@@ -567,7 +593,7 @@ def _served(
     step = workbench_step(process_config().public) if arguments.no_browser else None
     if step:
         print(step, flush=True)
-    return 0
+    return HostStartOutcome.READY
 
 
 def _failed_start(
@@ -576,7 +602,7 @@ def _failed_start(
     text: str,
     log_path: Path,
     seconds: float = READY_SECONDS,
-) -> int:
+) -> HostStartOutcome:
     """Reuse only the exact authenticated serving Host; preserve unverified discovery and lease.
     Its verification spends only the ``seconds`` its start has left, and none left is unverified."""
     if host is not None and host.returncode == 2 and (refused := _data_start_refusal(text)):
@@ -584,76 +610,73 @@ def _failed_start(
         if code == "data_layer.extension_unavailable":
             return _refusal(code, detail, "RESTORE_LOCKED_DATA_DEPENDENCIES")
         result = _root_held(workspace, detail, seconds)
-        if result == 0:
+        if result is HostStartOutcome.REUSED:
             log_path.unlink(missing_ok=True)
         return result
     if host is None or "workspace_runtime.writer_already_owned" in text:
-        from alphalattice.interface.local_application import client
-
-        try:
-            if seconds <= 0:  # nothing of the start's deadline is left to verify with
-                raise TimeoutError
-            reader = client.LocalResearchClient(workspace, timeout=seconds)
-            connection = getattr(reader, "connection", None)
-            if not matches_host_build(
-                getattr(connection, "build_version", None),
-                getattr(connection, "build_code", None),
-                getattr(connection, "build_stamp", None),
-            ):
-                raise ValueError("local_client.connection_unreadable")
-            body = reader.activity(limit=1)
-            observer = body.get("observer")
-            serving = observer.get("host") if isinstance(observer, dict) else None
-            if not isinstance(serving, dict):
-                raise ValueError("local_client.connection_unreadable")
-            pid, since = serving.get("pid"), serving.get("started_at")
-            if (
-                body.get("workspace_id") != reader.connection.workspace_id
-                or serving.get("instance") != reader.connection.instance
-                or type(pid) is not int
-                or pid <= 0
-                or not isinstance(since, str)
-            ):
-                raise ValueError("local_client.connection_unreadable")
-            if datetime.fromisoformat(since).tzinfo is None:
-                raise ValueError("local_client.connection_unreadable")
-        except (client.LocalResearchClientError, OSError, ValueError, TypeError) as error:
-            message_id = "host.reuse.unverified"
-            return _refusal(
-                "local_web.serving_host_unverified",
-                str(worded(message_id)),
-                "READ_THE_HOST_LOG",
-                message_id=message_id,
-                cause="local_web.detached_host_not_ready"
-                if seconds <= 0
-                else safe_failure_code(str(error)) or "local_client.connection_unreadable",
-                host_log=str(log_path),
+        if seconds <= 0:
+            return _report_reuse(
+                HostContact("REFUSED"), log_path, cause="local_web.detached_host_not_ready"
             )
-        log_path.unlink(missing_ok=True)
-        profile = {key: serving[key] for key in ("instance", "pid", "started_at")}
-        message_id = "host.serving"
-        served = {
-            "workspace": str(workspace.resolve()),
-            "address": reader.connection.url,
-            "host": {**profile, "memory": serving.get("memory")},
-            "message_id": message_id,
-            "detail": str(worded(message_id)).format(**profile),
-        }
-        if "workbench" in body:
-            served["workbench"] = body["workbench"]
-        print(
-            json.dumps(
-                {"status": "ALREADY_SERVING", "next_action": "USE_THE_SERVING_HOST", **served}
-            ),
-            flush=True,
-        )
-        return 0
+        return _report_reuse(connect_current_host(workspace, seconds), log_path)
     return _refusal(
         "local_web.detached_host_exited",
         f"The detached Host exited (code {host.returncode}) before it served; its log, which "
         f"holds no launch key, says why: {log_path}",
         "READ_THE_HOST_LOG",
     )
+
+
+def _reuse_before_launch(workspace: Path) -> HostStartOutcome | None:
+    contact = connect_current_host(workspace, READY_SECONDS, mode="retire")
+    if contact.status in {"ABSENT", "RETIRED"}:
+        return None
+    return _report_reuse(contact)
+
+
+def _report_reuse(
+    contact: HostContact, log_path: Path | None = None, *, cause: str | None = None
+) -> HostStartOutcome:
+    """Render the confirmed contact using the existing launch response."""
+    if contact.status == "OCCUPIED" or contact.failure_code == "local_client.host_handover_pending":
+        error = host_contact_error(contact)
+        code = str(error)
+        refusal = client_refusal(code)
+        return _refusal(
+            code,
+            str(worded(refusal.detail)),
+            refusal.next_action,
+            host_log=str(log_path) if log_path is not None else None,
+            occupied_host=error.occupied_host,
+        )
+    verified = confirm_host_activity(contact, agent_provenance_headers(process_config().public))
+    record, profile = verified.record, verified.host
+    if record is None or profile is None:
+        message_id = "host.reuse.unverified"
+        return _refusal(
+            "local_web.serving_host_unverified",
+            str(worded(message_id)),
+            "READ_THE_HOST_LOG",
+            message_id=message_id,
+            cause=cause or verified.failure_code or "local_client.connection_unreadable",
+            host_log=str(log_path) if log_path is not None else None,
+        )
+    if log_path is not None:
+        log_path.unlink(missing_ok=True)
+    message_id = "host.serving"
+    answer: dict[str, object] = {
+        "status": "ALREADY_SERVING",
+        "next_action": "USE_THE_SERVING_HOST",
+        "workspace": record["workspace"],
+        "address": record["url"],
+        "host": profile,
+        "message_id": message_id,
+        "detail": str(worded(message_id)).format(**profile),
+    }
+    if verified.workbench is not None:
+        answer["workbench"] = verified.workbench
+    print(json.dumps(answer), flush=True)
+    return HostStartOutcome.REUSED
 
 
 def _data_start_refusal(text: str) -> tuple[str, str] | None:
@@ -681,7 +704,7 @@ def _data_start_refusal(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _root_held(workspace: Path, detail: str, seconds: float) -> int:
+def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome:
     """Name the authenticated serving Host when the data-root lock has another holder."""
     answer: dict[str, object] = {
         "status": "REFUSED",
@@ -690,43 +713,46 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> int:
         "detail": detail,
     }
     if seconds > 0:
-        with suppress(KeyError, OSError, TypeError, ValueError, HTTPException):
-            if (found := resident_host(seconds)) is not None:
-                record, exchange = found
-                exchange.close()
-                serving = Path(record["workspace"]).resolve()
+        contact = connect_current_host(workspace, seconds, mode="held")
+        if contact.exchange is not None:
+            contact.exchange.close()
+        if contact.record is not None:
+            record = contact.record
+            serving = Path(record["workspace"]).resolve()
+            answer.update(
+                address=record["url"],
+                workspace=str(serving),
+                stop_command=stop_command(serving),
+                next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+            )
+            if contact.status == "SERVING":
+                answer.pop("failure_code")
                 answer.update(
-                    address=record["url"],
-                    workspace=str(serving),
-                    stop_command=stop_command(serving),
-                    next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+                    status="ALREADY_SERVING",
+                    next_action="USE_THE_SERVING_HOST",
+                    detail=f"The Host at {record['url']} already serves this workspace.",
                 )
-                if serving == workspace.resolve():
-                    del answer["failure_code"]
-                    answer.update(
-                        status="ALREADY_SERVING",
-                        next_action="USE_THE_SERVING_HOST",
-                        detail=f"The Host at {record['url']} already serves this workspace.",
-                    )
     print(json.dumps(answer), flush=True)
-    return 0 if answer["status"] == "ALREADY_SERVING" else 2
+    return (
+        HostStartOutcome.REUSED
+        if answer["status"] == "ALREADY_SERVING"
+        else HostStartOutcome.REFUSED
+    )
+
+
+def _public_start_exit(outcome: HostStartOutcome) -> int:
+    """Both successful outcomes keep the public launcher's zero exit code."""
+    return 0 if outcome is HostStartOutcome.REUSED else outcome
 
 
 def prepare_native_threads(workspace: Path) -> None:
     """Resolve the workspace's startup CPU budget before loading runtime owners."""
-    from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # lazy: CPU
-        current_allowed_logical_processors,
-    )
     from alphalattice.evidence.alternative_evidence.runtime.execution import (  # lazy: startup
         CpuBudgetStore,
-        safe_intra_op_threads,
     )
 
-    allowed = len(current_allowed_logical_processors()) or 1
     budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
-    bound_native_threads(
-        safe_intra_op_threads(allowed) if budget == "auto" else min(allowed, budget)
-    )
+    bound_native_threads(safe_intra_op_threads(workspace_cpu_ceiling(budget)))
 
 
 @contextmanager
@@ -796,7 +822,16 @@ def main(
             return refusal
         prepare_native_threads(arguments.workspace)
     if arguments.detach:
-        return _detach(arguments, host_interpreter, new_research)
+        reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
+        outcome = _detach(
+            arguments, host_interpreter, new_research, reply_to_parent=reply_to_parent
+        )
+        return outcome if reply_to_parent else _public_start_exit(outcome)
+    if (
+        process_config().secret(LAUNCH_KEY_VARIABLE) is None
+        and (reuse := _reuse_before_launch(arguments.workspace)) is not None
+    ):
+        return _public_start_exit(reuse)
     host_instance = secrets.token_hex(16)
     if own_process_tree:
         if sys.platform == "win32" and process_config().secret(LAUNCH_KEY_VARIABLE) is not None:
@@ -906,7 +941,7 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
                 return _refusal(
                     error.failure.code, str(error), "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT"
                 )
-            return _root_held(arguments.workspace, str(error), READY_SECONDS)
+            return _public_start_exit(_root_held(arguments.workspace, str(error), READY_SECONDS))
         if stop.is_set():  # stopped while starting: no launch line, no browser; `finally` stops it
             return 0
         # The launch URL gives the browser that opens it the session, and only it (HB):

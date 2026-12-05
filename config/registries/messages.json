@@ -316,6 +316,34 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
     },
+    "research_experiment.input_file_replaced_during_verification": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A file of the research input changed while the Host was proving it, so nothing was planned. Make sure no other program writes the workspace's input files, then send the same request again: the Host proves the files afresh.", "zh-CN": "研究输入的某个文件在主机验证期间发生了变化，因此没有生成计划。请确认没有其他程序在写入工作区的输入文件，然后再次发送同一请求：主机会重新验证这些文件。"}
+    },
+    "research_experiment.input_file_removed_during_verification": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A file of the research input was removed while the Host was proving it, so nothing was planned. Restore the file, or bind the input again (`alphalattice input plan`, which a person confirms), then plan again.", "zh-CN": "研究输入的某个文件在主机验证期间被删除，因此没有生成计划。请恢复该文件，或重新绑定输入（`alphalattice input plan`，需由人确认），然后重新规划。"}
+    },
+    "research_experiment.input_file_unavailable": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A file of the research input is not where its binding names it, so nothing was planned. Restore the file, or bind the input again (`alphalattice input plan`, which a person confirms), then plan again.", "zh-CN": "研究输入的某个文件不在其绑定所指的位置，因此没有生成计划。请恢复该文件，或重新绑定输入（`alphalattice input plan`，需由人确认），然后重新规划。"}
+    },
+    "research_experiment.source_changed_during_binding": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A source file changed while the Host was binding the research input, so nothing was bound. Make sure no other program writes the workspace's data, then send the same request again.", "zh-CN": "主机绑定研究输入期间某个源文件发生了变化，因此没有完成绑定。请确认没有其他程序在写入工作区数据，然后再次发送同一请求。"}
+    },
+    "research_update.risk_estimator_unavailable": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The Daily could not read the Risk estimator linked to the activated Portfolio book. Check the linked Risk study and restore its verified estimator in the workspace, then plan the update again. The last published target still stands.", "zh-CN": "每日更新无法读取已启用投资组合账簿所关联的风险估计器。请检查关联的风险研究，在工作区恢复通过验证的估计器，然后重新规划更新。上次发布的目标仍然有效。"}
+    },
+    "research_update.risk_return_window_unavailable": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The Daily could not read the returns the linked Risk estimator needs through the formation session. Check the workspace's market history through that session and fill or restore the missing history, then plan the update again. The last published target still stands.", "zh-CN": "每日更新无法读取关联风险估计器所需的截至建仓交易日的收益数据。请检查工作区截至该交易日的市场历史，补齐或恢复缺失数据，然后重新规划更新。上次发布的目标仍然有效。"}
+    },
+    "research_update.risk_forecast_unavailable": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The Daily could not produce or verify the Risk forecast for the selected Portfolio book. Read the update Task and check the linked Risk study and formation inputs. Once those inputs are readable, plan the update again. The last published target still stands.", "zh-CN": "每日更新无法生成或验证已选投资组合账簿的风险预测。请查看更新任务，检查关联的风险研究和建仓输入。确认输入可以读取后，重新规划更新。上次发布的目标仍然有效。"}
+    },
     "workspace_preparation.task_not_found": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "No preparation Task has this id in this workspace, or the workspace has none yet; name a preparation Task `alphalattice task list` shows, or name none to read the latest.", "zh-CN": "此工作区中没有这个 id 的准备任务，或者工作区还没有准备任务；请指定 `alphalattice task list` 列出的某个准备任务，或者不指定任务以读取最新的准备任务。"}
@@ -1427,6 +1455,15 @@
       },
       "description": "Names why serve refused a folder before any launch, with the workspaces that recover it."
     },
+    "host.start.breakaway_denied.codex": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Windows Job refused the detached start. Request approval for the offered foreground command through your host's approval-aware tool, if available. Otherwise give the command to the person for their terminal. Apply terminal_environment if present. When the offered Host is ready, retry any operation that triggered an implicit start for this workspace. For an explicit serve, the offered Host's readiness result completes startup.",
+        "zh-CN": "Windows Job 拒绝了独立启动。若当前宿主提供支持审批的命令工具，请通过该工具申请批准所给的前台命令。否则请把命令交给本人在自己的终端执行。若答复包含 terminal_environment，请先设置其中的环境变量。所给命令启动的宿主就绪后，仅重试本工作区中触发了隐式启动的操作。若原命令是显式 serve，则以该宿主的就绪结果完成启动。"
+      }
+    },
     "host.start.breakaway_denied.panel": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -1450,13 +1487,22 @@
         "zh-CN": "宿主 {instance}（进程 {pid}）自 {started_at} 起为此工作区提供服务。"
       }
     },
+    "host.workspace_launch.next": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Replace the folder placeholder with your workspace path. Run the command in a terminal and open the printed link.",
+        "zh-CN": "将文件夹占位符替换为工作区路径。在终端运行命令，然后打开终端显示的链接。"
+      }
+    },
     "host.reuse.unverified": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The recorded Host could not be authenticated. Read host_log and identify this workspace's owning Host before retrying the original serve command; leave the descriptor and writer lease unchanged.",
-        "zh-CN": "无法验证所记录的 宿主。请先读取 host_log 并确认此工作区由哪个 宿主 持有，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
+        "en": "The recorded Host could not be authenticated. Check the Host's launch log if available and identify this workspace's owning Host before retrying the original serve command; leave the descriptor and writer lease unchanged.",
+        "zh-CN": "无法验证所记录的 宿主。如有启动日志，请先查看日志，并确认此工作区由哪个 宿主 持有，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
       }
     },
     "host.reuse.guide": {
@@ -1464,8 +1510,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.",
-        "zh-CN": "即使当前命令环境无法另起独立进程，仍可复用经过验证、匹配的已有宿主。ALREADY_SERVING 只复用经过验证、属于此工作区及实例的 宿主，并保留其权限和空闲策略。工作区活动的观察信息会列出其实例、进程和启动时间；工作台显示同一个 宿主。若连接描述过期或无法验证，请先读取所指出的 宿主 日志并确认持有它的进程，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
+        "en": "A start-capable command reuses a matching serving Host before attempting another launch. ALREADY_SERVING reuses only an authenticated Host for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, check the Host's launch log if available and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.",
+        "zh-CN": "允许启动宿主的命令会先复用匹配的现有宿主，再尝试另行启动。ALREADY_SERVING 只复用经过验证、属于此工作区及实例的 宿主，并保留其权限和空闲策略。工作区活动的观察信息会列出其实例、进程和启动时间；工作台显示同一个 宿主。若连接描述过期或无法验证，如有启动日志，请先查看日志，并确认持有它的进程，再重试原来的 serve 命令；不要改动连接描述或写入租约。"
       }
     },
     "workspace_backup.generation_before_blake3.detail": {
@@ -1486,6 +1532,15 @@
       "words": {
         "en": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
         "zh-CN": "此工作区使用的数据根目录为 {root}。请从原命令中去掉 `--data-root` 及其参数值，再重试。"
+      }
+    },
+    "research_workspace.data_root_redirected.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Windows redirected this workspace's default data root into the sandbox package. Ask the person where to store their data, then repeat the same command with --data-root followed by the absolute folder they choose.",
+        "zh-CN": "Windows 将此工作区的默认数据根目录重定向到了沙盒应用包中。请让本人选择数据保存位置，然后在原命令中加入 --data-root 和选定目录的绝对路径，再运行一次。"
       }
     },
     "research_workspace.data_root_missing.detail": {
@@ -1632,13 +1687,43 @@
       },
       "description": "Explains the canonical command binding used by first-use setup and configured guidance."
     },
+    "host.contact.occupied": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another workspace's Host holds this data root. Check it before starting another.",
+        "zh-CN": "另一个工作区的 Host 正占用此数据根目录。请先检查该 Host，再启动其他 Host。"
+      },
+      "description": "The local contact refusal when another workspace's verified Host holds the data root."
+    },
+    "host.contact.handover_pending": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host writer lease still holds this data root. Retry after the Host finishes stopping.",
+        "zh-CN": "Host 的写入租约仍占用此数据根目录。请等 Host 完全停止后重试。"
+      },
+      "description": "The bounded contact wait expired while the Host writer lease was still held."
+    },
+    "host.contact.nonlocal": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The connection points outside this machine. Start the workspace's local Host.",
+        "zh-CN": "连接指向本机之外的地址。请启动此工作区的本地 Host。"
+      },
+      "description": "The local contact refusal when a connection descriptor names a nonlocal address."
+    },
     "host.start.terminal.guide": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Claude Code desktop, use the available Terminal panel through `run_in_terminal`; on Codex, use an available agent-driven Terminal panel in the same way. If detached start is refused, choose the first applicable `terminal_routes` offer and run `terminal_command` yourself there. Only without such a panel, give the person the same command for a terminal they own, then wait for their word. The Host cannot inspect your tools; its escape and authenticated readiness checks still decide STARTED.",
-        "zh-CN": "在 Claude Code 桌面应用中，通过 `run_in_terminal` 使用可用的 Terminal 面板；在 Codex 中，同样使用可由代理操作的面板。独立启动遭拒时，选择 `terminal_routes` 中首条适用路径，并自行在那里运行 `terminal_command`。只有没有这种面板时，才把同一命令交给本人在其持有的终端运行，然后等待本人的话。宿主 无法查看你的工具；能否返回 STARTED 仍由脱离约束和身份验证后的就绪检查决定。"
+        "en": "On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.",
+        "zh-CN": "在 Claude Code 桌面应用中，使用 run_in_terminal。独立启动遭拒后，按 terminal_routes 的指引处理。在 Codex 中，请通过已声明且可在沙盒外运行前台命令的工具申请批准。只有没有此类工具时，才把命令交给本人在自己的终端运行。若本人拒绝，请停止。若答复包含 terminal_environment，请先设置其中的变量，再运行 terminal_command。宿主就绪后，仅重试触发了隐式启动的操作。若是显式 serve，就绪即表示启动完成。若需要选择数据根目录，请转达 offered_data_root（若有），再使用 --data-root 和本人选定目录的绝对路径重试。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },
@@ -1757,6 +1842,96 @@
       "words": {
         "en": "This strategy was retired when a later one from the same study was installed, and a retired strategy is never installed again. Read the strategy controls for the study's installed strategy or its next request.",
         "zh-CN": "这个策略在安装了同一研究较晚的策略时已退役，而退役的策略不会再次安装。请读取策略控制，查看该研究已安装的策略或它的下一步请求。"
+      }
+    },
+    "research_strategy.portfolio_lifecycle_parent_required.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Prepare one lifecycle study for the selected book's Alpha component. Follow the offered training or lifecycle request, then plan with the same book selection.",
+        "zh-CN": "请为所选组合的 Alpha 组件准备一项生命周期研究。按返回的训练或生命周期请求操作，再使用同一组合选择制定计划。"
+      }
+    },
+    "research_strategy.portfolio_risk_parent_required.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Select a completed, promoted Risk covariance study on the same input that covers the offered formation window.",
+        "zh-CN": "请选择在同一输入上已完成、已晋级且覆盖所示建仓窗口的风险协方差研究。"
+      }
+    },
+    "research_strategy.portfolio_executor_unregistered.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Portfolio book whose construction executor is installed in this Host.",
+        "zh-CN": "请选择构建执行器已安装在此主机上的 Portfolio 组合。"
+      }
+    },
+    "research_strategy.portfolio_executor_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the selected Portfolio book again and choose the published construction recipe.",
+        "zh-CN": "请重新读取所选 Portfolio 组合，并选择已发布的构建方案。"
+      }
+    },
+    "research_strategy.portfolio_alpha_authority_retired.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Portfolio book linked to an available, completed and promoted Alpha study.",
+        "zh-CN": "请选择关联到可用、已完成且已晋级的 Alpha 研究的 Portfolio 组合。"
+      }
+    },
+    "research_strategy.portfolio_risk_authority_retired.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Choose a Portfolio book linked to an available, completed and promoted Risk study.",
+        "zh-CN": "请选择关联到可用、已完成且已晋级的风险研究的 Portfolio 组合。"
+      }
+    },
+    "research_strategy.portfolio_selection_unavailable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the Portfolio studies and choose a completed, promoted result.",
+        "zh-CN": "请读取 Portfolio 研究并选择已完成且已晋级的结果。"
+      }
+    },
+    "research_strategy.portfolio_selection_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the chosen Portfolio study again and follow its current installation request.",
+        "zh-CN": "请重新读取所选 Portfolio 研究，并按其当前的安装请求操作。"
+      }
+    },
+    "research_strategy.portfolio_parent_mismatch.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use the selected Portfolio book with its own promoted Alpha study and linked Risk study.",
+        "zh-CN": "请使用所选 Portfolio 组合自身已晋级的 Alpha 研究和关联的风险研究。"
+      }
+    },
+    "research_strategy.portfolio_candidate_unavailable.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the promoted Alpha study and choose one of its published candidates.",
+        "zh-CN": "请读取已晋级的 Alpha 研究，并从中选择一个已发布的候选。"
       }
     },
     "research_strategy.parent_kind_or_component_mismatch.detail": {

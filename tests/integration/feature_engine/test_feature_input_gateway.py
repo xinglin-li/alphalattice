@@ -18,8 +18,10 @@ from alphalattice.control.data_platform.maintenance.contracts import (
 from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
+from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     TemporalKnowledgeBoundary,
     canonical_hash,
@@ -1562,7 +1564,7 @@ def test_unique_verified_alias_and_last_known_good_are_host_bound() -> None:
 
 
 def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
-    resolver = ArtifactResolver(root)
+    resolver = PanelArtifactResolver(root)
     reader_temporal = TemporalKnowledgeBoundary(
         market_as_of_session=date(2026, 1, 2),
         knowledge_cutoff_at=NOW,
@@ -1701,7 +1703,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
 
 
 def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_reads(
-    tmp_path,
+    tmp_path, monkeypatch
 ) -> None:
     resolver, manifest_ref = _publish_reader_fixture(tmp_path / "artifacts")
     request = FeaturePanelReadRequest(
@@ -1747,6 +1749,15 @@ def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_
     )
     with pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"):
         list(FeaturePanelReader(resolver).batches(request))
+    # The lifecycle's writer sealed its bytes: a read takes the seal and re-proves no identity,
+    # and bytes changed after the seal re-prove theirs and are refused.
+    with monkeypatch.context() as patched:
+        patched.setattr(artifacts, "canonical_hash", None)
+        assert resolver.feature_panel_snapshot_lifecycle(manifest_ref)["lifecycle"] == "QUARANTINED"
+    lifecycle = tmp_path / "artifacts" / "feature-panel" / "snapshot-lifecycle.json"
+    lifecycle.write_text(lifecycle.read_text("utf-8").replace("QUARANTINED", "ACTIVE"), "utf-8")
+    with pytest.raises(ValueError, match="lifecycle projection hash is invalid"):
+        resolver.feature_panel_snapshot_lifecycle(manifest_ref)
 
 
 def test_data_remediation_terminal_failure_receipt_is_durable_and_idempotent(

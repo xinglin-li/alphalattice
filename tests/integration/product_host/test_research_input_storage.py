@@ -148,12 +148,18 @@ def _try_replace(source: Path, target: Path) -> bool:
     return True
 
 
-@pytest.mark.parametrize("check", ["deduplicated-links", "changed-representative"])
+@pytest.mark.parametrize(
+    "check",
+    ["deduplicated-links", "changed-representative", "link-while-read", "link-before-check"],
+)
 def test_file_digests_bind_every_path_to_the_object_whose_bytes_were_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str
 ) -> None:
     if check == "changed-representative":
         _check_file_digests_after_worker_closes(tmp_path, monkeypatch)
+        return
+    if check.startswith("link-"):
+        _check_a_link_made_while_proved(tmp_path, monkeypatch, check)
         return
 
     from alphalattice.control.product_host.research_authoring.factor_inputs import (
@@ -255,6 +261,49 @@ def _check_file_digests_after_worker_closes(
             file_digests([target, other])
     after = FileDigestTrust.stamp(target)
     assert changed == [True] and before[:4] == after[:4] and before[4] != after[4]
+
+
+def _check_a_link_made_while_proved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    """A hard link made to a file while it is proved moves its change time, never its bytes, as
+    the Host's own views and doors link the files a plan proves: the proof answers its digest."""
+    import alphalattice.control.product_host.research_authoring.factor_inputs as owner
+    from alphalattice.kernel.identity import FileDigestTrust
+
+    target, other = tmp_path / "panel", tmp_path / "outcomes"
+    target.write_bytes(b"panel-bytes-" * 100)
+    other.write_bytes(b"outcomes-bytes-" * 100)
+    expected = {target: owner.file_digest(target), other: owner.file_digest(other)}
+    before = FileDigestTrust.stamp(target)
+    links: list[Path] = []
+
+    def link_once() -> None:
+        if not links:
+            links.append(tmp_path / "view-link")
+            os.link(target, links[0])
+
+    if moment == "link-while-read":
+        read = owner.verified_file_digest
+
+        def read_then_link(path: Path, **kwargs: object) -> str:
+            answer = read(path, **kwargs)
+            if path == target:
+                link_once()
+            return answer
+
+        monkeypatch.setattr(owner, "verified_file_digest", read_then_link)
+    else:  # the final check reads the path's stat once the proofs are in: link just before it
+        real_stat = Path.stat
+
+        def link_then_stat(path: Path, *args: object, **kwargs: object) -> os.stat_result:
+            if path == target:
+                link_once()
+            return real_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", link_then_stat)
+    assert owner.file_digests([target, other]) == expected
+    assert links and FileDigestTrust.stamp(target)[:4] == before[:4]
 
 
 def test_an_alias_replaced_after_grouping_never_answers_another_objects_digest(
@@ -991,6 +1040,7 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchRequestDocument as Request,
     )
+    from tests._support.footprint_kinds import KINDS
 
     for name, payload in (
         ("blobs/body", b"body"),
@@ -1013,6 +1063,19 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
         "caches",
     )
     assert owner_for("data-root", "runtime/unknown.jsonl") is None
+    for scope, relative, category in KINDS:  # each kind a Daily, a review or a committee writes
+        assert (owner_for(scope, relative) or ("", "unclaimed"))[1] == category, relative
+    for scope, relative in (
+        ("workspace", "runtime/unknown.json"),
+        ("workspace", "notes/answer.json"),
+        ("data-root", "data/unknown/0.parquet"),
+    ):
+        assert owner_for(scope, relative) is None, relative
+    saved = storage.workspace / "output" / "2026-12-03-g6-review" / "answer.json"  # an agent's
+    saved.parent.mkdir(parents=True)
+    saved.write_bytes(b"{}")
+    assert owner_for("workspace", saved.relative_to(storage.workspace).as_posix()) is not None
+    outputs = sum(reading[0] for _path, reading in files(storage.workspace / "output"))
     measured = []
 
     def storage_status():
@@ -1046,6 +1109,7 @@ def _check_storage_status_categories(root: Path, storage: ResearchInputStorage) 
     assert answer is not None and "storage" in answer
     assert answer["storage"]["bytes_by_category"] == expected
     assert answer["storage"]["reclaimable_bytes"] == storage.plan()["reclaimable_bytes"]
+    assert answer["storage"]["output_bytes"] == outputs > 0
 
 
 def _check_task_scratch(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1100,11 +1164,16 @@ def _check_task_scratch(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> Non
             ("outside-link", previous, live.pid),
         )
     }
+    holder = live.parent()  # another live process, which a start never reaps under
+    assert holder is not None
+    paths["held"] = scratch(previous, holder.pid, created=holder.create_time())
     redirect(paths["outside-link"] / "alias")
     with WorkspaceApplicationSession.acquire(workspace) as session:
         for case in ("killed", "previous", "outside-link"):
             assert not paths[case].exists(), case
         assert paths["unproved"].exists()
+        assert paths["held"].exists()
+        assert session.scratch_cleanup["held"] == {paths["held"].name: "task_scratch.holder_alive"}
         assert (outside / "retained").read_text(encoding="utf-8") == "keep"
         assert str(paths["unproved"].name) in session.scratch_cleanup["unproved"]
         current = session.scratch_epoch

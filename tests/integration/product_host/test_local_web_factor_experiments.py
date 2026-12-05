@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from copy import deepcopy
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -48,7 +48,7 @@ from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
 from tests._support.identity_fixtures import fixture_digest
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
     _resolved,
@@ -1397,7 +1397,7 @@ from alphalattice.control.product_host.composition.research_experiments import (
 from alphalattice.investment.alpha_research.experiments.development_execution import (
     _FoldCancellation,
 )
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _Resolver, _resolved
 import alphalattice.control.product_host.research_authoring.factor_handoff as handoff
 from tests.integration.product_host.test_local_web_factor_experiments import _inline
@@ -2327,7 +2327,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.composition.research_experiments import (
     ResearchExperimentApplication, STAGES,
 )
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _Resolver, _resolved
 root, marker = Path(sys.argv[1]), Path(sys.argv[2])
 original = ResearchExperimentApplication.execute_stage
@@ -3131,8 +3131,13 @@ def test_a_continuation_without_its_policy_is_told_the_field_and_the_draft(
 
 @pytest.fixture(scope="module")
 def risk_seed(completed_alpha_seed, tmp_path_factory):
-    """One real Risk prerequisite over the already published Alpha study."""
+    """One real Risk prerequisite with the history needed to install the selected study."""
     from urllib.parse import urlencode
+
+    from alphalattice.control.product_host.research_authoring.frozen_portfolio import (
+        RISK_HISTORY_SESSIONS,
+    )
+    from alphalattice.investment.risk_research.experiments.window import REQUIRED_LOOKBACK_SESSIONS
 
     def build(root: Path) -> dict:
         alpha_case = completed_alpha_seed
@@ -3171,7 +3176,13 @@ def risk_seed(completed_alpha_seed, tmp_path_factory):
             )
             assert controls["status"] == "READY", controls
             risk_document = controls["template"]
-            risk_document["experiment"]["sessions"].update(start=window["start"], end=window["end"])
+            calendar = read_factor_bundle(root, binding.binding_hash).sessions
+            first = calendar.index(date.fromisoformat(window["start"]))
+            risk_start = first - (RISK_HISTORY_SESSIONS - REQUIRED_LOOKBACK_SESSIONS)
+            assert risk_start > REQUIRED_LOOKBACK_SESSIONS
+            risk_document["experiment"]["sessions"].update(
+                start=calendar[risk_start].isoformat(), end=window["end"]
+            )
             risk_document["experiment"]["sessions"]["as_of"] = deepcopy(window["as_of"])
             risk_plan = _json(
                 live,
@@ -3204,7 +3215,14 @@ def risk_link(risk_seed, tmp_path):
 
     source, metadata = risk_seed
     root = copy_workspace(source, tmp_path / "risk-link" / "workspace", link_parquet=True)
-    with _session(root) as live:
+    seed = read_research_workspace_manifest(root)
+    current = ResearchWorkspaceManifest.research_only(
+        seed.workspace_id, data_root=seed.data_root
+    ).with_bindings(experiment_inputs=seed.experiment_inputs)
+    publish_research_workspace_manifest(root, current)
+    with LocalPortfolioWebSession.from_workspace(root) as live:
+        budget = live.operations.set_cpu_budget("2", chosen_by="EXTERNAL_AUTOMATION")
+        assert budget["status"] == "CPU_BUDGET" and budget["cpu_budget"] == 2
         yield SimpleNamespace(
             live=live, document=deepcopy(metadata["document"]), risk_task=metadata["risk_task"]
         )
@@ -3241,6 +3259,266 @@ def _published(link, plan):
     return body
 
 
+def _retain_sizing_sector_map(workspace, input_binding_hash):
+    """Retain the bound input's Sector map in the writable test workspace."""
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
+        PanelClosureArtifactStore,
+    )
+    from alphalattice.foundation.feature_engine.panels.closure_contracts import (
+        SectorRevisionEntry,
+        SectorRevisionMap,
+    )
+    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
+        FeatureClosureLedger,
+        identified,
+    )
+    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    bundle = read_factor_bundle(workspace, input_binding_hash)
+    source, artifacts = factor_input_paths(workspace, input_binding_hash)
+    resolver = ArtifactResolver(artifacts)
+    panel = resolver.load_feature_panel_manifest(
+        resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
+    )
+    lineage = panel["safe_summary"]["lineage"]
+    market = MarketDataRepository(source)
+    manifest = market.load_universe_manifest_revision(lineage["manifest_revision"])
+    evidence = FeatureStateRepository(market.database, market_data=market).bindable_sector_evidence(
+        manifest
+    )
+    assert evidence is not None and evidence.sector_revision == lineage["sector_revision"]
+    sector_map = identified(
+        SectorRevisionMap,
+        {
+            "manifest_revision": manifest.revision_sha256,
+            "sector_revision": evidence.sector_revision,
+            "entries": tuple(SectorRevisionEntry(**entry) for entry in evidence.observations),
+        },
+        "map_hash",
+    )
+    ledger = FeatureClosureLedger(
+        PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
+    )
+    ledger.publish_sector_map(sector_map)
+
+
+def _install_book_for_sizing_replay(live, book, portfolio_inputs, sessions, monkeypatch):
+    """Supply a prepared Alpha refit's two projections and follow the offered install route."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceModelTrainingInput,
+        admit_research_workspace,
+    )
+    from alphalattice.control.product_host.research_authoring import frozen_portfolio
+    from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
+        AlphaLifecycleResearchReceipt,
+    )
+    from alphalattice.investment.alpha_research.scores.product_lifecycle import (
+        AlphaModelLifecycleRecipe,
+    )
+    from alphalattice.investment.alpha_research.scores.study_component import study_component
+    from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
+        PortfolioResearchSpec,
+    )
+
+    workspace = live.session.workspace
+    owner = live.operations.research_strategies
+    registry = live.session.task_control_registry
+    lifecycle_task_id = UUID(int=1)
+    component = study_component(
+        plan_hash=book.alpha_program_hash,
+        model_adapter_id="dynamic_panel_lightgbm",
+        model_parameters=_lightgbm_parameters(),
+        base_factor_ids=("mom_21",),
+        target_recipe_id="CROSS_SECTIONAL_TOTAL_RETURN_STD_Z",
+        training_factor_ids=("mom_21",),
+    )
+    task = registry.task(book.alpha_task_id).model_copy(update={"task_id": lifecycle_task_id})
+    list_experiments, read_experiment, read_task = (
+        owner.list_experiments,
+        owner.read_experiment,
+        registry.task,
+    )
+    (origin,) = (
+        row
+        for row in list_experiments()["experiments"]
+        if row["task_id"] == str(book.alpha_task_id)
+    )
+    prepared_row = {
+        **origin,
+        "task_id": str(lifecycle_task_id),
+        "component_recipe_id": component.component_id,
+        "sessions": {"start": str(sessions[0]), "end": str(sessions[-1])},
+    }
+    count = len(sessions)
+    projections = {
+        fixture_digest(f"prepared refit projection {day}"): SimpleNamespace(
+            ordered_listing_ids=portfolio_inputs.ordered_listing_ids,
+            scores=portfolio_inputs.scores[index],
+        )
+        for index, day in enumerate(sessions)
+    }
+    prepared = AlphaLifecycleResearchReceipt.create(
+        program_hash=prepared_row["program_hash"],
+        authority_hash=fixture_digest("prepared refit authority"),
+        method_binding_hash=fixture_digest("prepared refit method"),
+        component_recipe_hash=component.recipe_hash,
+        implementation_hash=fixture_digest("prepared refit implementation"),
+        lifecycle=AlphaModelLifecycleRecipe.from_component(component),
+        model_sets=(),
+        projections=tuple(projections),
+        projection_files=tuple(projections),
+        formation_sessions=tuple(map(str, sessions)),
+    )
+    admission = ResearchWorkspaceModelTrainingInput(
+        component_id=component.component_id,
+        input_binding_hash=book.input_binding_hash,
+        source_identity_hash=prepared.implementation_hash,
+        authority_relative_path="artifacts/prepared-refit",
+        authority_hash=prepared.authority_hash,
+    )
+    original = read_experiment(book.alpha_task_id)
+    prepared_body = {
+        **original,
+        "document": {
+            **original["document"],
+            "experiment": {
+                **original["document"]["experiment"],
+                "data_snapshot_handle": admission.source_handle,
+            },
+            "alpha": {
+                **original["document"]["alpha"],
+                "component_recipe_id": component.component_id,
+            },
+        },
+        "lifecycle_research": prepared.model_dump(mode="json"),
+    }
+
+    def read_prepared_training(path, *, expected_hash):
+        assert path == workspace / admission.authority_relative_path
+        assert expected_hash == admission.authority_hash
+        return SimpleNamespace(component=component)
+
+    with live.session.mutation_gate.hold():
+        manifest = read_research_workspace_manifest(workspace)
+        publish_research_workspace_manifest(
+            workspace, manifest.with_bindings(model_training_inputs=(admission,))
+        )
+        _retain_sizing_sector_map(workspace, book.input_binding_hash)
+    with monkeypatch.context() as fixture:
+        fixture.setattr(
+            owner,
+            "list_experiments",
+            lambda: {
+                "experiments": [*list_experiments()["experiments"], prepared_row],
+            },
+        )
+        fixture.setattr(
+            owner,
+            "read_experiment",
+            lambda task_id: (
+                prepared_body if task_id == lifecycle_task_id else read_experiment(task_id)
+            ),
+        )
+        fixture.setattr(
+            registry,
+            "task",
+            lambda task_id: task if task_id == lifecycle_task_id else read_task(task_id),
+        )
+        fixture.setattr(frozen_portfolio, "read_lifecycle_admission", read_prepared_training)
+        fixture.setattr(
+            frozen_portfolio, "read_lifecycle_projection", lambda _, key: projections[key]
+        )
+        plan = _json(
+            live,
+            "/api/research-strategies/plan",
+            method="POST",
+            payload={
+                "experiment_document": {"portfolio_book": book.selection.model_dump(mode="json")}
+            },
+        )
+        assert plan["status"] == "PLANNED", plan
+        assert plan["declaration"]["alpha_task_ids"] == [str(lifecycle_task_id)]
+        assert plan["declaration"]["risk_task_id"] == str(book.risk_task_id)
+        prepare = plan["next_requests"]["prepare"]
+        sent = _json(
+            live,
+            "/api/research-strategies/prepare",
+            method="POST",
+            payload={"experiment_plan_hash": prepare["experiment_plan_hash"]},
+        )
+        live.dispatcher.drain_for_tests()
+        published = _json(live, f"/api/research-strategies/readback?task_id={sent['task_id']}")
+        assert published["status"] == "SUCCEEDED", published
+        assert published["authority"]["selected_book"] == book.model_dump(mode="json")
+        offer = published["next_requests"]["install_non_default"]
+        install = _json(
+            live,
+            "/api/research-strategies/install",
+            method="POST",
+            payload={"task_id": offer["task_id"]},
+        )
+    returns = portfolio_inputs.realized_simple_returns[:count]
+    (package_id,) = install["strategy_package_ids"]
+    assert install["status"] == "INSTALLED_NON_DEFAULT_RESEARCH"
+    assert install["book_weight_rules"] == {package_id: "TOP_K_SCORE_RISK_COST"}
+    assert install["portfolio_book"] == book.model_dump(mode="json")
+    catalog = admit_research_workspace(workspace).catalog
+    assert catalog is not None
+    selected = catalog.select(strategy_id=package_id, score_source_mode="HISTORICAL_ARRAY_REPLAY")
+    source = selected.score_source()
+    sector = portfolio_inputs.sector_exposure_matrix
+    anchor = portfolio_inputs.equal_weight_sector_exposure
+    inputs = replace(
+        portfolio_inputs,
+        formation_sessions=sessions,
+        scores=portfolio_inputs.scores[:count],
+        decision_eligible=portfolio_inputs.decision_eligible[:count],
+        execution_available=portfolio_inputs.execution_available[:count],
+        realized_simple_returns=returns,
+        causal_adv20=portfolio_inputs.causal_adv20[:count],
+        sector_exposure_matrix=sector[:count] if sector.ndim == 3 else sector,
+        equal_weight_sector_exposure=anchor[:count] if anchor.ndim == 2 else anchor,
+    )
+    shared = SimpleNamespace(
+        formation_sessions=sessions, workspace=inputs, decision_eligible=inputs.decision_eligible
+    )
+    spec = PortfolioResearchSpec.create(
+        strategy_package_id=package_id,
+        top_k=book.top_k,
+        tranche_controls=selected.package.uses_tranche_controls,
+    )
+    assert source.support(spec=spec).catalog_selection_width == book.top_k
+    paths = {
+        "omitted": {"strategy_package_id": package_id},
+        "sealed": {"strategy_package_id": package_id, "top_k": book.top_k},
+    }
+    planned = {
+        key: _json(live, "/api/plan", method="POST", payload={"spec": document})
+        for key, document in paths.items()
+    }
+    assert "run" in planned["omitted"]["next_requests"], planned["omitted"]
+    assert "run" in planned["sealed"]["next_requests"], planned["sealed"]
+    assert planned["omitted"]["next_requests"]["run"]["spec"]["top_k"] == book.top_k
+    assert planned["omitted"]["spec_hash"] == planned["sealed"]["spec_hash"]
+    status, _, refusal = _request(
+        live,
+        "/api/plan",
+        method="POST",
+        payload={"spec": {"strategy_package_id": package_id, "top_k": 35}},
+    )
+    assert (status, json.loads(refusal)["refused"]) == (
+        400,
+        "portfolio_application.post_observed_controls_frozen",
+    )
+
+    return source.resolve_components(shared=shared, spec=spec), inputs
+
+
 def test_a_portfolio_study_weighs_by_a_linked_risk_studys_volatility(risk_link):
     """A portfolio study weighs by a linked risk study's volatility."""
 
@@ -3272,8 +3550,12 @@ def test_a_portfolio_study_weighs_by_a_linked_risk_studys_volatility(risk_link):
     # weight_ignores_risk), so no second, equal-weight study is published here.
 
 
-def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covariance(risk_link):
+def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covariance(
+    risk_link, monkeypatch
+):
     """A portfolio study runs a catalog policy on a linked risk study's covariance."""
+
+    import numpy as np
 
     link, task = risk_link, risk_link.risk_task
     minimum = {"family": "TOP_K_MINIMUM_VARIANCE", "top_k": 20, "maximum_weight": 0.1}
@@ -3318,6 +3600,79 @@ def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covaria
     )
     # Two objectives on one covariance and one score lane hold two books.
     assert costed["position"]["weights"] != variance["position"]["weights"]
+    # The selection follows the published low-turnover recipe, not the editable draft
+    # or a different receipt on the same input. This fixture has no refit of its Alpha yet.
+    install = costed["next_requests"].get("install_selected_book")
+    assert install is not None
+    assert install["operation"] == "RESEARCH_STRATEGY_PLAN"
+    document = install["experiment_document"]
+    assert document == {
+        "portfolio_book": {
+            "task_id": costed["task_id"],
+            "receipt_hash": costed["receipt"]["receipt_hash"],
+        }
+    }
+    wait_for_lifecycle = _json(
+        link.live,
+        "/api/research-strategies/plan",
+        method="POST",
+        payload={"experiment_document": document},
+    )
+    assert wait_for_lifecycle["failure_code"] == (
+        "research_strategy.portfolio_lifecycle_parent_required"
+    ), wait_for_lifecycle
+    assert wait_for_lifecycle["portfolio_book"] == document["portfolio_book"]
+    assert wait_for_lifecycle["next_requests"]
+
+    from alphalattice.capabilities.portfolio_backtesting.segments import (
+        run_portfolio_walk_forward_segment,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+        PortfolioBookSelection,
+        PortfolioReplayReceipt,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_execution import (
+        open_component_book,
+    )
+
+    receipt = PortfolioReplayReceipt.model_validate(costed["receipt"])
+    book = receipt.selected_book(PortfolioBookSelection.model_validate(document["portfolio_book"]))
+    alpha = receipt.source
+    replay, _ = link.live.operations.experiments._prepare_portfolio(
+        UUID(alpha.alpha_task_id), alpha.candidate_id, costed["document"]
+    )
+    inputs = replay.executor.inputs(link.live.session.workspace)
+    sessions = inputs.formation_sessions[:2]
+    assert len(sessions) == 2 and set(sessions) <= set(alpha.score_sessions)
+    expected = [
+        _json(
+            link.live,
+            f"/api/experiments/readback?task_id={costed['task_id']}&portfolio_session={session}",
+        )["position"]
+        for session in sessions
+    ]
+    resolution, installed_inputs = _install_book_for_sizing_replay(
+        link.live, book, inputs, sessions, monkeypatch
+    )
+    opening = open_component_book(
+        resolution.components,
+        initial_sleeve_weights=None,
+        schedule_offset=0,
+        formation_sessions=sessions,
+    )
+    segment = run_portfolio_walk_forward_segment(
+        workspace=installed_inputs,
+        decision_provider=opening,
+        start_index=0,
+        stop_index=len(sessions),
+        reference_mark=inputs.reference_mark,
+    )
+    assert opening.consumed_risk_projection_hashes == (book.risk_surface_hash,)
+    for index, compared in enumerate(expected):
+        np.testing.assert_array_equal(
+            opening.target_weights_by_formation[index], compared["targets"]
+        )
+        np.testing.assert_array_equal(segment.executed_weights[index], compared["weights"])
 
 
 def test_the_portfolio_draft_offers_the_weight_rules_risk_studies_and_policies(risk_link):
@@ -3356,6 +3711,17 @@ def test_the_portfolio_draft_offers_the_weight_rules_risk_studies_and_policies(r
     )
     penalty = controls[("portfolio", "policy", "sector_deviation_penalty")]
     assert penalty["when"][0]["values"] == ["SECTOR_DEVIATION_PENALTY"]
+    selected = draft["next_requests"]["plan_selected_book"]["experiment_document"]
+    assert selected["portfolio_book"] == draft["document"]["portfolio"]
+    selected["portfolio_book"].update(weight_rule="mu.iv2", risk_task_id=link.risk_task)
+    awaiting = _json(
+        link.live,
+        "/api/research-strategies/plan",
+        method="POST",
+        payload={"experiment_document": selected},
+    )
+    assert awaiting["failure_code"] == "research_strategy.portfolio_lifecycle_parent_required"
+    assert awaiting["portfolio_book"]["weight_rule"] == "mu.iv2"
 
 
 def test_a_portfolio_draft_offers_only_risk_choices_its_reader_admits(

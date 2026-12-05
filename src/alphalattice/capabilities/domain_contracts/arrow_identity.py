@@ -33,9 +33,10 @@ a null slot.
 from __future__ import annotations
 
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from itertools import accumulate
 from json.encoder import encode_basestring_ascii
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -46,13 +47,16 @@ from alphalattice.kernel.identity import (
     Blake3Digest,
     canonical_hash,
     canonical_json,
+    change_xxh3_128_hex,
     identity_blake3,
+    integrity_blake3,
     tagged_blake3,
 )
 
 _PLAIN_ASCII = r"^[\x20\x21\x23-\x5b\x5d-\x7e]*$"
 """Printable ASCII without the double quote and the backslash: the strings the
 canonical encoder emits verbatim between two quotes."""
+_PLAIN_UTF8 = r'^[^\x00-\x1f"\\]*$'
 
 
 def _quoted(strings: pa.Array) -> pa.Array:
@@ -61,7 +65,57 @@ def _quoted(strings: pa.Array) -> pa.Array:
     return pc.binary_join_element_wise('"', strings, '"', "")
 
 
-def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
+def _rewrite_float_text(
+    text: pa.Array, mask: pa.Array, rewrite: Callable[[pa.Array], pa.Array]
+) -> pa.Array:
+    if not pc.any(mask).as_py():
+        return text
+    return pc.replace_with_mask(text, mask, rewrite(pc.filter(text, mask)))
+
+
+def _small_float_text(text: pa.Array) -> pa.Array:
+    """Put Arrow's two extra fixed-point decades into scientific notation."""
+    text = pc.replace_substring_regex(text, r"^(-?)0\.00000([1-9])([0-9]*)$", r"\1\2.\3e-06")
+    text = pc.replace_substring_regex(text, r"^(-?)0\.0000([1-9])([0-9]*)$", r"\1\2.\3e-05")
+    text = pc.replace_substring_regex(text, r"\.e-", "e-")
+    return pc.replace_substring_regex(text, r"e-([789])$", r"e-0\1")
+
+
+def _large_float_text(text: pa.Array) -> pa.Array:
+    """Expand exponents 10 through 15 without rounding the shortest decimal."""
+    # At exponent 10 at most six more digits fit in a binary64's 17-digit
+    # decimal representation. Six places suffice throughout this range.
+    fixed = pc.cast(pc.cast(text, pa.decimal128(22, 6)), pa.string())
+    return pc.replace_substring_regex(fixed, r"(\.[0-9]*?)0+$", r"\1")
+
+
+def _integral_float_text(text: pa.Array) -> pa.Array:
+    return pc.binary_join_element_wise(pc.replace_substring_regex(text, r"\.$", ""), ".0", "")
+
+
+def _nonfinite_float_text(text: pa.Array) -> pa.Array:
+    return pc.replace_substring(pc.replace_substring(text, "inf", "Infinity"), "nan", "NaN")
+
+
+def float64_json_values(values: pa.Array) -> pa.Array:
+    """Encode a non-null binary64 column with the canonical JSON float spelling.
+
+    Arrow and CPython choose the nearest shortest round-tripping decimal,
+    preferring an even last digit on a tie. Adjust the decimal point, exponent
+    spelling and special values to the Python JSON wire using Arrow kernels.
+    """
+    text = pc.cast(values, pa.string())
+    magnitude = pc.abs(values)
+    small = pc.and_(pc.greater_equal(magnitude, 1e-9), pc.less(magnitude, 1e-4))
+    large = pc.and_(pc.greater_equal(magnitude, 1e10), pc.less(magnitude, 1e16))
+    integral = pc.and_(pc.less(magnitude, 1e16), pc.equal(values, pc.trunc(values)))
+    text = _rewrite_float_text(text, small, _small_float_text)
+    text = _rewrite_float_text(text, large, _large_float_text)
+    text = _rewrite_float_text(text, integral, _integral_float_text)
+    return _rewrite_float_text(text, pc.invert(pc.is_finite(values)), _nonfinite_float_text)
+
+
+def _cell_json(column: pa.ChunkedArray, *, ensure_ascii: bool = True) -> pa.Array | None:
     """The JSON text of every cell of one column, ``null`` for nulls; None if unsupported."""
 
     array = column.combine_chunks()
@@ -70,6 +124,8 @@ def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
         cells = pc.if_else(array, "true", "false")
     elif pa.types.is_integer(kind):
         cells = pc.cast(array, pa.string())
+    elif kind == pa.float64() and not ensure_ascii and not array.null_count:
+        cells = float64_json_values(array)
     elif pa.types.is_floating(kind):
         # ``float.__repr__`` per value is the floor, and no value pays more: a
         # null or non-finite value is written over its placeholder by mask
@@ -89,10 +145,10 @@ def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
             )
     elif pa.types.is_string(kind) or pa.types.is_large_string(kind):
         text = pc.cast(array, pa.string()) if pa.types.is_large_string(kind) else array
-        plain = pc.match_substring_regex(text, _PLAIN_ASCII)
+        plain = pc.match_substring_regex(text, _PLAIN_ASCII if ensure_ascii else _PLAIN_UTF8)
         if pc.all(pc.fill_null(plain, True)).as_py():
             cells = _quoted(text)
-        else:
+        elif ensure_ascii:
             cells = pa.array(
                 [
                     None if value is None else encode_basestring_ascii(value)
@@ -100,8 +156,20 @@ def _cell_json(column: pa.ChunkedArray) -> pa.Array | None:
                 ],
                 pa.string(),
             )
+        else:
+            dictionary = pc.dictionary_encode(text)
+            values = pa.array(
+                [
+                    canonical_json(value, ensure_ascii=False)
+                    for value in dictionary.dictionary.to_numpy(zero_copy_only=False)
+                ],
+                pa.string(),
+            )
+            cells = pc.take(values, dictionary.indices)
     elif pa.types.is_date(kind):
         cells = _quoted(_iso_dates(array))
+    elif kind == pa.timestamp("us") and not ensure_ascii:
+        cells = _quoted(pc.replace_substring_regex(pc.cast(array, pa.string()), r"\.000000$", ""))
     else:
         return None
     return pc.fill_null(cells, "null")
@@ -123,18 +191,41 @@ def _iso_dates(dates: pa.Array) -> pa.Array:
     return pc.binary_join_element_wise(year, "-", month, "-", day, "")
 
 
-def _joined(rows: pa.Array) -> bytes:
-    """All rows concatenated with ``,`` between them, as ASCII bytes."""
+def _joined(rows: pa.Array, *, encoding: str = "ascii") -> bytes:
+    """All rows concatenated with ``,`` between them."""
 
     if len(rows) == 0:
         return b""
     offsets = pa.array([0, len(rows)], pa.int32())
     whole = pc.binary_join(pa.ListArray.from_arrays(offsets, rows), ",")
-    return str(whole[0].as_py()).encode("ascii")
+    return str(whole[0].as_py()).encode(encoding)
 
 
 def _chunked(column: pa.Array | pa.ChunkedArray) -> pa.ChunkedArray:
     return column if isinstance(column, pa.ChunkedArray) else pa.chunked_array([column])
+
+
+def utf8_value_hashes(column: pa.Array | pa.ChunkedArray) -> list[str | None]:
+    """Apply the kernel digest to each UTF-8 byte range, retaining null slots."""
+    large = pa.types.is_large_string(column.type)
+    assert large or pa.types.is_string(column.type)
+    offset_type: Literal["q", "i"] = "q" if large else "i"
+    digests: list[str | None] = []
+    for chunk in _chunked(column).chunks:
+        if len(chunk) == 0:
+            continue
+        validity, positions, body = chunk.buffers()
+        assert positions is not None
+        offsets = memoryview(positions).cast(offset_type)
+        data = memoryview(body if body is not None else b"")
+        mask = memoryview(validity).cast("B") if validity is not None else None
+        digests.extend(
+            tagged_blake3(identity_blake3(data[offsets[i] : offsets[i + 1]]))
+            if mask is None or mask[i >> 3] & (1 << (i & 7))
+            else None
+            for i in range(chunk.offset, chunk.offset + len(chunk))
+        )
+    return digests
 
 
 def _values_json(column: pa.ChunkedArray) -> bytes | None:
@@ -172,7 +263,7 @@ def _rows_json(table: pa.Table) -> bytes | None:
     return b"[" + _joined(rows) + b"]"
 
 
-def _row_lists(table: pa.Table) -> pa.Array | None:
+def _row_lists(table: pa.Table, *, ensure_ascii: bool = True) -> pa.Array | None:
     """``[...]`` per row: each row as a list of its cells in column order; None if unsupported.
 
     The document the canonical encoder writes for a row given as a tuple or
@@ -185,7 +276,7 @@ def _row_lists(table: pa.Table) -> pa.Array | None:
         return None
     parts: list[object] = []
     for position, name in enumerate(table.schema.names):
-        cells = _cell_json(table.column(name))
+        cells = _cell_json(table.column(name), ensure_ascii=ensure_ascii)
         if cells is None:
             return None
         parts.append("[" if position == 0 else ",")
@@ -201,6 +292,14 @@ def _row_lists_json(table: pa.Table) -> bytes | None:
     if rows is None:
         return None
     return b"[" + _joined(rows) + b"]"
+
+
+def canonical_utf8_row_list_wire(table: pa.Table) -> bytes:
+    """A canonical UTF-8 JSON list of positional rows from supported Arrow columns."""
+    rows = _row_lists(table, ensure_ascii=False)
+    if rows is None:
+        raise ValueError("arrow_identity.column_has_no_utf8_row_encoder")
+    return b"[" + _joined(rows, encoding="utf-8") + b"]"
 
 
 def _document(payload: Mapping[str, object], key: str, encoded: bytes) -> bytes:
@@ -294,6 +393,23 @@ def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int])
     return pc.binary_join(pa.ListArray.from_arrays(pa.array(offsets, type=pa.int32()), cells), ",")
 
 
+def _ipc_table_buffer(table: pa.Table) -> pa.Buffer:
+    with pa.BufferOutputStream() as stream:
+        with pa.ipc.new_stream(stream, table.schema) as writer:
+            writer.write_table(table.combine_chunks())
+        return stream.getvalue()
+
+
+def arrow_ipc_table_digest(table: pa.Table) -> str:
+    """The persisted Factor target digest of the original Arrow IPC stream."""
+    return tagged_blake3(integrity_blake3(memoryview(_ipc_table_buffer(table))))
+
+
+def arrow_ipc_table_change_hash(table: pa.Table) -> str:
+    """The original local change digest of an already ordered Arrow table."""
+    return change_xxh3_128_hex(memoryview(_ipc_table_buffer(table)))
+
+
 def arrow_table_content_hash(table: pa.Table) -> str:
     """A table's logical content: each field's name, type and nullability, then each column's
     validity and its valid values in row order, never a buffer's bytes as they lie.
@@ -377,4 +493,6 @@ __all__ = [
     "canonical_hash_with_values",
     "canonical_row_hashes",
     "canonical_value_group_items",
+    "float64_json_values",
+    "utf8_value_hashes",
 ]

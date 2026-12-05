@@ -24040,6 +24040,15 @@
         "type": "string"
       }
     },
+    "answer:STATUS/TaskScratchCleanup.held": {
+      "required": true,
+      "schema": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
     "answer:STATUS/TaskScratchCleanup.removed": {
       "required": true,
       "schema": {
@@ -26444,6 +26453,15 @@
         "type": "integer"
       }
     },
+    "answer:TASKS/TaskScratchCleanup.held": {
+      "required": true,
+      "schema": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
     "answer:TASKS/TaskScratchCleanup.removed": {
       "required": true,
       "schema": {
@@ -27043,6 +27061,15 @@
       "required": true,
       "schema": {
         "type": "boolean"
+      }
+    },
+    "answer:TASK_RECOVERY/TaskScratchCleanup.held": {
+      "required": true,
+      "schema": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
       }
     },
     "answer:TASK_RECOVERY/TaskScratchCleanup.removed": {
@@ -60748,6 +60775,9 @@
     "refusal:data_layer.sector_result_invalid": {},
     "refusal:data_layer.sector_result_missing": {},
     "refusal:data_layer.staging_taken": {},
+    "refusal:data_layer.surface_collected": {},
+    "refusal:data_layer.surface_incomplete": {},
+    "refusal:data_layer.surface_missing": {},
     "refusal:data_layer.trial_unknown": {},
     "refusal:data_layer.validation_invalid": {},
     "refusal:data_layer.validation_workspace_unknown": {},
@@ -63793,6 +63823,7 @@
     "refusal:task_control.plugin_read_unbound": {},
     "refusal:task_control.plugin_role_hash_mismatch": {},
     "refusal:task_control.plugin_staged_entry_invalid": {},
+    "refusal:task_control.plugin_staging_unlabelable": {},
     "refusal:task_control.plugin_staging_unproved": {},
     "refusal:task_control.plugin_subprocess_refused": {},
     "refusal:task_control.plugin_write_outside_staging": {},

@@ -81,9 +81,6 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.runtime import (
-    universe_maintenance as maintenance_module,
-)
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
     audit_bounded_restatements,
 )
@@ -120,7 +117,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ProviderAdjustedSeriesRevision,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import EVENTS, EventDeadline, Events, Timers
+from alphalattice.kernel.execution import EVENTS, EventDeadline, Events, Timers, execution_port
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
@@ -1634,13 +1631,16 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
 
     provider = ConcurrentFixtureProvider()
     main_thread = get_ident()
+
     # Both fetches are complete when the run first waits, as a replay's whole chunk is, so the
     # two listings apply as one batch, which reads each kind once for both listings.
-    monkeypatch.setattr(
-        maintenance_module,
-        "wait",
-        lambda futures, **_: futures_wait(futures, return_when=ALL_COMPLETED),
-    )
+    def complete_chunk(futures):
+        done, pending = futures_wait(futures, timeout=10, return_when=ALL_COMPLETED)
+        assert not pending
+        return done
+
+    pool = execution_port().process_threads("universe-refresh", workers=2)
+    monkeypatch.setattr(pool, "wait_next", complete_chunk)
     reads: list[tuple[str, int]] = []
 
     def counted(name: str):

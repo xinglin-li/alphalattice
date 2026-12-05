@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:e68d881f6ca8db3b62fcc3b1f3c9b9302df5b077f4afbf611977e429487093e5",
+   "successor": "blake3:4cb499fe337c3eb8841eaa2acfe5b6b197740bcc3a33d01a73d7f670ca0f28a1",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:0e17e77fb6f5262e304e682ac3be4be4ee1dec174092143cfc0305ca53f76e61",
+   "successor": "blake3:1d3c1ac02dd24d622252274ae6426e9f9347397e0c391d659b6d59ecbcee5e75",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a57ec1204d1abe5c6ecc177aabcee41c82960ff614d431c39a7fa6b190bbde9c",
+   "successor": "blake3:8a5458d4c7f1979d14a215dc80c4b5adddfc13778b7eafa64287f001760b7f1a",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b9b93daf7bb1907ef22006b5946713f7ea98bc90623214b3275c12c45cf71301",
+   "successor": "blake3:e47f318b3eb3ae6b90e7f7f85f301762bfc952f55fd390921d170009367bce33",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9b7a54d46754a5ca9093b2fc7df1e67d751988316c5beb3edb315aab6444abd4",
+   "successor": "blake3:0ae6ca4de892c67f1384f12a5daca5a5a40cf0e909ba9024bf1d6e5d0defbaeb",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:cc4aaf67ea3460eb81adda142c59856ed646ad00f7ceb8bf1912d70926507e94",
+   "successor": "blake3:b82e9554987d75d7e1f0a9f6b01033cbf67d62a0cc25c0b36ece4da6bd76d22d",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c4c98cb13096f5e001a381d3fbef7d1102e3b4a5fa031011cbeca72010f35059",
+   "successor": "blake3:3eead4710f1f0380682c1571f0702a7a88add09b6d76061b7aeaf42c86d9aebb",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:ea9f912b1ee2c2ebe933cba4ca84557c560a60de3d0cadbfb4b4ae6f6df6dba5",
+   "successor": "blake3:5699e6cdc2dfbe827de29595ddc1a379653d1530192065e828278f7d65270c1c",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:47b9762eaf5729ae56c5613631485762b512117112f31575026575af9328aee0",
+   "successor": "blake3:9e0042b0bf42caf2db9d3efa5a2776749af3829dce74256ed45c5870d53de80b",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:e0a2a11ea890369249367ed46b473881331849c7aae3c751c473c943ffa3bee6",
+   "successor": "blake3:d124a6f5be6da85c04516b23a30ed85941e7c391bd741bb053f55da98854f1eb",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:e0a2a11ea890369249367ed46b473881331849c7aae3c751c473c943ffa3bee6",
+   "successor": "blake3:d124a6f5be6da85c04516b23a30ed85941e7c391bd741bb053f55da98854f1eb",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:3529a8fbf67963e92ff528bd5c340e64ccc7e52bfebe3f119019914d47361eda",
+   "successor": "blake3:1b2388c535174607aa402cb53318201fc98032db475b902329f45d431637de99",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:0a5392a213a3e480fa56a79deb65711c09569ae553fdc1d761946bf7f352dea4",
+   "successor": "blake3:cd33e914874fe047d2229eede3784125e7e81f53e4f177f0c74f0bc3bd541a9e",
+   "change": "Look up sealed scores by their registered keys",
+   "reason": "Source-only implementation successors, unchanged set after the cache repair: completed scores are read by request key under the existing bounded request cache; the clean development replay at this head is ALL EQUAL over 47,372 records in 11 listing families, sealed score bodies keep their identity, and the multiple-match refusal is unchanged. (carried across composition on 3ee4b0cba5f58d11b8c806386ce96d7370ed6fc1)"
+  }
+ ]
+}

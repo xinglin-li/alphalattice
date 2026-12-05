@@ -871,6 +871,26 @@
   "detail": "A file of the research input no longer holds the content its binding recorded; restore the file, or bind the input again (`alphalattice input plan`, which a person confirms) and plan from the new binding.",
   "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
  },
+ "research_experiment.input_file_replaced_during_verification": {
+  "message_id": "research_experiment.input_file_replaced_during_verification",
+  "detail": "research_experiment.input_file_replaced_during_verification",
+  "next_action": "SEND_THE_REQUEST_AGAIN"
+ },
+ "research_experiment.input_file_removed_during_verification": {
+  "message_id": "research_experiment.input_file_removed_during_verification",
+  "detail": "research_experiment.input_file_removed_during_verification",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
+ "research_experiment.input_file_unavailable": {
+  "message_id": "research_experiment.input_file_unavailable",
+  "detail": "research_experiment.input_file_unavailable",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
+ "research_experiment.source_changed_during_binding": {
+  "message_id": "research_experiment.source_changed_during_binding",
+  "detail": "research_experiment.source_changed_during_binding",
+  "next_action": "SEND_THE_REQUEST_AGAIN"
+ },
  "research_experiment.insufficient_listing_support": {
   "detail": "The input holds fewer listings than the study needs ({subject}, held below needed); widen the universe, or plan on an input with more listings.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
@@ -983,6 +1003,66 @@
   "next_action": "READ_THE_STRATEGY_CONTROLS",
   "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
  },
+ "research_strategy.portfolio_lifecycle_parent_required": {
+  "message_id": "research_strategy.portfolio_lifecycle_parent_required.detail",
+  "detail": "Prepare one lifecycle study for the selected book's Alpha component. Follow the offered training or lifecycle request, then plan with the same book selection.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_risk_parent_required": {
+  "message_id": "research_strategy.portfolio_risk_parent_required.detail",
+  "detail": "Select a completed, promoted Risk covariance study on the same input that covers the offered formation window.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_executor_unregistered": {
+  "message_id": "research_strategy.portfolio_executor_unregistered.detail",
+  "detail": "Choose a Portfolio book whose construction executor is installed in this Host.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_executor_mismatch": {
+  "message_id": "research_strategy.portfolio_executor_mismatch.detail",
+  "detail": "Read the selected Portfolio book again and choose the published construction recipe.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_alpha_authority_retired": {
+  "message_id": "research_strategy.portfolio_alpha_authority_retired.detail",
+  "detail": "Choose a Portfolio book linked to an available, completed and promoted Alpha study.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_risk_authority_retired": {
+  "message_id": "research_strategy.portfolio_risk_authority_retired.detail",
+  "detail": "Choose a Portfolio book linked to an available, completed and promoted Risk study.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_selection_unavailable": {
+  "message_id": "research_strategy.portfolio_selection_unavailable.detail",
+  "detail": "Read the Portfolio studies and choose a completed, promoted result.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_selection_mismatch": {
+  "message_id": "research_strategy.portfolio_selection_mismatch.detail",
+  "detail": "Read the chosen Portfolio study again and follow its current installation request.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_parent_mismatch": {
+  "message_id": "research_strategy.portfolio_parent_mismatch.detail",
+  "detail": "Use the selected Portfolio book with its own promoted Alpha study and linked Risk study.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
+ "research_strategy.portfolio_candidate_unavailable": {
+  "message_id": "research_strategy.portfolio_candidate_unavailable.detail",
+  "detail": "Read the promoted Alpha study and choose one of its published candidates.",
+  "next_action": "READ_THE_STRATEGY_CONTROLS",
+  "next_requests": {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+ },
  "research_strategy.preview_required": {
   "detail": "A plan stays runnable for 60 minutes after its answer, across a Host restart; this one is past that or was never planned in this workspace, so nothing ran. Plan the strategy's preparation again (`alphalattice strategy plan`) from the same declaration, then run the plan hash the new answer names.",
   "next_action": "PLAN_THE_STRATEGY_AGAIN"
@@ -1016,6 +1096,26 @@
   "detail": "The research update needs {subject}. This workspace's closed network does not allow data-provider access; a person allows it (`network set`), then run the saved plan again.",
   "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
  },
+ "research_update.risk_estimator_unavailable": {
+  "message_id": "research_update.risk_estimator_unavailable",
+  "detail": "research_update.risk_estimator_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
+ "research_update.risk_return_window_unavailable": {
+  "message_id": "research_update.risk_return_window_unavailable",
+  "detail": "research_update.risk_return_window_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
+ "research_update.risk_forecast_unavailable": {
+  "message_id": "research_update.risk_forecast_unavailable",
+  "detail": "research_update.risk_forecast_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
+ "research_update.risk_forecast_matrix_invalid": {
+  "message_id": "research_update.risk_forecast_unavailable",
+  "detail": "research_update.risk_forecast_unavailable",
+  "next_action": "READ_UPDATE_AND_PLAN_AGAIN"
+ },
  "research_update.model_epoch_unavailable": {
   "detail": "The requested update date is outside the active models' admitted range, or the update needs formations they do not support. Read this strategy's controls for its model dates; plan a date within its admitted range, or run and activate a new book with the required model support.",
   "next_action": "READ_STRATEGY_CONTROLS_AND_PLAN_WITH_MODEL_SUPPORT"
@@ -1048,6 +1148,11 @@
    "message_id": "research_workspace.data_root_conflict.detail",
    "detail": "This workspace uses {root}. Retry the same command with `--data-root` and its value removed.",
    "next_action": "USE_THE_WORKSPACES_DATA_ROOT"
+ },
+ "research_workspace.data_root_redirected": {
+   "message_id": "research_workspace.data_root_redirected.detail",
+   "detail": "Windows redirected this workspace's default data root into the sandbox package. Ask the person where to store their data, then repeat the same command with --data-root followed by the absolute folder they choose.",
+   "next_action": "CHOOSE_AN_ABSOLUTE_DATA_ROOT"
  },
  "research_workspace.data_root_missing": {
    "message_id": "research_workspace.data_root_missing.detail",

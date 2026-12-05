@@ -6,7 +6,7 @@ import json
 import math
 import os
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -23,14 +23,16 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.verified_facts import (
-    record_sealed_file,
     sealed_file_holds,
 )
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpen,
+    ExecutionOpenColumns,
     execution_session_status,
+    execution_session_statuses,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import CapturedMarketBar
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.identity import (
     blake3_filename,
@@ -57,6 +59,9 @@ from .contracts import (
 _PREFIX = "playpen://data-operations/tradability/"
 _DECISION_SCHEMA_ID = "decision-tradability-snapshot"
 _EXECUTION_SCHEMA_ID = "execution-availability-observation"
+_KINDS = {"DECISION": "tradability_decision", "EXECUTION": "tradability_execution"}
+_RUN_ROWS = 65_536  # a build admits its chunks in runs this long: one commit, bounded memory
+"""Each surface kind's chunks, as the catalog keeps them."""
 
 
 _ADV20_SESSIONS = 20
@@ -182,8 +187,54 @@ class _TradabilityBuildInputs:
     source_watermark_hash: str
 
 
+def _chunk_identity(
+    surface_kind: Literal["DECISION", "EXECUTION"], ordered: pa.Table
+) -> tuple[tuple[date, ...], str, str, str]:
+    """A chunk's sessions, payload digest, metadata hash and content hash: the digest of the
+    Zstandard Parquet its ordered rows encode to with the owner's schema metadata."""
+    sessions = tuple(sorted(set(ordered.column("formation_session").to_pylist())))
+    if not sessions or len(sessions) > 21:
+        raise TradabilitySurfaceError("data_tradability.chunk_session_axis_invalid")
+    metadata = {
+        b"alphalattice.snapshot_kind": (
+            _DECISION_SCHEMA_ID if surface_kind == "DECISION" else _EXECUTION_SCHEMA_ID
+        ).encode(),
+        b"alphalattice.surface_kind": surface_kind.encode(),
+    }
+    buffer = pa.BufferOutputStream()
+    pq.write_table(ordered.replace_schema_metadata(metadata), buffer, compression="zstd")
+    payload_digest = tagged_blake3(integrity_blake3(buffer.getvalue().to_pybytes()))
+    metadata_hash = canonical_hash(
+        {key.decode(): value.decode() for key, value in metadata.items()}
+    )
+    content_hash = canonical_hash(
+        tradability_chunk_identity(
+            surface_kind=surface_kind,
+            formation_sessions=sessions,
+            row_count=ordered.num_rows,
+            payload_digest=payload_digest,
+            metadata_hash=metadata_hash,
+        )
+    )
+    return sessions, payload_digest, metadata_hash, content_hash
+
+
+def carried_chunk_check(_workspace: Path, digest: str, profile: object, table: pa.Table) -> None:
+    """Refuse a carried tradability chunk that carries a profile, as none is written for one, or
+    whose rows do not encode to the identity `digest` names."""
+    kind: Literal["DECISION", "EXECUTION"] = (
+        "DECISION" if "decision_status" in table.column_names else "EXECUTION"
+    )
+    schema = _decision_schema() if kind == "DECISION" else _execution_schema()
+    if profile is not None or table.schema.names != schema.names:
+        raise TradabilitySurfaceError("data_tradability.chunk_tampered")
+    ordered = table.cast(schema).combine_chunks()
+    if _chunk_identity(kind, ordered)[3] != digest:
+        raise TradabilitySurfaceError("data_tradability.chunk_tampered")
+
+
 class TradabilityArtifactStore:
-    """Own immutable Parquet chunks and compact tradability JSON authorities."""
+    """Own tradability chunks, admitted to the catalog, and compact JSON authorities."""
 
     def __init__(
         self, artifact_root: Path, *, capacity: Callable[[int], None] = lambda _bytes: None
@@ -192,7 +243,7 @@ class TradabilityArtifactStore:
 
         Args:
             artifact_root: Workspace artifact root containing the Data operations subtree.
-            capacity: Callback admitting the byte count before a new Parquet payload is written.
+            capacity: Callback admitting the byte count before new chunk rows are committed.
         """
         self.root = artifact_root.resolve() / "data-operations" / "tradability"
         self._capacity = capacity
@@ -228,17 +279,15 @@ class TradabilityArtifactStore:
         return self.root / category / f"{blake3_filename(content_hash)}.{suffix}"
 
     def publish_chunk(
-        self,
-        *,
-        surface_kind: Literal["DECISION", "EXECUTION"],
-        table: pa.Table,
+        self, *, surface_kind: Literal["DECISION", "EXECUTION"], table: pa.Table
     ) -> TradabilitySurfaceChunk:
-        """Publish a canonical ordered Parquet payload for at most 21 formation sessions.
+        """Publish one canonical ordered chunk of at most 21 formation sessions.
 
-        Rows are sorted by formation and listing, then the owner attaches schema metadata
-        and writes Zstandard-compressed Parquet. Identity binds the exact payload bytes,
-        canonical metadata, session labels and row count. Existing identical bytes reuse
-        the chunk; the same identity with different bytes is refused.
+        Rows are sorted by formation and listing, and identity binds the Zstandard-compressed
+        Parquet payload those rows encode to with the owner's schema metadata, canonical
+        metadata, session labels and row count. The rows go into the catalog under that
+        identity; a chunk already admitted, by this store or another, is held and not written
+        again.
 
         Args:
             surface_kind: DECISION or EXECUTION schema family.
@@ -248,95 +297,92 @@ class TradabilityArtifactStore:
             The validated content-addressed chunk reference.
 
         Raises:
-            TradabilitySurfaceError: Column names, row/session count or existing identity bytes are
-                invalid.
+            TradabilitySurfaceError: Column names or row/session count are invalid.
         """
+        return self.publish_chunks(surface_kind=surface_kind, tables=(table,))[0]
+
+    def publish_chunks(
+        self, *, surface_kind: Literal["DECISION", "EXECUTION"], tables: Sequence[pa.Table]
+    ) -> tuple[TradabilitySurfaceChunk, ...]:
+        """Seal each table as `publish_chunk` does and admit the run in one catalog commit."""
         schema = _decision_schema() if surface_kind == "DECISION" else _execution_schema()
-        if table.schema.names != schema.names or table.num_rows == 0:
-            raise TradabilitySurfaceError("data_tradability.chunk_schema_invalid")
-        ordered = table.combine_chunks().sort_by(
-            [("formation_session", "ascending"), ("listing_id", "ascending")]
+        sealed = []
+        for table in tables:
+            if table.schema.names != schema.names or table.num_rows == 0:
+                raise TradabilitySurfaceError("data_tradability.chunk_schema_invalid")
+            ordered = table.combine_chunks().sort_by(
+                [("formation_session", "ascending"), ("listing_id", "ascending")]
+            )
+            sealed.append((ordered.cast(schema), *_chunk_identity(surface_kind, ordered)))
+        history.write_surface_chunks(
+            _KINDS[surface_kind],
+            [(content_hash, ordered) for ordered, *_, content_hash in sealed],
+            capacity=self._capacity,
         )
-        sessions = tuple(sorted(set(ordered.column("formation_session").to_pylist())))
-        if not sessions or len(sessions) > 21:
-            raise TradabilitySurfaceError("data_tradability.chunk_session_axis_invalid")
-        metadata = {
-            b"alphalattice.snapshot_kind": (
-                _DECISION_SCHEMA_ID if surface_kind == "DECISION" else _EXECUTION_SCHEMA_ID
-            ).encode(),
-            b"alphalattice.surface_kind": surface_kind.encode(),
-        }
-        buffer = pa.BufferOutputStream()
-        pq.write_table(ordered.replace_schema_metadata(metadata), buffer, compression="zstd")
-        content = buffer.getvalue().to_pybytes()
-        payload_digest = tagged_blake3(integrity_blake3(content))
-        serialized_metadata = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        metadata_hash = tagged_blake3(integrity_blake3(serialized_metadata))
-        content_hash = canonical_hash(
-            tradability_chunk_identity(
+        return tuple(
+            TradabilitySurfaceChunk(
                 surface_kind=surface_kind,
                 formation_sessions=sessions,
                 row_count=ordered.num_rows,
                 payload_digest=payload_digest,
                 metadata_hash=metadata_hash,
+                content_hash=content_hash,
+                uri=self.uri(f"{surface_kind.lower()}/chunks", content_hash),
             )
-        )
-        target = self._path(f"{surface_kind.lower()}/chunks", content_hash, "parquet")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            if not sealed_file_holds(target, payload_digest):
-                raise TradabilitySurfaceError("data_tradability.chunk_identity_reused")
-        else:
-            self._capacity(len(content))
-            self._atomic_write(target, content)
-            record_sealed_file(target, payload_digest)  # checked once; reads take it by its stat
-        return TradabilitySurfaceChunk(
-            surface_kind=surface_kind,
-            formation_sessions=sessions,
-            row_count=ordered.num_rows,
-            payload_digest=payload_digest,
-            metadata_hash=metadata_hash,
-            content_hash=content_hash,
-            uri=self.uri(f"{surface_kind.lower()}/chunks", content_hash),
+            for ordered, sessions, payload_digest, metadata_hash, content_hash in sealed
         )
 
-    def resolve_chunk(self, chunk: TradabilitySurfaceChunk) -> Path:
-        """Resolve a chunk only after verifying its URI, payload bytes, metadata and rows; the
-        bytes are the digest recorded at write while the file's stat holds (hashed again only after
-        a change, or in full proof).
+    def _category(self, chunk: TradabilitySurfaceChunk) -> str:
+        category = f"{chunk.surface_kind.lower()}/chunks"
+        if chunk.uri != self.uri(category, chunk.content_hash):
+            raise TradabilitySurfaceError("data_tradability.chunk_uri_invalid")
+        return category
 
-        Args:
-            chunk: Typed immutable chunk reference requested by a consumer.
+    def admit(self, chunk: TradabilitySurfaceChunk) -> None:
+        """Hold the chunk for the Host's workspace, admitting it first when a 0.2.10 workspace
+        keeps it as Parquet (`read_chunk`)."""
+        self._category(chunk)
+        if not history.hold_surface_chunk(_KINDS[chunk.surface_kind], chunk.content_hash):
+            self.read_chunk(chunk)
 
-        Returns:
-            The verified local Parquet path.
+    def read_chunk(self, chunk: TradabilitySurfaceChunk) -> pa.Table:
+        """The chunk's rows from the catalog, in formation and listing order.
+
+        A chunk no artifact names is one a 0.2.10 workspace keeps as Parquet under this store:
+        its payload is proved once by the digest recorded at its write (hashed again only after
+        a change, or in full proof), with its metadata and row count, and in a Host admitted
+        under the same identity, so every later read, under any name, takes the catalog's rows.
 
         Raises:
             TradabilitySurfaceError: URI, payload digest, Arrow metadata or row count differs from
                 the reference.
         """
-        category = f"{chunk.surface_kind.lower()}/chunks"
-        if chunk.uri != self.uri(category, chunk.content_hash):
-            raise TradabilitySurfaceError("data_tradability.chunk_uri_invalid")
-        path = self._path(category, chunk.content_hash, "parquet")
+        self._category(chunk)
+        schema = _decision_schema() if chunk.surface_kind == "DECISION" else _execution_schema()
+        table = history.surface_rows(
+            _KINDS[chunk.surface_kind],
+            chunk.content_hash,
+            chunk.row_count,
+            lambda: self._stored(chunk, schema),
+        )
+        if table.num_rows != chunk.row_count:
+            raise TradabilitySurfaceError("data_tradability.chunk_row_count_invalid")
+        return table.cast(schema)
+
+    def _stored(self, chunk: TradabilitySurfaceChunk, schema: pa.Schema) -> pa.Table:
+        """Prove a chunk a 0.2.10 workspace keeps as Parquet by the payload digest recorded at
+        its write and its metadata hash, and return its rows."""
+        path = self._path(self._category(chunk), chunk.content_hash, "parquet")
         if not sealed_file_holds(path, chunk.payload_digest):
             raise TradabilitySurfaceError("data_tradability.chunk_tampered")
         parquet = pq.ParquetFile(path)
         metadata = parquet.schema_arrow.metadata or {}
-        serialized = json.dumps(
-            {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        if tagged_blake3(integrity_blake3(serialized)) != chunk.metadata_hash:
+        metadata_hash = canonical_hash(
+            {key.decode(): value.decode() for key, value in metadata.items()}
+        )
+        if metadata_hash != chunk.metadata_hash:
             raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
-        if parquet.metadata.num_rows != chunk.row_count:
-            raise TradabilitySurfaceError("data_tradability.chunk_row_count_invalid")
-        return path
+        return parquet.read().replace_schema_metadata(None).cast(schema)
 
     def publish_json(
         self,
@@ -365,7 +411,7 @@ class TradabilityArtifactStore:
         identity.pop(identity_field)
         if canonical_hash(identity) != content_hash:
             raise TradabilitySurfaceError("data_tradability.json_identity_invalid")
-        content = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+        content = canonical_json(payload).encode("utf-8")
         target = self._path(category, content_hash, "json")
         if target.exists() and target.read_bytes() != content:
             raise TradabilitySurfaceError("data_tradability.json_identity_reused")
@@ -425,7 +471,7 @@ class HistoricalTradabilityBuilder:
             market_store: Local Market repository supplying source bars and session coverage.
             artifact_root: Workspace artifact root for immutable output surfaces.
             progress_sink: Optional safe progress-observation callback.
-            capacity: Capacity admission callback before publishing a new Parquet chunk.
+            capacity: Capacity admission callback before new chunk rows are committed.
         """
         self.market_store = market_store
         self.artifacts = TradabilityArtifactStore(artifact_root, capacity=capacity)
@@ -499,6 +545,19 @@ class HistoricalTradabilityBuilder:
         watermark_hash = inputs.source_watermark_hash
         decision_chunks: list[TradabilitySurfaceChunk] = []
         execution_chunks: list[TradabilitySurfaceChunk] = []
+        decisions: list[pa.Table] = []
+        executions: list[pa.Table] = []
+
+        def publish() -> None:
+            decision_chunks.extend(
+                self.artifacts.publish_chunks(surface_kind="DECISION", tables=decisions)
+            )
+            execution_chunks.extend(
+                self.artifacts.publish_chunks(surface_kind="EXECUTION", tables=executions)
+            )
+            decisions.clear()
+            executions.clear()
+
         decision_counts: Counter[str] = Counter()
         execution_counts: Counter[str] = Counter()
         chunks = tuple(formations[index : index + 21] for index in range(0, len(formations), 21))
@@ -519,7 +578,15 @@ class HistoricalTradabilityBuilder:
                 raise TradabilityBuildCancelled
             decision_cells: list[tuple[object, ...]] = []
             execution_cells: list[tuple[object, ...]] = []
-            for formation in chunk_formations:
+            execution_indices: NDArray[np.intp] = np.asarray(
+                [positions[formation] - first + 1 for formation in chunk_formations],
+                dtype=np.intp,
+            )
+            execution_statuses = {
+                listing: columns.execution_statuses(execution_indices)
+                for listing, columns in bars.items()
+            }
+            for row, formation in enumerate(chunk_formations):
                 index = positions[formation] - first
                 execution_session = axis[index + 1]
                 for listing_id in listing_ids:
@@ -539,7 +606,12 @@ class HistoricalTradabilityBuilder:
                     )
                     decision_counts[status.value] += 1
                     bar = columns.execution(index + 1)
-                    execution_status, method = _execution_cell(bar)
+                    execution_status = ExecutionSessionStatus(execution_statuses[listing_id][row])
+                    method = (
+                        ExecutionObservationMethod.POST_SESSION_DAILY_BAR
+                        if bar is not None
+                        else ExecutionObservationMethod.POST_SESSION_DAILY_BAR_ABSENCE
+                    )
                     execution_cells.append(
                         (
                             formation,
@@ -553,22 +625,18 @@ class HistoricalTradabilityBuilder:
                         )
                     )
                     execution_counts[execution_status.value] += 1
-            decision_chunks.append(
-                self.artifacts.publish_chunk(
-                    surface_kind="DECISION", table=_decision_table(decision_cells)
-                )
-            )
-            execution_chunks.append(
-                self.artifacts.publish_chunk(
-                    surface_kind="EXECUTION", table=_execution_table(execution_cells)
-                )
-            )
+            decisions.append(_decision_table(decision_cells))
+            executions.append(_execution_table(execution_cells))
+            if sum(table.num_rows for table in decisions) >= _RUN_ROWS:
+                publish()
             self._progress(
                 operation_id=schedule_hash,
                 completed=chunk_index,
                 total=len(chunks),
                 current_item=chunk_formations[-1].isoformat(),
             )
+        if decisions:
+            publish()
         limitations = (
             "Current-universe research only; historical membership is not point-in-time.",
             "Daily-bar execution eligibility is assumed unless venue evidence is available.",
@@ -777,6 +845,11 @@ class _TradabilityColumns:
         if row < 0:
             return None
         return ExecutionOpen(float(self.open[row]), int(self.volume[row]))
+
+    def execution_statuses(self, indices: NDArray[np.intp]) -> NDArray[np.object_]:
+        return execution_session_statuses(
+            ExecutionOpenColumns.from_rows(self.open, self.volume, self.rows[indices])
+        )
 
     def history_identity(self, axis: tuple[date, ...], index: int) -> str:
         """Encode each newly reached observation once as the formations advance."""

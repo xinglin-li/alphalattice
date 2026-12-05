@@ -20,6 +20,10 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime.content_store import (
+    immutable_npy_array,
+    proved_array_bytes,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioResearchSpec,
     ScoreSourceMode,
@@ -303,17 +307,30 @@ class AdmittedPostObservedStrategyAuthority:
                 raise PostObservedAuthorityError(
                     f"portfolio_application.post_observed_artifact_unreadable:{artifact.artifact_id}"
                 ) from error
-            if size != artifact.bytes or _file_digest(path) != artifact.digest:
+            if size != artifact.bytes or (
+                artifact.shape is None and _file_digest(path) != artifact.digest
+            ):
                 raise PostObservedAuthorityError(
                     f"portfolio_application.post_observed_artifact_tampered:{artifact.artifact_id}"
                 )
             if artifact.shape is not None:
-                self._load_array_artifact(artifact)
+                self._load_array_artifact(path, artifact)
 
-    def _load_array_artifact(self, artifact: FrozenAuthorityArtifact) -> npt.NDArray[np.generic]:
-        path = self._path(artifact)
+    def _load_array_artifact(
+        self, path: Path, artifact: FrozenAuthorityArtifact
+    ) -> npt.NDArray[np.generic]:
         try:
-            value = np.load(path, allow_pickle=False)
+            payload = proved_array_bytes(path, artifact.digest)
+        except OSError as error:
+            raise PostObservedAuthorityError(
+                "portfolio_application.post_observed_artifact_unreadable"
+            ) from error
+        if payload is None:
+            raise PostObservedAuthorityError(
+                f"portfolio_application.post_observed_artifact_tampered:{artifact.artifact_id}"
+            )
+        try:
+            value = immutable_npy_array(payload)
         except (OSError, ValueError) as error:
             raise PostObservedAuthorityError(
                 f"portfolio_application.post_observed_array_unreadable:{artifact.artifact_id}"
@@ -331,12 +348,7 @@ class AdmittedPostObservedStrategyAuthority:
             raise PostObservedAuthorityError(
                 f"portfolio_application.post_observed_artifact_not_array:{artifact_id}"
             )
-        path = self._path(artifact)
-        if _file_digest(path) != artifact.digest:
-            raise PostObservedAuthorityError(
-                f"portfolio_application.post_observed_artifact_tampered:{artifact_id}"
-            )
-        return self._load_array_artifact(artifact)
+        return self._load_array_artifact(self._path(artifact), artifact)
 
 
 class PostObservedHistoricalSharedMarketSource:

@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:9ae6d791be9bef5d22f073dbd4891234d9ca8394d0d81165936dc82e1c1dda81",
+   "successor": "blake3:3062fdb5f1d24e329c2cba0003f833a07666bb84f7a6f1b7d94744b2665b9ff6",
+   "change": "Price history preparation uses less CPU with the same repaired prices",
+   "reason": "The Yahoo price history is now read by columns instead of row by row, 215 seconds faster on the 518-listing offline replay; the four roles move only through their source fingerprints, and every bar, action, adjusted close and repair flag of the 517 fetched listings is equal, with the price policy and payload identities unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ca7f0f5c911feec3a5b69a23339e7f5b729c1c5a4b60129cb38315ca7321437c",
+   "successor": "blake3:f4c6dcd21c6dfc1ca0cb2b4eb3410ad9dbf212f8ee0dc10fc72a14a27824c364",
+   "change": "Price history preparation uses less CPU with the same repaired prices",
+   "reason": "The Yahoo price history is now read by columns instead of row by row, 215 seconds faster on the 518-listing offline replay; the four roles move only through their source fingerprints, and every bar, action, adjusted close and repair flag of the 517 fetched listings is equal, with the price policy and payload identities unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:111415fe9e697cceaf1882c85c72597463c41423618635ec84905553ed541380",
+   "successor": "blake3:e6e02f524c04a71b20f72024ec145db7e220d6bc79a305e81d84a1b20b29b708",
+   "change": "Price history preparation uses less CPU with the same repaired prices",
+   "reason": "The Yahoo price history is now read by columns instead of row by row, 215 seconds faster on the 518-listing offline replay; the four roles move only through their source fingerprints, and every bar, action, adjusted close and repair flag of the 517 fetched listings is equal, with the price policy and payload identities unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f7e047c447d424659b5ab92cee3bf9f9a2b2cfaba4cf1c11d06af5f453f6c77e",
+   "successor": "blake3:075fa7ca63899bddf8488de5ac7e0a1ecabb2b4a30568cce58e16056ee166e3c",
+   "change": "Price history preparation uses less CPU with the same repaired prices",
+   "reason": "The Yahoo price history is now read by columns instead of row by row, 215 seconds faster on the 518-listing offline replay; the four roles move only through their source fingerprints, and every bar, action, adjusted close and repair flag of the 517 fetched listings is equal, with the price policy and payload identities unchanged"
+  }
+ ]
+}

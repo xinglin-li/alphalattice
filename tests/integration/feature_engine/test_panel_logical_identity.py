@@ -43,18 +43,27 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
     assert not hasattr(publisher, "publish_equivalence_attestation")
 
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
-    from alphalattice.foundation.feature_engine.panels import logical_contracts
+    from alphalattice.foundation.feature_engine.panels import (
+        logical_contracts,
+        logical_semantic_index,
+    )
 
     records: list[tuple[Path, str]] = []
-    revision_hashes: list[str] = []
+    logical_hashes: dict[str, list[str]] = {
+        "PanelLogicalContentManifest": [],
+        "PanelLogicalRevision": [],
+        "FeaturePanelLogicalSemanticIndex": [],
+    }
 
     def counted(payload):
         digest = canonical_hash(payload)
-        if isinstance(payload, dict) and payload.get("kind") == "PanelLogicalRevision":
-            revision_hashes.append(digest)
+        kind = payload.get("kind") if isinstance(payload, dict) else None
+        if kind in logical_hashes:
+            logical_hashes[kind].append(digest)
         return digest
 
     monkeypatch.setattr(logical_contracts, "canonical_hash", counted)
+    monkeypatch.setattr(logical_semantic_index, "canonical_hash", counted)
     with stage_digests():
         first_marker = publisher.publish_snapshot(
             first,
@@ -62,7 +71,14 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
             on_chunk_digest=lambda path, digest: records.append((path, digest)),
         )
         assert publisher.verify_snapshot(first_marker.legacy_snapshot_hash) == first_marker
-    assert revision_hashes == [first_marker.logical_panel_hash]
+    first_hashes = {kind: hashes.copy() for kind, hashes in logical_hashes.items()}
+    assert all(len(hashes) == 1 for hashes in first_hashes.values())
+    for hashes in logical_hashes.values():
+        hashes.clear()
+    with stage_digests():
+        assert publisher.verify_snapshot(first_marker.legacy_snapshot_hash) == first_marker
+        second_marker = publisher.publish_snapshot(second, published_at=_now())
+    assert logical_hashes == first_hashes
     manifest = resolver.load_feature_panel_manifest(first)
     chunks = {
         resolver.resolve_feature_panel_chunk_ref(
@@ -74,8 +90,6 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
     }
     assert len(records) == len(chunks)
     assert dict(records) == {path: verified_file_digest(path) for path in chunks}
-    second_marker = publisher.publish_snapshot(second, published_at=_now())
-
     assert first_marker.logical_panel_hash == second_marker.logical_panel_hash
     assert first_marker.physical_materialization_hash != second_marker.physical_materialization_hash
     assert first_marker.retention_disposition == "PHYSICAL_RETENTION_REQUIRED"
@@ -248,25 +262,37 @@ def test_an_unchanged_chunk_is_taken_as_published(tmp_path: Path, monkeypatch) -
         pq, "read_table", lambda *a, **k: reads.append(k.get("columns")) or read_table(*a, **k)
     )
     markers = []
-    for root, warm in (("cold", False), ("warm", True)):
-        resolver = ArtifactResolver(tmp_path / root)
-        kept = {"suffix": "kept", "values": (1.0, 2.0, 3.0, 4.0), "valid": (True,) * 4}
+    kept = {"suffix": "kept", "values": (1.0, 2.0, 3.0, 4.0), "valid": (True,) * 4}
+    for mode in ("cold", "warm", "copied"):
+        resolver = ArtifactResolver(tmp_path / mode)
         store = PanelLogicalArtifactStore(PanelClosureArtifactStore(resolver))
         publisher = PanelLogicalIdentityPublisher(resolver=resolver, store=store)
-        if warm:
-            publisher.publish_snapshot(_publish_fixture(resolver, **kept), published_at=_now())
         later = _publish_fixture(
             resolver, **kept, temporal_identity_hash=canonical_hash("later-session-axis")
         )
-        markers.append(publisher.publish_snapshot(later, published_at=_now()))
-    cold, warm_marker = markers
-    for field in (
-        "logical_panel_hash",
-        "logical_semantic_index_hash",
-        "physical_materialization_hash",
-    ):
-        assert getattr(cold, field) == getattr(warm_marker, field), field
-    assert reads == [None, None, ["listing_id"]]  # cold, warm's first, then the reuse
+        source = None
+        if mode == "warm":
+            publisher.publish_snapshot(_publish_fixture(resolver, **kept), published_at=_now())
+        elif mode == "copied":
+            original = ArtifactResolver(tmp_path / "original")
+            source = PanelLogicalIdentityPublisher(
+                resolver=original,
+                store=PanelLogicalArtifactStore(PanelClosureArtifactStore(original)),
+            )
+            same_snapshot = _publish_fixture(
+                original, **kept, temporal_identity_hash=canonical_hash("later-session-axis")
+            )
+            source.publish_snapshot(same_snapshot, published_at=_now())
+        markers.append(publisher.publish_snapshot(later, published_at=_now(), reuse_source=source))
+    cold, *reused = markers
+    for marker in reused:
+        for field in (
+            "logical_panel_hash",
+            "logical_semantic_index_hash",
+            "physical_materialization_hash",
+        ):
+            assert getattr(cold, field) == getattr(marker, field), field
+    assert reads == [["session_date", "listing_id", "factor_a"]] * 3  # reuse reads no rows
 
 
 def _publish_fixture(
@@ -302,7 +328,10 @@ def _publish_fixture(
     }
     if include_legacy_extra_factor:
         columns["legacy_factor"] = pa.array((4.0, 3.0, 2.0, 1.0), type=pa.float64())
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+
     table = pa.Table.from_pydict(columns)
+    resolver = PanelArtifactResolver(resolver.root)
     chunk_hash = canonical_hash(["chunk", suffix])
     descriptor = resolver.publish_feature_panel_chunk(
         table=table,

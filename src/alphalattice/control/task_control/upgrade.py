@@ -24,12 +24,12 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import data_root, held, holding
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.project import registry_us
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, record_sealed
 
 from .contracts import (
     TaskExecution,
@@ -38,6 +38,7 @@ from .contracts import (
     TaskRecord,
     WorkItemLifecycle,
     WorkItemState,
+    task_heartbeat_lease_times,
 )
 from .ledger import REQUESTS_DIRECTORY, SubmittingAgent, TaskAdmissionRequest, read_frozen
 
@@ -90,7 +91,7 @@ def _log(root: Path | None) -> Iterator[Any]:
     if not (root / "machine" / "log.sqlite").is_file():
         yield None
         return
-    with closing(attach(root)) as connection:
+    with read_committed_log(root) as connection:
         yield connection
 
 
@@ -271,13 +272,7 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
             " WHERE e.type = 'task.requested' AND e.workspace_id = ?",
             [workspace_id],
         ).fetchall()
-    requests = target.parent / REQUESTS_DIRECTORY
-    requests.mkdir(parents=True, exist_ok=True)
-    for (text,) in texts:
-        name = canonical_hash(
-            TaskAdmissionRequest.model_validate_json(text).model_dump(mode="json")
-        )
-        (requests / f"{blake3_filename(name)}.json").write_bytes(text.encode("utf-8"))
+    _freeze_requests(target.parent / REQUESTS_DIRECTORY, [text for (text,) in texts])
     # Everything the store's Tasks bring goes first; the store is published last, filled under
     # another name and moved into place whole: a kill leaves no store, never a partial one or one
     # without its telemetry, and the next carry completes what is missing.
@@ -298,6 +293,20 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
         store.close()
     os.replace(filling, target)
     return len(rows["workspace_task"])
+
+
+def _freeze_requests(requests: Path, texts: list[str]) -> None:
+    """Write each frozen request under the digest of the request it holds, sealed as written."""
+    requests.mkdir(parents=True, exist_ok=True)
+    for text in texts:
+        name = canonical_hash(
+            TaskAdmissionRequest.model_validate_json(text).model_dump(mode="json")
+        )
+        path = requests / f"{blake3_filename(name)}.json"
+        partial = path.with_name(path.name + ".carrying")
+        partial.write_bytes(text.encode("utf-8"))
+        os.replace(partial, path)
+        record_sealed(path, name)
 
 
 def _carry_telemetry(workspace: Path, copy: Path, root: Path | None) -> None:
@@ -648,10 +657,6 @@ def _verify_import(
     return list(registry._read(read))
 
 
-HEARTBEAT_LEASE_SECONDS = 30.0
-"""The runner's existing default stale threshold; readers may still ask for another threshold."""
-
-
 def read_heartbeat(path: Path, execution_id: object) -> TaskHeartbeatSignal | None:
     """Read the runner's latest working signal or its retained wait evidence."""
     key = str(path.resolve()), str(execution_id)
@@ -757,7 +762,7 @@ def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
             log.record(
                 "wait.resolved", ("wait", previous[0]), workspace=row[0], node="task_control"
             )
-        observed_us = int(signal.observed_at.timestamp() * 1_000_000)
+        observed_us, fires_us = task_heartbeat_lease_times(signal.observed_at)
         log.record(
             "wait.started",
             ("wait", uuid7()),
@@ -765,7 +770,7 @@ def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
                 "task_id": str(signal.task_id),
                 "kind": "time",
                 "purpose": "task.heartbeat",
-                "fires_us": observed_us + int(HEARTBEAT_LEASE_SECONDS * 1_000_000),
+                "fires_us": fires_us,
                 "match": {"source": source, "signal": signal.model_dump(mode="json")},
             },
             workspace=row[0],
@@ -806,11 +811,18 @@ def _heartbeat_step(path: Path) -> None:
             _record_imported_heartbeat(path, signal)
 
 
-def _heartbeat_verify(path: Path, _runner: object = None) -> bool:
+def _heartbeat_verify(path: Path) -> bool:
     """ALL EQUAL for every old execution, including its worker, sequence, seal and instant."""
     return all(
         read_heartbeat(path, signal.execution_id) == signal for signal in _stored_heartbeats(path)
     )
+
+
+def _store_files(path: Path) -> tuple[Path, ...]:
+    """A SQLite store's main file and the two companions retired with it."""
+    if path.suffix == ".sqlite":
+        return path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")
+    return (path,)
 
 
 def _set_aside(paths: tuple[Path, ...]) -> None:
@@ -823,17 +835,8 @@ def _set_aside(paths: tuple[Path, ...]) -> None:
     """
     held().flush()  # the conversion is durable before the old reader is set aside
     generation = utc_now().strftime("%Y%m%dT%H%M%S%fZ")
-    files = tuple(
-        file
-        for path in paths
-        for file in (
-            (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm"))
-            if path.suffix == ".sqlite"
-            else (path,)
-        )
-    )
     # The main file first, then its abandoned WAL side files.
-    for path in files:
+    for path in (file for original in paths for file in _store_files(original)):
         if not path.exists():
             continue
         target = path.parent / RETIRED_DIRECTORY / path.name
@@ -849,18 +852,18 @@ def heartbeat_family(path: Path) -> Family:
     return Family(
         "task-heartbeats",
         lambda _runner: import_heartbeats(path),
-        partial(_heartbeat_verify, path),
+        lambda _runner: not any(file.exists() for file in _store_files(path)),
     )
 
 
 def import_heartbeats(path: Path) -> None:
-    """The carrier's first-use import seam, and the family's restart-safe step."""
-    if not path.is_file():
-        return
-    _heartbeat_step(path)
-    if not _heartbeat_verify(path):
-        raise ValueError("task_control.heartbeat_import_unequal")
-    _set_aside((path,))
+    """Verify and retire the old signal, including companions left by an interrupted move."""
+    if path.is_file():
+        _heartbeat_step(path)
+        if not _heartbeat_verify(path):
+            raise ValueError("task_control.heartbeat_import_unequal")
+    if any(file.exists() for file in _store_files(path)):
+        _set_aside((path,))
 
 
 def _stored_telemetry(path: Path) -> tuple[dict[str, Any], ...]:

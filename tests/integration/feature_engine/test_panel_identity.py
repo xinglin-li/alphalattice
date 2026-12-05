@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
     PanelCompositionBinding,
@@ -630,7 +631,7 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
     owner = PanelArtifactCompositionOwner(resolver)
     listings = ("listing-a", "listing-b")
     sessions = (date(2025, 12, 31), date(2026, 1, 2))
-    original = resolver.publish_feature_panel_chunk
+    original = owner.resolver.publish_feature_panel_chunk
     published_years: list[str] = []
 
     def dies_after_the_first_year(**kwargs):  # type: ignore[no-untyped-def]
@@ -640,7 +641,7 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
             raise OSError("simulated interruption after the first partition")
         return descriptor
 
-    monkeypatch.setattr(resolver, "publish_feature_panel_chunk", dies_after_the_first_year)
+    monkeypatch.setattr(owner.resolver, "publish_feature_panel_chunk", dies_after_the_first_year)
     first = owner.begin(
         operation_id="attempt-one",
         binding=_binding(as_of_session=sessions[-1]),
@@ -655,7 +656,7 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
             factor_ids=("factor_a", "factor_b"),
             materialization_receipt_hash=_ORIGINAL_RECEIPT,
         )
-    monkeypatch.setattr(resolver, "publish_feature_panel_chunk", original)
+    monkeypatch.setattr(owner.resolver, "publish_feature_panel_chunk", original)
     chunk_dir = tmp_path / "artifacts" / "feature-panel" / "chunks"
     written = sorted(chunk_dir.glob("*.parquet"))
     assert len(written) == 1 and not list(chunk_dir.glob("*.tmp"))
@@ -710,7 +711,7 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
     request.addfinalizer(owner.configure_panel_proof_memo)
     owner.configure_panel_proof_memo(capacity=1)
 
-    resolver = ArtifactResolver(tmp_path / "artifacts")
+    resolver = PanelArtifactResolver(tmp_path / "artifacts")
     table = identity_panel_table(_raw_panel_table())
     schema_hash = panel_schema_hash(table.schema)
     chunk_hash = panel_chunk_hash(table, panel_binding_hash=_ORIGINAL_BINDING, year=2026)

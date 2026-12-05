@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:57634f9384c5ea77aa781288e5e3e4a990300536054d6a25fa13747d4ddb3d0b",
+   "successor": "blake3:e81ff9a69699d693d2b90ad99897013840d5878f7a52022f3d2e49a4ffd1d7f7",
+   "change": "A Daily verifies its sealed market snapshot once, not at every stage",
+   "reason": "Source fingerprint only: a running Task's stages take its verified market snapshot by its content hash, bound to the Task's context and store; every output is unchanged. Recorded from develop's values at the merge."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:77206e90de94873a0d85bf82c6678351bf4cd32621c05ead884ff28e37e5ea08",
+   "successor": "blake3:c4ee9ff05ccf651aa8825152bd738814dd7155b6e1fa7058001a3fc602db922a",
+   "change": "A Daily verifies its sealed market snapshot once, not at every stage",
+   "reason": "Source fingerprint only: a running Task's stages take its verified market snapshot by its content hash, bound to the Task's context and store; every output is unchanged. Recorded from develop's values at the merge."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6783db71d2867a428992322bf61692546873f5752539bc55c2284260580418aa",
+   "successor": "blake3:3df09d262e3d428aea3a6fc492354d3061721c2eae26e2f3ec3c01357e10a6b4",
+   "change": "A Daily verifies its sealed market snapshot once, not at every stage",
+   "reason": "Source fingerprint only: a running Task's stages take its verified market snapshot by its content hash, bound to the Task's context and store; every output is unchanged. Recorded from develop's values at the merge."
+  }
+ ]
+}

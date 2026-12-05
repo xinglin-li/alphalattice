@@ -13,8 +13,9 @@ from typing import BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
-from alphalattice.capabilities.domain_contracts.domain.serialization import canonical_json_bytes
+from alphalattice.capabilities.domain_contracts.domain.serialization import normalize_json
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import canonical_json
 
 _PROCESS_STARTED_AT = utc_now()
 _LOCK_INITIALIZATION_GUARD = Lock()
@@ -82,14 +83,17 @@ class WorkspaceLock:
             raise WorkspaceConflictError("workspace already has an active writer") from exc
 
         try:
-            metadata = canonical_json_bytes(
-                {
-                    "host": socket.gethostname(),
-                    "owner_token": self.owner_token,
-                    "pid": os.getpid(),
-                    "process_started_at": _PROCESS_STARTED_AT,
-                }
-            )
+            metadata = canonical_json(
+                normalize_json(
+                    {
+                        "host": socket.gethostname(),
+                        "owner_token": self.owner_token,
+                        "pid": os.getpid(),
+                        "process_started_at": _PROCESS_STARTED_AT,
+                    }
+                ),
+                ensure_ascii=False,
+            ).encode("utf-8")
             handle.seek(0)
             handle.write(metadata)
             handle.truncate(len(metadata))

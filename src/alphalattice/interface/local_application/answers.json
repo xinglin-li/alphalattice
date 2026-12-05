@@ -2575,7 +2575,7 @@
     "name": "declaration",
     "kind": "object",
     "required": true,
-    "meaning": "The declaration as normalized: the input, the Alpha studies, the Risk study, the unavailable-return policy and top_k."
+    "meaning": "The normalized preparation declaration, including `portfolio_book` for a selected draft or published book."
    },
    {
     "name": "source_start",
@@ -2669,7 +2669,7 @@
     "name": "missing_components",
     "kind": "array",
     "required": true,
-    "meaning": "The required components no completed lifecycle study holds yet; each has its first step in `next_requests`."
+    "meaning": "The required components no completed lifecycle study holds yet, a calibrated one first (its study names the Risk window); each has its first step in `next_requests`."
    },
    {
     "name": "risk_windows",
@@ -2831,13 +2831,19 @@
     "name": "book_weight_rules",
     "kind": "object",
     "required": false,
-    "meaning": "The frozen sizing rule each installed package uses, keyed by package id."
+    "meaning": "The sizing rule or catalog policy each installed package uses, keyed by package id."
+   },
+   {
+    "name": "portfolio_book",
+    "kind": "object",
+    "required": false,
+    "meaning": "The selected Portfolio recipe and its sealed Alpha and Risk authorities, when this installation selected a book."
    },
    {
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "How installed sizing differs from Portfolio study draft weighting."
+    "meaning": "Whether the installed strategy uses a selected Portfolio book or its frozen sizing."
    },
    {
     "name": "default_strategy_package_id",
@@ -2867,7 +2873,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "`books:<package>`: each installed package's book controls, whose whole-support book is the one its review and activation read."
+    "meaning": "`books:<package>`: each installed package's book controls for planning and running its book."
    },
    {
     "name": "attributed_goal_id",
@@ -4961,6 +4967,12 @@
     "meaning": "The model lifecycle research receipt; lifecycle studies only."
    },
    {
+    "name": "model_lifecycle",
+    "kind": "object",
+    "required": false,
+    "meaning": "The lifecycle the study's receipt binds, named as its controls name it: `configuration` (`LIGHT` or `FULL`), its `seeds`, `refit_months`, `vintages`, `live_models`, `lifecycle_hash` and `claim`; lifecycle studies only."
+   },
+   {
     "name": "risk_input",
     "kind": "object",
     "required": false,
@@ -5596,7 +5608,7 @@
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "The Portfolio draft's weighting is a study result and cannot be installed. Installed strategies use their frozen sizing."
+    "meaning": "The draft's construction can be selected for an installed research strategy."
    },
    {
     "name": "document",
@@ -5627,6 +5639,12 @@
     "kind": "object",
     "required": true,
     "meaning": "What a run of the book would do: its sessions, listing and score counts, risk disposition and expected numerical calls."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": false,
+    "meaning": "`plan_selected_book` prepares a strategy from the selected Portfolio declaration."
    },
    {
     "name": "numerical_call_count",

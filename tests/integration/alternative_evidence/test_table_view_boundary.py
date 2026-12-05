@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.evidence.alternative_evidence.documents import tables
 from alphalattice.evidence.alternative_evidence.documents.canonicalization import SecTableCarry
 from alphalattice.evidence.alternative_evidence.documents.structure import DocumentStructure
 from alphalattice.evidence.alternative_evidence.documents.tables import (
@@ -21,10 +24,12 @@ from alphalattice.evidence.alternative_evidence.documents.tables import (
     render_table_view,
     table_catalogue,
 )
+from alphalattice.evidence.alternative_evidence.retrieval import session as retrieval_session
 from alphalattice.evidence.alternative_evidence.retrieval.contracts import (
     AlternativeEvidenceResolvedSpan,
 )
 from alphalattice.evidence.alternative_evidence.storage import world_reads
+from alphalattice.evidence.live_evidence import online_sources
 from alphalattice.evidence.live_evidence.online_sources import not_carried_tables, table_lines
 from alphalattice.kernel.identity import blake3_digest
 from tests.alternative_evidence_desk.document_intelligence_support import (
@@ -33,6 +38,9 @@ from tests.alternative_evidence_desk.document_intelligence_support import (
 )
 from tests.alternative_evidence_desk.incremental_acquisition_support import (
     AAPL,
+    MSFT,
+    MSFT_TEN_K,
+    MSFT_TEN_Q,
     REGISTRY,
     TEN_K,
     _acquire,
@@ -154,23 +162,52 @@ def test_the_catalogue_and_the_rendering_agree_with_the_original() -> None:
         )
 
 
-def test_a_table_view_is_delivered_through_the_verified_session_read(tmp_path: Path) -> None:
-    """A table view is delivered through the verified session read."""
+def test_a_table_view_is_delivered_through_the_verified_session_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a verified original contributes one parse for all its pages."""
+    parses = 0
+    reservations = []
 
-    html = original_html()
+    def parse(content, policy):
+        nonlocal parses
+        parses += 1
+        return not_carried_tables(content, policy)
+
+    def reserve(_amount, *, on_close):
+        reservation = SimpleNamespace(close=on_close)
+        reservations.append(reservation)
+        return reservation
+
+    monkeypatch.setattr(retrieval_session, "not_carried_tables", parse)
+    monkeypatch.setattr(tables, "not_carried_tables", parse)
+    monkeypatch.setattr(online_sources, "reserve_host_tree_memory", reserve, raising=False)
+
+    # Three admitted originals exceed the production memo's 20 MiB ceiling.
+    # The extra markup leaves the table and its canonical text unchanged.
+    padding = b"<!--" + b" " * 7_100_000 + b"-->"
+    html = original_html() + padding
+    other_html = (
+        html.replace(b"manufactures", b"assembles", 1),
+        html.replace(b"industrial", b"mechanical", 1),
+    )
     transport = SecScenarioTransport(
-        registry={"AAPL": REGISTRY["AAPL"]},
-        filings={AAPL: [TEN_K]},
-        bodies={SecScenarioTransport.locator(AAPL, TEN_K): html},
+        registry=REGISTRY,
+        filings={AAPL: [TEN_K], MSFT: [MSFT_TEN_K, MSFT_TEN_Q]},
+        bodies={
+            SecScenarioTransport.locator(AAPL, TEN_K): html,
+            SecScenarioTransport.locator(MSFT, MSFT_TEN_K): other_html[0],
+            SecScenarioTransport.locator(MSFT, MSFT_TEN_Q): other_html[1],
+        },
     )
     runtime = _runtime(tmp_path)
     try:
-        request = _request(("AAPL",), budget=3)
+        request = _request(("AAPL", "MSFT"), budget=3)
         _registry, _snapshot, source_set = _acquire(runtime, transport, request)
         document_set = runtime.canonicalize(
             source_set=source_set, published_at=request.evidence_as_of, as_of=request.evidence_as_of
         )
-        assert len(document_set.documents) == 1
+        assert len(document_set.documents) == 3
         generation = runtime.build_retrieval(
             document_set=document_set, built_at=request.evidence_as_of
         )
@@ -178,16 +215,24 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(tmp_path: P
             document_set=document_set, generation=generation, evidence_as_of=request.evidence_as_of
         )
         try:
-            (document,) = session.inspect_documents()
+            inspected = session.inspect_documents()
+            (document,) = (item for item in inspected if item.entity_id == "AAPL")
             assert session.original_available(document.document_id)
             placeholders = session.table_placeholders(document.document_id)
             assert len(placeholders) == 1
-            (handle,) = session.issue_table_views(
-                document.document_id, ((placeholders[0], 1),), series="X01"
+            first, second = session.issue_table_views(
+                document.document_id, ((placeholders[0], 1), (placeholders[0], 2)), series="X01"
             )
-            assert handle == "SPAN-X01-R0001" and session.issued_matter_window_count == 1
-            (span,) = session.read_table_views(span_handles=(handle,))
-            assert session.matter_read_count == 1
+            assert (first, second) == ("SPAN-X01-R0001", "SPAN-X01-R0002")
+            assert session.issued_matter_window_count == 2
+            (span,) = session.read_table_views(span_handles=(first,))
+            (later,) = session.read_table_views(span_handles=(second,))
+            assert session.matter_read_count == 2
+            assert later.table_view is not None
+            assert later.table_view.rows_from == 2
+            assert later.character_start == span.character_start
+            assert parses == 1
+            assert len(reservations) == 1
             assert span.table_view is not None
             assert span.table_view.rules_id == TABLE_VIEW_RULES_ID
             assert span.table_view.parent_source_content_hash == blake3_digest(html)
@@ -232,7 +277,7 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(tmp_path: P
                 _verify_table_view,
             )
 
-            (canonical,) = document_set.documents
+            (canonical,) = (item for item in document_set.documents if item.entity_id == "AAPL")
             _revision, content = runtime.documents.library.read_revision(
                 canonical.workspace_document_id, canonical.workspace_revision
             )
@@ -270,10 +315,36 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(tmp_path: P
                     reference=canonical,
                     original=original,
                 )
+            # Interleave three held originals in one read after the first proof is evicted.
+            middle = []
+            for index, item in enumerate(
+                (item for item in inspected if item.entity_id == "MSFT"), 2
+            ):
+                assert session.original_available(item.document_id)
+                (placeholder,) = session.table_placeholders(item.document_id)
+                (handle,) = session.issue_table_views(
+                    item.document_id, ((placeholder, 1),), series=f"X{index:02d}"
+                )
+                middle.append(handle)
+            originals = (html, *other_html)
+            hashes = dict.fromkeys(originals, 0)
+            hash_original = verified_facts.integrity_blake3
+
+            def count_original(content):
+                if content in hashes:
+                    hashes[content] += 1
+                return hash_original(content)
+
+            handles = (first, *middle, second)
+            with monkeypatch.context() as proof:
+                proof.setattr(verified_facts, "integrity_blake3", count_original)
+                pages = session.read_table_views(span_handles=handles)
+            assert tuple(page.span_handle for page in pages) == handles
+            assert tuple(hashes.values()) == (1, 1, 1)
         finally:
             session.close()
         # A tampered original: the view refuses by name, nothing is rendered.
-        reference = next(iter(source_set.documents))
+        (reference,) = (item for item in source_set.documents if item.entity_id == "AAPL")
         path = runtime.documents.workspace.root / Path(*reference.content_object_path.split("/"))
         original_bytes = path.read_bytes()
         tampered = original_bytes.replace(b"Term loan facility", b"Term loan facilitY", 1)
@@ -286,13 +357,17 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(tmp_path: P
                 evidence_as_of=request.evidence_as_of,
             )
             try:
-                (document,) = session.inspect_documents()
+                (document,) = (
+                    item for item in session.inspect_documents() if item.entity_id == "AAPL"
+                )
                 placeholders = session.table_placeholders(document.document_id)
                 (handle,) = session.issue_table_views(
                     document.document_id, ((placeholders[0], 1),), series="X01"
                 )
+                prior_work = (parses, len(reservations))
                 with pytest.raises(ValueError, match="source_object"):
                     session.read_table_views(span_handles=(handle,))
+                assert (parses, len(reservations)) == prior_work
             finally:
                 session.close()
         finally:

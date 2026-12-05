@@ -1443,6 +1443,7 @@ class TrancheBookComponent:
     ordered_listing_ids: tuple[str, ...]
     sector_exposure_matrix: FloatArray
     equal_weight_sector_exposure: FloatArray
+    attribution_required: bool = True
 
     @property
     def sleeve_rows(self) -> int:
@@ -1496,6 +1497,7 @@ class TrancheBookComponent:
             equal_weight_sector_exposure=self.equal_weight_sector_exposure,
             initial_sleeve_weights=initial_sleeve_weights,
             schedule_offset=schedule_offset,
+            attribution_required=self.attribution_required,
         )
 
 

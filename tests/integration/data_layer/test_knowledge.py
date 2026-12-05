@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import os
 import random
+import shutil
 import sqlite3
 import sys
 import time
@@ -460,7 +461,6 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
             assert sum("knowledge_embedding_batch" in sql for sql in opening) == batches
             assert not built.matrix.flags.writeable
             first_hits = built.search(query_vector, first_scope)
-            last_before_replacement = built._last
         stamp = tmp_path / "knowledge-index.npz"
         assert stamp.is_file()
         statements: list[str] = []
@@ -474,50 +474,93 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
             finally:
                 con.set_trace_callback(None)
         assert not any("knowledge_embedding_batch" in sql for sql in statements)
-        # a chunk appended after the files joins them at the next open: one matrix, one product
+        # Each open writes only its tail's rows and names and maps what a full write gives, bit for
+        # bit, whatever the tail or a stop before its record left: the first open writes it whole.
         log.record("workspace.created", ("workspace", "appended"), {"name": "appended"})
-        appended = store.publish_revision(
-            workspace_id="appended",
-            metadata={"document": {"document_id": "appended"}, "revision": 1},
-            content="Appended evidence.",
-            origin=SourceOrigin(uuid7(), "1", "reference", 123),
+        rng, grown, whole = np.random.default_rng(7), tmp_path / "grown", tmp_path / "whole"
+        grown.mkdir()
+        appended_scope, records = (
+            store.scope(workspace="appended", cutoff_us=2**62),
+            grown / "knowledge-index.tail",
         )
-        tail = store.index_chunks(
-            version_id=appended, recipe_id=recipe, content="Appended evidence."
-        )
-        store.embeddings(
-            tuple(chunk.digest for chunk in tail),
-            recipe_id=recipe,
-            model_id=model,
-            encode=lambda missing: np.asarray([(0.0, 1.0, 0.0)] * len(missing), dtype=np.float32),
-        )
-        held = log.read("SELECT count(*) FROM knowledge_chunk WHERE recipe_id = ?", (recipe,))[0][0]
-        replacement = os.replace
-        stopped_at: list[int] = []
+        written: list[tuple[str, int]] = []
+        mapped, savez, dumps = np.memmap, np.savez, knowledge.json.dumps
 
-        class ObservedIndex(knowledge.NumpyVectorIndex):
-            def __init__(self, *args, **kwargs) -> None:
-                try:
-                    super().__init__(*args, **kwargs)
-                finally:
-                    stopped_at.append(self._last)
+        class Written(mapped):  # every byte the owner writes goes through one of these two
+            def __new__(cls, *args, **kwargs):
+                if kwargs.get("mode") in {"r+", "w+"}:
+                    written.append(("matrix", int(np.prod(kwargs["shape"])) * 4))
+                return super().__new__(cls, *args, **kwargs)
 
-        def interrupted_replace(source: Path, target: Path) -> None:
-            if target == stamp.with_suffix(".f32"):
-                raise OSError("stopped at the matrix replace")
-            replacement(source, target)
+        def publish(documents: int) -> None:
+            sources = {}
+            for _ in range(documents):
+                body, source = " ".join(f"w{rng.integers(5000)}" for _ in range(12)), str(uuid7())
+                sources[source] = (
+                    store.publish_revision(
+                        workspace_id="appended",
+                        metadata={"document": {"document_id": source}, "revision": 1},
+                        content=body,
+                        origin=SourceOrigin(source, "1", "reference", 123),
+                    ),
+                    body,
+                )
+            embed = lambda texts: rng.standard_normal((len(texts), 3)).astype("f4")
+            store.index_passages(sources, recipe_id=recipe, model_id=model, encode=embed)
 
-        with monkeypatch.context() as stopped:
-            stopped.setattr(knowledge.os, "replace", interrupted_replace)
-            stopped.setattr(knowledge, "NumpyVectorIndex", ObservedIndex)
-            with pytest.raises(OSError, match="stopped at the matrix replace"):
-                store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path)
-        assert stopped_at == [last_before_replacement]
+        def open_grown(whole_sidecar: bool = False, kept: int | None = None) -> None:
+            chunks = log.read("SELECT count(*) FROM knowledge_chunk WHERE recipe_id = ?", (recipe,))
+            tail, seen[0] = chunks[0][0] - seen[0], chunks[0][0]  # since its last complete open
+            before = kept if kept is not None else records.stat().st_size if records.exists() else 0
+            written.clear()
+            with store.vector_index(recipe_id=recipe, model_id=model, directory=grown) as index:
+                named = (records.stat().st_size if records.exists() else 0) - before
+                assert sum(size for kind, size in written if kind == "matrix") == tail * 3 * 4
+                assert any(kind == "sidecar" for kind, _ in written) is whole_sidecar
+                assert whole_sidecar or 0 <= named <= 400 * tail  # names follow the tail's rows
+                shutil.rmtree(whole, ignore_errors=True)
+                whole.mkdir()
+                with store.vector_index(recipe_id=recipe, model_id=model, directory=whole) as full:
+                    for query in rng.standard_normal((4, 3)).astype("f4"):
+                        assert index.search(query, appended_scope) == full.search(
+                            query, appended_scope
+                        )
+            name = "knowledge-index.f32"
+            assert (grown / name).read_bytes() == (whole / name).read_bytes()
 
-        with store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path) as grown:
-            assert len(tail) <= knowledge.DELTA and grown.matrix.shape[0] == held
-            assert grown.search(query_vector, first_scope) == first_hits
+        def stopped(value, **kwargs):
+            if isinstance(value, dict) and "count" in value:
+                raise OSError("stopped before the record")
+            return dumps(value, **kwargs)
 
+        seen = [0]
+        with monkeypatch.context() as counted:
+            counted.setattr(np, "memmap", Written)
+            counted.setattr(
+                np, "savez", lambda *a, **k: (written.append(("sidecar", 1)), savez(*a, **k))
+            )
+            publish(10)
+            open_grown(whole_sidecar=True)
+            for documents in (4, 0, 1):
+                publish(documents)
+                open_grown()
+            for torn in (False, True):  # rows whose record never followed, then an append cut short
+                publish(2)
+                kept = records.stat().st_size
+                with monkeypatch.context() as stop:
+                    stop.setattr(knowledge.json, "dumps", stopped)
+                    with pytest.raises(OSError, match="stopped before the record"):
+                        store.vector_index(recipe_id=recipe, model_id=model, directory=grown)
+                if torn:  # part of the last new row, and part of its record
+                    matrix = grown / "knowledge-index.f32"
+                    with matrix.open("r+b") as cut:
+                        cut.truncate(matrix.stat().st_size - 7)
+                    with records.open("ab") as record:
+                        record.write(b'{"count":')
+                open_grown(kept=kept)
+            publish(30)  # past the sidecar's rows: the sidecar is written whole, its tail dropped
+            open_grown(whole_sidecar=True)
+            assert not records.exists()
         np.savez(stamp, stamp=np.array(["incomplete"]))
         with store.vector_index(recipe_id=recipe, model_id=model, directory=tmp_path) as index:
             assert index.search(query_vector, first_scope) == first_hits

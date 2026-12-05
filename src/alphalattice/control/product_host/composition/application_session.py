@@ -14,6 +14,8 @@ from threading import Lock
 from typing import Any, BinaryIO
 from uuid import uuid4
 
+import psutil
+
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
@@ -21,7 +23,6 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     busy_logical_processors,
-    current_allowed_logical_processors,
     resident_memory_pressure,
     worker_processes,
 )
@@ -64,8 +65,8 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
     CpuBudgetStore,
     TaskReaderExecution,
     below_normal_thread,
-    budget_cores,
     machine_load,
+    memory_reading,
     platform_identity,
     process_priority,
 )
@@ -86,11 +87,15 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
 from alphalattice.kernel.resources import (
+    budget_cores,
     cpu_width,
+    current_allowed_logical_processors,
     current_resource_lease,
     task_resource_lifetime,
     worker_width,
+    workspace_cpu_ceiling,
 )
+from alphalattice.kernel.telemetry import tree_reading
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
@@ -125,6 +130,27 @@ def _apply_task_reader_policy() -> int:
             return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
+
+
+_JOINING_STUDY_BYTES = 2 * 1024**3
+"""What a study starting beside a running one adds to the Host's tree, at most: at 518 listings
+on pc1 the tree held 6.9-7.1 GB of private bytes when the Alpha study would join the Risk study,
+and the pair peaked at 8.1-8.3 GB (1.2-1.4 GB more), the studies in series at 7.6 GB."""
+
+
+def _memory_refusal() -> str | None:
+    """Why memory admits no Task beside the ones running, or None.
+
+    Available memory must stay above the OS reserve, and the Host's tree must keep room within
+    its budget for what a study beside the running ones adds (`_JOINING_STUDY_BYTES`).
+    """
+    if resident_memory_pressure():
+        return "available memory is below the OS reserve"
+    budget = spawn.tree_memory("host").budget_bytes
+    held = tree_reading(psutil)["private_bytes"]
+    if budget is not None and held + _JOINING_STUDY_BYTES > budget:
+        return f"the Host's tree holds {held} of its {budget} bytes"
+    return None
 
 
 def _finish_task_readers() -> None:
@@ -237,8 +263,30 @@ def carried_result_checks() -> dict[str, CarriedCheck]:
 
         portfolio_ledger.carried_holding_check(workspace, digest, profile, table)
 
+    def risk_return(workspace: Path, digest: str, profile: Any, table: Any) -> None:
+
+        from ....investment.risk_research.surfaces import returns  # lazy: a copied chunk
+
+        returns.carried_chunk_check(workspace, digest, profile, table)
+
+    def tradability(workspace: Path, digest: str, profile: Any, table: Any) -> None:
+
+        from ....capabilities.portfolio_inputs.tradability import surface  # lazy: a copied chunk
+
+        surface.carried_chunk_check(workspace, digest, profile, table)
+
+    def session_mark(workspace: Path, digest: str, profile: Any, table: Any) -> None:
+
+        from ....foundation.market_data_ops.publication import session_marks  # lazy: copied
+
+        session_marks.carried_chunk_check(workspace, digest, profile, table)
+
     return {
         "execution_outcome": execution_outcome,
+        "risk_return": risk_return,
+        "tradability_decision": tradability,
+        "tradability_execution": tradability,
+        "session_mark": session_mark,
         "portfolio_benchmark": portfolio_benchmark,
         "portfolio_execution_series": portfolio_execution_series,
         "portfolio_report_holding": portfolio_report_holding,
@@ -264,8 +312,6 @@ class WorkspaceApplicationSession:
     def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
         """Open Host history with the workspace's network control at the export boundary: a
         loopback receiver asks the workspace's control alone, any other its whole network access."""
-        budget = CpuBudgetStore(workspace / "runtime").read().cpu_budget
-        processors = len(current_allowed_logical_processors()) or 1
         open_history(
             workspace_id,
             workspace.name,
@@ -276,7 +322,9 @@ class WorkspaceApplicationSession:
                 else network_access(workspace, now=clock()).allowed
             ),
             carried_checks=carried_result_checks(),
-            duckdb_threads=processors if budget == "auto" else min(processors, budget),
+            duckdb_threads=workspace_cpu_ceiling(
+                CpuBudgetStore(workspace / "runtime").read().cpu_budget
+            ),
         )
 
     def execute_admitted(
@@ -303,6 +351,8 @@ class WorkspaceApplicationSession:
         def stage_gate(record: TaskRecord) -> str | None:
             nonlocal start
             refused = gate.stage_refusal(record)
+            if refused is None and TASK_LEASES.widen_at_work_item():
+                _apply_task_reader_policy()
             if refused is None and start is not None:
                 # The runner has claimed the Task and owns child-start recovery here.
                 decision = True if warm_workers is None else warm_workers(record)
@@ -338,8 +388,9 @@ class WorkspaceApplicationSession:
         """The CPU budget's cores this Task holds while it runs: its reads' threads and the work
         items it runs at once.
 
-        A Task that may run beside others takes its share of the budget over the running
-        places; the leases of the Tasks running at once stay within the budget (`TASK_LEASES`).
+        A Task that may run beside others takes its share of the Host's polite CPU grant over
+        the running places. `TASK_LEASES` admits its share when it fits and records that grant.
+        The count controls resource admission. Each kernel uses its own sealed thread count.
         What it ran with is recorded beside it in the workspace's execution log; the reads give
         the same bytes at any count, and a Task's work items answer in their
         order whatever the width (`_WorkPool`).
@@ -348,12 +399,22 @@ class WorkspaceApplicationSession:
         store = CpuBudgetStore(self.workspace / "runtime")
         budget = store.read()
         places, _why = running_places(read_queue_setting(self.workspace / "runtime"))
-        shares = places > 1 and self.task_control_registry.overlapping(task)
-        polite = task.task_kind == "workspace_preparation"
+        stamp = self.task_control_registry.turn_stamp()
+        others = sum(held != str(task.task_id) for held in stamp[: stamp.index("|")])
+        # It joins the Tasks running only when it may take a place beside them; one that may
+        # not runs after them, with the whole grant.
+        joining = others > 0 and self.task_control_registry.may_start(task.task_id)
+        refused = _memory_refusal() if places > 1 and joining else None
+        shares = (
+            places > 1
+            and refused is None
+            and (joining or self.task_control_registry.overlapping(task))
+        )
+        preparation = task.task_kind == "workspace_preparation"
         automatic = budget.cpu_budget == "auto"
-        machine = machine_load(sample_busy=(shares or polite) and automatic)
-        cores, reason = budget_cores(budget, machine, polite=polite)
-        processor_ids = current_allowed_logical_processors() if polite and automatic else ()
+        machine = machine_load(sample_busy=automatic)  # every Task leaves the foreground room
+        cores, _ = budget_cores(budget, machine, polite=True)
+        processor_ids = current_allowed_logical_processors() if preparation and automatic else ()
         workers = cores
         if processor_ids:
             workers, _ = budget_cores(
@@ -368,42 +429,61 @@ class WorkspaceApplicationSession:
             available, _ = budget_cores(budget, load, polite=True)
             return min(workers, available)
 
-        ceiling = (
-            machine.processors
-            if budget.cpu_budget == "auto"
-            else min(budget.cpu_budget, machine.processors)
-        )
         if shares:
-            cores = max(1, min(cores, ceiling // places))
-            workers = max(1, min(workers, ceiling // places))
-            reason += f"; its share of {places} running places"
-        if processor_ids:
-            reason += f"; independent units share up to {workers} cores as load changes"
+            cores = workers = machine.processors
         with (
             ExitStack() as after_release,
             own_task_scratch(self.workspace, task.task_id, self.scratch_epoch),
-            TASK_LEASES.lease(task.task_id, cores, ceiling, workers=workers) as beside,
-            below_normal_thread() if beside else nullcontext(False) as lowered,
+            TASK_LEASES.lease(
+                task.task_id,
+                cores,
+                places if shares else 1,
+                workers=workers,
+                alone=refused is not None,
+                live_workers=bool(processor_ids) and not shares,
+                policy=(budget, machine),
+            ) as beside,
+            below_normal_thread() if shares or beside else nullcontext(False) as lowered,
             task_resource_lifetime(
                 strict=installation() == "checkout",
-                parallel_width=live_width if polite else None,
+                parallel_width=live_width if preparation else None,
             ),
         ):
+            grant = current_resource_lease()
+            assert grant is not None
+            admitted_budget, admitted_machine, reason = TASK_LEASES.admitted_policy
+            if shares:
+                reason += f"; its share of {beside + 1 if beside else places} running places"
+            elif cores < TASK_LEASES.capacity:
+                reason += f"; its reader request is {cores} cores"
+            if refused is not None:
+                reason += f"; after the Tasks running, as memory admits none beside them: {refused}"
+            if processor_ids:
+                reason += (
+                    f"; independent units share up to {grant.amounts.workers} cores as load changes"
+                )
+            cores = grant.amounts.cpu
+            # Last, once the Task has released everything: what the Host's tree still holds.
+            after_release.callback(
+                lambda: store.record_memory(
+                    "task_release", memory_reading(), at=clock(), task_id=task.task_id
+                )
+            )
             after_release.callback(_finish_task_readers)
             reader_threads = _apply_task_reader_policy()
             store.record(
                 TaskReaderExecution(
                     task_id=task.task_id,
                     task_kind=task.task_kind,
-                    cpu_budget=budget.cpu_budget,
+                    cpu_budget=admitted_budget.cpu_budget,
                     cores=cores,
                     reader_threads=reader_threads,
                     reason=reason,
-                    machine=machine,
+                    machine=admitted_machine,
                     started_at=clock(),
                     platform=platform_identity(processor=self.processor),
                     running_beside=beside,
-                    cpu_ceiling=ceiling,
+                    cpu_ceiling=TASK_LEASES.capacity,
                     # A Task beside another runs below normal, whatever the process runs at.
                     priority=f"{process_priority()}{', thread below_normal' if lowered else ''}",
                 )
@@ -625,8 +705,24 @@ class WorkspaceApplicationSession:
 __all__ = ["PORTFOLIO_PUBLIC_RUNTIME_FILENAME", "WorkspaceApplicationSession"]
 
 
+TERMINAL_READINESS = frozenset(
+    {"RESEARCH_READY", "BLOCKED", "SOURCE_VERIFICATION_BLOCKED", "MANIFEST_UPDATE_PENDING"}
+)
+"""Workspace readiness a Task leaves as it stands: verified research inputs, or a refusal whose
+code names the person's next step (a retired Panel's update, a source check, a membership
+consent). A stop or kill after it changes nothing."""
+RESUMED_READINESS = frozenset({"FEATURE_BUILDING", "ONBOARDING_IN_PROGRESS"})
+"""Workspace readiness a Task enters in one stage and moves on from in a later one. Its recovery
+is the Task's own: a stop leaves it owed a recovery (the runner's stop, never a block), a kill
+is settled so by `_reconcile_host_stop` under the acquired writer before any admission, and the
+Task's rerun, or the next plan's, takes it up from the stage it stopped in. It never returns
+to RESEARCH_READY unverified."""
+
+
 def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> None:
-    """Use the last Host's recorded cause when the exclusive writer proves it has gone."""
+    """Use the last Host's recorded cause when the exclusive writer proves it has gone: a Task
+    it left running is owed a recovery under that cause, which settles each readiness it had
+    entered (`RESUMED_READINESS`)."""
     ended = host_ended(root)
     registry.reconcile_after_writer_acquisition(
         observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED"

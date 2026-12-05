@@ -498,9 +498,9 @@ def test_the_cpu_budget_splits_between_units_at_once_and_threads(tmp_path: Path)
 
     now = datetime(2026, 9, 25, tzinfo=UTC)
 
-    def machine(busy: float | None, running: int = 0) -> MachineLoad:
+    def machine(busy: float | None, running: int = 0, *, processors: int = 32) -> MachineLoad:
         return MachineLoad(
-            processors=32,
+            processors=processors,
             busy_processors=busy,
             total_memory_bytes=1,
             available_memory_bytes=1,
@@ -529,9 +529,20 @@ def test_the_cpu_budget_splits_between_units_at_once_and_threads(tmp_path: Path)
         1,
         1,
     )
-    assert [
-        budget_cores(CpuBudget(), machine(load), polite=True)[0] for load in (0.0, 12.1, 31.0)
-    ] == [24, 17, 1]
+    polite_grants_by_idle = {
+        2: (1, 1, 1),
+        4: (1, 1, 1, 2, 3),
+        8: (1, 1, 1, 2, 3, 4, 5, 6, 6),
+        9: (1, 1, 1, 1, 2, 3, 4, 5, 6, 6),
+        16: (1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12),
+        32: (1,) * 6 + tuple(range(2, 25)) + (24,) * 4,
+    }
+    for processors, grants in polite_grants_by_idle.items():
+        for idle_cores, want in enumerate(grants):
+            load = machine(float(processors - idle_cores), processors=processors)
+            assert budget_cores(CpuBudget(), load, polite=True)[0] == want, (processors, idle_cores)
+    assert budget_cores(CpuBudget(), machine(None, processors=4), polite=True)[0] == 2
+    assert budget_cores(CpuBudget(), machine(12.1), polite=True)[0] == 15
     assert budget_cores(CpuBudget(cpu_budget=28), machine(31.0), polite=True)[0] == 28
     assert parse_cpu_budget("8") == 8 and parse_cpu_budget("auto") == "auto"
     for refused in ("0", "eight", -1, True, 1.5, 4096):
@@ -591,6 +602,7 @@ def test_memory_is_read_by_each_platforms_own_measure(monkeypatch, system) -> No
     """requirement: macOS (no SC_AVPHYS_PAGES, no affinity) and Linux read total and available
     memory, page cache counted free; Windows keeps its own status whatever psutil says."""
     from alphalattice.control.observation_runtime.telemetry import process_metrics
+    from alphalattice.kernel.resources import cpu_budget
 
     gib = 2**30
     memory = SimpleNamespace(total=16 * gib + 1, available=9 * gib)
@@ -609,8 +621,10 @@ def test_memory_is_read_by_each_platforms_own_measure(monkeypatch, system) -> No
     if system == "linux":
         machine.sched_getaffinity = lambda _pid: {0, 1, 2, 3}
     monkeypatch.setattr(process_metrics, "os", machine)
-    monkeypatch.setattr(process_metrics, "sys", SimpleNamespace(platform=system))
     monkeypatch.setattr(process_metrics, "logical_cpu_count", lambda: 4)
+    monkeypatch.setattr(cpu_budget, "os", machine)
+    monkeypatch.setattr(cpu_budget, "sys", SimpleNamespace(platform=system))
+    monkeypatch.setattr(cpu_budget, "logical_cpu_count", lambda: 4)
     capacity = process_metrics.runtime_machine_capacity()
     assert (capacity.total_memory_bytes, capacity.available_memory_bytes) == (memory.total, 9 * gib)
     assert capacity.allowed_logical_processor_ids == (0, 1, 2, 3)

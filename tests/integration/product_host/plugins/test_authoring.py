@@ -40,6 +40,7 @@ GUARDED = {
     "raises": ("task_control.plugin_failed", ""),
     "timeout": ("task_control.plugin_lease_timeout", ""),
     "guard-unavailable": ("task_control.plugin_guard_unavailable", ""),
+    "unlabelable": ("task_control.plugin_staging_unlabelable", ""),
     "confinement": ("task_control.plugin_confinement_failed", ""),
     "unanswered": ("task_control.plugin_child_unanswered", ""),
 }
@@ -65,6 +66,7 @@ CASES = [
     ("later-memory", "memory_cap", "plugin_verify.memory_cap", 3),
     ("timeout", "memory_cap", "plugin_verify.timeout", 0),
     ("guard-unavailable", "schema", "task_control.plugin_guard_unavailable", 0),
+    ("unlabelable", "schema", "task_control.plugin_staging_unlabelable", 0),
     ("confinement", "schema", "task_control.plugin_confinement_failed", 0),
     ("unanswered", "schema", "task_control.plugin_child_unanswered", 0),
     ("slow-cancel", "cancel", "plugin_verify.cancel_slow", 5),

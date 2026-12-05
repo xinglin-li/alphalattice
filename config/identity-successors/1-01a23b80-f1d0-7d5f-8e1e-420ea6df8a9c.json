@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8179337ffe02fd4f465025694ffdbc402045b1f728961cb52f2f12edbb1c3496",
+   "successor": "blake3:14496087a8e7e5b7587b67abb01e7ab20b89b1f1387a5041ceb8864df8813cc4",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5812363f83fff1c561fcd91283acc3eb0394d3be1f3a04f313fdc9d348b2d0ab",
+   "successor": "blake3:4f2bc215de9e49385cf6b4de7a2fd64ed604184af80e62c6a61d2fcc07550818",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:c2d6fbe43b02fad07da4f2c17bda32064e31a922519433f437f1c5384bd9beaf",
+   "successor": "blake3:c20319f6359d1e6f339238a250ef01599ace6fa308b4d7526845b0c669b353ac",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:1f2ca713d5794c9daff34f06bce158077e2c926a8e2c96b0ab5f0934d76bf8eb",
+   "successor": "blake3:d58fe46631a50f86bd890aa078b030cb68f9eb9ba3665936b8d41fa562b1df20",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:1622734670816e1e3a63f746d1ed7b054d6d224bc3e54be719108aef54f4cae5",
+   "successor": "blake3:dec2c081cdc3998b453acd97aebadc3700f20bd47ce6bf2b31cf849c879bd63c",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f2a8d072bddc5866c12d76f1919ba9c82058a85458b5a3b71722164c40357bc0",
+   "successor": "blake3:c85772e024adecf8c63f65a3e1ebfc4eb977d717ab114e6197eaf62b8a1e6cc2",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:458289d69bff25e1f26278a8941d410ebad4723ee3401e2f84a79e07a9cb075d",
+   "successor": "blake3:4cd1bcf0ed234dd0c61c7dd00a41ea8282e6064105281420e2de09e547e3f6b2",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c58db3e3377cc284d591d51cae4bc49920cfd434e133973c3dc6f1aca05eced1",
+   "successor": "blake3:fb83d278273116014d42068bdb851cde57494fb27be6c2110169e7178c35df86",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:0264c4cb4270ad379ebf797793ff04dd780afe288f5f15a3b627247397bc99ed",
+   "successor": "blake3:3c86df9330091f3783218a4085e6021625987623f16d0d0c323d136817531816",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:0264c4cb4270ad379ebf797793ff04dd780afe288f5f15a3b627247397bc99ed",
+   "successor": "blake3:3c86df9330091f3783218a4085e6021625987623f16d0d0c323d136817531816",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:40db14b3bd43e28cf7ffe825f15471c6bac21f1be4e26526f71079ddd698f0df",
+   "successor": "blake3:b4f94c0c7b01256faca249933dac33c61474bbdb2ab59f733e2540f002e91e40",
+   "change": "Share verified history across strategy components",
+   "reason": "Strategy inference and seal_inputs reuse one decoded backing per block instead of copies; stored results are unchanged, both node replays recording equal results, and the alternating mac1 pair reads activation and the Daily no slower (carried across composition on 19de493c4ce810ecfcc6bf05791a883d86ec232d)"
+  }
+ ]
+}

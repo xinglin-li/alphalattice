@@ -22,7 +22,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, is_blake3
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    is_blake3,
+    read_sealed,
+    record_sealed,
+)
 
 REGISTRY = Path("runtime") / "extensions" / "features.json"
 CATALOG_REVISIONS = Path("runtime") / "extensions" / "feature-catalogs"
@@ -138,8 +144,12 @@ def feature_catalog_for(workspace: Path, catalog_hash: str) -> FeatureCatalog | 
     path = workspace / CATALOG_REVISIONS / f"{blake3_filename(catalog_hash)}.json"
     if not path.is_file():
         return None
-    catalog = FeatureCatalog.from_payload(json.loads(path.read_text(encoding="utf-8")))
-    return catalog if catalog.binding.catalog_hash == catalog_hash else None
+    return read_sealed(
+        path,
+        catalog_hash,
+        lambda data: FeatureCatalog.from_payload(json.loads(data)),
+        lambda kept: kept.binding.catalog_hash == catalog_hash,
+    )
 
 
 def panel_feature_catalog(workspace: Path, panel_snapshot_hash: str) -> FeatureCatalog:
@@ -175,6 +185,7 @@ def _keep(workspace: Path, catalog: FeatureCatalog) -> None:
         json.dumps(catalog.to_payload(), sort_keys=True) + "\n", encoding="utf-8", newline="\n"
     )
     os.replace(staged, path)
+    record_sealed(path, catalog.binding.catalog_hash)
 
 
 __all__ = [

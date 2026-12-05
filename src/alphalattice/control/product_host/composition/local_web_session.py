@@ -92,12 +92,19 @@ from alphalattice.control.task_control.runner import (
     RECOVERY_PREFIX_UNVERIFIABLE,
     TaskHeartbeatReader,
 )
-from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
+from alphalattice.control.workspace_runtime.content_store import (
+    release_verified_process_cache,
+    verified_model_read_scope,
+)
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
     keep_workspace_databases,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.evidence.alternative_evidence.runtime.execution import (
+    CpuBudgetStore,
+    MemorySamples,
+)
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     OfficialSourceAdmission,
     admit_workspace_source,
@@ -110,6 +117,7 @@ from alphalattice.foundation.data_layer.history import (
     release_history,
     render_in_background,
 )
+from alphalattice.foundation.data_layer.history_runtime import release_log_reader
 from alphalattice.foundation.data_layer.store import preload_grouping
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.interface.local_application import native_setup
@@ -128,6 +136,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_session,
     command_table,
     refusal_words,
+    terminal_serve_command,
 )
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
 from alphalattice.interface.local_application.client import (
@@ -160,6 +169,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.thin_cli import (
     CLI_OPERATION,
     OPERATIONS_PATH,
@@ -192,6 +202,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.publication.finalization_ledger import (
     PortfolioFinalizationStore,
 )
+from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Timers, child_process, execution_port
@@ -859,24 +870,44 @@ class LocalPortfolioWebSession:
         """Trim stores at two idle minutes and models and workers at thirty or on pressure."""
         if self.dispatcher is None:
             return False
-        light = self.dispatcher.suspend_when_idle(
-            120, self._suspend_workspace, self._reopen_workspace
-        )
+        # What the tree holds once each trim has released what it releases.
+        samples = MemorySamples(self.clock)
+
+        def suspend() -> None:
+            self._suspend_workspace()
+            samples.take("idle_suspension")
+
+        light = self.dispatcher.suspend_when_idle(120, suspend, self._reopen_workspace)
         deep = self.dispatcher.deepen_when_idle(
-            0 if memory_pressure else 1800, self._drop_warm_work
+            0 if memory_pressure else 1800,
+            self._drop_warm_work,
+            lambda: samples.take("deep_retirement"),
         )
+        samples.keep(CpuBudgetStore(self.workspace / "runtime"))
         return light or deep
 
     def seconds_to_trim(self) -> float | None:
         """Give the launcher the next trim deadline or wait for an idle signal."""
         return None if self.dispatcher is None else self.dispatcher.seconds_to_trim(120, 1800)
 
-    @staticmethod
-    def _drop_warm_work() -> None:
+    def _drop_warm_work(self) -> None:
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim
 
         recall.close()
         retire_idle_workers()
+        release_log_reader()
+        release_verified_process_cache()
+        self._release_review_runtime()
+
+    def _release_review_runtime(self) -> None:
+        """Release the workspace's own Evidence runtime until the next review uses it."""
+        authority = self.review_authority
+        if self._workspace_review_authority and authority is not None:
+            assert self.operations is not None
+            self.operations.release_idle_review()
+            self.review_authority = None
+            if authority.evidence_runtime is not None:
+                authority.evidence_runtime.close()
 
     def _suspend_workspace(self) -> None:
         kept, self._kept = self._kept, None
@@ -923,6 +954,7 @@ class LocalPortfolioWebSession:
         operation refuses `upgrade.in_progress` with the progress."""
         web = workspace_web(self.workspace, self.host_instance)
         serve_assets(web, ASSET_ROOT)
+        workspace_serve_command = join(terminal_serve_command(None), shell())
         # Nothing it answers writes the log: a span or a CLI call's end would land between the
         # data root's backup and the run's check that the backup holds the log's head. A CLI's
         # call end is refused with the progress, which the CLI does not read.
@@ -941,6 +973,7 @@ class LocalPortfolioWebSession:
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,
+                "workspace_serve_command": workspace_serve_command,
                 "upgrade": first.view()["first_start"],
                 "routes": {op: {"method": m, "path": path} for op, (m, path) in routes.items()},
             }
@@ -1111,6 +1144,7 @@ class LocalPortfolioWebSession:
             workers=lambda: running_places(read_queue_setting(self.workspace / "runtime"))[0],
         )
         session.task_control_registry.overlapping = runs_beside_others
+        session.task_control_registry.beside = runs_beside
         session.task_control_registry.started = self.dispatcher.drive_waiting
         self.dispatcher.start()
         if self.residency_wake is not None:
@@ -1351,6 +1385,11 @@ class LocalPortfolioWebSession:
         *,
         artifacts: AlternativeEvidenceArtifactStore | None = None,
     ) -> EvidenceReviewApplication:
+        if self._workspace_review_authority and self.review_authority is None:
+            binding = read_research_workspace_manifest(self.workspace).evidence_review
+            if binding is None:
+                raise ValueError("evidence_review.install_failed")
+            self.review_authority = self._workspace_authority(binding)
         return build_evidence_review_application(
             workspace=self.workspace,
             workspace_id=self.workspace_id,
@@ -1532,8 +1571,14 @@ class LocalPortfolioWebSession:
             quiet = self.web.stop(timeout=remaining()) and quiet
         if not quiet:
             return False
+        # The history may outlive this Host, held by another of the process: its reader's pool
+        # is the history's, released by its owner before the process's pools close, so the
+        # next Host's read opens it again rather than meeting a pool closed under it.
+        release_log_reader()
         try:
-            execution_port().close_idle_loky(deadline=deadline)
+            owner = execution_port()
+            owner.close_work_pools(deadline=deadline)
+            owner.close_idle_loky(deadline=deadline)
         except child_process.TreeNotStopped:
             return False
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: stop
@@ -1624,10 +1669,10 @@ def runs_beside_others(task: TaskRecord) -> bool:
     """Whether a Task may run beside others.
 
     A Risk or Factor study writes only its own folder, and an Evidence install only its
-    package. An Alpha study runs alone: its fold metrics are unscoped dot products over a
-    fold's rows, long enough that the BLAS splits their sums by the process's thread count,
-    which another Task's one-thread scope would narrow mid-run. A qualification reads the
-    studies of its family, so it runs alone too.
+    package. An Alpha study runs beside a Risk study only (`runs_beside`): its fold metrics are
+    unscoped dot products over a fold's rows, long enough that the BLAS splits their sums by the
+    process's thread count, which another Task's one-thread scope would narrow mid-run. A
+    qualification reads the studies of its family, so it runs alone too.
     """
     if task.task_kind == EVIDENCE_INSTALL_TASK_KIND:
         return True
@@ -1641,6 +1686,33 @@ def runs_beside_others(task: TaskRecord) -> bool:
         and plan.get("qualification_family") is None
         and plan.get("program", {}).get("kind") != ALPHA_EXPERIMENT_KIND
     )
+
+
+def runs_beside(task: TaskRecord, other: TaskRecord) -> bool:
+    """Whether two Tasks may run at once: each may run beside others, or one is an Alpha study
+    and the other a Risk study.
+
+    A Risk study computes in its own process (`risk_handoff.develop_risk_in_child`), so it opens
+    no thread scope in the Host. Two Alpha studies stay apart: one whose folds run in the Host
+    holds its numerical libraries at one thread there.
+    """
+    from alphalattice.investment.alpha_research.experiments.authoring import (  # lazy: admission
+        ALPHA_EXPERIMENT_KIND,
+    )
+
+    return (runs_beside_others(task) and runs_beside_others(other)) or {
+        _study_kind(task),
+        _study_kind(other),
+    } == {ALPHA_EXPERIMENT_KIND, RISK_EXPERIMENT_KIND}
+
+
+def _study_kind(task: TaskRecord) -> str | None:
+    """A study's kind, unless it is a qualification; None for any other Task."""
+    plan = task.input.payload.get("plan") if task.task_kind == STUDY_TASK_KIND else None
+    if not isinstance(plan, dict) or plan.get("qualification_family") is not None:
+        return None
+    kind = plan.get("program", {}).get("kind")
+    return kind if isinstance(kind, str) else None
 
 
 def build_evidence_review_application(
@@ -2076,6 +2148,7 @@ def build_local_web_application(
         return action() if web.admission is None else web.admission(action, writes)
 
     serve_assets(web, ASSET_ROOT)
+    workspace_serve_command = join(terminal_serve_command(None), shell())
 
     # The token goes only to the browser holding the cookie the launch URL set (HB).
     @web.route("GET", "/api/session", session=True)
@@ -2084,6 +2157,7 @@ def build_local_web_application(
             **operations.session_projection(
                 session_token=web.session_token, include_context=_query.get("context") == ["1"]
             ),
+            "workspace_serve_command": workspace_serve_command,
             # Each operation's route, from the table the Host serves.
             "routes": {
                 operation: {"method": method, "path": path}

@@ -24,26 +24,17 @@ import time
 from datetime import date
 from pathlib import Path
 
-# Only when run as a script, before the NumPy-bearing imports below: a test importing this
-# module keeps its own threads and network (W11).
-if __name__ == "__main__":
-    os.environ.setdefault("ALPHALATTICE_NETWORK_DISABLED", "1")
-    for _variable in (
-        "OMP_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-        "VECLIB_MAXIMUM_THREADS",
-    ):
-        os.environ.setdefault(_variable, "1")
-
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 if str(PLAYPEN_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 
-from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # noqa: E402
-    peak_rss_bytes,
-)
+# The standalone command sets defaults before the numerical libraries load.
+if __name__ == "__main__":
+    os.environ.setdefault("ALPHALATTICE_NETWORK_DISABLED", "1")
+    from alphalattice.kernel.resources import initialize_script_numerical_threads
+
+    initialize_script_numerical_threads(preserve_inherited=True)
+
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver  # noqa: E402
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (  # noqa: E402
     AlphaDevelopmentArtifactStore,
@@ -72,6 +63,7 @@ from alphalattice.investment.risk_research.experiments.development_artifacts imp
 from alphalattice.investment.risk_research.surfaces.artifacts import (  # noqa: E402
     RiskArtifactStore,
 )
+from alphalattice.kernel.telemetry import lifetime_peak_bytes  # noqa: E402
 
 
 def _emit(stage: str, started: float, **values: object) -> None:
@@ -147,7 +139,7 @@ def main(argv: tuple[str, ...] | None = None) -> int:
             binding_hash=arguments.binding_hash,
             disposition=resolved.disposition,
             rederived=resolved.rederived,
-            peak_rss_bytes=peak_rss_bytes(),
+            peak_rss_bytes=lifetime_peak_bytes() or 0,
         )
         return 0 if resolved.rederived else 5
 
@@ -218,7 +210,7 @@ def main(argv: tuple[str, ...] | None = None) -> int:
         feature_formula=binding.feature_formula,
         feature_methodology_identity=binding.feature_methodology_identity,
         strategy_scope=binding.strategy_scope,
-        peak_rss_bytes=peak_rss_bytes(),
+        peak_rss_bytes=lifetime_peak_bytes() or 0,
         provider_calls=0,
         holdout_access_count=0,
         pointer_mutation_count=0,

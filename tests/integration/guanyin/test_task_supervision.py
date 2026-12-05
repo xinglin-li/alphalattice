@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -137,12 +138,15 @@ def test_the_rules_tell_running_work_from_each_incident_and_a_valid_stop() -> No
     assert classify(_facts(lifecycle="RECOVERY_REQUIRED"), NOW) is None
 
 
+@pytest.mark.parametrize("interrupted", ("none", "first-placement", "update"))
 def test_an_incident_record_keeps_its_key_seals_its_lifecycle_and_refuses_a_changed_file(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interrupted: str,
 ) -> None:
     """requirement (GY2): an incident's key stays while its Task, execution, rule and stage
     do, so it is recorded (and wakes) once; its record is sealed, a changed file is refused by
-    name, and the open ones read first."""
+    name, and the open ones read first. A stop at the body rename retains the new proof."""
 
     facts = _facts(liveness="NOT_RECENT")
     finding = classify(facts, NOW)
@@ -151,6 +155,29 @@ def test_an_incident_record_keeps_its_key_seals_its_lifecycle_and_refuses_a_chan
     assert key == incident_key(facts, finding)
     assert key != incident_key(_facts(execution_id="e-2", liveness="NOT_RECENT"), finding)
     store = IncidentStore(tmp_path)
+    path = store.root / f"{blake3_filename(key)}.json"
+    seal = path.with_suffix(".json.seal")
+    replace = os.replace
+
+    def put(record: IncidentRecord, phase: str) -> None:
+        if interrupted != phase:
+            store.put(record)
+            return
+
+        def stop_after_placement(source, target):
+            replace(source, target)
+            if target == path:
+                raise KeyboardInterrupt("stopped at the body replacement")
+
+        with monkeypatch.context() as fault:
+            fault.setattr(os, "replace", stop_after_placement)
+            with pytest.raises(KeyboardInterrupt, match="stopped at the body replacement"):
+                store.put(record)
+        assert seal.is_file()
+        reopened = IncidentStore(tmp_path)
+        assert reopened.get(key) == record
+        assert reopened.records() == (record,)
+
     opened = IncidentRecord.create(
         key=key,
         task_id=facts.task_id,
@@ -162,13 +189,13 @@ def test_an_incident_record_keeps_its_key_seals_its_lifecycle_and_refuses_a_chan
         last_seen_at=NOW,
         remedies=(OfferedRemedy(action="CANCEL", operation="CANCEL", available=True, reason="r"),),
     )
-    store.put(opened)
+    put(opened, "first-placement")
     assert store.get(key) == opened
     resolved = opened.changed(state="RESOLVED", resolved_at=NOW + timedelta(minutes=1))
     other = _facts(task_id="t-2", lifecycle="RECOVERY_REQUIRED", operation_running=False)
     other_finding = classify(other, NOW)
     assert other_finding is not None
-    store.put(resolved)
+    put(resolved, "update")
     still_open = IncidentRecord.create(
         **{
             **resolved.model_dump(mode="python", exclude={"record_hash"}),
@@ -182,8 +209,10 @@ def test_an_incident_record_keeps_its_key_seals_its_lifecycle_and_refuses_a_chan
     )
     store.put(still_open)
     assert [record.state for record in store.records()] == ["OPEN", "RESOLVED"]
-    path = tmp_path / "runtime" / "guanyin" / "incidents" / f"{blake3_filename(key)}.json"
     path.write_text(path.read_text(encoding="utf-8").replace('"RESOLVED"', '"OPEN"', 1), "utf-8")
+    with pytest.raises(ValueError, match="incident_record_unreadable"):
+        store.get(key)
+    path.write_text(opened.model_dump_json(), "utf-8")
     with pytest.raises(ValueError, match="incident_record_unreadable"):
         store.get(key)
 

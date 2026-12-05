@@ -22,11 +22,11 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from threading import Lock
 from typing import Annotated, Any, Final, Literal, Self, cast
 
 import numpy as np
@@ -51,6 +51,11 @@ from alphalattice.capabilities.alpha_modeling.runtime.service import (
     AlphaModelRuntimeService,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime.content_store import (
+    immutable_npy_array,
+    immutable_npz_arrays,
+    proved_array_snapshot,
+)
 from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
     COMPONENT_IDS,
     INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
@@ -75,6 +80,7 @@ from alphalattice.investment.alpha_research.scores.product_replay import (
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
+    Stamp,
     integrity_blake3,
     tagged_blake3,
 )
@@ -156,20 +162,13 @@ def _immutable_scores(path: Path, *, shape: tuple[int, ...], expected: str) -> F
     if tagged_blake3(integrity_blake3(payload)) != expected:
         raise HeterogeneousReplayError("alpha_research.heterogeneous_array_hash_invalid")
     try:
-        value = np.load(BytesIO(payload), allow_pickle=False)
+        value = immutable_npy_array(payload)
     except (OSError, ValueError) as error:
         raise HeterogeneousReplayError(
             "alpha_research.heterogeneous_array_contract_invalid"
         ) from error
-    if (
-        not isinstance(value, np.ndarray)
-        or value.shape != shape
-        or value.dtype != np.dtype("float64")
-    ):
-        if isinstance(value, np.lib.npyio.NpzFile):
-            value.close()
+    if value.shape != shape or value.dtype != np.dtype("float64"):
         raise HeterogeneousReplayError("alpha_research.heterogeneous_array_contract_invalid")
-    value.setflags(write=False)
     return np.asarray(value, dtype=np.float64)
 
 
@@ -548,17 +547,16 @@ class AdmittedHeterogeneousCurrentClosure:
     """A verified closure root, answering the current-scoring closure protocol.
 
     Built only by `admit_heterogeneous_current_closure`, after every file and
-    every pin was checked. Arrays are read lazily and once; `reads` counts the
-    file reads made after admission so a caller can prove an exact reuse read
-    nothing.
+    every pin was checked. Admission keeps the verified array bytes for the
+    first decode. `reads` counts those first uses after admission.
     """
 
     root: Path
     manifest: HeterogeneousCurrentClosureManifest
     authority: HeterogeneousModelSetAuthority
     _models: Mapping[ComponentId, tuple[HeterogeneousLiveModel, ...]]
-    _surfaces: dict[tuple[ComponentId, str], FloatArray] = field(default_factory=dict)
-    _momentum: FloatArray | None = None
+    _arrays: dict[HeterogeneousClosureFile, tuple[Stamp, bytes] | FloatArray]
+    _array_lock: Lock = field(default_factory=Lock, repr=False, compare=False)
     _owner: AlphaRuntimeHeterogeneousPredictionOwner | None = None
     reads: int = 0
 
@@ -608,6 +606,24 @@ class AdmittedHeterogeneousCurrentClosure:
                 "alpha_research.heterogeneous_closure_formation_absent"
             ) from error
 
+    def _array(
+        self, declared: HeterogeneousClosureFile, decode: Callable[[bytes], npt.NDArray[Any]]
+    ) -> FloatArray:
+        with self._array_lock:
+            entry = self._arrays[declared]
+            if isinstance(entry, np.ndarray):
+                return entry
+            stamp, payload = entry
+            path = _closure_file_path(self.root, declared)
+            if FileDigestTrust.version(path) != (True, stamp):
+                raise HeterogeneousReplayError(
+                    "alpha_research.heterogeneous_closure_file_hash_invalid"
+                )
+            array = np.asarray(decode(payload), dtype=np.float64)
+            self._arrays[declared] = array
+            self.reads += 1
+            return array
+
     def feature_surfaces(
         self,
         *,
@@ -638,17 +654,15 @@ class AdmittedHeterogeneousCurrentClosure:
         axis = self._models[component][0].estimator.ordered_feature_ids
         surfaces = []
         for surface in declared.surfaces:
-            key = (component, surface.vintage)
-            if key not in self._surfaces:
-                with np.load(self.root / surface.file.relative_path, allow_pickle=False) as payload:
-                    self._surfaces[key] = np.asarray(payload["features"], dtype=np.float64)
-                self.reads += 1
+            features = self._array(
+                surface.file, lambda payload: dict(immutable_npz_arrays(payload))["features"]
+            )
             surfaces.append(
                 HeterogeneousVintageFeatureSurface.create(
                     vintage=surface.vintage,
                     ordered_listing_ids=ordered_listing_ids,
                     ordered_feature_ids=axis,
-                    features=self._surfaces[key][row],
+                    features=features[row],
                     source_binding_hash=surface.source_binding_hash,
                 )
             )
@@ -675,22 +689,35 @@ class AdmittedHeterogeneousCurrentClosure:
                 "alpha_research.heterogeneous_closure_listing_axis_invalid"
             )
         row = self._row(formation_session)
-        if self._momentum is None:
-            self._momentum = np.asarray(
-                np.load(self.root / self.manifest.momentum.file.relative_path, allow_pickle=False),
-                dtype=np.float64,
-            )
-            self.reads += 1
-        return np.array(self._momentum[row], dtype=np.float64, copy=True)
+        momentum = self._array(self.manifest.momentum.file, immutable_npy_array)
+        return np.array(momentum[row], dtype=np.float64, copy=True)
 
 
-def _verified_file(root: Path, declared: HeterogeneousClosureFile) -> Path:
+def _closure_file_path(root: Path, declared: HeterogeneousClosureFile) -> Path:
     path = declared.resolve_under(root)
     if not path.is_file() or path.stat().st_size != declared.byte_count:
         raise HeterogeneousReplayError("alpha_research.heterogeneous_closure_file_absent")
+    return path
+
+
+def _verified_file(root: Path, declared: HeterogeneousClosureFile) -> Path:
+    path = _closure_file_path(root, declared)
     if FileDigestTrust.fresh_digest(path) != declared.digest:
         raise HeterogeneousReplayError("alpha_research.heterogeneous_closure_file_hash_invalid")
     return path
+
+
+def _verified_array_snapshot(root: Path, declared: HeterogeneousClosureFile) -> tuple[Stamp, bytes]:
+    path = _closure_file_path(root, declared)
+    try:
+        snapshot = proved_array_snapshot(path, declared.digest)
+    except OSError as error:
+        raise HeterogeneousReplayError(
+            "alpha_research.heterogeneous_closure_file_absent"
+        ) from error
+    if snapshot is None:
+        raise HeterogeneousReplayError("alpha_research.heterogeneous_closure_file_hash_invalid")
+    return snapshot
 
 
 def read_verified_closure_model(
@@ -773,10 +800,13 @@ def admit_heterogeneous_current_closure(root: Path) -> AdmittedHeterogeneousCurr
             or component.feature_count != recipe.feature_count
         ):
             raise HeterogeneousReplayError("alpha_research.heterogeneous_closure_pins_invalid")
-    for component in manifest.components:
-        for surface in component.surfaces:
-            _verified_file(resolved, surface.file)
-    _verified_file(resolved, manifest.momentum.file)
+    declared_arrays = dict.fromkeys(
+        [surface.file for component in manifest.components for surface in component.surfaces]
+        + [manifest.momentum.file]
+    )
+    arrays: dict[HeterogeneousClosureFile, tuple[Stamp, bytes] | FloatArray] = {
+        declared: _verified_array_snapshot(resolved, declared) for declared in declared_arrays
+    }
     models: dict[ComponentId, tuple[HeterogeneousLiveModel, ...]] = {}
     children: dict[ComponentId, tuple[tuple[str, int, str, str, str], ...]] = {}
     for component in manifest.components:
@@ -830,7 +860,12 @@ def admit_heterogeneous_current_closure(root: Path) -> AdmittedHeterogeneousCurr
             "alpha_research.heterogeneous_closure_numerical_environment_invalid"
         ) from error
     return AdmittedHeterogeneousCurrentClosure(
-        root=resolved, manifest=manifest, authority=authority, _models=models, _owner=owner
+        root=resolved,
+        manifest=manifest,
+        authority=authority,
+        _models=models,
+        _arrays=arrays,
+        _owner=owner,
     )
 
 

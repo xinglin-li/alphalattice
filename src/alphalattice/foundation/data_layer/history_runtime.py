@@ -34,7 +34,7 @@ import secrets
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -51,7 +51,15 @@ from alphalattice.capabilities.domain_contracts import telemetry_names as teleme
 from alphalattice.capabilities.domain_contracts.environment import offline
 from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
-from alphalattice.foundation.data_layer.log import HostLog, attach, await_workers, envelope, uuid7
+from alphalattice.foundation.data_layer.log import (
+    HostLog,
+    await_workers,
+    envelope,
+    read_committed_log,
+    release_committed_log,
+    set_committed_log_root,
+    uuid7,
+)
 from alphalattice.foundation.data_layer.reading import (
     CONDITION_TYPE,
     CatalogReader,
@@ -70,7 +78,8 @@ from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
-from alphalattice.kernel.execution import interruptible
+from alphalattice.kernel.execution import execution_port, interruptible
+from alphalattice.kernel.identity import seal_bytes
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
@@ -215,6 +224,7 @@ def held(root: Path | None = None) -> HostLog:
                 f"the log at {where} did not open ({error}); restore it from its last backup",
                 code="data_layer.log_unavailable",
             ) from error
+        set_committed_log_root(where)
         with _lock:
             _open.update(log=log, root=where)
         return log
@@ -279,10 +289,16 @@ def store() -> StorePort | None:
     return port
 
 
+def catalog_root() -> Path:
+    """The catalog root the process reads by default, including the held Host's root."""
+    with _lock:
+        return (_open.get("root") or data_root()).resolve()
+
+
 @contextmanager
 def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
     """A cursor on the Host catalog or another root's read-only catalog."""
-    active = (_open.get("root") or data_root()).resolve()
+    active = catalog_root()
     where = active if root is None else root.resolve()
     port = store() if where == active else None
     if port is not None:
@@ -607,6 +623,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                 )
             )
             _open.clear()
+        set_committed_log_root(None)
         failure: BaseException | None = None
         try:
             yield folder
@@ -629,6 +646,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                             close_failure = error
                         else:
                             close_failure.add_note(f"Restoring the data root setting: {error}")
+                set_committed_log_root(aside.get("root"))
             try:
                 with _catalog_lock:
                     surface = _catalog_surfaces.pop(folder.resolve(), None)
@@ -693,6 +711,7 @@ def _close_history() -> None:
             logger = _open.pop("logger", None)
             _open.pop("exporter", None)
             _open.pop("facts", None)
+        set_committed_log_root(None)
 
     def close_reading() -> None:
         with _read_lock:
@@ -848,7 +867,12 @@ def kept_files_held(workspace_id: str) -> dict[str, str]:
 
 
 def keep_workspace_file(
-    workspace_id: str, name: str, data: bytes, *, durable: bool = True, rewrite: bool = False
+    workspace_id: str,
+    name: str,
+    data: bytes | memoryview,
+    *,
+    durable: bool = True,
+    rewrite: bool = False,
 ) -> str:
     """Keep `data` as the workspace's file `name` on the log this process holds, the one its kept
     files are read from (`_array_reader`): a Host's, else its data root's, opened (`held`).
@@ -892,7 +916,7 @@ def carry_arrays(workspace: Path, copy: Path, *, root: Path | None = None) -> in
         return _carry(arrays, log.read, where, workspace, copy)
     if not (where / "machine" / "log.sqlite").is_file():
         return 0
-    with closing(attach(where)) as con:
+    with read_committed_log(where) as con:
         return _carry(arrays, _query(con), where, workspace, copy)
 
 
@@ -940,8 +964,7 @@ def _carry(arrays: Any, read: Callable[..., Any], root: Path, workspace: Path, c
         make_body_directory(target.parent)
         payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        staged.write_bytes(payload)
-        publish_body(staged, target)
+        publish_body(staged, target, sealed=seal_bytes(staged, payload))
     _carry_kept_files(read, workspace_id, copy / arrays.CARRIED)
     return count
 
@@ -958,10 +981,8 @@ def _carry_kept_files(read: Callable[..., Any], workspace_id: str, carried: Path
         return
     make_body_directory(carried)
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    staged.write_bytes(
-        json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
-    )
-    publish_body(staged, target)
+    payload = json.dumps([[n, d] for n, d in files.items()], separators=(",", ":")).encode()
+    publish_body(staged, target, sealed=seal_bytes(staged, payload))
 
 
 def _import_kept_files(log: HostLog, folder: Path, workspace: str) -> None:
@@ -1007,14 +1028,14 @@ def _array_reader() -> Iterator[tuple[Path, Callable[..., Any]]]:
     if not (where / "machine" / "log.sqlite").is_file():
         yield where, lambda _sql, _args: []  # a root with no log yet holds no array
         return
-    try:
-        con = attach(where)
-    except sqlite3.Error as error:
-        raise DataError(
-            f"the log at {where} cannot be read ({error}); start the Host on its data root",
-            code="data_layer.history_unavailable",
-        ) from error
-    with closing(con):
+    with ExitStack() as stack:
+        try:
+            con = stack.enter_context(read_committed_log(where))
+        except sqlite3.Error as error:
+            raise DataError(
+                f"the log at {where} cannot be read ({error}); start the Host on its data root",
+                code="data_layer.history_unavailable",
+            ) from error
         yield where, _query(con)
 
 
@@ -1129,6 +1150,14 @@ def start_log_reader() -> None:
             reader.start_ahead()
 
 
+def release_log_reader() -> None:
+    """Release the reading session under the log guard, keeping the held history."""
+    release_committed_log()
+    with _held_log() as opened:
+        if opened is not None and (reader := _open.get("reading")) is not None:
+            reader.close()
+
+
 def record_review(
     layer: str,
     unit: str,
@@ -1162,7 +1191,9 @@ def record_review(
 
 def render_in_background() -> None:
     """Render the notes awaiting their experience (`render_experiences`) off the caller's path."""
-    threading.Thread(target=render_experiences, name="experience-render", daemon=True).start()
+    execution_port().process_threads("experience-render", workers=1).submit_latest(
+        "notes", render_experiences
+    )
 
 
 def render_experiences() -> list[str]:

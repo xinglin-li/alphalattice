@@ -7,14 +7,17 @@ import math
 from collections.abc import Mapping, Sequence
 from datetime import date
 from json.encoder import encode_basestring, encode_basestring_ascii
-from typing import TYPE_CHECKING
+from operator import itemgetter
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
+from alphalattice.kernel.identity import canonical_hash, identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
     import pandas as pd
+    from numpy.typing import NDArray
 
 
 def align_feature_source_sessions(frame: pd.DataFrame, sessions: Sequence[date]) -> pd.DataFrame:
@@ -51,13 +54,14 @@ def feature_source_values_hash(frame: pd.DataFrame, columns: Sequence[str]) -> s
     numeric = tuple(value for value in columns if value != "session_date")
     values = np.ascontiguousarray(frame.loc[:, list(numeric)].to_numpy(dtype="<f8"))
     missing = np.isnan(values)
-    return _canonical_hash(
+    return stage_canonical_digest(
         {
             "columns": numeric,
             "sessions": dates,
             "values": tagged_blake3(identity_blake3(np.where(missing, 0.0, values).tobytes())),
             "missing": tagged_blake3(identity_blake3(missing.tobytes())),
-        }
+        },
+        ensure_ascii=False,
     )
 
 
@@ -81,10 +85,7 @@ def feature_materialization_coverage(
 
 
 def _canonical_hash(value: object) -> str:
-    payload = json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-    )
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return canonical_hash(value, ensure_ascii=False)
 
 
 def feature_materialization_receipt_hash(
@@ -182,6 +183,53 @@ def feature_row_content_hash_from_canonical(
         "}"
     )
     return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+
+
+def feature_float_row_hashes(
+    *,
+    listing_ids: Sequence[str],
+    sessions: Sequence[date],
+    catalog_hash: str,
+    canonical_cutoffs: Sequence[str],
+    factor_ids: Sequence[str],
+    values: NDArray[np.float64],
+) -> list[str]:
+    """Hash a listing's binary64 columns with the persisted Feature JSON wire."""
+    import pyarrow as pa  # lazy: only a Feature batch using the Arrow path needs it.
+    import pyarrow.compute as pc  # lazy: encode Feature batches when they are hashed.
+
+    from alphalattice.capabilities.domain_contracts.arrow_identity import (  # lazy: for batches.
+        float64_json_values,
+        utf8_value_hashes,
+    )
+
+    count = len(sessions)
+    ordered = sorted(enumerate(factor_ids), key=itemgetter(1))
+    rendered = float64_json_values(pa.array(np.ascontiguousarray(values.T).ravel()))
+    value_parts: list[object] = []
+    for position, (index, factor_id) in enumerate(ordered):
+        key = ("," if position else "") + encode_basestring(factor_id) + ":"
+        value_parts.extend((key, rendered.slice(index * count, count)))
+    cutoff_wires = {
+        cutoff: _ROW_VALUES_ENCODER.encode(json.loads(cutoff))
+        if "\\" in cutoff or not cutoff.isascii()
+        else cutoff
+        for cutoff in dict.fromkeys(canonical_cutoffs)
+    }
+    listings = {listing: encode_basestring(listing) for listing in dict.fromkeys(listing_ids)}
+    payloads = pc.binary_join_element_wise(
+        f'{{"catalog_hash":{encode_basestring(catalog_hash)},"input_cutoffs":',
+        pa.array([cutoff_wires[cutoff] for cutoff in canonical_cutoffs]),
+        ',"listing_id":',
+        pa.array([listings[listing] for listing in listing_ids]),
+        ',"session_date":"',
+        pa.array([session.isoformat() for session in sessions]),
+        '","values":{',
+        *value_parts,
+        "}}",
+        "",
+    )
+    return cast("list[str]", utf8_value_hashes(payloads))
 
 
 def feature_row_is_numerically_identical(

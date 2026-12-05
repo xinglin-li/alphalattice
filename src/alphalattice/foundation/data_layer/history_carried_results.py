@@ -1,4 +1,5 @@
-"""Carry the execution outcomes and Portfolio results a workspace keeps into its copy."""
+"""Carry the execution outcomes, Portfolio results and Data Operations surface chunks a
+workspace keeps into its copy."""
 
 from __future__ import annotations
 
@@ -24,8 +25,13 @@ from alphalattice.foundation.data_layer.history_runtime import (
     holding,
     own_root,
 )
+from alphalattice.foundation.data_layer.history_surfaces import (
+    SURFACE_KINDS,
+    read_surface_chunk,
+    write_surface_chunk,
+)
 from alphalattice.foundation.data_layer.root import data_root, make_body_directory, publish_body
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.kernel.identity import SealingOutput, blake3_filename, blake3_from_filename
 
 CARRIED_RESULTS: Final = Path("runtime") / "carried-results"
 """Where a workspace's copy carries the catalog results its workspace keeps, one Parquet file per
@@ -36,6 +42,7 @@ _CARRIED_TABLES: Final = {
     "portfolio_benchmark": "series",
     "portfolio_execution_series": "series",
     "portfolio_report_holding": "holding",
+    **dict.fromkeys(SURFACE_KINDS, "surface"),
 }
 _CARRIED_PROFILE: Final = b"alphalattice.profile"
 
@@ -45,9 +52,10 @@ workspace folder, the digest, the carried profile and rows; it raises when it is
 
 
 def carry_results(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
-    """Write the execution outcomes and Portfolio results the catalog (`root`'s when named) keeps
-    for `workspace` into its copy `copy` (`CARRIED_RESULTS`); the Host that opens the copy
-    (`open_history`) admits them onto its own catalog. Returns the results carried."""
+    """Write the execution outcomes, Portfolio results and surface chunks the catalog (`root`'s
+    when named) keeps for `workspace` into its copy `copy` (`CARRIED_RESULTS`); the Host that
+    opens the copy (`open_history`) admits them onto its own catalog. Returns the results
+    carried."""
     where = data_root() if root is None else root
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
@@ -72,7 +80,8 @@ def _carry_results(workspace: Path, copy: Path) -> int:
                 " JOIN artifact a ON a.artifact_id = l.artifact_id"
                 " JOIN definition_name d ON d.definition_id = a.type_id"
                 " WHERE l.root_kind = 'workspace' AND l.root_id = ? AND a.body_state = 'present'"
-                " AND d.family = 'artifact_type' AND d.name IN (?, ?, ?, ?)"
+                " AND d.family = 'artifact_type'"
+                f" AND d.name IN ({', '.join('?' * len(_CARRIED_TABLES))})"
                 " ORDER BY d.name, a.content_digest",
                 (str(known[0][0]), *_CARRIED_TABLES),
             )
@@ -83,14 +92,18 @@ def _carry_results(workspace: Path, copy: Path) -> int:
         result_table = _CARRIED_TABLES[kind]
         if result_table is None:
             profile, table = None, read_execution_outcome(digest)
+        elif result_table == "surface":
+            profile, table = None, read_surface_chunk(kind, digest)
         else:
             profile, table = read_portfolio_result(kind, digest, result_table=result_table)
         metadata = {_CARRIED_PROFILE: json.dumps(profile, sort_keys=True).encode()}
         target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
         make_body_directory(target.parent)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        pq.write_table(table.replace_schema_metadata(metadata), staged, compression="zstd")
-        publish_body(staged, target)
+        with SealingOutput(staged) as output:
+            pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
+            sealed = output.seal()
+        publish_body(staged, target, sealed=sealed)
     return len(rows)
 
 
@@ -139,6 +152,8 @@ def _import_carried_results(folder: Path, checks: Mapping[str, CarriedCheck]) ->
         result_table = _CARRIED_TABLES[kind]
         if result_table is None:
             write_execution_outcome(digest, body)
+        elif result_table == "surface":
+            write_surface_chunk(kind, digest, body)
         else:
             write_portfolio_result(kind, digest, profile, body, result_table=result_table)
     flush()  # the admissions and holds are durable before their files go, the log's guard alone

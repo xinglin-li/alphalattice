@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime.verified_facts import verified_body
 from alphalattice.foundation.data_layer.knowledge import KnowledgeStore, SourceOrigin
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.kernel.identity import blake3_digest
@@ -117,6 +118,9 @@ class EvidenceLibrary:
         published = self.store.read_revision(self.workspace_id, document_id, revision)
         content = (published.content or "").encode()
         held = _revision(published.metadata)
-        if published.content is None or blake3_digest(content) != held.content_digest:
+        if (
+            published.content is None
+            or verified_body(content, held.content_digest, form="raw") is None
+        ):
             raise EvidenceDocumentUnverifiable
         return held, content

@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import combinations, starmap
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -16,6 +17,7 @@ import duckdb
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import package_versions
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
     open_workspace_database,
@@ -43,6 +45,7 @@ from .contracts import (
     TaskStageReceipt,
     WorkItemLifecycle,
     WorkItemState,
+    task_last_activity,
 )
 from .ledger import SubmittingAgent, TaskAdmissionRequest
 from .queue import active_same_work, read_queue_setting, running_places, waiting_places
@@ -93,7 +96,7 @@ _ACTIVE_TASKS = frozenset(
 _RUNNING_PLACE = _ACTIVE_TASKS - {TaskLifecycle.RECOVERY_REQUIRED}
 """The Tasks that hold a running place. A Task waiting for its recovery holds none: it
 waited for a person or a changed install while every Task behind it waited too. More than one
-holds a place only when each may run beside others (`overlapping`)."""
+holds a place only when each two of them may run beside each other (`beside`)."""
 _RUNNING_PLACE_SQL = ", ".join(f"'{lifecycle.value}'" for lifecycle in sorted(_RUNNING_PLACE))
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)  # the log keeps the registry clock in microseconds since
 _VERIFIED_RECORDS: BoundedMemo[str, TaskRecord] = BoundedMemo()
@@ -343,9 +346,13 @@ class DuckDbTaskControlRegistry:
         # Who submits a Task, as the Host's boundary read its request: provenance only.
         self._submitted_by = submitted_by or (lambda: None)
         # Which Tasks may hold a running place beside others, as the Host composes it: none by
-        # default, so one Task runs at a time; `started` is told each start, so a waiting Task
-        # that may run beside it is driven at once.
+        # default, so one Task runs at a time; `beside` pairs two, by default two that may each
+        # run beside others; `started` is told each start, so a waiting Task that may run beside
+        # it is driven at once.
         self.overlapping: Callable[[TaskRecord], bool] = lambda _task: False
+        self.beside: Callable[[TaskRecord, TaskRecord], bool] = lambda first, second: (
+            self.overlapping(first) and self.overlapping(second)
+        )
         self.started: Callable[[], None] = lambda: None
         if self.database_path.name != TASK_CONTROL_DATABASE_FILENAME:
             # A Task authority beside the real one is refused by name: none is read or written.
@@ -981,8 +988,8 @@ class DuckDbTaskControlRegistry:
         return tuple(self._read(operation))
 
     def _beside(self, connection, task: TaskRecord) -> bool:  # type: ignore[no-untyped-def]
-        """Whether no other Task holds a running place, or a place is free and every holder and
-        this Task may run beside others (`tasks_running`)."""
+        """Whether no other Task holds a running place, or a place is free and each two of the
+        holders and this Task may run beside each other (`tasks_running`)."""
         rows = connection.execute(
             "SELECT task_id, record_json FROM workspace_task WHERE workspace_id = ?"
             " AND task_id <> ? AND lifecycle IN (" + _RUNNING_PLACE_SQL + ")",
@@ -992,7 +999,8 @@ class DuckDbTaskControlRegistry:
             return True
         places, _reason = running_places(read_queue_setting(self.database_path.parent))
         holders = [self._verified_record(str(row[0]), row[1]) for row in rows]
-        return len(holders) < places and all(map(self.overlapping, [task, *holders]))
+        pairs = combinations([task, *holders], 2)
+        return len(holders) < places and all(starmap(self.beside, pairs))
 
     def restart_recovery(
         self,
@@ -1371,9 +1379,15 @@ class DuckDbTaskControlRegistry:
 
         Raises:
             TaskTransitionRejected: The stage is neither in progress nor ready for verification.
+            HostStopping: The Host is stopping when the gate is held: nothing is recorded, and the
+                caller records the Task owed a recovery under the stop's cause.
         """
 
         def operation(connection):
+            # A stage that ends blocked while its Host stops was stopped: the stop ends its
+            # workers under it, and what it reports then is the stop's, not its own. Decided
+            # under the gate, so a stop that begins while this write waits for it still wins.
+            checkpoint()
             task = self._task_row(connection, task_id)
             current = self._work_item_row(connection, task_id, stage_id)
             if current.lifecycle not in {
@@ -2480,9 +2494,8 @@ class DuckDbTaskControlRegistry:
         artifact_refs = tuple(
             dict.fromkeys(item.reference for receipt in receipts for item in receipt.evidence)
         )[:16]
-        last_activity = max(
-            task.updated_at,
-            execution.last_heartbeat_at if execution else task.updated_at,
+        last_activity = task_last_activity(
+            task.updated_at, execution.last_heartbeat_at if execution else None
         )
         identity = {
             "task_id": task.task_id,
@@ -2625,32 +2638,6 @@ class DuckDbTaskControlRegistry:
                 continue
             projections.append(projection)
         return TaskProjectionBatch(tuple(projections), tuple(refused_task_ids))
-
-    def stale_active_tasks(
-        self, *, observed_at: datetime, threshold: timedelta = timedelta(seconds=30)
-    ) -> tuple[TaskRecord, ...]:
-        """Find active tasks whose recorded business heartbeat exceeds the age threshold.
-
-        Args:
-            observed_at: Aware operational clock supplied by the caller.
-            threshold: Positive business-heartbeat age threshold.
-
-        Returns:
-            Active task records with a latest execution older than the threshold.
-
-        Raises:
-            ValueError: The age threshold is not positive.
-        """
-        if threshold <= timedelta():
-            raise ValueError("stale task threshold must be positive")
-        values: list[TaskRecord] = []
-        for task in self.tasks():
-            if task.lifecycle not in _ACTIVE_TASKS or task.latest_execution_id is None:
-                continue
-            execution = self.execution(task.latest_execution_id)
-            if observed_at - execution.last_heartbeat_at > threshold:
-                values.append(task)
-        return tuple(values)
 
 
 __all__ = [

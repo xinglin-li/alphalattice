@@ -1,5 +1,6 @@
 {
 "entries": {
+"feature_panel.chunk_commitment_conflict": {"owner":"alphalattice.foundation.data_layer","category":"FAILED_PRECONDITION","classification_note":"The existing immutable Panel part and the requested descriptor carry different facts. Restore the sealed part or publish changed content under its own identity."},
 "factor_research.authoring_prediction_horizon_not_installed": {"owner":"factor_research","category":"INVALID_ARGUMENT","classification_note":"Choose an integer session horizon offered by study controls."},
 "factor_research.horizon_outcome_source_required": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The Host needs the admitted input and its mutation gate to seal longer-horizon outcomes."},
 "factor_research.label_reaches_sealed_holdout": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"Refuse a development label whose holding interval reaches the reserved holdout."},
@@ -31,7 +32,9 @@
 "spawn.darwin_tree_unavailable": {"owner": "alphalattice.kernel.execution", "category": "UNAVAILABLE", "classification_note": "The macOS process identity could not be anchored before admitting its child tree."},
 "resources.capacity_exceeded": {"owner": "alphalattice.kernel.resources", "category": "RESOURCE_EXHAUSTED", "classification_note": "The requested quantity exceeds available capacity. Reduce the request or wait for the work holding the resource to finish."},
 "resources.holder_already_leased": {"owner": "alphalattice.kernel.resources", "category": "FAILED_PRECONDITION", "classification_note": "The holder already has a grant. Finish that work and release its grant before admitting the holder again."},
+"resources.holder_lease_changed": {"owner": "alphalattice.kernel.resources", "category": "FAILED_PRECONDITION", "classification_note": "The grant being widened is no longer the holder's current grant. Use the current grant at the work boundary."},
 "resources.invalid_quantity": {"owner": "alphalattice.kernel.resources", "category": "INVALID_ARGUMENT", "classification_note": "Supply a nonnegative whole amount for the named resource."},
+"resources.widen_reduces_grant": {"owner": "alphalattice.kernel.resources", "category": "INVALID_ARGUMENT", "classification_note": "Widening a grant can only increase the quantities already held."},
 "egress.host_not_allowed": {"owner": "alphalattice.kernel.egress", "category": "PERMISSION_DENIED", "classification_note": "Use the installed source's declared HTTPS destinations."},
 "egress.network_disabled": {"owner": "alphalattice.kernel.egress", "category": "PERMISSION_DENIED", "classification_note": "Use recorded input or ask the operator to open the network."},
 "egress.redirect_limit": {"owner": "alphalattice.kernel.egress", "category": "UNAVAILABLE", "classification_note": "Stop after the redirect bound and inspect the upstream endpoint."},
@@ -101,6 +104,7 @@
 "local_client.plugin_unavailable": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "classification_note": "Writing and verifying plugins is the installed entry's; run plugin new or plugin verify through the installed command."},
 "task_control.plugin_guard_unavailable": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The guarded child could not install its audit hook, so the plugin never started; nothing is committed; rerun on a standard CPython."},
 "task_control.plugin_confinement_failed": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The system's confinement the guarded child sets before the plugin loads failed, so the plugin never started; nothing is committed; rerun, and report the system if it recurs."},
+"task_control.plugin_staging_unlabelable": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The guarded child could not label its staging folder Low because another account owns it or its owner may not change its permissions, so the plugin never started; nothing is committed; run as the folder's owner with the right to change its permissions."},
 "task_control.plugin_failed": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A guarded plugin raised an error or returned an answer that is not JSON; nothing is committed; repair the plugin and rerun."},
 "task_control.plugin_lease_timeout": {"owner": "alphalattice.control.task_control", "category": "DEADLINE_EXCEEDED", "classification_note": "A guarded plugin ran past its lease's timeout and its process tree was ended; nothing is committed; make the plugin faster or declare a longer timeout."},
 "task_control.plugin_lease_memory": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "A guarded plugin's process tree passed its lease's memory and was ended; nothing is committed; use less memory or declare a larger lease."},
@@ -131,6 +135,9 @@
 "data_layer.validation_workspace_unknown": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The validation workspace is not registered in this Host log."},
 "data_layer.outcome_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The recorded outcome's catalog body is incomplete."},
 "data_layer.outcome_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The requested outcome body is not present in the catalog."},
+"data_layer.surface_collected": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A collected surface chunk body cannot be read or kept as present."},
+"data_layer.surface_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The recorded surface chunk's catalog body is incomplete, or its digest names more than one artifact."},
+"data_layer.surface_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The surface chunk's artifact is recorded but its rows are not in the catalog; restore the data root from its backup."},
 "data_layer.sector_result_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The requested Sector result has no present catalog body."},
 "data_layer.sector_result_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A Sector result's identity, descriptor or body does not match its recorded profile."},
 "data_layer.array_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "An array is one or more columns of one shape."},
@@ -578,6 +585,161 @@
 "owner": "research_strategy",
 "category": "FAILED_PRECONDITION",
 "classification_note": "Selected Risk inputs lack the required return sessions before the first formation; the offered longer-history inputs remain the way on."
+},
+"research_strategy.portfolio_alpha_authority_retired": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Alpha study no longer supplies a promoted program on this input."
+},
+"research_strategy.portfolio_candidate_unavailable": {
+"owner": "research_strategy",
+"category": "NOT_FOUND",
+"classification_note": "The selected candidate is absent from the published Alpha study."
+},
+"research_strategy.portfolio_executor_mismatch": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected recipe and registered executor identities disagree."
+},
+"research_strategy.portfolio_executor_unregistered": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The executor named by the selected recipe is unavailable in the installed catalog."
+},
+"research_strategy.portfolio_lifecycle_parent_required": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Alpha study needs a promoted lifecycle result on the same input."
+},
+"research_strategy.portfolio_parent_mismatch": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected recipe and preparation bind different Alpha or Risk authorities."
+},
+"research_strategy.portfolio_risk_authority_retired": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Risk study no longer supplies a promoted surface on this input."
+},
+"research_strategy.portfolio_risk_parent_required": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected book needs a promoted Risk study for its lifecycle preparation."
+},
+"research_strategy.portfolio_selection_mismatch": {
+"owner": "research_strategy",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Portfolio receipt or declaration does not match the sealed preparation."
+},
+"research_strategy.portfolio_selection_unavailable": {
+"owner": "research_strategy",
+"category": "NOT_FOUND",
+"classification_note": "The selected published Portfolio study is unavailable for installation."
+},
+"portfolio_application.selected_book_authority_invalid": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The sealed Portfolio selection disagrees with its prepared lifecycle or Risk bindings."
+},
+"portfolio_application.selected_book_curve_unavailable": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "No formation has the mature rank-return curve the selected sizing requires."
+},
+"portfolio_application.selected_book_risk_axis_incomplete": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected Risk surface lacks support for the book's formation and listing axes."
+},
+"portfolio_application.selected_book_risk_unavailable": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing surface is missing or outside the workspace."
+},
+"portfolio_application.policy_top_k_exceeds_eligible_count": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The registered policy cannot choose its declared number of names from the eligible scored pool."
+},
+"portfolio_calibration.activation_position_invalid": {
+"owner": "portfolio_calibration",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected tranche's calibration must start on the first sized formation."
+},
+"portfolio_update.checkpoint_selection_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing policy or its carried sleeve count disagrees with the checkpoint."
+},
+"portfolio_update.forward_risk_axis_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The forecast cannot be read on another formation or listing axis."
+},
+"portfolio_update.forward_risk_variance_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The retained covariance cannot project valid tranche volatilities."
+},
+"portfolio_update.forward_sizing_axis_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing inputs name a different formation or listing axis."
+},
+"portfolio_update.selected_input_invalid": {
+"owner": "portfolio_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The checkpoint's selected book has no compatible prepared sizing input."
+},
+"research_update.risk_forecast_matrix_invalid": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The forecast's packed matrix disagrees with its recorded numerical identity."
+},
+"research_update.selected_input_evidence_invalid": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected sizing input cannot be verified against its original preparation and checkpoint."
+},
+"research_update.selected_input_invalid": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The selected book needs a prepared input on its single component axis."
+},
+"research_update.selected_universe_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The qualified workspace universe for the selected formation could not be read."
+},
+"research_update.selected_sectors_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily needs readable Sector history on the selected book's formation and listing axis."
+},
+"risk_research.forecast_listing_scope_unavailable": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The forecast cannot resolve every listing in the admitted axis."
+},
+"risk_research.resolved_numerical_binding_mismatch": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The linked method's declared numerical authority is no longer current."
+},
+"research_update.risk_estimator_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily could not open the estimator authority linked by the installed Portfolio book."
+},
+"research_update.risk_return_window_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily could not open the linked Risk estimator's required returns through the formation session."
+},
+"research_update.risk_forecast_unavailable": {
+"owner": "research_update",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The Daily could not produce or verify the selected Portfolio book's Risk forecast for the formation session."
 },
 "research_update.input_source_access_not_admitted": {
 "owner": "research_update",
@@ -6211,6 +6373,10 @@
 "owner": "alternative_evidence",
 "category": "FAILED_PRECONDITION"
 },
+"arrow_identity.column_has_no_utf8_row_encoder": {
+"owner": "arrow_identity",
+"category": "INVALID_ARGUMENT"
+},
 "arrow_identity.member_names_must_be_strings": {
 "owner": "arrow_identity",
 "category": "INVALID_ARGUMENT"
@@ -9478,6 +9644,11 @@
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
 },
+"local_client.host_handover_pending": {
+"owner": "local_client",
+"category": "DEADLINE_EXCEEDED",
+"classification_note": "The Host writer lease remained held through the bounded handover wait; retry after the Host releases it."
+},
 "local_client.max_wait_invalid": {
 "owner": "local_client",
 "category": "INVALID_ARGUMENT"
@@ -10662,6 +10833,10 @@
 "portfolio_application.book_position_absent": {
 "owner": "portfolio_application",
 "category": "INVALID_ARGUMENT"
+},
+"portfolio_application.book_weight_outside_feasibility": {
+"owner": "portfolio_application",
+"category": "FAILED_PRECONDITION"
 },
 "portfolio_application.bound_shared_axis_incomplete": {
 "owner": "portfolio_application",
@@ -16369,6 +16544,12 @@
   "owner": "research_workspace",
   "category": "FAILED_PRECONDITION"
 },
+"research_workspace.data_root_redirected": {
+  "owner": "research_workspace",
+  "category": "FAILED_PRECONDITION",
+  "message_id": "research_workspace.data_root_redirected.detail",
+  "next_action": "CHOOSE_AN_ABSOLUTE_DATA_ROOT"
+},
 "research_workspace.data_root_missing": {
   "owner": "research_workspace",
   "category": "FAILED_PRECONDITION"
@@ -19383,7 +19564,7 @@
 },
 "message_id": "host.start.breakaway_denied",
 "next_action": "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
-"recovery": "Choose the first applicable terminal_routes entry. Apply terminal_environment when present before running terminal_command. The environment carries the selected root only for an unbound workspace.",
+"recovery": "Choose the first applicable terminal_routes entry. A Codex foreground offer requires a declared approval-aware command tool or the person's terminal. Apply terminal_environment when present before running terminal_command. The environment carries the selected root for an unbound workspace.",
 "category": "FAILED_PRECONDITION",
 "classification_note": "web_launcher.py:208-212 starts a child then fails when Windows cannot prove the child escaped Job containment. This tests execution environment, not current caller authority. The admitted design explicitly uses unavailable Job breakaway as FAILED_PRECONDITION and warns that denied in the name does not imply permission. The PermissionError class does not change the tested condition.",
 "terminal_routes": [
@@ -19397,6 +19578,20 @@
 "next_action": "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
 "who_decides": "PERSON",
 "when": "NO_AGENT_TERMINAL_PANEL",
+"command_field": "terminal_command"
+}
+],
+"codex_terminal_routes": [
+{
+"next_action": "REQUEST_HOST_APPROVED_FOREGROUND_START",
+"who_decides": "AGENT",
+"when": "HOST_APPROVED_FOREGROUND_COMMAND_AVAILABLE",
+"command_field": "terminal_command"
+},
+{
+"next_action": "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
+"who_decides": "PERSON",
+"when": "NO_APPROVED_FOREGROUND_COMMAND",
 "command_field": "terminal_command"
 }
 ]

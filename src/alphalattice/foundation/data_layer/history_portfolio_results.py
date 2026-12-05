@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from contextlib import closing
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,7 +20,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     holding,
     store,
 )
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
@@ -189,7 +188,7 @@ def _portfolio_read_profile(kind: str, digest: str) -> Any:
     elif not (root / "machine" / "log.sqlite").is_file():
         profile = None  # a root whose log was never made holds no result
     else:
-        with closing(attach(root)) as reader:
+        with read_committed_log(root) as reader:
             profile = _portfolio_result_profile(
                 lambda sql, args: reader.execute(sql, args).fetchall(), kind, digest
             )

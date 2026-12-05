@@ -53,6 +53,7 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
+    canonical_hash,
     identity_blake3,
     tagged_blake3,
 )
@@ -670,8 +671,7 @@ def pin_differs(pins: dict[str, str], usage: ModelUsage) -> list[str]:
 
 
 def _digest(event: object) -> str:
-    encoded = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return tagged_blake3(identity_blake3(encoded.encode("utf-8")))
+    return canonical_hash(event, ensure_ascii=False)
 
 
 def _subject_bounded(subject: dict[str, str]) -> dict[str, str]:

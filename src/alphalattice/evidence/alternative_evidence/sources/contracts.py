@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import zlib
 from datetime import date, datetime
 from typing import Literal, Self, cast
 
@@ -11,7 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest, blake3_filename
+from alphalattice.control.workspace_runtime.verified_facts import SOURCE_OBJECT_ZLIB, verified_body
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
 
 from ..contracts import (
     MAXIMUM_SOURCE_DOCUMENT_BYTES,
@@ -188,11 +188,6 @@ def source_object_relative(content_digest: str) -> str:
     return f"{SOURCE_OBJECT_ROOT}/{blake3_filename(content_digest)}"
 
 
-SOURCE_OBJECT_ZLIB = b"alphalattice-source-object zlib 1\n"
-"""A source object kept compressed: this line, then the original bytes as one zlib stream. The
-object's identity stays the original bytes' length and BLAKE3 digest."""
-
-
 def source_object_bytes(stored: bytes, content_digest: str, content_bytes: int) -> bytes:
     """The original bytes a kept source object holds, as kept or expanded from its zlib form.
 
@@ -200,18 +195,10 @@ def source_object_bytes(stored: bytes, content_digest: str, content_bytes: int) 
     that do not, and start with `SOURCE_OBJECT_ZLIB`, are expanded, never past the identity's
     length. Anything else, or an expansion without the identity, is tampered.
     """
-    original = stored
-    if (
-        len(stored) != content_bytes or blake3_digest(stored) != content_digest
-    ) and stored.startswith(SOURCE_OBJECT_ZLIB):
-        expander = zlib.decompressobj()
-        try:
-            original = expander.decompress(stored[len(SOURCE_OBJECT_ZLIB) :], content_bytes + 1)
-        except zlib.error as error:
-            raise ValueError("alternative_evidence.source_object_tampered") from error
-        if not expander.eof or expander.unused_data:
-            raise ValueError("alternative_evidence.source_object_tampered")
-    if len(original) != content_bytes or blake3_digest(original) != content_digest:
+    original = verified_body(stored, content_digest, form="raw", size=content_bytes)  # type: bytes | None
+    if original is None and stored.startswith(SOURCE_OBJECT_ZLIB):
+        original = verified_body(stored, content_digest, form="zlib", size=content_bytes)
+    if original is None:
         raise ValueError("alternative_evidence.source_object_tampered")
     return original
 

@@ -35,7 +35,7 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     person_question,
 )
-from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -453,7 +453,7 @@ class EvidenceReviewBundles:
         references = [str(task_id), task.record_hash, task.input.input_hash]
         for reference in projection.artifact_refs:
             references.append(reference)
-            _, tag, payload = reference.rpartition("blake3:")
+            _, tag, payload = reference.rpartition(BLAKE3_TAG)
             digest = tag + payload
             if is_blake3(digest):
                 references.append(digest)

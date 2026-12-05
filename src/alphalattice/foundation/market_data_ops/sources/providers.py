@@ -7,7 +7,6 @@ with deterministic AlphaLattice-owned code.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -15,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from importlib.metadata import PackageNotFoundError, version
+from itertools import repeat
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
@@ -32,7 +32,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     validate_split_adjusted_history,
 )
 from alphalattice.kernel.egress import EgressRefusal, HttpSource, require_network, yahoo_session
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import canonical_hash
 
 YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "actions": True,
@@ -40,11 +40,7 @@ YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "repair": True,
     "split_integrity": "action-aligned-open-ratio-and-unexplained-fivefold-discontinuity",
 }
-YFINANCE_PRICE_POLICY_HASH = tagged_blake3(
-    identity_blake3(
-        json.dumps(YFINANCE_PRICE_POLICY, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    )
-)
+YFINANCE_PRICE_POLICY_HASH = canonical_hash(YFINANCE_PRICE_POLICY)
 
 
 DEFERRED_PROVIDER_CODES = (
@@ -300,6 +296,34 @@ class _DailyChartResponse:
         return document
 
 
+_ACTION_COLUMNS = ("Stock Splits", "Dividends", "Capital Gains")
+_DAILY_COLUMNS = ("Open", "High", "Low", "Close", "Volume", *_ACTION_COLUMNS)
+
+
+@dataclass(frozen=True, slots=True)
+class _HistoryColumns:
+    """Borrow the finished history's dates and the columns its projections need."""
+
+    dates: Sequence[date]
+    values: Mapping[str, Sequence[object]]
+
+    @classmethod
+    def read(cls, frame: Any, names: Sequence[str]) -> _HistoryColumns:
+        """Read each present column into its array once without coercing neighboring columns."""
+        return cls(
+            frame.index.date,
+            {name: frame[name].to_numpy(copy=False) for name in names if name in frame},
+        )
+
+    def rows(self, *names: str) -> Iterator[tuple[Any, ...]]:
+        """Align requested columns to the dates, treating an absent column as missing values."""
+        values = (
+            self.values[name] if name in self.values else repeat(None, len(self.dates))
+            for name in names
+        )
+        return zip(self.dates, *values, strict=True)
+
+
 @dataclass
 class YFinanceMarketDataProvider:
     """Explicit yfinance adapter with per-symbol evidence and host-owned concurrency."""
@@ -432,7 +456,9 @@ class YFinanceMarketDataProvider:
                     f"yfinance returned no daily rows for {symbol}",
                     retryable=False,
                 )
-            rows = self._daily_rows(frame, start=start, end=end)
+            rows = self._daily_rows(
+                _HistoryColumns.read(frame, _DAILY_COLUMNS), start=start, end=end
+            )
             self._validate_price_history(rows, symbol=symbol)
             payload[symbol] = rows
         return payload
@@ -468,26 +494,27 @@ class YFinanceMarketDataProvider:
                 f"yfinance returned no adjusted-close history for {provider_symbol}",
                 retryable=False,
             )
-        daily_rows = self._daily_rows(frame, start=start, end=end)
+        columns = _HistoryColumns.read(frame, (*_DAILY_COLUMNS, "Adj Close", "Repaired?"))
+        daily_rows = self._daily_rows(columns, start=start, end=end)
         self._validate_price_history(daily_rows, symbol=provider_symbol)
         return HydrationEvidence(
             daily_rows=daily_rows,
-            actions=self._actions_from_frame(
-                frame,
+            actions=self._actions_from_columns(
+                columns,
                 listing_id=listing_id,
                 provider_symbol=provider_symbol,
                 start=start,
                 end=end,
             ),
-            adjusted_closes=self._adjusted_closes_from_frame(
-                frame,
+            adjusted_closes=self._adjusted_closes_from_columns(
+                columns,
                 listing_id=listing_id,
                 provider_symbol=provider_symbol,
                 start=start,
                 end=end,
             ),
-            repaired_sessions=self._repaired_sessions_from_frame(
-                frame,
+            repaired_sessions=self._repaired_sessions_from_columns(
+                columns,
                 start=start,
                 end=end,
             ),
@@ -519,17 +546,17 @@ class YFinanceMarketDataProvider:
                 f"yfinance returned no adjusted-close history for {provider_symbol}",
                 retryable=False,
             )
-        return self._adjusted_closes_from_frame(
-            frame,
+        return self._adjusted_closes_from_columns(
+            _HistoryColumns.read(frame, ("Adj Close",)),
             listing_id=listing_id,
             provider_symbol=provider_symbol,
             start=start,
             end=end,
         )
 
-    def _adjusted_closes_from_frame(
+    def _adjusted_closes_from_columns(
         self,
-        frame: Any,
+        columns: _HistoryColumns,
         *,
         listing_id: str,
         provider_symbol: str,
@@ -537,11 +564,10 @@ class YFinanceMarketDataProvider:
         end: date,
     ) -> tuple[ProviderAdjustedClosePoint, ...]:
         points: list[ProviderAdjustedClosePoint] = []
-        for index, row in frame.iterrows():
-            session_date = index.date()
+        for session_date, value in columns.rows("Adj Close"):
             if not start <= session_date <= end:
                 continue
-            adjusted_close = _plain_number(row.get("Adj Close"))
+            adjusted_close = _plain_number(value)
             if adjusted_close is None or adjusted_close <= 0:
                 raise ProviderFetchError(
                     "data.invalid_adjusted_close_payload",
@@ -582,8 +608,8 @@ class YFinanceMarketDataProvider:
             raise _error(exc) from exc
         if frame is None or frame.empty:
             return ()
-        return self._actions_from_frame(
-            frame,
+        return self._actions_from_columns(
+            _HistoryColumns.read(frame, _ACTION_COLUMNS),
             listing_id=listing_id,
             provider_symbol=provider_symbol,
             start=start,
@@ -592,25 +618,35 @@ class YFinanceMarketDataProvider:
 
     def _daily_rows(
         self,
-        frame: Any,
+        columns: _HistoryColumns,
         *,
         start: date | None = None,
         end: date | None = None,
     ) -> tuple[Mapping[str, object], ...]:
         return tuple(
             {
-                "session_date": index.date().isoformat(),
-                "open": _plain_number(row.get("Open")),
-                "high": _plain_number(row.get("High")),
-                "low": _plain_number(row.get("Low")),
-                "close": _plain_number(row.get("Close")),
-                "volume": _plain_number(row.get("Volume")),
-                "split_ratio": _plain_number(row.get("Stock Splits")),
-                "cash_dividend": _plain_number(row.get("Dividends")),
-                "capital_gain": _plain_number(row.get("Capital Gains")),
+                "session_date": session_date.isoformat(),
+                "open": _plain_number(open_price),
+                "high": _plain_number(high),
+                "low": _plain_number(low),
+                "close": _plain_number(close),
+                "volume": _plain_number(volume),
+                "split_ratio": _plain_number(split),
+                "cash_dividend": _plain_number(dividend),
+                "capital_gain": _plain_number(capital_gain),
             }
-            for index, row in frame.iterrows()
-            if (start is None or index.date() >= start) and (end is None or index.date() <= end)
+            for (
+                session_date,
+                open_price,
+                high,
+                low,
+                close,
+                volume,
+                split,
+                dividend,
+                capital_gain,
+            ) in columns.rows(*_DAILY_COLUMNS)
+            if (start is None or session_date >= start) and (end is None or session_date <= end)
         )
 
     @staticmethod
@@ -621,23 +657,23 @@ class YFinanceMarketDataProvider:
             raise ProviderFetchError(exc.code, str(exc), retryable=False) from exc
 
     @staticmethod
-    def _repaired_sessions_from_frame(
-        frame: Any,
+    def _repaired_sessions_from_columns(
+        columns: _HistoryColumns,
         *,
         start: date,
         end: date,
     ) -> tuple[date, ...]:
-        if "Repaired?" not in frame:
+        if "Repaired?" not in columns.values:
             return ()
         return tuple(
-            index.date()
-            for index, value in frame["Repaired?"].items()
-            if start <= index.date() <= end and bool(value)
+            session_date
+            for session_date, value in columns.rows("Repaired?")
+            if start <= session_date <= end and bool(value)
         )
 
-    def _actions_from_frame(
+    def _actions_from_columns(
         self,
-        frame: Any,
+        columns: _HistoryColumns,
         *,
         listing_id: str,
         provider_symbol: str,
@@ -645,13 +681,14 @@ class YFinanceMarketDataProvider:
         end: date,
     ) -> tuple[CorporateActionEvent, ...]:
         events: list[CorporateActionEvent] = []
-        for index, row in frame.iterrows():
-            effective_date = index.date()
+        for effective_date, split_value, dividend_value, gain_value in columns.rows(
+            *_ACTION_COLUMNS
+        ):
             if not start <= effective_date <= end:
                 continue
-            split = _plain_number(row.get("Stock Splits"))
-            dividend = _plain_number(row.get("Dividends"))
-            capital_gain = _plain_number(row.get("Capital Gains"))
+            split = _plain_number(split_value)
+            dividend = _plain_number(dividend_value)
+            capital_gain = _plain_number(gain_value)
             if split not in (None, 0.0, 1.0):
                 if split <= 0:
                     raise ProviderFetchError(
@@ -734,11 +771,7 @@ class YFinanceMarketDataProvider:
             provider_symbol=provider_symbol,
             sector_name=normalized["sector"],
             sector_key=normalized["sectorKey"],
-            payload_hash=tagged_blake3(
-                identity_blake3(
-                    json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")
-                )
-            ),
+            payload_hash=canonical_hash(normalized),
         )
 
 

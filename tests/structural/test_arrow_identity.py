@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pyarrow as pa
 import pytest
@@ -20,8 +20,10 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_rows,
     canonical_hash_with_values,
     canonical_row_hashes,
+    canonical_utf8_row_list_wire,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.kernel.identity import canonical_json
 
 _SPECIAL_FLOATS = (
     0.0,
@@ -118,6 +120,20 @@ def test_row_and_value_hashes_equal_the_canonical_encoder(seed: int) -> None:
         # One identity per row: the hash of that row as the encoder's sorted-key
         # object, including over a table of two chunks.
         doubled = pa.concat_tables([table, table])
+        timestamps = (None, datetime(2026, 1, 2), datetime(2026, 1, 2, microsecond=123_000))
+        typed = doubled.append_column(
+            "observed",
+            pa.array(
+                [timestamps[index % len(timestamps)] for index in range(doubled.num_rows)],
+                type=pa.timestamp("us"),
+            ),
+        )
+        assert (
+            canonical_utf8_row_list_wire(typed)
+            == canonical_json(
+                [tuple(row.values()) for row in typed.to_pylist()], ensure_ascii=False
+            ).encode()
+        )
         assert canonical_row_hashes(doubled) == [canonical_hash(row) for row in doubled.to_pylist()]
         # Rows as positional lists in column order, the shape a store hashes
         # when its identity is a sequence of per-row tuples.

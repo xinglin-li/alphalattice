@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3062fdb5f1d24e329c2cba0003f833a07666bb84f7a6f1b7d94744b2665b9ff6",
+   "successor": "blake3:f9e84ec96e36980925cd79e216d909af2052ee9b49391aa72b288b6102ae297d",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f4c6dcd21c6dfc1ca0cb2b4eb3410ad9dbf212f8ee0dc10fc72a14a27824c364",
+   "successor": "blake3:d59843caf9fbcf1d40c097a736ae02a94a4a1409a63401b630b7516f6cad9324",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8eb8dcd86aa50246231308089e92a43053c0c919c3f5268bf774ee53fc2f6a27",
+   "successor": "blake3:8530d3449598fac6d4bff3ee3c62392dac6387e2af369108c236b40aab4ee5b9",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:bff5148bfa76a415f3b869193118911d53588700e31a036f2382ff0590d42916",
+   "successor": "blake3:fd140a4b4a072f4f6685486baa091f697c7b95111eed9a1a4b2e362a7ffc480c",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5f3922efeae1d51df783806ec6da5a9dd5d740fa99f81917d136f8b2afbf164c",
+   "successor": "blake3:a0a5f1843d12bd73fa1cceaf1f2f746509d03b48eba30d787758c908544d3a2f",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:bd0e983203dafa7721f258d1cf553cb5aa15e8c1df94b455bec688bf855e5e67",
+   "successor": "blake3:991e6886316a16b18118ceb3b19e8a756b33fc8249779f293e92f6340561908e",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:dff1ee5ff06f5f92986099cbfe5ff52e377f04d02c58478a5e355c93fd526f22",
+   "successor": "blake3:1abefdf9a3b93202914e4eb1d98baabccca9c6243a774840215e8d444005b56a",
+   "change": "Risk return, tradability and session mark data now live in the catalog",
+   "reason": "The risk return, tradability and session mark data now live as catalog rows in the data layer, each proved once whatever its names; the seven roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records while three paired strategy builds kept every surface manifest and chunk identity equal (carried across composition on 57298a6ef3513ced9657fac20d65ed92877c4804)"
+  }
+ ]
+}

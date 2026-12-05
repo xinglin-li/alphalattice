@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 **Before any answer in every session:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -158,7 +158,7 @@ says. Only after it proves the shell outside every Job, set
 Codex's panel capability is undeclared; never infer a panel from the host name.
 
 <!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use `run_in_terminal`; on Codex, use an available agent-driven Terminal panel. If detached start is refused, choose the first applicable `terminal_routes` offer. Apply `terminal_environment` if present, then run `terminal_command` there. Only without such a panel, give the person the same steps for their terminal and wait for their word. Escape and authenticated readiness still decide STARTED.
+On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.
 
 The app may ask the person to approve that one line.
 
@@ -188,7 +188,7 @@ models and retires idle workers after thirty idle minutes or under memory pressu
 Terminal-attached Hosts also trim by default.
 
 <!-- message: host.reuse.guide -->
-A matching serving Host can be reused even when this shell cannot detach a new process. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, read the named Host log and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
+A start-capable command reuses a matching serving Host before attempting another launch. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, check the Host's launch log if available and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
 
 When the ready lines end with OPEN_THE_WORKBENCH, open it visibly once in the
 coding app's built-in browser, never a separate system browser. Keep `--no-browser` on each serve. In Claude Code
@@ -215,7 +215,7 @@ each command, with nothing to approve. Use the **alphalattice-research** Skill
 
 Reads accept `summary`, `compact` and `full`; on both hosts use `--view summary`.
 Its complete envelope fits 32 KiB with whole offers and a `full_answer` pointer.
-Save exact owner bytes with `--output "<out>/answer.json"` for any answer you
+Save exact owner bytes with `--output "<workspace>/output/<session>/answer.json"` for any answer you
 continue, cite or hand on, independently of summary. In summary mode give
 `--output` before reading stdin or sending a write. Goal-profile displays stay
 compact and their output contains the full profile. Follow the pointer for omitted
@@ -238,7 +238,7 @@ Start it in the workspace you serve, with the person's exact sentence and the da
 for the positions (today's when it names none), as you read it:
 
 ```powershell
-alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<out>/first-use.json"
+alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
 First use opens nothing before setup: it checks the specialist command in fresh
@@ -288,9 +288,8 @@ step under the delegation, then run the same command again. The network setting 
 when an answer refuses for them. Never restart the Host or serve a second one for
 network access, and never ask the person to.
 
-Optional trace and metric export is the person's separate choice. Do not set
-`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or
-`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, or enable
+Optional trace and metric export is the person's separate choice. Do not set an
+`OTEL_EXPORTER_OTLP_*ENDPOINT`, or enable
 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`, without their explicit decision.
 The workspace network control and offline switch still apply.
 
@@ -317,7 +316,7 @@ For the model lifecycle, follow [leading research](.agents/skills/alphalattice-r
 
 ## Choose the path by intent
 
-For "report a problem", run `alphalattice problem report --output "<out>/report.json"`
+For "report a problem", run `alphalattice problem report --output "<workspace>/output/<session>/report.json"`
 and follow the [reporting procedure](.agents/skills/alphalattice-research/references/operating.md#report-a-problem): show the report and ask before sending it.
 
 Load the alphalattice-research Skill for questions about whether a signal, factor or
@@ -345,19 +344,19 @@ window or bounds to save time.
 ## Review the date's positions
 
 ```powershell
-alphalattice strategy-book review --package <package> --dir "<out>/analysts" --update <task>
-alphalattice review continue --dir "<out>/analysts" --cro-dir "<out>/cro"
-alphalattice review continue --dir "<out>/<cro-folder>"
+alphalattice strategy-book review --package <package> --dir "<workspace>/output/<session>/analysts" --update <task>
+alphalattice review continue --dir "<workspace>/output/<session>/analysts" --cro-dir "<workspace>/output/<session>/cro"
+alphalattice review continue --dir "<workspace>/output/<session>/<cro-folder>"
 ```
 
-Bundle outputs accept new/empty directories or matching output from the same review;
-rerun with that directory after a stop. Unrelated files are refused and never overwritten.
+Start with a new or empty Analyst directory. Use `review continue` for an
+existing collection. Unrelated files stay untouched.
 `<cro-folder>` is the CRO's folder the reply names (`cro_bundle.bundle_directory`): `cro`,
-or `cro/retry-N` when `<out>/cro` holds an earlier attempt's bundle.
+or `cro/retry-N` when `cro` holds an earlier attempt's bundle.
 The first reads that update's published positions, bound by their publication,
 prepares their Evidence and writes every Analyst bundle. Follow the offered reading
 choice and relay the person's exact answer before starting Analysts. If the person
-already answered and the relay is pending, run `review continue --dir "<out>/analysts"`
+already answered and the relay is pending, run `review continue` on the Analyst directory
 to recover that collection's exact question and relay command. With a subagent
 choice, start one Evidence Analyst per bundle using the role-selection rule above.
 Where no Evidence is installed it stops with the install offered ready (`install`),
@@ -378,7 +377,7 @@ ambiguous because you prepared again; a passing refusal keeps its own way.
 
 ```powershell
 alphalattice committee open --update <task>
-alphalattice bundle prepare --role ALPHA --task <task> --dir "<out>/committee/alpha"
+alphalattice bundle prepare --role ALPHA --task <task> --dir "<workspace>/output/<session>/committee/alpha"
 ```
 
 On a date's published positions, you, the PM, convene the investment committee
@@ -390,7 +389,7 @@ each with its bundle's path and, on Claude Code, with the Agent tool's `run_in_b
 member started in the foreground holds your turn while it waits for the reveal, which waits for
 your stance. In that same turn submit your own stance,
 argued from `alphalattice committee show --update <task>`, which lists each member's questions with the
-floor's facts by their S alias: the reveal waits for your stance, and nothing of theirs shows before it. As PM you judge whether the book adds
+floor's facts by their S alias. As PM you judge whether the book adds
 up: what changed and what it cost, its research envelope, whether it can be carried out,
 and what the committee hands on; its dates are in the CRO's process fact. The open's answer gives your PM key
 (`pm_key`), and your session's later open gives it again: pass it as `--key` with
@@ -431,8 +430,8 @@ about each item it hands them in one line, and relay their words as a
 PERSON_ANSWER. Then export the report from the closed floor:
 
 ```powershell
-alphalattice committee show --update <task> --output "<out>/committee/floor.json"
-alphalattice request --from "<out>/committee/floor.json" --action report
+alphalattice committee show --update <task> --output "<workspace>/output/<session>/committee/floor.json"
+alphalattice request --from "<workspace>/output/<session>/committee/floor.json" --action report
 ```
 
 The first use's report asks the person once (`ask_now`), in its words, whether each

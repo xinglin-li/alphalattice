@@ -470,7 +470,7 @@ def panel_workspace(
         market_data,
         feature_state,
         panel_state,
-        resolver,
+        service.panel_artifacts.resolver,
         gate,
         ledger,
         service,

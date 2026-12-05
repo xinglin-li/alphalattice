@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -77,7 +77,7 @@ A host agent does excellent work in the moment and leaves its outputs wherever t
 Every product is recorded under an identity, kept where its kind belongs, and found again by asking for it, not by remembering a path. That covers an input version, a study, a book, published positions, an Evidence review, a committee message and a report. A Task, its Goal and the request that started it tie the work to why it was done. Cleanup is the person's decision, and a pin keeps what they want kept.
 
 **Why there are hashes everywhere.** They are the price of one promise: every number can be traced to exactly what made it, and anyone can check that without trusting the agent, the maintainer or anyone's memory.
-- **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests in 0.2.10 use tagged BLAKE3. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
+- **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests use tagged BLAKE3 since 0.2.10. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
 - **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed. A request naming a stale artifact is refused by name.
 - **A seal makes a result final.** A reuse or a publication checks its digest and refuses a mismatch. Nothing edits a sealed record; a correction is a new record beside it.
 - **A running Task checks its own code** at every stage boundary, so one result never mixes two versions.
@@ -118,7 +118,7 @@ Background work stays visible as Tasks, never an invisible world beside the rese
 
 The command interface has an object-and-action grammar, named flags, structured answers and an exit code for each outcome (principle 9). Research declarations are YAML or JSON, so a method can be read and compared before it runs instead of being reconstructed from improvised commands. A [formula factor](formula-factors.md) shows the path end to end: its expression and preprocessing recipe are part of the executed specification, so a changed recipe cannot borrow an earlier recipe's measured effect.
 
-Answers can carry status, refusal words and next requests their owner will accept. When a request is offered, the agent sends the chosen one as it stands, for example `alphalattice request --from answer.json --action run`, because a rebuilt request can lose its selection, binding or authority. The [saved-answer client](../../src/alphalattice/interface/local_application/client.py) refuses an unresolved choice.
+Answers can carry status, refusal words and next requests their owner will accept. When a request is offered, the agent sends the chosen one as it stands, for example `alphalattice request --from "<workspace>/output/<session>/answer.json" --action run`, because a rebuilt request can lose its selection, binding or authority. The [saved-answer client](../../src/alphalattice/interface/local_application/client.py) refuses an unresolved choice.
 
 **One owner per responsibility.** Each responsibility has one owner, for admission and execution alike. A change extends that owner and deletes what it displaces. It never adds a second path, a wrapper for one caller or a copied block. Two places that decide the same thing drift apart: an answer offers a next step that different code refuses, and the system rejects its own suggestion. With one rule read by both, a correction is made once, and the guide can name the one place that is true. The same rule keeps the code small: a change lands in the smallest owner that can carry it, growth is budgeted, and tests may not outgrow the source they test. Shape guards in the repository refuse growth that would erode this.
 

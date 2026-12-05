@@ -18,6 +18,8 @@
 - A **file fact** binds a value derived from a file's bytes to its kind and the file's
   BLAKE3 digest. xxh3 indexes the complete canonical key; a hit compares that key. It is kept
   beside the digests in `runtime/verified-files.jsonl`, or for the process.
+- A **stored body** is proved against its recorded digest and size from the bytes held by the
+  read. Its proof is counted for the current stage and is never kept for a later read.
 
 A missing fact only costs the full computation: the records are rebuildable caches, and a
 store that predates the year-fact table holds none until its first writer creates it.
@@ -28,15 +30,19 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
+import zlib
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
-from typing import BinaryIO, TextIO, cast
+from typing import BinaryIO, Final, Literal, TextIO, cast
+from uuid import uuid4
 
 import duckdb
 
@@ -57,14 +63,21 @@ from alphalattice.kernel.config import data_root
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
+    PublishedProof,
+    Sealed,
+    SealingOutput,
     SealRead,
     Stamp,
     TrustEntry,
     bind_sealed,
+    blake3_from_hex,
+    blake3_hex,
     change_xxh3_128_hex,
+    handle_stamp,
     integrity_blake3,
     integrity_blake3_path,
     is_blake3,
+    seal_bytes,
     tagged_blake3,
     whole_digest,
 )
@@ -72,6 +85,11 @@ from alphalattice.kernel.identity import (
 FILE_FACTS = Path("runtime") / "verified-files.jsonl"
 FILE_TRUST = Path("runtime") / "file-trust.jsonl"
 FILE_TRUST_SCRUB = Path("runtime") / "file-trust-scrub.json"
+WORLD_OBJECT: Final = b"alphalattice-source-object world 1\n"
+"""A locator for a raw, BLAKE3-addressed body held by the World store."""
+SOURCE_OBJECT_ZLIB: Final = b"alphalattice-source-object zlib 1\n"
+"""One zlib stream whose declared size and digest describe its decoded body."""
+_WORLD_DIGEST = re.compile(rb"[0-9a-f]{64}")
 _SCRUB_STARTED = '"scrub-start-v1"'
 _SCRUB_CHECKED = '"scrub-checked-v1"'
 _SCRUB_DISCARDED = '"scrub-discard-v1"'
@@ -83,6 +101,43 @@ _FULL_PROOF: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = Contex
 _FILE_OBSERVATIONS: ContextVar[BoundedMemo[str, Stamp] | None] = ContextVar(
     "verified_file_observations", default=None
 )
+_PUBLISHED_BODIES: ContextVar[BoundedMemo[object, PublishedProof] | None] = ContextVar(
+    "verified_published_bodies", default=None
+)
+
+type _BodyKey = tuple[object, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _BodyProof:
+    stored: bytes | None
+    body: bytes
+
+
+type _BodyEntry = _BodyProof | _BodyKey
+_BODY_PROOFS: ContextVar[BoundedMemo[_BodyKey, _BodyEntry] | None] = ContextVar(
+    "verified_body_proofs", default=None
+)
+_BODY_PROOF_BYTES = 20 * 1024 * 1024
+"""Room for one maximum admitted Evidence body and its legacy encoded stream."""
+
+
+def _body_proof_size(key: _BodyKey, value: _BodyEntry) -> int:
+    if not isinstance(value, _BodyProof):
+        return 0  # An alias retains its key, not the proved bytes.
+    stored, body = value.stored, value.body
+    return len(body) + (len(stored) if stored is not None and stored is not body else 0)
+
+
+def _kept_body(
+    proofs: BoundedMemo[_BodyKey, _BodyEntry], key: _BodyKey
+) -> tuple[_BodyKey, _BodyProof] | None:
+    held = proofs.get(key)
+    if isinstance(held, tuple):
+        key = held
+        held = proofs.get(key)
+    return (key, held) if isinstance(held, _BodyProof) else None
+
 
 _Key = tuple[str, str]
 _Entry = tuple[tuple[int, int, int], str]
@@ -280,6 +335,7 @@ _DIGEST_TRUST = FileDigestTrust(
     time_ns=lambda: wall_time_ns(),
     trusting=file_trust,
     observations=_FILE_OBSERVATIONS.get,
+    published=_PUBLISHED_BODIES.get,
 )
 
 
@@ -674,11 +730,21 @@ def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
         yield
         return
     observations: BoundedMemo[str, Stamp] = BoundedMemo()
+    published: BoundedMemo[object, PublishedProof] = BoundedMemo()
+    bodies: BoundedMemo[_BodyKey, _BodyEntry] = BoundedMemo(
+        capacity=64, byte_capacity=_BODY_PROOF_BYTES, retained_size_estimate=_body_proof_size
+    )
     token = _FILE_OBSERVATIONS.set(observations)
+    published_token = _PUBLISHED_BODIES.set(published)
+    body_token = _BODY_PROOFS.set(bodies)
     try:
         yield
     finally:
+        _BODY_PROOFS.reset(body_token)
+        _PUBLISHED_BODIES.reset(published_token)
         _FILE_OBSERVATIONS.reset(token)
+        bodies.close()
+        published.close()
         observations.close()
 
 
@@ -726,10 +792,47 @@ def sealed_file_holds(path: Path, digest: str) -> bool:
         return False
 
 
-def record_sealed_file(path: Path, digest: str) -> None:
-    """Record, as its writer after the atomic rename, that `path` now holds the bytes it wrote,
-    named by `digest`, so no read hashes them again while the file's stamp holds."""
-    _DIGEST_TRUST.written(path, digest)
+def record_sealed_file(path: Path, sealed: Sealed, *, published: bool = False) -> str:
+    """Record, as its writer after the durable rename, that `path` now holds the bytes it wrote
+    into its private file (``SealingOutput``, ``seal_bytes``), so no read hashes them again while
+    the file's stamp holds; the digest, with no read. A `published` body, placed by its owner's
+    publish path, is also named for the scope (``published_body``)."""
+    return _DIGEST_TRUST.written(path, sealed, published=published)
+
+
+def published_body(path: Path) -> None:
+    """Name the file now at `path`, placed or named again by the data layer's publish or link path
+    (whose law forbids an in-place rewrite), a published body for this file scope: its first proof
+    answers every later read of it while its size and modification time hold, with no hash."""
+    _DIGEST_TRUST.published_body(path)
+
+
+def write_sealed_file(
+    path: Path,
+    body: Buffer | Callable[[BinaryIO], object],
+    *,
+    digest: str | None = None,
+    model_seal: tuple[type, str, str] | None = None,
+) -> str:
+    """Write `path` through a private sibling that hashes each byte as it is written (bytes in
+    hand, or a writer given the stream), publish it durably and record its digest, with the
+    verified model seal (model, field, identity) it contains when given: one hash, no read. A
+    writer that already hashed its bytes in hand names their `digest`, and they are not hashed
+    again."""
+    staged = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    try:
+        if callable(body):
+            with SealingOutput(staged) as output:
+                body(cast(BinaryIO, output))
+                sealed = output.seal()
+        else:
+            sealed = seal_bytes(staged, body, digest)
+        replace_durably(staged, path)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
+    return _DIGEST_TRUST.written(path, sealed, model_seal=kind)
 
 
 class FileTrustScrub:
@@ -921,27 +1024,16 @@ def record_model_file_seal(
         _DIGEST_TRUST.record_model_seal(path, content, (_model_seal_kind(model, field), identity))
 
 
-def record_written_model_file_seal(
-    path: Path, model: type, field: str, identity: str, payload: bytes
-) -> None:
-    """Record the exact file written and the verified model seal it contains."""
-    content = tagged_blake3(integrity_blake3(payload))
-    _DIGEST_TRUST.written(path, content, model_seal=(_model_seal_kind(model, field), identity))
-
-
 def verified_file_digest(
     path: Path,
     *,
-    written: bool = False,
     handle: BinaryIO | None = None,
     kept: list[bytes] | None = None,
 ) -> str:
     """The file's BLAKE3 through the trust record, read off `handle` when the caller holds the
-    file open; a hash taken of it reads its content into `kept` when given. Its `written` writer
-    hashes and records it. Inside ``full_content_proof()`` a read hashes the bytes, answering
-    nothing kept before."""
-    if written:
-        return _DIGEST_TRUST.written(path)
+    file open; a hash taken of it reads its content into `kept` when given. A writer records its
+    own digest as it writes (``write_sealed_file``). Inside ``full_content_proof()`` a read hashes
+    the bytes, answering nothing kept before."""
     if full_proof():
         with span("hash", "full_proof"):
             if handle is None:
@@ -949,6 +1041,130 @@ def verified_file_digest(
                     return integrity_blake3_path(path)
             return whole_digest(handle, kept)
     return _verified(path) if handle is None else _DIGEST_TRUST.verified(path, handle, kept=kept)[0]
+
+
+@contextmanager
+def _body_proof_span() -> Iterator[None]:
+    """Keep counting failures on either side of the proof out of the read."""
+    measurement = None
+    with suppress(Exception):
+        candidate = span("verify", "body_digest")
+        candidate.__enter__()
+        measurement = candidate
+    try:
+        yield
+    finally:
+        if measurement is not None:
+            with suppress(Exception):
+                measurement.__exit__(None, None, None)
+
+
+def world_body_key(locator: bytes) -> str | None:
+    """Resolve a well-formed locator to its body key."""
+    if not locator.startswith(WORLD_OBJECT):
+        return None
+    match = _WORLD_DIGEST.fullmatch(locator, len(WORLD_OBJECT))
+    return None if match is None else match[0].decode("ascii")
+
+
+def verified_body(
+    stored: bytes,
+    digest: str | None,
+    *,
+    form: Literal["raw", "world", "zlib"],
+    size: int | None = None,
+    read_world: Callable[[str], bytes] | None = None,
+    tagged: bool = True,
+) -> bytes | None:
+    """Prove the caller's stored bytes once and return the verified body, or None on mismatch.
+
+    A World locator supplies its own hex digest and resolves through the caller's reader. A
+    zlib source expands within its recorded size. Other digests are tagged unless the World
+    catalog supplies bare hex. Within a read scope, proofs keep the exact immutable object
+    so an address reused by a different byte object cannot inherit its proof.
+    """
+    if form == "world":
+        key = world_body_key(stored)
+        if read_world is None or key is None:
+            return None
+        stored = read_world(key)
+        if digest is not None and (not is_blake3(digest) or blake3_hex(digest) != key):
+            return None
+        digest, tagged, form = key, False, "raw"
+
+    if form != "raw" and form != "zlib":
+        raise ValueError(f"verification.body_form_unknown: {form}")
+    if digest is None:
+        return None
+    try:
+        expected = digest if tagged else blake3_from_hex(digest)
+    except ValueError:
+        return None
+    if form == "raw" and size is not None and len(stored) != size:
+        return None
+
+    proofs = None if full_proof() else _BODY_PROOFS.get()
+    supplied = stored
+    proof_key = ("bytes", id(supplied), expected, size if form == "zlib" else None, form)
+    if proofs is not None and (held := _kept_body(proofs, proof_key)) is not None:
+        proof = held[1]
+        pinned = proof.body if form == "raw" else proof.stored
+        if pinned is supplied:
+            return proof.body
+
+    if form == "zlib":
+        if size is None or size < 0 or not stored.startswith(SOURCE_OBJECT_ZLIB):
+            return None
+        expander = zlib.decompressobj()
+        try:
+            stored = expander.decompress(memoryview(stored)[len(SOURCE_OBJECT_ZLIB) :], size + 1)
+        except zlib.error:
+            return None
+        if not expander.eof or expander.unused_data or len(stored) != size:
+            return None
+
+    with _body_proof_span():
+        hashed = integrity_blake3(stored)
+    if tagged_blake3(hashed) != expected:
+        return None
+    if proofs is not None:
+        proofs[proof_key] = _BodyProof(supplied, stored)
+        proofs[("body", id(stored))] = proof_key
+        if form == "zlib":
+            proofs[("bytes", id(stored), expected, None, "raw")] = proof_key
+    return stored
+
+
+def verified_body_file[T: bytes | None](
+    path: Path,
+    identity: tuple[object, ...],
+    decode: Callable[[bytes], T],
+) -> T:
+    """Open a sealed body through this scope, using the current native file stamp.
+
+    The caller binds the expected digest and decoder form in identity. A new file or write
+    changes the stamp, so another read proves the new bytes before it can be kept.
+    """
+    proofs = None if full_proof() else _BODY_PROOFS.get()
+    if proofs is None:
+        return decode(path.read_bytes())
+    with path.open("rb") as handle:
+        stamp = _DIGEST_TRUST.reuse_stamp(handle)
+        key = ("file", os.path.normcase(os.path.abspath(path)), stamp, *identity)
+        if stamp is not None and (held := _kept_body(proofs, key)) is not None:
+            return cast(T, held[1].body)
+        body = decode(handle.read())
+        if body is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
+            owner = _kept_body(proofs, ("body", id(body)))
+            proofs[key] = (
+                owner[0] if owner is not None and owner[1].body is body else _BodyProof(None, body)
+            )
+        return body
+
+
+def file_read_stamp(handle: BinaryIO) -> Stamp:
+    """Observe an open file around a read, including a file whose stamp has not settled."""
+    return handle_stamp(handle)
 
 
 def file_value_reuse_stamp(handle: BinaryIO) -> Stamp | None:

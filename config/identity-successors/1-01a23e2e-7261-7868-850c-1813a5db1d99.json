@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:14496087a8e7e5b7587b67abb01e7ab20b89b1f1387a5041ceb8864df8813cc4",
+   "successor": "blake3:2c594232e2a40738129b7637683e3dbaf7986ff37dd0bc6fd17b73d0364277ad",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:eb95443deace5b083d67e2e9410298df257ebe13fba5d8d04ba8ad9b9c2c3b21",
+   "successor": "blake3:f357624c4090ab384eaa812dd2f2834e248dbfb63fcfe2088a7408b4ce62dc67",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:109897e8dcca49492d80a21399c2366a9e0693c723a4081f7a575a22f2f150ce",
+   "successor": "blake3:aa8d4aa0dff133dfa9d0dbb40fdb60742a1229147453604d5244a3c876cd5885",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:80844975849d5705b502938c6007cffba6fa8e8f11f83d3c1d64c13010594f6b",
+   "successor": "blake3:5714b00bd1436df006c85061c095f53b56df83abb2bfa0b73718db41cfaa8908",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d58fe46631a50f86bd890aa078b030cb68f9eb9ba3665936b8d41fa562b1df20",
+   "successor": "blake3:31b5a2e91bb9d8ced627c4656ab580e20f8956a09627702093ac9285f80ad854",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:dec2c081cdc3998b453acd97aebadc3700f20bd47ce6bf2b31cf849c879bd63c",
+   "successor": "blake3:c45b0557ed08d3ad762a8ccbfa21baffb2cccb2692efc97b9fd0ce3e2b010a4d",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:43aaf8881248049ef9d9c5d7975f23817be570d52b2b2771c5661627a8e5c228",
+   "successor": "blake3:42a01dca9262286669dba6eceeaca380eba915c8b3b349a20f2c8b7f724307e2",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f95968b399aa7c5bfc66e6c0dd496cf638c1d71f161d0b7e0a28c517e9165d75",
+   "successor": "blake3:6994d555d0775320dcaf7dedde81848953f0d9c86a69149ec84ce8d5109fb4f9",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e6e02f524c04a71b20f72024ec145db7e220d6bc79a305e81d84a1b20b29b708",
+   "successor": "blake3:11043b306ec7d1dd154f02056a5dcb0d322986ba2c0faafc9d9c93dd842e9710",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:3c86df9330091f3783218a4085e6021625987623f16d0d0c323d136817531816",
+   "successor": "blake3:8a2ffb8bad1b902de8a2a2d80e9c5bbd9a02b1da7f2cdac03a3106d805a0efff",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:3c86df9330091f3783218a4085e6021625987623f16d0d0c323d136817531816",
+   "successor": "blake3:8a2ffb8bad1b902de8a2a2d80e9c5bbd9a02b1da7f2cdac03a3106d805a0efff",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:b4f94c0c7b01256faca249933dac33c61474bbdb2ab59f733e2540f002e91e40",
+   "successor": "blake3:4ee4fbffd30ef13da1de7f02d0b91d0176522dc4f07a5f6557c53585d91de562",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c8967ebacab5eac852e217f81fcb2b9fb897968454db70df836a0fa761cddc65",
+   "successor": "blake3:d5317544af12685fbdf0369ace392a6c3342087acf671cd7e5132ef7c8abbdc1",
+   "change": "Read and write packed arrays through the verified array store",
+   "reason": "Every stored array is now read once through the array door, proved and decoded from the same bytes, so a file replaced after its proof is refused by name instead of read unproved; stored arrays, digests and formats are unchanged, and a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the source fingerprints of the thirteen roles move. (carried across composition on fb6f142c376c12a741a74b4914f913adf468fa1d)"
+  }
+ ]
+}

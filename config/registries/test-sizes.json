@@ -2014,6 +2014,14 @@
       "admitted": "2026-11-20: Keep the existing nightly classification pending Medium admission."
     },
     {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Runs the entrant update, stale-member deferral and resumed Feature build through the real Host, taking 55.62 s on the Windows base and 49.85 s on head with one worker.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-03: Keep the real-Host update, deferral, too-early refusal and resumed build together in the nightly at its measured size.",
+      "timeout_seconds": 120
+    },
+    {
       "pattern": "tests/integration/feature_engine/test_first_use_u0_judgement.py::test_a_baseline_short_of_qualified_names_says_how_many_why_and_the_way_on",
       "owner": "tests.workspace_readiness",
       "reason": "Runs first use on the development set to measure the shortage reason, taking 55.12 s in the solo admission run.",
@@ -2043,6 +2051,13 @@
       "size_contract": "nightly_only"
     },
     {
+      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "owner": "tests.portfolio_strategy_lab",
+      "reason": "A selected book needs the sufficient test data set for Alpha training, the linked Risk window and the served Daily update.",
+      "admitted": "2026-12-03: The Lead requires the full install, activation and Daily in the existing activation holder.",
+      "size_contract": "nightly_only"
+    },
+    {
       "pattern": "tests/integration/product_host/test_strategy_activation.py::test_a_reviewed_research_book_runs_forward_when_a_person_activates_it*",
       "owner": "tests.portfolio_strategy_lab",
       "reason": "Ordinary activation requires the installed whole book past 521 formations, fitted on the installed 1,260-session lifecycle and tied to its review.",
@@ -2054,6 +2069,13 @@
       "owner": "tests.portfolio_strategy_lab",
       "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations and resumes on its own working membership.",
       "admitted": "2026-10-22: historical maximum over the Medium limit; returns to Medium when measured under 60 s",
+      "size_contract": "nightly_only"
+    },
+    {
+      "pattern": "tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "owner": "tests.portfolio_strategy_lab",
+      "reason": "The owning update starts from the admitted checkpoint of an installed whole book with over 521 formations, stops for its audit after binding its own working membership, and resumes on it.",
+      "admitted": "2026-12-03: measured 145 s on a Windows host, over the Medium limit; returns to Medium when measured under 60 s",
       "size_contract": "nightly_only"
     },
     {
@@ -2129,6 +2151,16 @@
   ],
   "budget_admissions": [
     {
+      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk*",
+      "value": 900,
+      "admitted": "2026-12-03: The required live install, activation and Daily case uses the existing 900-second Large hang guard."
+    },
+    {
+      "budget": "large:tests/integration/product_host/test_strategy_activation.py::test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed*",
+      "value": 900,
+      "admitted": "2026-12-03: registered nightly-only beside its own-move siblings; the real road's audit stop and resume took 145 s on a Windows host, and as a Large test it is killed only as hung, at 900 s"
+    },
+    {
       "budget": "large:tests/integration/task_control/test_tasks_at_once.py::test_preparation_tasks_release_market_selection_tables",
       "value": 900,
       "admitted": "2026-11-29: the nightly runs the two-kind retention guard above the commit-stage bound. The local two-pair guard took 437.22 seconds with setup, below the Large hang limit."
@@ -2172,6 +2204,11 @@
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_new_source_member_is_feature_qualified_before_entry_and_its_history_stays_out*",
       "value": 900,
       "admitted": "2026-11-20: Retain the existing nightly timeout pending Medium admission."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_feature_work",
+      "value": 120,
+      "admitted": "2026-12-03: Admit the full deferral and resume journey at its observed Windows runtime of 49.85 to 60.15 s."
     },
     {
       "budget": "large:tests/integration/feature_engine/test_first_use_u0_judgement.py::test_a_baseline_short_of_qualified_names_says_how_many_why_and_the_way_on",
@@ -2777,6 +2814,14 @@
       "until": "2026-11-18",
       "class": "unstable",
       "since": "2026-11-16"
+    },
+    {
+      "node": "tests/integration/task_control/test_plugin_child.py::test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name",
+      "owner": "tests.task_control",
+      "reason": "In an observed Windows environment, a process at medium integrity cannot set a mandatory integrity label (SetNamedSecurityInfoW answers access denied), so the guarded child's staging cannot be labelled; other Windows and macOS environments run it. Review by its date.",
+      "until": "2026-12-06",
+      "class": "environment",
+      "since": "2026-12-02"
     }
   ],
   "mandatory": [

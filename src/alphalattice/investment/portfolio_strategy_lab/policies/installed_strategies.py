@@ -76,6 +76,9 @@ from alphalattice.investment.alpha_research.scores.product_replay import (
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioResearchSpec,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+    SelectedPortfolioBook,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     ComponentPlanEntry,
     FrozenStrategyPackage,
@@ -102,8 +105,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_exe
 from alphalattice.investment.portfolio_strategy_lab.policies.buffered_rank_return import (
     build_causal_rank_return_curve,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.catalog import PortfolioPolicyCatalog
 from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
     CausalRankReturnCurveSlice,
+    policy_recipe_hash,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.lifecycle_research import (
     ARTIFACT_KEY as LIFECYCLE_RESEARCH_ARTIFACT_KEY,
@@ -121,6 +126,9 @@ from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_autho
     PostObservedAuthorityError,
     PostObservedHistoricalScoreSource,
     admit_post_observed_strategy_authority,
+)
+from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import (
+    TrancheBookRecipe,
 )
 from alphalattice.investment.risk_research.surfaces.decomposition import (
     RiskAllocationProjection,
@@ -670,6 +678,7 @@ def frozen_book_package(
     extra_claim_limits: tuple[str, ...] = (),
     model_lifecycle_hashes: Mapping[str, str] | None = None,
     study: HeterogeneousAlphaComponentRecipe | None = None,
+    selected_book: SelectedPortfolioBook | None = None,
 ) -> FrozenStrategyPackage:
     """One frozen policy/control declaration; provenance belongs to the score source.
 
@@ -694,15 +703,56 @@ def frozen_book_package(
         recipe, study
     )
     weight_display = recipe.components[0].weight_rule
+    policy_identity = PackagePolicyIdentity(
+        policy_recipe_hash=recipe.recipe_hash,
+        policy_catalog_hash=policy_catalog_hash,
+        policy_adapter_binding_hash=policy_adapter_hash,
+    )
+    selected_controls = None
+    risk_for_sizing = False
+    if selected_book is not None:
+        policy = selected_book.policy
+        adapter = selected_book.installed_policy()
+        adapter_binding = adapter.describe_adapter_binding()
+        declarations: tuple[tuple[str, str, bool], ...]
+        if isinstance(policy, TrancheBookRecipe):
+            risk_for_sizing = policy.consumes_risk
+            recipe_hash = policy.recipe_hash
+            declarations = (
+                ("top_k", str(policy.top_k), True),
+                ("exit_rank", str(policy.exit_rank), True),
+                ("tranches", str(policy.tranches), True),
+                ("weight_rule", policy.weight_rule, True),
+            )
+        else:
+            risk_for_sizing = adapter_binding.requires_risk_forecast
+            recipe_hash = policy_recipe_hash(policy)
+            declarations = (
+                ("top_k", str(policy.top_k), True),
+                ("exit_rank", "Not used", False),
+                ("tranches", "Not used", False),
+                ("weight_rule", str(policy.family), False),
+            )
+        policy_identity = PackagePolicyIdentity(
+            policy_recipe_hash=recipe_hash,
+            policy_catalog_hash=PortfolioPolicyCatalog((adapter,)).binding.catalog_hash,
+            policy_adapter_binding_hash=adapter_binding.binding_hash,
+        )
+        selected_controls = tuple(
+            PackageFrozenControl(
+                control_id=name,
+                frozen_display=display,
+                request_applies=applies,
+                refusal_code=POST_OBSERVED_CONTROLS_FROZEN,
+                reason="The selected Portfolio book fixes this control",
+            )
+            for name, display, applies in declarations
+        )
     return FrozenStrategyPackage.create(
         strategy_id=recipe.strategy_id,
         alpha_recipe_hash=alpha_recipe_hash,
         policy_binding="PACKAGE_FROZEN",
-        frozen_policy=PackagePolicyIdentity(
-            policy_recipe_hash=recipe.recipe_hash,
-            policy_catalog_hash=policy_catalog_hash,
-            policy_adapter_binding_hash=policy_adapter_hash,
-        ),
+        frozen_policy=policy_identity,
         component_plan=component_plan,
         merge_semantics=(
             "SINGLE_COMPONENT_BOOK"
@@ -718,9 +768,14 @@ def frozen_book_package(
         ),
         default_score_source_mode="HISTORICAL_ARRAY_REPLAY",
         required_shared_input_lanes=(*_SHARED_LANES, "RISK_ATTRIBUTION_REPORT_ONLY"),
-        risk_disposition="REPORT_ONLY_DFD_PRIME_PLUS_E_NEVER_USED_FOR_WEIGHTS",
+        risk_disposition=(
+            "POLICY_CONSUMED_RISK_ALLOCATION_PLUS_REPORT_ONLY_DFD_PRIME_PLUS_E"
+            if risk_for_sizing
+            else "REPORT_ONLY_DFD_PRIME_PLUS_E_NEVER_USED_FOR_WEIGHTS"
+        ),
         controls=PackageControlSurface(
-            frozen=(
+            frozen=selected_controls
+            or (
                 PackageFrozenControl(
                     control_id="top_k",
                     frozen_display="35",
@@ -1652,12 +1707,17 @@ def _local_research_binding(
     if source.manifest.qa_outcome is None:
         raise StrategyPackageError("portfolio_application.full_local_qa_outcomes_required")
     source.verify()
+    selected_book = source.manifest.selected_book
+    if selected_book is not None:
+        source.verify_selected_risk()
     return InstalledPackageBinding(
         package=frozen_book_package(
             recipe=source.recipe,
             evidence_identity_hash=source.evidence_identity_hash,
             source_description=(
-                "Local frozen-recipe reconstruction from verified lifecycle "
+                "Selected Portfolio sizing on verified Alpha lifecycle scores"
+                if selected_book is not None
+                else "Local frozen-recipe reconstruction from verified lifecycle "
                 "executions; not the original research results"
             ),
             extra_claim_limits=(
@@ -1666,6 +1726,7 @@ def _local_research_binding(
             ),
             model_lifecycle_hashes=source.model_lifecycle_hashes,
             study=study,
+            selected_book=selected_book,
         ),
         sources={"HISTORICAL_ARRAY_REPLAY": source},
         source_identity_hash=installed_strategy_source_hash(),
@@ -1676,6 +1737,7 @@ def install_frozen_strategies(
     *,
     artifacts: Mapping[str, Path],
     research_strategies: Mapping[str, Path] | None = None,
+    workspace: Path | None = None,
 ) -> tuple[InstalledPackageBinding, ...]:
     """Register the installed packages over the artifacts this desktop has.
 
@@ -1785,7 +1847,9 @@ def install_frozen_strategies(
                 )
             )
     for strategy_id, path in (research_strategies or {}).items():
-        source = LifecycleResearchScoreSource.drafted(manifest_path=path, strategy_id=strategy_id)
+        source = LifecycleResearchScoreSource.drafted(
+            manifest_path=path, strategy_id=strategy_id, workspace=workspace
+        )
         if source is None:
             raise StrategyPackageError("portfolio_application.study_book_required")
         bindings.append(

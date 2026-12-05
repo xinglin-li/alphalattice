@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:603371bc456cb93d9aa88f97b640279450a0fbb14a95fe26e33c5a419f2bdcb5",
+   "successor": "blake3:53378d5adc1075f2050c2dca4b389eff3ed8d588f64981bd3a2a54567c92045c",
+   "change": "A moved change time alone is settled by the bytes",
+   "reason": "Source fingerprint only: factor_inputs' proof re-reads a file's bytes against its digest when only its change time moved; an unchanged input binds, stages and seals exactly as before, and a rewritten one is still refused."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:955da1773a6191e3c1e0eb3cea752d21750492569028e7f7cac6a0295acee028",
+   "successor": "blake3:9cf69b28cb43a807aeba0912f8d55fe3981e9652ae4fd23e32d6ca81d7695332",
+   "change": "A moved change time alone is settled by the bytes",
+   "reason": "Source fingerprint only: factor_inputs' proof re-reads a file's bytes against its digest when only its change time moved; an unchanged input binds, stages and seals exactly as before, and a rewritten one is still refused."
+  }
+ ]
+}

@@ -12,11 +12,11 @@ from alphalattice.capabilities.domain_contracts.domain.base import (
     DomainModel,
     UtcDatetime,
 )
-from alphalattice.capabilities.domain_contracts.domain.serialization import canonical_json_bytes
+from alphalattice.capabilities.domain_contracts.domain.serialization import normalize_json
 from alphalattice.capabilities.validation.enums import (
     SplitMode,
 )
-from alphalattice.kernel.identity import blake3_digest
+from alphalattice.kernel.identity import blake3_digest, canonical_json
 
 NonNegativeInt = Annotated[int, Field(ge=0)]
 PositiveInt = Annotated[int, Field(ge=1)]
@@ -30,7 +30,7 @@ BootstrapBitGenerator = Literal["PCG64"]
 
 
 def _logical_hash(value: object) -> str:
-    return blake3_digest(canonical_json_bytes(value))
+    return blake3_digest(canonical_json(normalize_json(value), ensure_ascii=False).encode("utf-8"))
 
 
 class RebalanceEvidencePoint(DomainModel):

@@ -8,7 +8,6 @@ genuinely new one requires a changed input rather than a changed clock.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -27,8 +26,9 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
-    integrity_blake3,
-    tagged_blake3,
+    cro_review_register_hash,
+    publish_keyed_file,
+    read_keyed_file,
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     OpenIssueState,
@@ -164,8 +164,7 @@ def _day(moment: datetime) -> date:
 
 
 def _digest(entry: _Register) -> str:
-    content = json.dumps(entry.model_dump(mode="json", exclude={"digest"}), sort_keys=True)
-    return tagged_blake3(integrity_blake3(content.encode("utf-8")))
+    return cro_review_register_hash(entry.model_dump(mode="json", exclude={"digest"}))
 
 
 def _fold(
@@ -355,11 +354,18 @@ class PortfolioReviewPublicationService:
             path = (
                 self.store.root / _REGISTER_CATEGORY / f"{blake3_filename(publication_hash)}.json"
             )
-            entry = _Register.model_validate_json(path.read_bytes())
-            if entry.publication_hash != publication_hash or entry.digest != _digest(entry):
+            read = read_keyed_file(
+                path,
+                _Register.model_validate_json,
+                lambda found: (
+                    found.publication_hash == publication_hash and found.digest == _digest(found)
+                ),
+            )
+            if read is None:
                 raise AlternativeEvidencePublicationError(
                     "chief_risk_officer.review_register_tampered"
                 )
+            entry = read
             self.records_read += 1
             self._held[publication_hash] = entry
         return entry
@@ -456,9 +462,8 @@ class PortfolioReviewPublicationService:
         directory = self.store.root / _REGISTER_CATEGORY
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / f"{blake3_filename(entry.publication_hash)}.json"
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        staged.write_bytes(entry.sealed().model_dump_json().encode("utf-8"))
-        os.replace(staged, target)
+        body = entry.sealed().model_dump_json().encode("utf-8")
+        publish_keyed_file(target, body)
         self._mark(entry)
 
     def _mark(self, entry: _Register) -> None:

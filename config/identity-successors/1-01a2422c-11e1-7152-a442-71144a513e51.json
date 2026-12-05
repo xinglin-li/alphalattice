@@ -1,0 +1,146 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:680a5d1febb369ecdc8d5c96cf1887256f5b78c413ce1257f0a5c5f2b273c827",
+   "successor": "blake3:cc00db570354e62fd66dbb28054977b0cf932696b140a79a110a8269c03b805e",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:3552e229b808992385d32759c2601604c65a1f53eb8093a0b491945b29360a5f",
+   "successor": "blake3:d8cf3afe4199c18fa2d4b67128dc9382aa6320cab50c51b83aa2b5ee017615f2",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:702c3dfcc1d4fd0497e0b6734cc89d82b321c4c8a2b700871ed534d9f8ab2c06",
+   "successor": "blake3:5735bfcf92aabf80e31f3e695752a19d639cafebf8bb849002e556707830eafc",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "alternative_evidence.decision_policy",
+   "predecessor": "blake3:ce2c85a7930e3336840d939a0ac98a08e691bd6ba2702799919965291b00830e",
+   "successor": "blake3:766b872988bb1c9c94577832a95d4b86f2a533bef1fa02851afa05570de04aba",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:6dd3effef4e5db8ef2f0c8b78805e2761aa749920384feba1c25809d8d0be32b",
+   "successor": "blake3:7cf766d031b9b1206f3be8eb388b950169226d0e887d07fdb17425e6e655316a",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "chief_risk_officer.portfolio_review_policy",
+   "predecessor": "blake3:b7b50cc7bc1caf346cfceb564fe44e46f7b4d92b04f06fa0c5c1969f77fb0054",
+   "successor": "blake3:27710f7b170b6d30979ebeabbd22ab197b7f3a53b3bca79e6ba3032daeba8e60",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:d75223f129346520e560a08f67ef6c696d4542d0e9bd0d79eda9286015ffe487",
+   "successor": "blake3:de9adc91e1bcab9e2213ff73eff380030965ab66c4ae69aeaf69e5f3f2d827bf",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:63d3a1f4053e33e43afe68c143f6851dc93eb1a26f116b64aa621ded85b2b3d7",
+   "successor": "blake3:43395ef584076d58b1410179f66863f3e73737748db4b312bdbb309d13aa870b",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:8cfae5567c67d4677d7375179b7e339010d418779979ab1ccfa4f25915b3270a",
+   "successor": "blake3:d27954e3144b3e56343059e146d3bea8a91ae6d01f8b92dbb7262ab3c90d0090",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:dbf7e501ad28305d085e6d22b7933b47f63509598c17e2f04396b5d0c14bf7aa",
+   "successor": "blake3:43bf821569e582faded0c12aacfe7f6d0cb6e2ef598b3bd8739c10e3fdd116db",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:79d862b7f440db7e391b118cef30e7876f8265f1bd68f5104e4aaa6d2d7250de",
+   "successor": "blake3:80370ca09003ce51f3888a2df0892d50910488d001bf7e59aeab1b58f147323e",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:65c6c83bc4e205efa72fed5af5f4338a2e5aacf09a257a3b35291693b0517fc0",
+   "successor": "blake3:881c1fddb320b1bb47143efd84c1cca2d45094e0374ef2522cd2565d7d615ee9",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0e525c07fb5e9076871c3cef2355cf80300bf06d61bd85c5423de9c7b708654a",
+   "successor": "blake3:8b9afe8e8967a9c384042b1c9710919b4b8d098c5b42c1c27464accc7785a170",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:18404d8c8af0cc9f54670549d293e9ccf6cdec9c136b8e2064e97eb49b641aa5",
+   "successor": "blake3:0fd56fcd9ceacdb5be0311da87a2d5b869b062e0c4afef454780dace36738267",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:bc06c8b9cecab6b434156a8fb324c946503da5217e7905c7611e4260b9d7b55e",
+   "successor": "blake3:696623284a3d76833720b69457487073746a67ab0bb8aac83426cadb29e73048",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:7282146383723fa39d652f5d41cee7848e98291b3ea9be6b827b7b5dcbd3c715",
+   "successor": "blake3:0e80c5134af061d42c0a79f0220c12b74a1fd701e6b977691f74b56dd59dfa10",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:7282146383723fa39d652f5d41cee7848e98291b3ea9be6b827b7b5dcbd3c715",
+   "successor": "blake3:0e80c5134af061d42c0a79f0220c12b74a1fd701e6b977691f74b56dd59dfa10",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:fc050e50190ef6239f8c99c8973756524452d5d63d9819acce394c8881778a07",
+   "successor": "blake3:732317f5a07d429267c89534dfc5ea2e9d28be9f3ca4276bce59b989054673a2",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:7c9bda8a984e8792b4efb64b544e312052c4ed978b99bc1bcef93ad556ec8922",
+   "successor": "blake3:257f2bee0bf6364a39eae1bc4dbd4eb592c4c00d14fa558b9ddf3470d88dcc87",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:b2d5cdf8bce409b06b0078d3750b868bfbbeba1949a8c40d1fa5f9f7473b9d03",
+   "successor": "blake3:1392f8cff986cb1bb501a42eec74537c5c0d62d47149ee39daa00371060336fc",
+   "change": "Reuse source verification within each Evidence request",
+   "reason": "Equal value: the same 20 roles move because verified bodies are memoized per scope and each scope reads one source stamp; the development replay matches 47,372 records in all 11 listing families with both terminal answers, the census finds no new or over-ceiling repeat site, and no stored form or digest changes (carried across composition on bef6560d9e609c5e80011714a56d2158ea6c72d1)"
+  }
+ ]
+}

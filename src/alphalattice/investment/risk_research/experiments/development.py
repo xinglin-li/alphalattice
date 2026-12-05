@@ -113,7 +113,7 @@ def _sector_balanced_weights(
     return weights
 
 
-def _admit_estimate(
+def admit_covariance_estimate(
     estimate: EstimatedCovariance,
     *,
     ordered_listing_ids: tuple[str, ...],
@@ -380,7 +380,7 @@ def build_development_covariance_surface(
         estimate_calls += 1
         # Before the estimate is allowed to reach a chunk or a diagnostic.
         with span("verify", "covariance_estimate"):
-            _admit_estimate(
+            admit_covariance_estimate(
                 estimate,
                 ordered_listing_ids=estimate_axis,
                 formation_session=formation_session,
@@ -484,5 +484,6 @@ __all__ = [
     "DEVELOPMENT_CHUNK_FORMATIONS",
     "DEVELOPMENT_LIMITATIONS",
     "RiskDevelopmentBuild",
+    "admit_covariance_estimate",
     "build_development_covariance_surface",
 ]

@@ -1475,7 +1475,7 @@ def test_aggregation_program_evidence_and_surface_have_durable_readback(
     from alphalattice.foundation.data_layer import history
 
     history.keep_alpha_part(
-        surface.surface_hash, "development/score-aggregation/surfaces", parquet.read_bytes()
+        surface.surface_hash, "development/score-aggregation/surfaces", parquet.read_bytes
     )
 
     assert store.load_score_aggregation_program(program.program_hash) == program

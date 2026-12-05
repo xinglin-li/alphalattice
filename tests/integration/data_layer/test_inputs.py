@@ -8,10 +8,8 @@ import errno
 import json
 import os
 import shutil
-from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -19,8 +17,8 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import governance, history, inputs, project
-from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel.identity import blake3_filename, blake3_hex
+from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/inputs.py"
@@ -248,7 +246,7 @@ def test_a_binding_goes_with_its_last_workspace_and_its_views_with_it(
             laid_out = _laid_out(binding_hash, folder)
             inputs.keep_binding(root, log, binding_hash, laid_out, workspace=workspace)
             inputs.view(root, log.read, binding_hash, "-")
-        port = StorePort.open(root, log)
+        port = open_store_fixture(root, log)
         try:
             assert port.collect_unheld() == []  # held while a workspace binds it
             log.record("workspace.status_changed", ("workspace", "w1"), {"status": "deleted"})
@@ -470,20 +468,27 @@ def test_a_copy_carries_its_workspace_bindings_onto_its_own_root(
     carried = copy / inputs.CARRIED
     open_path = Path.open
 
-    @contextmanager
-    def short_manifest(stream):
-        with stream:
+    class ShortManifest:  # a write cut after four bytes, held open or used in a with block
+        def __init__(self, stream) -> None:
+            self.stream = stream
 
-            def write(payload):
-                stream.write(payload[:4])
-                raise OSError("carried manifest write interrupted")
+        def write(self, payload):
+            self.stream.write(payload[:4])
+            raise OSError("carried manifest write interrupted")
 
-            yield SimpleNamespace(write=write)
+        def close(self) -> None:
+            self.stream.close()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc) -> None:
+            self.close()
 
     def interrupted_open(path, mode="r", *args, **kwargs):
         stream = open_path(path, mode, *args, **kwargs)
         if path.parent == carried and mode in {"wb", "xb"}:
-            return short_manifest(stream)
+            return ShortManifest(stream)
         return stream
 
     with monkeypatch.context() as interrupted:

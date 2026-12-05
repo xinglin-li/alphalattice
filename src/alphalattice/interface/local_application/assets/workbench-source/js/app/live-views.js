@@ -138,7 +138,6 @@ const LiveViews = (() => {
    * to another one -- an empty folder the product is started on (its first page prepares it),
    * or an existing one, opened the same way. This service holds one workspace; nothing here
    * copies, migrates or switches one behind the reader's back. Facts come from the session. */
-  const LAUNCH = 'python scripts/run_alphalattice.py --workspace <folder> serve --no-browser --stop-on-stdin';
   /* The workspace popover (Codex's Environment and account menu in one): the head,
    * the facts as rows -- short values only: the manifest by its hash; the installed strategies'
    * names are Settings' (the user, 2026-09-23: a name here overflowed the menu) -- the ways (create / open keep their dialogs: they take input), Settings.
@@ -152,8 +151,8 @@ const LiveViews = (() => {
     if (view === 'choose') return Window.toggleWorkspace();
     const prep = Data.preparation();
     const unprepared = Boolean(prep) && !prep.inputs?.length;
-    // one box of rows — the command (with its Copy), what happens, what to keep open
-    const how = (kind) => formGroup(t('Start the service'), html`${formRow({title: t('Command'), line: LAUNCH, control: btn(t('Copy command'), 'copy-text', LAUNCH, 'button compact'), cls: 'form-row-mono'})}${formRow({title: t('What happens'), line: t(kind === 'create' ? 'Choose an empty folder and start the product on it. The service writes the workspace manifest there, and its first page offers the preparation: sources are captured, a Panel is built and one input version is published, each step after your confirmation.' : 'Start the product on the folder that holds the workspace. The service verifies its manifest and opens it; nothing is migrated or rewritten.')})}${formRow({title: t('Then'), line: t('Run it from the checkout root. The printed loopback URL opens that workspace, and /workbench.html on it opens this workbench. Keep the terminal open; enter stop to end the service.')})}${unprepared && kind === 'create' ? formRow({title: t('This workspace itself is not prepared yet; its preparation is one page away.'), control: link(t('Prepare this workspace'), 'overview', 'button compact')}) : ''}`);
+    const command = Data.workspaceFacts()?.workspace_serve_command;
+    const how = (kind) => formGroup(t('Start the service'), html`${command ? formRow({title: t('Command'), line: command, control: btn(t('Copy command'), 'copy-text', command, 'button compact'), cls: 'form-row-mono'}) : ''}${formRow({title: t('What happens'), line: t(kind === 'create' ? 'Choose an empty folder and start the product on it. The service writes the workspace manifest there, and its first page offers the preparation: sources are captured, a Panel is built and one input version is published, each step after your confirmation.' : 'Start the product on the folder that holds the workspace. The service verifies its manifest and opens it; nothing is migrated or rewritten.')})}${command ? formRow({title: t('Then'), line: t('host.workspace_launch.next')}) : ''}${unprepared && kind === 'create' ? formRow({title: t('This workspace itself is not prepared yet; its preparation is one page away.'), control: link(t('Prepare this workspace'), 'overview', 'button compact')}) : ''}`);
     openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), how(view), '', false, () => workspaceDialog(view));
   }
   /* The object language: the one name of a thing wherever it appears -- its kind and

@@ -659,14 +659,19 @@ def portfolio_draft(
     return {
         "status": "PORTFOLIO_DRAFT_READY",
         "detail": (
-            "The draft's weighting is for this Portfolio study and cannot be installed yet. "
-            "An installed strategy uses its frozen book's sizing."
+            "Select this draft's construction or a published Portfolio book to install its sizing."
         ),
         "document": document,
         "yaml": yaml.safe_dump(document, sort_keys=False),
         "controls": controls,
         "input_binding_hash": prepared.source.input_binding_hash,
         "execution_preview": prepared.preview,
+        "next_requests": {
+            "plan_selected_book": {
+                "operation": "RESEARCH_STRATEGY_PLAN",
+                "experiment_document": {"portfolio_book": document["portfolio"]},
+            }
+        },
         "numerical_call_count": 0,
         # The draft's own declaration: no longer equal weight only, and without a Risk model
         # until it links a Risk study.

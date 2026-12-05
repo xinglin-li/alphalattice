@@ -16,11 +16,11 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from alphalattice.capabilities.domain_contracts.domain.serialization import canonical_json_bytes
+from alphalattice.capabilities.domain_contracts.domain.serialization import normalize_json
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
-from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import BLAKE3_PATTERN, canonical_json
 from alphalattice.protocols.actor_execution import (
     ActorKind,
     ActorSubmissionBinding,
@@ -234,7 +234,11 @@ this bounds their sum, so a submission is one delivery the consumer can hold."""
 
 
 def validate_submission_bytes(submission: BaseModel) -> None:
-    size = len(canonical_json_bytes(submission.model_dump(mode="json")))
+    size = len(
+        canonical_json(
+            normalize_json(submission.model_dump(mode="json")), ensure_ascii=False
+        ).encode("utf-8")
+    )
     if size > MAXIMUM_SUBMISSION_BYTES:
         raise AlternativeEvidenceBriefAuthorityError(
             f"alternative_evidence.submission_bytes_exceeded:{size}>{MAXIMUM_SUBMISSION_BYTES}"

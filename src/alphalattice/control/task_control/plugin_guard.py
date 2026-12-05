@@ -54,6 +54,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
 
+from alphalattice.kernel.telemetry import MemoryPeak, lifetime_peak_bytes
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
@@ -270,6 +271,7 @@ def confine(staging: str, lease: Mapping[str, Any]) -> str:
     """Set this system's confinement for the child before the plugin loads; the layer set."""
     try:
         if sys.platform == "win32":
+            _drop_file_privileges()
             label_low(staging)
             _lower_to_low_integrity()
             return "low-integrity"
@@ -361,8 +363,199 @@ def _set_label(path: str, sacl: object) -> None:
         raise ctypes.WinError(result)
 
 
+UNLABELABLE = "task_control.plugin_staging_unlabelable"
+
+
+class _Trustee(ctypes.Structure):
+    _fields_ = [
+        ("multiple", ctypes.c_void_p),
+        ("operation", ctypes.c_int),
+        ("form", ctypes.c_int),
+        ("kind", ctypes.c_int),
+        ("name", ctypes.c_void_p),
+    ]
+
+
+class _ExplicitAccess(ctypes.Structure):
+    _fields_ = [
+        ("permissions", ctypes.c_uint32),
+        ("mode", ctypes.c_int),
+        ("inheritance", ctypes.c_uint32),
+        ("trustee", _Trustee),
+    ]
+
+
+def token_owners() -> tuple[str, str]:
+    """This process's user and its token's default owner, the owner of every object it makes, as
+    string SIDs. They differ for an elevated administrator, whose default owner is
+    the Administrators group (S-1-5-32-544)."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    token = ctypes.c_void_p()
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())  # TOKEN_QUERY
+
+    def sid(kind: int) -> str:  # TokenUser (1) and TokenOwner (4) each begin with the SID
+        size, text = ctypes.c_uint32(), ctypes.c_wchar_p()
+        advapi.GetTokenInformation(token, kind, None, 0, ctypes.byref(size))  # its size
+        held = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, kind, held, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not advapi.ConvertSidToStringSidW(
+            ctypes.c_void_p.from_buffer(held).value, ctypes.byref(text)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return str(text.value)
+        finally:
+            kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+
+    try:
+        return sid(1), sid(4)
+    finally:
+        kernel.CloseHandle(token)
+
+
+def _grant_write_owner(path: str) -> None:
+    """Grant this process's user WRITE_OWNER on a folder it owns, inherited by everything made in
+    it, so it may label the folder and clear the labels a Low child left (issue 1202-C2-8). It owns
+    the folder as its user or as its token's default owner (an elevated administrator's folders
+    are the Administrators group's). A data volume's default ACL grants a non-elevated user only
+    Authenticated Users (M), which has no WRITE_OWNER; the owner's implicit WRITE_DAC makes this
+    grant. Only this folder's DACL changes; a folder another
+    account owns, or whose DACL its owner may not change, refuses by name."""
+    advapi = _windows_security()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi.GetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        *[ctypes.POINTER(ctypes.c_void_p)] * 5,
+    ]
+    advapi.GetNamedSecurityInfoW.restype = ctypes.c_uint32
+    advapi.SetEntriesInAclW.argtypes = [
+        ctypes.c_uint32,
+        ctypes.POINTER(_ExplicitAccess),
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.SetEntriesInAclW.restype = ctypes.c_uint32
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    advapi.ConvertStringSidToSidW.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
+    owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    owned, sid, granted = ctypes.c_wchar_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+    found = advapi.GetNamedSecurityInfoW(
+        path, 1, 0x5, ctypes.byref(owner), None, ctypes.byref(dacl), None, ctypes.byref(descriptor)
+    )
+    if found == 5:  # ERROR_ACCESS_DENIED: no READ_CONTROL, as an OWNER RIGHTS entry may withhold
+        raise Refused(UNLABELABLE, f"{path}'s owner and permissions cannot be read by this user")
+    if found:
+        raise ctypes.WinError(found)
+    try:
+        if not advapi.ConvertSidToStringSidW(owner, ctypes.byref(owned)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        user, default = token_owners()
+        if owned.value not in (user, default):  # what this process makes is its default owner's
+            raise Refused(
+                UNLABELABLE,
+                f"{path} is owned by {owned.value}, not this user {user}"
+                f" or its default owner {default}",
+            )
+        if not advapi.ConvertStringSidToSidW(user, ctypes.byref(sid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # WRITE_OWNER, GRANT_ACCESS, (OI)(CI); TRUSTEE_IS_SID, TRUSTEE_IS_USER
+        access = _ExplicitAccess(0x80000, 1, 0x3, _Trustee(None, 0, 0, 1, sid.value))
+        made = advapi.SetEntriesInAclW(1, ctypes.byref(access), dacl, ctypes.byref(granted))
+        if made:
+            raise ctypes.WinError(made)
+        # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+        result = advapi.SetNamedSecurityInfoW(path, 1, 0x4, None, None, granted, None)
+        if (
+            result == 5
+        ):  # ERROR_ACCESS_DENIED: an OWNER RIGHTS entry, say, took the owner's WRITE_DAC
+            raise Refused(UNLABELABLE, f"{path}'s permissions cannot be changed by its owner")
+        if result:
+            raise ctypes.WinError(result)
+    finally:
+        for held in (granted, sid, owned, descriptor):
+            kernel.LocalFree(ctypes.cast(held, ctypes.c_void_p))
+
+
+_FILE_PRIVILEGES = ("SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege")
+"""The privileges that supersede a file's DACL: reading, writing and taking any file whatever it
+grants. A token launched over SSH, or by a service, may hold them enabled."""
+
+
+class _PrivilegeEntry(ctypes.Structure):
+    _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_int32), ("attributes", ctypes.c_uint32)]
+
+
+def _drop_file_privileges() -> None:
+    """Remove the privileges that supersede a file's DACL (`_FILE_PRIVILEGES`) from this child's
+    token before it touches its staging folder, so the folder's DACL decides what it may read,
+    change or label, and a DACL its owner may not read or change refuses by name, whatever token
+    launched it. A token that never held one is left as it is."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    advapi.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi.LookupPrivilegeValueW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p]
+
+    class Privileges(ctypes.Structure):
+        _fields_ = [
+            ("count", ctypes.c_uint32),
+            ("privileges", _PrivilegeEntry * len(_FILE_PRIVILEGES)),
+        ]
+
+    advapi.AdjustTokenPrivileges.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.POINTER(Privileges),
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    removed = Privileges(len(_FILE_PRIVILEGES))
+    for entry, name in zip(removed.privileges, _FILE_PRIVILEGES, strict=True):
+        if not advapi.LookupPrivilegeValueW(None, name, ctypes.byref(entry)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        entry.attributes = 0x4  # SE_PRIVILEGE_REMOVED
+    token = ctypes.c_void_p()
+    # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x28, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:  # ERROR_NOT_ALL_ASSIGNED, for a privilege the token never held, is no failure
+        if not advapi.AdjustTokenPrivileges(token, 0, ctypes.byref(removed), 0, None, None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(token)
+
+
 def label_low(path: str) -> None:
-    """Label a folder Low, inherited by everything made in it, so a Low process may write there."""
+    """Label a folder Low, inherited by everything made in it, so a Low process may write there.
+    The label needs WRITE_OWNER, which the folder first grants its owner (`_grant_write_owner`)."""
+    _grant_write_owner(path)
     advapi = _windows_security()
     descriptor, sacl = ctypes.c_void_p(), ctypes.c_void_p()
     present, defaulted = ctypes.c_int(), ctypes.c_int()
@@ -437,42 +630,6 @@ def _lower_to_low_integrity() -> None:
         kernel.CloseHandle(token)
 
 
-def _peak_bytes() -> int:
-    if sys.platform == "win32":
-
-        class Counters(ctypes.Structure):
-            _fields_ = [
-                ("cb", ctypes.c_uint32),
-                ("PageFaultCount", ctypes.c_uint32),
-                ("PeakWorkingSetSize", ctypes.c_size_t),
-                ("rest", ctypes.c_size_t * 7),
-            ]
-
-        kernel = ctypes.WinDLL("kernel32")
-        kernel.GetCurrentProcess.restype = ctypes.c_void_p
-        kernel.K32GetProcessMemoryInfo.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-        ]
-        counters = Counters(cb=ctypes.sizeof(Counters))
-        if not kernel.K32GetProcessMemoryInfo(
-            kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb
-        ):
-            raise ctypes.WinError()
-        return int(counters.PeakWorkingSetSize)
-    if sys.platform == "linux":
-        # Its own image's peak: Linux keeps ru_maxrss across exec, so there it would carry the
-        # resident size of the process this child was forked from, its launcher's.
-        with open("/proc/self/status", "rb") as status:
-            fields = {key: value for key, _, value in (line.partition(b":") for line in status)}
-        return int(fields[b"VmHWM"].split()[0]) * 1024
-    import resource  # lazy: POSIX only
-
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return int(peak if sys.platform == "darwin" else peak * 1024)
-
-
 def install(
     guard: Guard,
     add: Callable[[Callable[[str, tuple[Any, ...]], None]], None] = sys.addaudithook,
@@ -534,12 +691,14 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     if hold:
         open(os.path.join(staging, HOME, STARTED), "x").close()  # a mark, no data
     started = time.perf_counter()
+    sampled = MemoryPeak()  # its private bytes while the plugin runs, the one meter's quantity
     try:
         context = ExecutionContext.model_validate_json(
             json.dumps({**params["context"], "staging_dir": staging})
         )
         module, _, function = params["entry"].partition(":")
-        output = getattr(importlib.import_module(module), function)(given, context)
+        with sampled:
+            output = getattr(importlib.import_module(module), function)(given, context)
         if not guard.refusals:
             with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
                 json.dump(output, answer, sort_keys=True, allow_nan=False)
@@ -553,7 +712,9 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     if guard.refusals:
         first = guard.refusals[0]
         raise Refused(first["code"], first["detail"], guard.refusals)
-    return {"wall_ms": round((time.perf_counter() - started) * 1000), "peak_bytes": _peak_bytes()}
+    # Joined with its lifetime peak where its platform keeps one (Windows, macOS; not Linux).
+    peak = max(sampled.bytes, lifetime_peak_bytes() or 0)
+    return {"wall_ms": round((time.perf_counter() - started) * 1000), "peak_bytes": peak}
 
 
 def main() -> int:

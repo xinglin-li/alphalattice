@@ -1,4 +1,4 @@
-"""Repository-defined canonical JSON and hashing profile."""
+"""Normalize and validate JSON values at the domain boundary."""
 
 from __future__ import annotations
 
@@ -14,13 +14,15 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from alphalattice.capabilities.domain_contracts.domain.errors import DomainValidationError
+from alphalattice.kernel.identity import canonical_json
 
 
-def _normalize(value: Any) -> Any:
+def normalize_json(value: Any) -> Any:
+    """Return a strict JSON value for the identity owner's encoder."""
     if isinstance(value, BaseModel):
-        return _normalize(value.model_dump(mode="python"))
+        return normalize_json(value.model_dump(mode="python"))
     if isinstance(value, Enum):
-        return _normalize(value.value)
+        return normalize_json(value.value)
     if isinstance(value, UUID):
         return str(value)
     if isinstance(value, datetime):
@@ -65,27 +67,14 @@ def _normalize(value: Any) -> Any:
                     "JSON object keys collide after NFC normalization",
                     code="json.key_collision",
                 )
-            normalized_mapping[normalized_key] = _normalize(item)
+            normalized_mapping[normalized_key] = normalize_json(item)
         return normalized_mapping
     if isinstance(value, Sequence) and not isinstance(value, bytes | bytearray | memoryview):
-        return [_normalize(item) for item in value]
+        return [normalize_json(item) for item in value]
     raise DomainValidationError(
         f"unsupported canonical JSON value: {type(value).__name__}",
         code="json.unsupported_type",
     )
-
-
-def canonical_json_bytes(value: Any) -> bytes:
-    """Serialize one value to the exact AlphaLattice canonical JSON byte profile."""
-    normalized = _normalize(value)
-    text = json.dumps(
-        normalized,
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return text.encode("utf-8")
 
 
 def _strict_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -146,5 +135,7 @@ def parse_model[ModelT: BaseModel](data: bytes, model_type: type[ModelT]) -> Mod
         pydantic.ValidationError: The parsed value violates the supplied contract.
     """
     parsed = strict_json_loads(data)
-    model: ModelT = model_type.model_validate_json(canonical_json_bytes(parsed))
+    model: ModelT = model_type.model_validate_json(
+        canonical_json(normalize_json(parsed), ensure_ascii=False).encode("utf-8")
+    )
     return model

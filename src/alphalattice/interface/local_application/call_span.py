@@ -17,6 +17,7 @@ from collections.abc import Mapping, MutableMapping
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
+from time import monotonic
 from typing import Any, Final
 from urllib.parse import quote, unquote, urlsplit
 
@@ -29,6 +30,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     agent_provenance_headers,
 )
+from alphalattice.interface.local_application.thin_cli import loopback_connection
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import Change, declare
 
@@ -139,7 +141,8 @@ def _send_end(call: CallSpan, workspace: Path, code: int, environ: Mapping[str, 
         **agent_provenance_headers(environ),
     }
     ended = {"ended_us": max(wall_time_ns() // 1000, call.started_us), "exit_code": code}
-    exchange = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    timeout = 2.0
+    exchange = loopback_connection(port, timeout, monotonic() + timeout)
     try:
         exchange.request("POST", CALL_PATH, body=client.request_body(ended), headers=headers)
         exchange.getresponse().read()

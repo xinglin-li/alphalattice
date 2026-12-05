@@ -11,19 +11,20 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from threadpoolctl import threadpool_info  # type: ignore[import-untyped]
+from threadpoolctl import threadpool_info
 
-from alphalattice.capabilities.domain_contracts.environment import (
-    numerical_thread_limit,
-    numerical_thread_pools,
-    recorded_environment,
-)
+from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.investment.risk_research.contracts import (
     CovarianceDiagnostics,
     CovarianceRecipe,
     default_covariance_recipe,
     seal_contract,
+)
+from alphalattice.kernel.resources import (
+    SINGLE_THREAD_NUMERICAL_WIDTH,
+    numerical_thread_limit,
+    numerical_thread_pools,
 )
 
 from . import matrix_identity
@@ -40,7 +41,7 @@ from .domains import COVARIANCE_PARAMETER_DOMAIN, RiskParameterDomain
 from .matrix_identity import matrix_content_hash
 
 type FloatArray = NDArray[np.float64]
-RISK_NUMERICAL_THREAD_LIMIT = 1
+RISK_NUMERICAL_THREAD_LIMIT = SINGLE_THREAD_NUMERICAL_WIDTH
 COVARIANCE_ADAPTER_ID = "risk-covariance-ewma-standardized-ledoit-wolf"
 COVARIANCE_RECIPE_SCHEMA_ID = "EWMA_STANDARDIZED_LEDOIT_WOLF_CORRELATION"
 COVARIANCE_INPUT_SESSIONS = 315

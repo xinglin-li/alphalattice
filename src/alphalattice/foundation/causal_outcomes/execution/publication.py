@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import multiprocessing
+from collections import deque
 from collections.abc import Callable
-from concurrent.futures import Future, ProcessPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -19,7 +19,11 @@ from alphalattice.capabilities.domain_contracts.sealing import seal_scoped_model
 from alphalattice.capabilities.validation.enums import RebalanceFrequency
 from alphalattice.capabilities.validation.schedule_contracts import cadence_threshold_profile
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.task_control.child import ChildStartFailed
+from alphalattice.control.task_control.child import (
+    ChildStartFailed,
+    bounded_child_workers,
+    child_calls,
+)
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.feature_engine.contracts import (
@@ -34,7 +38,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
 
 from .artifacts import (
@@ -49,7 +53,6 @@ from .compile import (
     ListingRowDerivation,
     _daily_session_axis,
     _derive_in_worker,
-    _initialize_derivation_worker,
 )
 from .contracts import (
     _ACTION_ID,
@@ -212,6 +215,7 @@ DERIVATION_WORKER_CEILING = 4
 # takes it and its rows until this process consumes them, in listing order;
 # a bounded window keeps that holding near what the serial path holds.
 DERIVATION_WINDOW_PER_WORKER = 4
+_DERIVE_LISTING = f"{_derive_in_worker.__module__}:{_derive_in_worker.__name__}"
 
 
 def _derivation_workers(configured: int | None) -> int:
@@ -451,7 +455,7 @@ class CausalExecutionOutcomePublisher:
             sealed_formations=sealed_formations,
         )
         tables_by_split_year: dict[tuple[str, int], list[pa.Table]] = {}
-        source_row_bindings: list[tuple[str, str, str, str]] = []
+        source_rows_digest = identity_blake3(b"[")
         actions_by_listing: dict[str, tuple[CorporateActionEvent, ...]] = {}
         raw_rows_read = 0
         action_rows_read = 0
@@ -464,8 +468,9 @@ class CausalExecutionOutcomePublisher:
         )
         workers = _derivation_workers(self.derivation_workers)
         parallel = workers > 1 and len(listings) * len(points) >= PARALLEL_DERIVATION_ROW_THRESHOLD
-        pool: ProcessPoolExecutor | None = None
-        in_flight: list[tuple[str, Future[ListingExecutionRows]]] = []
+        calls = None
+        in_flight: deque[str] = deque()
+        worker_inputs = {"derivation": ("causal-derivation", derivation)}
         consumed = 0
 
         def consume(listing_id: str, derived: ListingExecutionRows) -> None:
@@ -474,7 +479,12 @@ class CausalExecutionOutcomePublisher:
                 raise ValueError("causal execution derivation answered for another listing")
             for key, table in derived.tables.items():
                 tables_by_split_year.setdefault(key, []).append(table)
-            source_row_bindings.extend(derived.source_row_bindings)
+            # The schedule gives every listing points. Feed the original JSON array
+            # in listing order, dropping each listing's bindings after its contribution.
+            if consumed:
+                source_rows_digest.update(b",")
+            encoded = canonical_json(derived.source_row_bindings).encode("ascii")
+            source_rows_digest.update(memoryview(encoded)[1:-1])
             consumed += 1
             self._publish_progress(
                 operation_id=schedule_hash,
@@ -489,21 +499,13 @@ class CausalExecutionOutcomePublisher:
                 },
             )
 
-        try:
+        with ExitStack() as owned:
             if parallel:
                 workers = min(workers, len(listings))
-                try:
-                    pool = execution_port().register_pool(
-                        ProcessPoolExecutor(
-                            max_workers=workers,
-                            mp_context=multiprocessing.get_context("spawn"),
-                            initializer=_initialize_derivation_worker,
-                            initargs=(derivation,),
-                        ),
-                        name="causal-derivation",
-                    )
-                except (OSError, MemoryError) as error:
-                    raise ChildStartFailed(error) from error
+                owned.enter_context(bounded_child_workers())
+                calls = owned.enter_context(
+                    child_calls(_DERIVE_LISTING, workers=workers, preload_models=False, opens=())
+                )
             window = workers * DERIVATION_WINDOW_PER_WORKER
             # Each window's listings' bars in one read, so the bars held at once stay a window's.
             held_actions = self.store.actions_by_listing([v.listing_id for v in listings])
@@ -523,7 +525,7 @@ class CausalExecutionOutcomePublisher:
                 raw_rows_read += bars.num_rows
                 action_rows_read += len(actions)
                 actions_by_listing[listing.listing_id] = actions
-                if pool is None:
+                if calls is None:
                     consume(
                         listing.listing_id,
                         derivation.derive(
@@ -538,23 +540,25 @@ class CausalExecutionOutcomePublisher:
                 # window admits another; a worker's refusal surfaces here,
                 # and nothing is published until every unit has answered.
                 if len(in_flight) >= window:
-                    oldest_id, oldest = in_flight.pop(0)
-                    consume(oldest_id, oldest.result())
+                    consume(in_flight.popleft(), calls.answer())
                 try:
                     # Pickle includes the backing buffers of a slice. Send only this listing.
                     worker_bars = bars.take(pa.array(range(bars.num_rows), type=pa.int32()))
-                    future = pool.submit(
-                        _derive_in_worker,
-                        (listing.listing_id, listing.symbol, worker_bars, actions),
+                    calls.make(
+                        {
+                            "listing_id": listing.listing_id,
+                            "symbol": listing.symbol,
+                            "bars": worker_bars,
+                            "actions": actions,
+                        },
+                        shared=worker_inputs,
                     )
                 except (OSError, MemoryError) as error:
                     raise ChildStartFailed(error) from error
-                in_flight.append((listing.listing_id, future))
-            for listing_id, future in in_flight:
-                consume(listing_id, future.result())
-        finally:
-            if pool is not None:
-                pool.shutdown(wait=True, cancel_futures=True)
+                in_flight.append(listing.listing_id)
+            if calls is not None:
+                for listing_id in in_flight:
+                    consume(listing_id, calls.answer())
         self._publish_progress(
             operation_id=schedule_hash,
             stage_id="causal_execution_sources",
@@ -569,24 +573,26 @@ class CausalExecutionOutcomePublisher:
         )
         source_seconds = perf_counter() - source_started
         publish_started = perf_counter()
-        chunk_inputs = tuple(sorted(tables_by_split_year.items()))
+        chunk_keys = sorted(tables_by_split_year)
         self._publish_progress(
             operation_id=schedule_hash,
             stage_id="causal_execution_publication",
             completed=0,
-            total=len(chunk_inputs),
+            total=len(chunk_keys),
             unit_name="chunks",
         )
         published_chunks = []
-        for chunk_index, ((split, year), tables) in enumerate(chunk_inputs, start=1):
+        for chunk_index, (split, year) in enumerate(chunk_keys, start=1):
             published_chunks.append(
-                self.artifacts.publish_chunk(split=split, table=pa.concat_tables(tables))
+                self.artifacts.publish_chunk(
+                    split=split, table=pa.concat_tables(tables_by_split_year.pop((split, year)))
+                )
             )
             self._publish_progress(
                 operation_id=schedule_hash,
                 stage_id="causal_execution_publication",
                 completed=chunk_index,
-                total=len(chunk_inputs),
+                total=len(chunk_keys),
                 unit_name="chunks",
                 current_item=f"{split}:{year}",
             )
@@ -594,8 +600,8 @@ class CausalExecutionOutcomePublisher:
         self._publish_progress(
             operation_id=schedule_hash,
             stage_id="causal_execution_publication",
-            completed=len(chunk_inputs),
-            total=len(chunk_inputs),
+            completed=len(chunk_keys),
+            total=len(chunk_keys),
             unit_name="chunks",
             status="SUCCEEDED",
         )
@@ -618,7 +624,7 @@ class CausalExecutionOutcomePublisher:
             "listing_set_hash": listing_set_hash,
             "schedule_hash": schedule_hash,
             "ordered_session_triples_hash": canonical_hash(schedule_identity),
-            "source_rows_semantic_hash": canonical_hash(source_row_bindings),
+            "source_rows_semantic_hash": tagged_blake3(source_rows_digest.update(b"]")),
             "price_basis": recipe.price_basis,
             # Supplied by the recipe rather than respelled here. On the frozen
             # contract the field is a single-value Literal, so this is also the

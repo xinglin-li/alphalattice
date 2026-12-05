@@ -10,6 +10,7 @@ from numpy.typing import NDArray
 
 from alphalattice.investment.risk_research.contracts import RiskFormationEvaluation
 from alphalattice.investment.risk_research.estimators.contracts import EstimatedCovariance
+from alphalattice.investment.risk_research.estimators.covariance import risk_numerical_thread_policy
 
 type FloatArray = NDArray[np.float64]
 
@@ -45,44 +46,49 @@ def evaluate_formation(
         Formation evaluation with Gaussian negative log score, control calibration and optional
         matrix changes.
     """
-    matrix = estimate.matrix
-    realized_matrix = (
-        matrix if realized_indices is None else matrix[np.ix_(realized_indices, realized_indices)]
-    )
-    equal_predicted = float(equal_weights @ realized_matrix @ equal_weights)
-    sector_predicted = float(sector_weights @ realized_matrix @ sector_weights)
-    equal_realized = float(equal_weights @ next_return) ** 2
-    sector_realized = float(sector_weights @ next_return) ** 2
-    trace_ratio = None
-    frobenius = None
-    leading_delta = None
-    if previous_matrix is not None and previous_maximum_eigenvalue is not None:
-        current_comparison = matrix
-        if comparison_indices is not None:
-            current_indices, previous_indices = comparison_indices
-            current_comparison = matrix[np.ix_(current_indices, current_indices)]
-            previous_matrix = previous_matrix[np.ix_(previous_indices, previous_indices)]
-            previous_maximum_eigenvalue = float(np.linalg.eigvalsh(previous_matrix)[-1])
-        previous_trace = float(np.trace(previous_matrix))
-        current_trace = (
-            estimate.diagnostics.trace
-            if comparison_indices is None
-            else float(np.trace(current_comparison))
+    # Its sums and eigenvalues run at the estimate's thread policy, so their last bits never
+    # follow the processor count.
+    with risk_numerical_thread_policy():
+        matrix = estimate.matrix
+        realized_matrix = (
+            matrix
+            if realized_indices is None
+            else matrix[np.ix_(realized_indices, realized_indices)]
         )
-        trace_ratio = current_trace / previous_trace
-        denominator = float(np.linalg.norm(previous_matrix, ord="fro"))
-        frobenius = (
-            float(np.linalg.norm(current_comparison - previous_matrix, ord="fro")) / denominator
+        equal_predicted = float(equal_weights @ realized_matrix @ equal_weights)
+        sector_predicted = float(sector_weights @ realized_matrix @ sector_weights)
+        equal_realized = float(equal_weights @ next_return) ** 2
+        sector_realized = float(sector_weights @ next_return) ** 2
+        trace_ratio = None
+        frobenius = None
+        leading_delta = None
+        if previous_matrix is not None and previous_maximum_eigenvalue is not None:
+            current_comparison = matrix
+            if comparison_indices is not None:
+                current_indices, previous_indices = comparison_indices
+                current_comparison = matrix[np.ix_(current_indices, current_indices)]
+                previous_matrix = previous_matrix[np.ix_(previous_indices, previous_indices)]
+                previous_maximum_eigenvalue = float(np.linalg.eigvalsh(previous_matrix)[-1])
+            previous_trace = float(np.trace(previous_matrix))
+            current_trace = (
+                estimate.diagnostics.trace
+                if comparison_indices is None
+                else float(np.trace(current_comparison))
+            )
+            trace_ratio = current_trace / previous_trace
+            denominator = float(np.linalg.norm(previous_matrix, ord="fro"))
+            frobenius = (
+                float(np.linalg.norm(current_comparison - previous_matrix, ord="fro")) / denominator
+            )
+            current_maximum = (
+                estimate.diagnostics.maximum_eigenvalue
+                if comparison_indices is None
+                else float(np.linalg.eigvalsh(current_comparison)[-1])
+            )
+            leading_delta = current_maximum / previous_maximum_eigenvalue - 1.0
+        score = gaussian_log_score_per_asset(
+            estimate, next_return, matrix=realized_matrix if realized_indices is not None else None
         )
-        current_maximum = (
-            estimate.diagnostics.maximum_eigenvalue
-            if comparison_indices is None
-            else float(np.linalg.eigvalsh(current_comparison)[-1])
-        )
-        leading_delta = current_maximum / previous_maximum_eigenvalue - 1.0
-    score = gaussian_log_score_per_asset(
-        estimate, next_return, matrix=realized_matrix if realized_indices is not None else None
-    )
     return RiskFormationEvaluation(
         formation_session=estimate.diagnostics.formation_session,
         next_session=next_session,

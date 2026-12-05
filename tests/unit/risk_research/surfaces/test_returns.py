@@ -1,61 +1,56 @@
-"""The return store names a manifest taken with its chunks instead of writing it twice."""
+"""The Daily's causal return window uses only observations that have formed."""
 
 from __future__ import annotations
 
-import inspect
-import os
 from datetime import date
-from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from alphalattice.investment.risk_research.contracts import (
-    CausalRiskReturnSurface,
-    RiskUniverseEpoch,
-    seal_contract,
-)
-from alphalattice.investment.risk_research.surfaces.returns import RiskReturnArtifactStore
+from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.investment.risk_research.surfaces.returns import causal_forecast_returns
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/investment/risk_research/surfaces/returns.py"
 
 
-@pytest.mark.proves("risk_research.return_manifest_named_once")
-@pytest.mark.parametrize("origin", ["held", "none", "other bytes"])
-def test_a_return_manifest_taken_with_its_chunks_is_named_not_written_again(
-    tmp_path: Path, origin: str
-) -> None:
-    """A strategy's inputs take the risk task's return manifest as they take its chunks: its equal
-    file is named again; with no origin, or another release's bytes there, it is written."""
-    assert "origin" in inspect.signature(RiskReturnArtifactStore.publish_manifest).parameters
-    epoch = seal_contract(
-        RiskUniverseEpoch,
-        "epoch_hash",
-        market_profile_id="test-us",
-        universe_manifest_revision=fixture_digest("a"),
-        panel_snapshot_hash=fixture_digest("b"),
-        ordered_listing_ids=("listing-a",),
+@pytest.mark.proves("risk_research.forecast_reads_only_formed_returns")
+def test_a_forward_risk_window_ends_at_formation_with_later_bars_present() -> None:
+    """The forecast's final return ends at formation even if a later bar is available."""
+    start, formation, future = (date(2026, 1, day) for day in (5, 6, 7))
+    listing = SimpleNamespace(listing_id="listing-a", symbol="AAA")
+    manifest = SimpleNamespace(
+        profile=SimpleNamespace(daily_price_basis="split_adjusted"),
+        revision_sha256=fixture_digest("a"),
     )
-    surface = CausalRiskReturnSurface.model_construct(
-        kind="CausalRiskReturnSurface",
-        epoch=epoch,
-        first_formation_session=date(2026, 1, 2),
-        last_formation_session=date(2026, 1, 2),
-        formation_count=1,
-        source_watermark_hash=fixture_digest("c"),
-        chunks=(),
-        limitations=("fixture",),
-        surface_hash=fixture_digest("d"),
+    bars = tuple(
+        RawDailyBar(
+            listing_id=listing.listing_id,
+            provider="test",
+            session_date=day,
+            open=price,
+            high=price,
+            low=price,
+            close=price,
+            volume=100,
+        )
+        for day, price in ((start, 100.0), (formation, 105.0), (future, 1.0))
     )
-    risk, strategy = (
-        RiskReturnArtifactStore(tmp_path / "risk"),
-        RiskReturnArtifactStore(tmp_path / "strategy"),
+    reads = []
+
+    def raw_bars(starts, *, through):
+        reads.append((starts, through))
+        return {listing.listing_id: tuple(bar for bar in bars if bar.session_date <= through)}
+
+    market = SimpleNamespace(
+        listing_scope=lambda _universe, *, listing_ids: (listing,),
+        raw_bar_tables=raw_bars,
+        actions_by_listing=lambda listing_ids: dict.fromkeys(listing_ids, ()),
     )
-    first = risk.publish_manifest(surface)
-    held, taken = (store._manifest_path(surface.surface_hash) for store in (risk, strategy))
-    body = held.read_bytes()
-    if origin == "other bytes":
-        held.write_bytes(b"[" + body[1:])  # the same length, another first byte
-    second = strategy.publish_manifest(surface, origin=None if origin == "none" else risk)
-    assert second.metadata_hash == first.metadata_hash and taken.read_bytes() == body
-    assert os.path.samefile(held, taken) is (origin == "held")
+    returns, _ = causal_forecast_returns(
+        market, manifest, ordered_listing_ids=(listing.listing_id,), raw_sessions=(start, formation)
+    )
+    assert reads == [({listing.listing_id: start}, formation)]
+    # log(105) - log(100) and log(1.05) may differ in the last place by platform libm
+    np.testing.assert_allclose(returns, [[np.log(1.05)]], rtol=1e-15, atol=0)

@@ -564,7 +564,7 @@ Lists the Risk reports linked to a Portfolio book, each with its export request.
 
 ### strategy activate
 
-Runs a reviewed book's installed research strategy forward: the daily update scores, calibrates and gives its next positions; a person's.
+Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.
 
 - Required `<task>`.
 - Optional `--person-said`.

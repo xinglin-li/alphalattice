@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
-from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import (
     data_root,
     schema_text,
@@ -179,7 +178,7 @@ def read_sector_result(
     if log is not None:
         profile = _sector_result_profile(log.read, digest, table, experiment)
     else:
-        with closing(attach(_open.get("root") or data_root())) as reader:
+        with read_committed_log(_open.get("root") or data_root()) as reader:
             profile = _sector_result_profile(
                 lambda sql, args: reader.execute(sql, args).fetchall(), digest, table, experiment
             )

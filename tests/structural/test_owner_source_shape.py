@@ -379,7 +379,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace_source_shape() -
         for index, node in enumerate(body)
         if any(
             isinstance(inner, ast.Call)
-            and getattr(inner.func, "id", "") == "bind_process_logical_processors"
+            and getattr(inner.func, "id", "") == "apply_process_affinity"
             for inner in ast.walk(node)
         )
     ]
@@ -726,7 +726,7 @@ def test_no_newer_plan_and_no_admitted_task_waits_behind_an_update_that_has_not_
     }
     for owner, (source, waits, reads) in plans.items():
         assert 0 <= source.find(waits) < source.find(reads), owner
-    waiting = inspect.getsource(data_update.WorkspaceDataUpdateApplication._waiting)
+    waiting = inspect.getsource(data_update.WorkspaceDataUpdateApplication._unfinished)
     assert "TaskLifecycle.DEFERRED" in waiting
     research_plan = plans["research update"][0]
     assert "self.data.plan(fresh=True)" in research_plan

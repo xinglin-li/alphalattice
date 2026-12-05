@@ -38,14 +38,19 @@ from typing import Any, Final
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, write_new
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
+from alphalattice.control.workspace_runtime.verified_facts import (
+    WORLD_OBJECT,
+    verified_body,
+    verified_body_file,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.data_layer.store import as_columns, newest, stage
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
-    blake3_digest,
     blake3_filename,
+    blake3_hex,
     change_blake3,
     identity_blake3,
 )
@@ -65,7 +70,7 @@ from ..sources.contracts import (
     SecFilingInventoryRead,
     SecFilingSelectionPlan,
 )
-from .world_reads import WORLD_OBJECT, locator_body, source_ref, workspace_body
+from .world_reads import locator_body, source_ref, workspace_body
 
 DATASET: Final = "evidence"
 AVAILABILITY: Final = ("evidence-availability", 1)
@@ -543,12 +548,12 @@ def original_locator_bodies(
         if not original.is_file():
             continue
         stored = original.read_bytes()
-        if not stored.startswith(WORLD_OBJECT) or blake3_digest(stored) == name:
+        if (
+            not stored.startswith(WORLD_OBJECT)
+            or verified_body(stored, name, form="raw") is not None
+        ):
             continue
-        content = locator_body(stored, root)
-        if len(content) != reference.content_bytes or blake3_digest(content) != name:
-            raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
-        yield name, content
+        yield name, locator_body(stored, root, digest=name, size=reference.content_bytes)
 
 
 def carry_originals(workspace: Path, copy: Path, *, root: Path | None = None) -> Iterator[Path]:
@@ -562,7 +567,7 @@ def carry_originals(workspace: Path, copy: Path, *, root: Path | None = None) ->
         make_confined_parents(copy, relative)
         target = resolve_confined(copy, relative)
         _keep(target.parent, filename, content)
-        if blake3_digest(target.read_bytes()) != name:
+        if verified_body(target.read_bytes(), name, form="raw", size=len(content)) is None:
             raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
         yield target
 
@@ -576,10 +581,14 @@ def _import_original(
     member = resolve_confined(sources, f"{_CARRIED_ORIGINALS}/{filename}")
     if not member.is_file():
         return
-    content = member.read_bytes()
-    if len(content) != reference.content_bytes or blake3_digest(content) != name:
+    content = verified_body_file(
+        member,
+        ("carried-original", name, reference.content_bytes),
+        lambda stored: verified_body(stored, name, form="raw", size=reference.content_bytes),
+    )
+    if content is None:
         raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
-    digest = identity_blake3(content).hexdigest()
+    digest = blake3_hex(name)
     locator = WORLD_OBJECT + digest.encode("ascii")
     _keep(root / "blobs", digest, content)
     locator_body(locator, root)
@@ -597,7 +606,8 @@ def keep_original(root: Path, content: bytes) -> bytes:
     digest = identity_blake3(content).hexdigest()
     with _ADMITTING:
         _keep(root / "blobs", digest, content)
-    return WORLD_OBJECT + digest.encode("ascii")
+    locator = WORLD_OBJECT + digest.encode("ascii")  # type: bytes
+    return locator
 
 
 def _keep(blobs: Path, digest: str, content: bytes) -> None:

@@ -74,6 +74,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceExperimentInput,
     ResearchWorkspaceManifest,
     ResearchWorkspaceManifestHolder,
+    ResearchWorkspaceModelTrainingInput,
     held,
     read_research_workspace_manifest,
 )
@@ -177,6 +178,7 @@ from alphalattice.investment.alpha_research.experiments.mandate import AlphaRese
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     ModelLifecycle,
     lifecycle_implementation_hash,
+    model_lifecycle_of,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     KIND as PORTFOLIO_EXPERIMENT_KIND,
@@ -415,6 +417,36 @@ def refuse_authored_identity(section: Mapping[str, object]) -> None:
         raise AuthoringError("research_authoring.resolved_identity_authored:envelope_hash")
     if section.get("schema_id") != ENVELOPE_SCHEMA_ID:
         raise AuthoringError("research_authoring.schema_id_not_installed")
+
+
+def lifecycle_study_answer(
+    source: ResearchWorkspaceModelTrainingInput, receipt: AlphaLifecycleResearchReceipt
+) -> dict[str, object]:
+    """A published lifecycle study's own fields in its readback: its prepared source, its
+    research receipt and its lifecycle as the source's controls named it.
+
+    The lifecycle is read from the rule the receipt binds and the component's installed
+    geometry, never from an admission: a study's own component keeps the fast-rebound
+    component's geometry (`study_component`), so its light and full rules are that component's.
+    """
+    from ....investment.alpha_research.scores.heterogeneous_product import (  # lazy: on use
+        COMPONENT_IDS,
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    )
+    from ..research_authoring.model_training import (  # lazy: lifecycle studies only
+        model_lifecycle_disclosure,
+    )
+
+    rule, component = receipt.lifecycle, source.component_id
+    geometry = component if component in COMPONENT_IDS else "G6_R0_FAST_REBOUND"
+    named = model_lifecycle_of(
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component(geometry), rule.content_hash
+    )
+    return {
+        "model_training_source": source.model_dump(mode="json"),
+        "lifecycle_research": receipt.model_dump(mode="json"),
+        "model_lifecycle": model_lifecycle_disclosure(named or "FULL", rule),
+    }
 
 
 class ResearchExperimentApplication:
@@ -3667,6 +3699,21 @@ class ResearchExperimentApplication:
                 **shared,
                 "next_requests": {
                     **next_requests,
+                    **(
+                        {
+                            "install_selected_book": {
+                                "operation": "RESEARCH_STRATEGY_PLAN",
+                                "experiment_document": {
+                                    "portfolio_book": {
+                                        "task_id": str(task_id),
+                                        "receipt_hash": receipt.receipt_hash,
+                                    }
+                                },
+                            }
+                        }
+                        if shared["research_lane"] == "PROMOTION"
+                        else {}
+                    ),
                     "export": {
                         "operation": "EXPERIMENT_EXPORT",
                         "task_id": str(task_id),
@@ -3730,8 +3777,7 @@ class ResearchExperimentApplication:
             return {
                 **shared,
                 "next_requests": next_requests,
-                "model_training_source": plan.model_training_source.model_dump(mode="json"),
-                "lifecycle_research": receipt.model_dump(mode="json"),
+                **lifecycle_study_answer(plan.model_training_source, receipt),
                 "execution_preview": plan.execution_preview,
                 "limitations": [
                     "LOCAL_MODEL_LIFECYCLE_RESEARCH_NOT_ORIGINAL_RESEARCH_RESULTS",
@@ -3931,25 +3977,28 @@ class ResearchExperimentApplication:
 
     @contextmanager
     def _fit_threads(self, program_hash: str) -> Iterator[LightGBMThreads]:
-        """The workspace's CPU budget, as the threads of one Alpha run's LightGBM fits.
+        """Set one Alpha run's LightGBM fit width and record what the numerical libraries use.
 
-        The fits run one at a time, so the run takes the budget's cores; LightGBM proves
-        its sealed canary at that count first and refuses by name when it differs. What
-        the fits used is appended to the workspace's execution log, beside the result and
-        never in it, with the thread counts of the numerical libraries the
-        fits and the fold metrics run at, which can move a metric's last bits (PA3, V68).
+        A solo run uses the operator's budget behind the sealed canary. A Task admitted
+        to share uses the sealed width for the whole run, including if a sibling ends.
+        The counts are recorded beside the result since they can move a metric's last bits
+        (PA3, V68).
         """
 
         store = CpuBudgetStore(self.session.workspace / "runtime")
-        machine = machine_load()
-        budget = store.read()
-        # The Task's lease when it holds one: Tasks running at once share the budget.
-        leased = TASK_LEASES.current()
-        cores, reason = (
-            (leased, f"the Task's lease of {leased} cores")
-            if leased is not None
-            else budget_cores(budget, machine)
-        )
+        policy = TASK_LEASES.current_policy()
+        if policy is None:
+            budget, machine = store.read(), machine_load()
+            cores, reason = budget_cores(budget, machine)
+        else:
+            budget, machine, shared = policy
+            if shared:
+                cores, reason = 1, "sealed fit width for a Task admitted to share"
+            else:
+                cores, reason = budget_cores(budget, machine, polite=True)
+                if cores > TASK_LEASES.capacity:
+                    cores = TASK_LEASES.capacity
+                    reason += f"; {cores} within the active Host's ceiling"
         with lightgbm_threads(cores) as used:
             store.record(
                 ModelFitExecution(
@@ -4716,6 +4765,9 @@ if TYPE_CHECKING:
     )
     from alphalattice.investment.alpha_research.experiments.development_evidence import (
         AlphaDevelopmentVerifiedGraph,
+    )
+    from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
+        AlphaLifecycleResearchReceipt,
     )
 
     from .operation_route_families import WorkspaceOperationCall

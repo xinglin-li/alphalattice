@@ -112,9 +112,10 @@ class PortfolioResearchSpec(_Contract):
         default=WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID, min_length=1, max_length=160
     )
     score_source_mode: ScoreSourceMode = "HISTORICAL_ARRAY_REPLAY"
-    top_k: int = Field(default=DEFAULT_TOP_K, ge=TOP_K_RANGE[0], le=TOP_K_RANGE[1])
+    top_k: int = Field(default=DEFAULT_TOP_K, ge=1)
+    tranche_controls: bool = Field(default=True, exclude_if=lambda value: value)
     tranches: int = Field(default=DEFAULT_TRANCHES, ge=TRANCHES_RANGE[0], le=TRANCHES_RANGE[1])
-    exit_rank: int = Field(default=2 * DEFAULT_TOP_K, ge=TOP_K_RANGE[0])
+    exit_rank: int = Field(default=2 * DEFAULT_TOP_K, ge=1)
     weight_rule: PortfolioWeightRule = DEFAULT_WEIGHT_RULE
     sleeve_share_policy: Literal["EQUAL_NOTIONAL_AT_EACH_FORMATION"] = SLEEVE_SHARE_POLICY
     aggregate_name_cap: float = Field(default=0.06, ge=0.0, le=1.0)
@@ -137,6 +138,7 @@ class PortfolioResearchSpec(_Contract):
         strategy_package_id: str = WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID,
         score_source_mode: ScoreSourceMode = "HISTORICAL_ARRAY_REPLAY",
         top_k: int = DEFAULT_TOP_K,
+        tranche_controls: bool = True,
         tranches: int = DEFAULT_TRANCHES,
         exit_rank: int | None = None,
         weight_rule: PortfolioWeightRule = DEFAULT_WEIGHT_RULE,
@@ -154,7 +156,7 @@ class PortfolioResearchSpec(_Contract):
         the difference between a product refusal and a schema traceback. The
         literals still constrain the field, so nothing unadmitted survives.
         """
-        if not TOP_K_RANGE[0] <= top_k <= TOP_K_RANGE[1]:
+        if top_k < 1 or (tranche_controls and not TOP_K_RANGE[0] <= top_k <= TOP_K_RANGE[1]):
             raise PortfolioApplicationError("TOP_K_OUTSIDE_ADMITTED_RANGE")
         if not TRANCHES_RANGE[0] <= tranches <= TRANCHES_RANGE[1]:
             raise PortfolioApplicationError("TRANCHE_COUNT_OUTSIDE_ADMITTED_RANGE")
@@ -176,6 +178,7 @@ class PortfolioResearchSpec(_Contract):
             "strategy_package_id": strategy_package_id,
             "score_source_mode": score_source_mode,
             "top_k": top_k,
+            "tranche_controls": tranche_controls,
             "tranches": tranches,
             "exit_rank": 2 * top_k if exit_rank is None else exit_rank,
             "weight_rule": weight_rule,
@@ -216,9 +219,12 @@ class PortfolioResearchSpec(_Contract):
         # `exit_rank` is a cross-field rule, not a range: the admitted band moves
         # with `top_k`. Its `eligible_count` ceiling is resolution-time and is
         # applied by the Host, which is the only owner that knows the universe.
-        floor, ceiling = self.exit_rank_band()
-        if not floor <= self.exit_rank <= ceiling:
-            raise PortfolioApplicationError("portfolio_application.exit_rank_outside_band")
+        if self.tranche_controls:
+            if not TOP_K_RANGE[0] <= self.top_k <= TOP_K_RANGE[1]:
+                raise PortfolioApplicationError("TOP_K_OUTSIDE_ADMITTED_RANGE")
+            floor, ceiling = self.exit_rank_band()
+            if not floor <= self.exit_rank <= ceiling:
+                raise PortfolioApplicationError("portfolio_application.exit_rank_outside_band")
         if (
             self.study_start is not None
             and self.study_end is not None

@@ -30,6 +30,7 @@ from .port import (
     ExecutionPort,
     KeptCalls,
     KeptWorkerAdmission,
+    ThreadWork,
     prefer_task,
     preferred_task,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "KeptCalls",
     "KeptWorkerAdmission",
     "Subscription",
+    "ThreadWork",
     "Timer",
     "Timers",
     "below_normal_thread",

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     recording,
     store,
 )
-from alphalattice.foundation.data_layer.log import attach, uuid7
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.reading import (
     reading_session,
 )
@@ -169,7 +169,7 @@ def execution_outcome_artifact_id(content_hash: str) -> str:
     if log is not None:
         profile = _execution_outcome_profile(log.read, content_hash)
     else:
-        with closing(attach(_open.get("root") or data_root())) as log_reader:
+        with read_committed_log(_open.get("root") or data_root()) as log_reader:
             profile = _execution_outcome_profile(
                 lambda sql, args: log_reader.execute(sql, args).fetchall(), content_hash
             )
@@ -189,6 +189,28 @@ def read_execution_outcome(content_hash: str, columns: list[str] | None = None) 
         f"SELECT {selected} FROM lake.results.execution_outcome "
         "WHERE artifact_id = ? ORDER BY formation_session, listing_id"
     )
+    with _execution_outcome_query(content_hash, query) as (_, result):
+        table = result.to_arrow_table()
+    _require_outcome_rows(table.num_rows)
+    return table if columns is None else table.select(columns)
+
+
+def execution_outcome_extent(content_hash: str) -> tuple[str, int]:
+    """Verify the selected outcome's body exists and give its artifact id and exact row count."""
+    query = "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?"
+    with _execution_outcome_query(content_hash, query) as (artifact, result):
+        count = result.to_arrow_table().column(0)[0].as_py()
+    _require_outcome_rows(count)
+    return artifact, int(count)
+
+
+def _require_outcome_rows(count: int) -> None:
+    if count == 0:
+        raise DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
+
+
+@contextmanager
+def _execution_outcome_query(content_hash: str, query: str) -> Iterator[tuple[str, Any]]:
     in_host = recording()
     connection = (
         _open.get("duckdb")
@@ -204,11 +226,8 @@ def read_execution_outcome(content_hash: str, columns: list[str] | None = None) 
                 raise DataError(
                     "the outcome catalog is unavailable", code="data_layer.history_unavailable"
                 )
-            table = result.to_arrow_table()
+            yield artifact, result
     else:
         with closing(connection):
             artifact = execution_outcome_artifact_id(content_hash)
-            table = connection.sql(query, params=(artifact,)).to_arrow_table()
-    if table.num_rows == 0:
-        raise DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
-    return table if columns is None else table.select(columns)
+            yield artifact, connection.sql(query, params=(artifact,))

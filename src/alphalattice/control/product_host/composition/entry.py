@@ -53,6 +53,9 @@ def serve(arguments: list[str]) -> int:
         is not None
     ):
         return refusal
+    # Before anything loads numpy (the manifest read below does): OpenBLAS reads its ceiling
+    # once, as it loads.
+    prepare_native_threads(selected.workspace)
     from alphalattice.interface.local_application.cli_contract import refusal_words  # lazy: refusal
 
     from .research_workspace import (  # lazy: Host manifest
@@ -83,7 +86,6 @@ def serve(arguments: list[str]) -> int:
         return _refusal(error.failure_code, error.detail, error.next_action)
 
     _install_storage_driver()
-    prepare_native_threads(selected.workspace)
 
     from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
         LOCKED_SETUP_DISCLOSURE,
@@ -184,8 +186,12 @@ def restore(
 def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -> dict[str, object]:
     """Try an agent's model on a copy of the workspace, at rest, and record the trial (EX).
 
-    Its saved-object readback is shared with the checkout verification probe.
+    Its saved-object readback is shared with the checkout verification probe. Its numerical
+    libraries hold the workspace's native ceiling, as a Host's do.
     """
+    from .web_launcher import prepare_native_threads  # lazy: before any numerical import
+
+    prepare_native_threads(workspace)
     _install_storage_driver()
     from .model_sandbox import run_sandbox  # lazy: a CLI call that sends no trial loads no store
 
@@ -250,11 +256,11 @@ def _require_data_root_log_schema(root: Path) -> None:
 def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
     recorded = recorded_data_root(workspace)
-    if recorded is None:
-        return
     chosen, relocate = resolve_workspace_data_root(
         recorded, require_matching_override=require_matching_override
     )
+    if recorded is None:
+        return
     if relocate:
         from .research_workspace import relocate_workspace_data_root  # lazy: only relocation writes
 
@@ -309,6 +315,15 @@ def _run(argv: list[str] | None) -> int:
         )
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
+    except thin_cli.HostStartRefusal as error:
+        if error.contact is not None:
+            from alphalattice.interface.local_application.cli import (  # lazy: contact refusal
+                refuse_host_contact,
+            )
+
+            return refuse_host_contact(arguments, error.contact)
+        print(json.dumps(error.answer), flush=True)
+        return 2
     except WorkspaceDataRootRefusal as error:
         from alphalattice.interface.local_application.cli import (  # lazy: named root refusal
             refuse_workspace_data_root,
@@ -362,7 +377,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.10",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.11",
                         ]
                     ),
                     "interpreter": sys.executable

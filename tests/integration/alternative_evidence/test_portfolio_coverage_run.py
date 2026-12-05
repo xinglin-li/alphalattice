@@ -49,6 +49,7 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     UNIT_FAILURE_CATEGORY,
     AlternativeEvidenceDocumentTaskAdapter,
 )
+from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli import main as cli_main
 from alphalattice.interface.local_application.cli_contract import refusal_words
@@ -863,16 +864,30 @@ def test_a_book_its_sources_cannot_cover_says_so_with_its_ways_on(
         assert consent["evidence_documents_per_issuer"] == 3
         assert "delegation" in delegated["source_ways"]["official"]["before"]
 
+        captured = {
+            "operation": "EVIDENCE_PREPARE",
+            "result_hash": service.result_hash(),
+            "evidence_as_of": preview["evidence_as_of"],
+            "preparation_binding_hash": preview["preparation_binding_hash"],
+        }
+        with monkeypatch.context() as unconsented:
+            unconsented.setattr(
+                service.review,
+                "official_source",
+                lambda: admit_official_source(network_consent=False),
+            )
+            before = service.registry.tasks()
+            no_consent = run_one(service, {"operation": "EVIDENCE_PREVIEW"})
+            refusal = run_one(service, captured)
+            consent_code = "evidence_review.explicit_sec_network_consent_required"
+            assert no_consent.get("failure_code") == refusal.get("failure_code") == consent_code
+            assert "prepare" not in no_consent["next_requests"]
+            assert "evidence-consent set" in refusal["source_ways"]["official"]["command"]
+            assert service.registry.tasks() == before
+        service.review.close_source()
+
         # A run sent anyway, as a preview saved before would send it, fails each unit by name.
-        sent = run_one(
-            service,
-            {
-                "operation": "EVIDENCE_PREPARE",
-                "result_hash": service.result_hash(),
-                "evidence_as_of": preview["evidence_as_of"],
-                "preparation_binding_hash": preview["preparation_binding_hash"],
-            },
-        )
+        sent = run_one(service, captured)
         assert sent["disposition"] == "ADMITTED", sent
         service.drain()
         section = service.evidence_cro()

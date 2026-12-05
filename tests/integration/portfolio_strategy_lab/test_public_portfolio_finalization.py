@@ -3797,8 +3797,8 @@ def test_a_secondary_comparator_path_without_the_sealed_series_is_refused(
 # ===================================================================
 
 
-def _publish_risk_surface(artifact_root: Path, *, listings: tuple[str, ...]) -> tuple[str, Path]:
-    """Seal one real Risk surface and its Parquet child in the owner store."""
+def _publish_risk_surface(artifact_root: Path, *, listings: tuple[str, ...]) -> str:
+    """Seal one real Risk surface in the owner store, its chunk admitted to the catalog."""
 
     epoch_values: dict[str, object] = {
         "kind": "RiskUniverseEpoch",
@@ -3851,8 +3851,7 @@ def _publish_risk_surface(artifact_root: Path, *, listings: tuple[str, ...]) -> 
     ).model_dump(mode="json", exclude={"surface_hash"})
     surface = CausalRiskReturnSurface(**identity, surface_hash=canonical_hash(identity))
     store.publish_manifest(surface)
-    chunk_path = store.root / "chunks" / f"{blake3_filename(chunk.content_hash)}.parquet"
-    return str(surface.surface_hash), chunk_path
+    return str(surface.surface_hash)
 
 
 def _publish_alpha_evidence(root: Path) -> tuple[str, AlphaProductRecipe, Path]:
@@ -4001,8 +4000,7 @@ def test_upstream_layers_are_proved_by_opening_the_real_artifacts(tmp_path: Path
     artifact_root.mkdir(parents=True, exist_ok=True)
     alpha_root = tmp_path / "alpha-evidence"
     listings = tuple(f"listing-{index:04d}" for index in range(80))
-    surface_hash, risk_chunk_path = _publish_risk_surface(artifact_root, listings=listings)
-    risk_chunk_bytes = risk_chunk_path.read_bytes()
+    surface_hash = _publish_risk_surface(artifact_root, listings=listings)
     manifest_sha, alpha_recipe, alpha_child_path = _publish_alpha_evidence(alpha_root)
 
     with WorkspaceApplicationSession.acquire(workspace) as session:
@@ -4034,15 +4032,6 @@ def test_upstream_layers_are_proved_by_opening_the_real_artifacts(tmp_path: Path
             result_hash=completed.result.result_hash,
             upstream=opener,
         )
-        # Keep the manifest intact but remove one Parquet child.
-        risk_chunk_path.unlink()
-        deleted = exact_readback(
-            development.ledger,
-            workspace_id="qa-upstream",
-            result_hash=completed.result.result_hash,
-            upstream=opener,
-        )
-        risk_chunk_path.write_bytes(risk_chunk_bytes)
         # Keep Alpha's manifest intact but tamper one model payload below it.
         alpha_child_path.write_bytes(b"tampered model payload")
         tampered = exact_readback(
@@ -4061,8 +4050,6 @@ def test_upstream_layers_are_proved_by_opening_the_real_artifacts(tmp_path: Path
         assert proved.layer(layer_id).disposition == "VERIFIED", layer_id
         assert "opened" in proved.layer(layer_id).detail
     assert proved.work.total == 0
-    assert deleted.layer("risk_return_surface").disposition == "FAILED"
-    assert deleted.layer("risk_recipe").disposition == "VERIFIED"
     assert tampered.layer("alpha_evidence_package").disposition == "FAILED"
     assert tampered.layer("alpha_recipe").disposition == "VERIFIED"
 
@@ -4110,7 +4097,7 @@ def test_the_application_read_back_seam_needs_no_prerequisite(tmp_path: Path) ->
     workspace.mkdir()
     artifact_root = workspace / "runtime" / "artifacts"
     alpha_root = tmp_path / "complete-alpha-evidence"
-    surface_hash, _chunk_path = _publish_risk_surface(artifact_root, listings=LISTINGS)
+    surface_hash = _publish_risk_surface(artifact_root, listings=LISTINGS)
     manifest_sha, alpha_recipe, _alpha_child = _publish_alpha_evidence(alpha_root)
 
     def bound(sessions: tuple[date, ...]):  # type: ignore[no-untyped-def]

@@ -4,9 +4,10 @@ import os
 from pathlib import Path
 
 import numpy as np
+import pyarrow.parquet as pq
 import pytest
 
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.investment.portfolio_strategy_lab.publication.advancement_ledger import (
     AdvancementLedgerStore,
     AdvancementLedgerStoreError,
@@ -53,6 +54,7 @@ SHARED = {  # each public category whose models the advancement root publishes t
         "advancement first",
         "no links",
         "lane kept",
+        "lane kept in an earlier Snappy body",
         "lane not kept",
         "lane on another volume",
         "lane with a different shape on another volume",
@@ -88,8 +90,20 @@ def test_the_ledger_names_an_equal_file_again_instead_of_writing_it(tmp_path, mo
         # Own a local data root even when the runner's default roots span volumes.
         with history.own_root(tmp_path / "data-root"):
             if kept:
-                held = history.keep_array({"value": values if same_shape else values.reshape(3, 4)})
+                with monkeypatch.context() as earlier:
+                    if form == "lane kept in an earlier Snappy body":
+                        encode = arrays.pq.write_table
+                        earlier.setattr(
+                            arrays.pq,
+                            "write_table",
+                            lambda *args, **kw: encode(*args, **{**kw, "compression": "snappy"}),
+                        )
+                    held = history.keep_array(
+                        {"value": values if same_shape else values.reshape(3, 4)}
+                    )
                 body = history.array_body_path(held)
+                codec = pq.ParquetFile(body).metadata.row_group(0).column(0).compression
+                assert codec == ("SNAPPY" if form.endswith("Snappy body") else "UNCOMPRESSED")
             if cross_volume:
                 stat = Path.stat
                 link = os.link

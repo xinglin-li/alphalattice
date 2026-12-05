@@ -81,8 +81,6 @@ if str(SOURCE_ROOT) not in sys.path:
 import duckdb  # noqa: E402
 
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (  # noqa: E402
-    bind_process_logical_processors,
-    peak_rss_bytes,
     process_cpu_seconds,
 )
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime  # noqa: E402
@@ -125,6 +123,8 @@ from alphalattice.foundation.market_data_ops.sources.providers import (  # noqa:
 from alphalattice.foundation.market_data_ops.storage.duckdb import (  # noqa: E402
     MarketDataRepository,
 )
+from alphalattice.kernel.resources import apply_process_affinity  # noqa: E402
+from alphalattice.kernel.telemetry import lifetime_peak_bytes  # noqa: E402
 
 WORKSPACE_OWNER_MARKER = ".successor-panel-workspace.json"
 """Names the driver that created a development workspace, its source, and itself.
@@ -624,7 +624,7 @@ def build(*, output: Path, history_start: date, as_of: date | None) -> dict[str,
         "coverage_summary": outcome.coverage_summary,
         "wall_seconds": round(time.perf_counter() - started, 3),
         "stage_seconds": stages,
-        "peak_rss_bytes": peak_rss_bytes(),
+        "peak_rss_bytes": lifetime_peak_bytes() or 0,
         "provider_calls": 0,
         "source_writes": 0,
     }
@@ -725,7 +725,7 @@ def publish(*, output: Path, history_start: date, as_of: date | None) -> dict[st
         ),
         "semantic_index_hash": (None if found is None else str(found[0]["index_hash"])),
         "wall_seconds": round(time.perf_counter() - started, 3),
-        "peak_rss_bytes": peak_rss_bytes(),
+        "peak_rss_bytes": lifetime_peak_bytes() or 0,
         "provider_calls": 0,
         "source_writes": 0,
     }
@@ -806,7 +806,7 @@ def replay(*, output: Path, snapshot_hash: str) -> dict[str, object]:
         "recomputed_chunk_years": sorted({int(item.year) for item in result.chunks}),
         "recomputed_row_count": sum(int(item.row_count) for item in result.chunks),
         "wall_seconds": round(elapsed, 3),
-        "peak_rss_bytes": peak_rss_bytes(),
+        "peak_rss_bytes": lifetime_peak_bytes() or 0,
         "provider_calls": 0,
         "source_writes": 0,
         "pointer_writes": 0,
@@ -912,7 +912,7 @@ def main() -> int:
     # a run that could not hold its ceiling was then capped by hand, which is an
     # operator action rather than a property of the runner. This is the runner
     # holding itself, and it refuses rather than proceeding unbounded.
-    capacity = bind_process_logical_processors(args.logical_processors)
+    capacity = apply_process_affinity(args.logical_processors)
     started_cpu = process_cpu_seconds()
 
     if args.stage == "seed":

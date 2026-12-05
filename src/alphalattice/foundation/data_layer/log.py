@@ -1,10 +1,10 @@
 """The Host's one write path into log.sqlite, and the lock that makes it the only one.
 
 One Host per data root holds its lock (machine/host.lock) and is the only writer; any
-other process reads through `attach`, read-only, and a second `HostLog.open` is refused by name
-with the holder it found. Every row of log.sqlite comes from `HostLog.append`: it admits the event
-(admit.py), then writes the event, its text, the chain's new head, its projection and an inline
-artifact's body as one unit, all of it or none of it.
+other process reads through `read_committed_log`, read-only, and a second `HostLog.open` is
+refused by name with the holder it found. Every row of log.sqlite comes from `HostLog.append`:
+it admits the event (admit.py), then writes the event, its text, the chain's new head, its
+projection and an inline artifact's body as one unit, all of it or none of it.
 
 Ordinary events commit in batches: a batch commits at BATCH_SIZE events, BATCH_SECONDS after its
 first, at `flush` and at `close`. Each event is its own savepoint inside the batch, so a refused
@@ -28,6 +28,7 @@ same write. Replay decodes historical first registrations and reads minted ids f
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import secrets
@@ -69,6 +70,7 @@ from alphalattice.foundation.data_layer.project import uuid7 as uuid7
 from alphalattice.foundation.data_layer.root import (
     SCHEMA_VERSION,
     build_log,
+    data_root,
     require_log_schema,
     seed_rows,
     sqlite_read_only_uri,
@@ -76,6 +78,7 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.storage import host_lease_path, lock_byte
 
 BATCH_SIZE: Final = 64
 """Events per batch commit: appends per second level off from 64 (12.7k at 64, 13.1k at 256).
@@ -86,11 +89,8 @@ BATCH_SECONDS: Final = 0.2
 
 COMMIT_TIMER: Final = "host-log-commit"
 """The name of the thread that commits an open batch once it is `BATCH_SECONDS` old."""
-LOCK_NAME: Final = "host.lock"
 ATTRS_CHARACTERS: Final = 4096
 """The most characters an event's attributes hold (log.sql's CHECK on `attrs`)."""
-LOCK_AT: Final = 1 << 30
-"""The byte a Windows Host locks: past any name the lock file holds."""
 WORKERS: Final = "workers"
 """Beside the lock: one record per Task worker a Host started on the root (`record_worker`)."""
 WORKER_END_SECONDS: Final = 10.0
@@ -168,7 +168,9 @@ class HostLog:
         self._units = 0  # how many `unit`s hold the transaction open; none commits inside one
         self._owed = False  # a durable event was appended inside a unit: commit when it ends
         self._durable = False  # the open transaction holds a durable event: its commit syncs
-        self._wal = con.execute("PRAGMA database_list").fetchone()[2] + "-wal"
+        path = con.execute("PRAGMA database_list").fetchone()[2]
+        self._root = Path(path).parent.parent
+        self._wal = path + "-wal"
         self._timer: threading.Timer | None = None
         self._committed: list[Callable[[bool], None]] = []  # each open-batch event's, in order
         last = con.execute("SELECT recorded_us FROM event ORDER BY seq DESC LIMIT 1").fetchone()
@@ -192,7 +194,7 @@ class HostLog:
         """
         log_path = root / "machine" / "log.sqlite"
         require_log_schema(log_path)
-        lock = _take_lock(root / "machine" / LOCK_NAME)
+        lock = _take_lock(host_lease_path(root))
         try:
             con = sqlite3.connect(log_path, isolation_level=None, check_same_thread=False)
             con.row_factory = sqlite3.Row
@@ -341,11 +343,9 @@ class HostLog:
     def lexical_reading(self) -> Iterator[sqlite3.Connection]:
         """Refresh and read the held lexical view against one committed log snapshot."""
         with self._lexical_guard:
-            with self.reading() as writer:
+            with self.reading():
                 self._commit()
-                database = Path(writer.execute("PRAGMA database_list").fetchone()[2])
-            with closing(attach(database.parent.parent)) as con:
-                con.execute("BEGIN")
+            with read_committed_log(self._root) as con, storage.transaction(con, begin="BEGIN"):
                 yield con
 
     def lineage(self, family: str, name: str) -> str | None:
@@ -550,7 +550,11 @@ class HostLog:
                 self._timer = None
             self._pending = 0  # a timer already waiting on the guard must not use the closed log
             self.knowledge_lexical = None
-            for release in (self._con.close, self._lock_file.close):
+            for release in (
+                lambda: release_committed_log(self._root),
+                self._con.close,
+                self._lock_file.close,
+            ):
                 try:
                     release()
                 except BaseException as error:
@@ -636,6 +640,70 @@ def attach(root: Path, *, shared: bool = False) -> sqlite3.Connection:
     return con
 
 
+_committed_guard = RLock()
+_committed_root: Path | None = None
+_committed_reader: tuple[Path, tuple[int, int], sqlite3.Connection] | None = None
+"""The active root's single idle reader. Other roots are held only for their read scope."""
+
+
+@contextmanager
+def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
+    """Borrow the root's read-only SQLite connection until its result is consumed.
+
+    Each statement sees the latest committed state. A caller that needs one snapshot establishes
+    its transaction inside this scope. Replacing the log file ends the old reader's lifetime.
+    """
+    global _committed_reader
+    root = root.resolve()
+    with _committed_guard:
+        if root == (_committed_root or data_root().resolve()):
+            try:
+                stat = (root / "machine" / "log.sqlite").stat()
+                stamp = (stat.st_dev, stat.st_ino)
+            except OSError:
+                stamp = None  # Opening the log below preserves the connection's refusal.
+            cached = _committed_reader
+            if cached is not None and cached[:2] != (root, stamp):
+                _committed_reader = None
+                cached[2].close()
+                cached = None
+            reader = attach(root, shared=True) if cached is None else cached[2]
+            if stamp is not None and cached is None:
+                _committed_reader = root, stamp, reader
+            joined = reader.in_transaction
+            try:
+                yield reader
+            finally:
+                if stamp is None:
+                    reader.close()
+                elif not joined and reader.in_transaction:
+                    reader.rollback()
+            return
+    with closing(attach(root)) as reader:
+        yield reader
+
+
+def set_committed_log_root(root: Path | None) -> None:
+    """Bind the single idle reader to the Host's active root or the process setting."""
+    global _committed_root
+    with _committed_guard:
+        release_committed_log()
+        _committed_root = root.resolve() if root is not None else None
+
+
+def release_committed_log(root: Path | None = None) -> None:
+    """Release the idle reader on trim, when its root closes, or at process exit."""
+    global _committed_reader
+    with _committed_guard:
+        cached = _committed_reader
+        if cached is not None and (root is None or cached[0] == root.resolve()):
+            _committed_reader = None
+            cached[2].close()
+
+
+atexit.register(release_committed_log)
+
+
 def verify_from_checkpoint(con: sqlite3.Connection) -> bool:
     """Whether the tail folds to the stored head and its machine profiles match their digests."""
     stored = con.execute("SELECT head, chain_version FROM chain_head WHERE id = 1").fetchone()
@@ -712,7 +780,7 @@ def drop(handle: IO[bytes], path: Path) -> None:
 def _take_lock(path: Path) -> IO[bytes]:
     """The data root's lock, held by its open handle for the Host's life.
 
-    The locked byte lies past the file's end (LOCK_AT), so the holder's name at its start stays
+    The locked byte lies past the file's end, so the holder's name at its start stays
     readable to the process the refusal names it to.
     """
     handle = hold(path)
@@ -726,19 +794,6 @@ def _take_lock(path: Path) -> IO[bytes]:
     handle.truncate(0)
     handle.write(f"pid {os.getpid()}, {Path(sys.argv[0]).name or 'python'}".encode())
     return handle
-
-
-def lock_byte(handle: IO[bytes]) -> None:
-    """Lock one byte of `handle`'s file without waiting; OSError when another handle has it."""
-    if sys.platform == "win32":
-        import msvcrt  # lazy: the module exists only on Windows
-
-        handle.seek(LOCK_AT)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl  # lazy: the module exists only on POSIX
-
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def record_worker(root: Path, *, host: int) -> None:

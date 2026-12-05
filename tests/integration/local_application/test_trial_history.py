@@ -167,10 +167,13 @@ def test_a_run_and_its_rerun_are_two_trials_of_one_selection_and_recipe(
             "SELECT l.name, a.storage, a.trial_id IS NOT NULL FROM artifact a"
             " JOIN definition_lineage l ON l.definition_id = a.type_id ORDER BY a.artifact_id"
         )
-        # Risk stores one covariance artifact per formation. The two computed trials
-        # still each own their evidence, and the reuse trial owns none.
+        # Risk admits each return chunk the workspace keeps as it first reads it, and stores
+        # one covariance artifact per formation. The two computed trials still each own their
+        # evidence, and the reuse trial owns none.
+        kept = real_risk_workspace.artifact_root / "data-operations/risk-returns/chunks"
         assert artifact.fetchall() == (
             [("market_condition", "none", 0)]
+            + [("risk_return", "table", 0)] * len(list(kept.glob("*.parquet")))
             + [("risk_covariance_formation", "table", 0)] * len(first.formation_sessions)
             + [("research_evidence", "none", 1)] * 2
         )

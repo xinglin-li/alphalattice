@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
+from sys import getsizeof
 from typing import Any, NamedTuple
 
-from alphalattice.evidence.live_evidence.online_sources import not_carried_tables
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.control.workspace_runtime.verified_facts import verified_body, verified_file_scope
+from alphalattice.evidence.live_evidence.online_sources import (
+    PARSE_MEMO_ENTRY_BYTES,
+    TableCell,
+    admit_parse_memo,
+    not_carried_tables,
+)
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import blake3_digest
-from alphalattice.kernel.resources import worker_width
+from alphalattice.kernel.resources import TaskResource
 
 from ..documents.canonicalization import SecTableCarry
 from ..documents.contracts import AlternativeEvidenceDocumentSet
@@ -21,7 +29,7 @@ from ..documents.structure import DocumentStructure
 from ..documents.tables import (
     TablePlaceholder,
     TableViewError,
-    render_table_view,
+    render_table_page,
     table_catalogue,
     view_refusal,
 )
@@ -33,6 +41,28 @@ from .contracts import (
     SourceUnitDeclaration,
     TableViewBinding,
 )
+
+_TABLE_PARSE_BYTES = 8_388_608
+type ParsedTables = tuple[tuple[tuple[TableCell, ...], ...], ...]
+type TableParseKey = tuple[str, str | None]
+
+
+def _parsed_table_size(key: TableParseKey, tables: ParsedTables) -> int:
+    entry_overhead: int = PARSE_MEMO_ENTRY_BYTES
+    return (
+        getsizeof(key)
+        + entry_overhead
+        + getsizeof(tables)
+        + sum(
+            getsizeof(table)
+            + sum(
+                getsizeof(row) + sum(getsizeof(cell) + getsizeof(cell[2]) for cell in row)
+                for row in table
+            )
+            for table in tables
+        )
+    )
+
 
 # Twenty-four: the obligation-aware program asks twenty questions (eight
 # adverse-event questions and twelve state questions), and a repeat of a
@@ -299,6 +329,9 @@ class AlternativeEvidenceRetrievalSession:
         self._search_store = search
         self._original_for = original_for
         self._originals: dict[str, tuple[bytes, str, str] | None] = {}
+        self._parsed_tables: (
+            tuple[BoundedMemo[TableParseKey, ParsedTables], TaskResource] | None
+        ) = None
         self._table_views: dict[str, tuple[TablePlaceholder, int]] = {}
         """Per issued table-view handle: the placeholder and the first row."""
         self.document_set = document_set
@@ -328,20 +361,19 @@ class AlternativeEvidenceRetrievalSession:
         Chinese query or a rerank past its deadline."""
         self.read_handles: list[str] = []
         self._references = {value.workspace_document_id: value for value in document_set.documents}
-        self._worker = execution_port().register_pool(
-            ThreadPoolExecutor(
-                max_workers=worker_width(1),
-                thread_name_prefix="alternative-evidence-retrieval",
-            ),
-            name="evidence-retrieval",
-        )
+        self._worker = execution_port().open_threads("evidence-retrieval", workers=1)
         self._closed = False
 
     def close(self) -> None:
         """Release this session's worker."""
         if not self._closed:
             self._closed = True
-            self._worker.shutdown(wait=True)
+            try:
+                self._worker.close(cancel_pending=False)
+            finally:
+                if self._parsed_tables is not None:
+                    self._parsed_tables[1].close()
+                    self._parsed_tables = None
 
     def _open_ranges(self, scope: tuple[ScopedChunks, ...]) -> tuple[tuple[str, int, int], ...]:
         """What a search may read, before it ranks: the open generation's documents and chunk
@@ -759,9 +791,15 @@ class AlternativeEvidenceRetrievalSession:
         """
         if self._closed:
             raise ValueError("alternative_evidence.retrieval_session_closed")
-        return self._worker.submit(
-            self._table_view_refusals, document_id=document_id, placeholders=placeholders
-        ).result()
+        with verified_file_scope():
+            context = copy_context()
+            return self._worker.submit(
+                lambda: context.run(
+                    self._table_view_refusals,
+                    document_id=document_id,
+                    placeholders=placeholders,
+                )
+            ).result()
 
     def _table_view_refusals(
         self, *, document_id: str, placeholders: tuple[TablePlaceholder, ...]
@@ -775,15 +813,30 @@ class AlternativeEvidenceRetrievalSession:
                 "alternative_evidence.table_view_original_unavailable" for _ in placeholders
             )
         content, content_digest, _media_type = original
-        if blake3_digest(content) != content_digest:
+        if verified_body(content, content_digest, form="raw") is None:
             raise ValueError("alternative_evidence.table_view_original_tampered")
-        tables = not_carried_tables(
-            content,
-            SecTableCarry(reference.document_type)
-            if reference.source_name == "SEC_EDGAR"
-            else None,
+        tables = self._original_tables(
+            content, content_digest, source_name=reference.source_name, form=reference.document_type
         )
         return tuple(view_refusal(tables, placeholder) for placeholder in placeholders)
+
+    def _original_tables(
+        self, content: bytes, digest: str, *, source_name: str, form: str
+    ) -> ParsedTables:
+        """Keep immutable rows only after the caller has proved the original."""
+        policy = SecTableCarry(form) if source_name == "SEC_EDGAR" else None
+        key = (digest, policy.family_form if policy is not None else None)
+        if self._parsed_tables is None:
+            self._parsed_tables = admit_parse_memo(_TABLE_PARSE_BYTES, _parsed_table_size)
+        memo = self._parsed_tables[0] if self._parsed_tables is not None else None
+        held = memo.get(key) if memo is not None else None
+        if held is None:
+            held = tuple(
+                tuple(tuple(row) for row in table) for table in not_carried_tables(content, policy)
+            )
+            if memo is not None:
+                memo[key] = held
+        return held
 
     def issue_table_views(
         self,
@@ -837,7 +890,11 @@ class AlternativeEvidenceRetrievalSession:
         """
         if self._closed:
             raise ValueError("alternative_evidence.retrieval_session_closed")
-        return self._worker.submit(self._read_table_views, span_handles=span_handles).result()
+        with verified_file_scope():
+            context = copy_context()
+            return self._worker.submit(
+                lambda: context.run(self._read_table_views, span_handles=span_handles)
+            ).result()
 
     def _read_table_views(
         self, *, span_handles: tuple[str, ...]
@@ -850,6 +907,8 @@ class AlternativeEvidenceRetrievalSession:
         self.matter_read_count += 1
         anchors = self._resolve_spans(span_handles, grow=False)
         resolved: list[AlternativeEvidenceResolvedSpan] = []
+        # The session pins these bytes in _originals even if the proof memo evicts their entry.
+        proved_originals: set[tuple[int, str]] = set()
         per_span_bytes = _MAX_TOOL_BYTES // len(span_handles)
         for anchor in anchors:
             placeholder, rows_from = self._table_views[anchor.span_handle]
@@ -862,19 +921,24 @@ class AlternativeEvidenceRetrievalSession:
                     f"original behind {reference.semantic_handle}"
                 )
             content, content_digest, media_type = original
-            if blake3_digest(content) != content_digest:
-                raise ValueError("alternative_evidence.table_view_original_tampered")
+            proof_key = (id(content), content_digest)
+            if proof_key not in proved_originals:
+                if verified_body(content, content_digest, form="raw") is None:
+                    raise ValueError("alternative_evidence.table_view_original_tampered")
+                proved_originals.add(proof_key)
             if media_type != "text/html":
                 raise TableViewError(
                     "alternative_evidence.table_view_original_unavailable: the original is "
                     f"{media_type}, not markup"
                 )
-            view = render_table_view(
-                content,
+            view = render_table_page(
+                self._original_tables(
+                    content,
+                    content_digest,
+                    source_name=reference.source_name,
+                    form=reference.document_type,
+                ),
                 parent_source_content_hash=content_digest,
-                policy=SecTableCarry(reference.document_type)
-                if reference.source_name == "SEC_EDGAR"
-                else None,
                 placeholder=placeholder,
                 text=self._texts[document_id],
                 rows_from=rows_from,

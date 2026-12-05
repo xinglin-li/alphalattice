@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Hashable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from sys import getsizeof
 from typing import Protocol
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.spawn import reserve_host_tree_memory
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
+from alphalattice.kernel.resources import TaskResource
 
 BLS_ARCHIVE_INDEX_TEMPLATE = "https://www.bls.gov/bls/news-release/{release_id}.htm"
 BLS_ARCHIVE_PATH = re.compile(
@@ -81,6 +88,53 @@ def _demote_long_headings(canonical: str) -> str:
     return "\n".join(lines)
 
 
+def admit_parse_memo[K: Hashable, V](
+    byte_capacity: int,
+    estimate: Callable[[K, V], int],
+    *,
+    on_close: Callable[[], None] | None = None,
+) -> tuple[BoundedMemo[K, V], TaskResource] | None:
+    """Hold optional parsing output only while the Host admits its byte budget."""
+    memo = BoundedMemo[K, V](
+        retained_size_estimate=estimate, byte_capacity=byte_capacity, owner_lifetime=True
+    )
+
+    def discard() -> None:
+        memo.clear()
+        if on_close is not None:
+            on_close()
+
+    reservation = reserve_host_tree_memory(byte_capacity, on_close=discard)
+    return (memo, reservation) if reservation is not None else None
+
+
+PARSE_MEMO_ENTRY_BYTES = 256
+"""Allowance per retained key and value for its mapping entries."""
+
+
+type LayoutMemo = BoundedMemo[bytes, bytes]
+_LAYOUTS: ContextVar[LayoutMemo | None] = ContextVar("canonical_unit_layouts", default=None)
+
+
+def layout_size(original: bytes, prepared: bytes) -> int:
+    """Count immutable byte strings and the entry that keeps them."""
+    return (
+        getsizeof(original)
+        + (0 if prepared is original else getsizeof(prepared))
+        + PARSE_MEMO_ENTRY_BYTES
+    )
+
+
+@contextmanager
+def use_unit_layouts(memo: LayoutMemo) -> Iterator[None]:
+    """Share layout preparation across the two stages of one verified unit."""
+    token = _LAYOUTS.set(memo)
+    try:
+        yield
+    finally:
+        _LAYOUTS.reset(token)
+
+
 def extract_canonical_markdown(
     html: bytes,
     *,
@@ -118,9 +172,12 @@ def extract_canonical_markdown(
     config = use_config()
     config["DEFAULT"]["MAX_TREE_SIZE"] = str(MAX_TREE_SIZE)
 
+    memo = _LAYOUTS.get()
+    held = memo.get(html) if memo is not None else None
     try:
+        layout = _unwrap_layout_tables(_unwrap_inline_xbrl(html)) if held is None else held
         extracted = extract(
-            _carry_tables(_unwrap_layout_tables(_unwrap_inline_xbrl(html)), tables),
+            _carry_tables(layout, tables),
             output_format="markdown",
             include_comments=False,
             include_tables=False,
@@ -144,6 +201,8 @@ def extract_canonical_markdown(
     payload = (canonical + "\n").encode("utf-8")
     if len(payload) > CANONICAL_MARKDOWN_CAP_BYTES:
         raise _schema("canonical Markdown exceeds the bounded policy")
+    if memo is not None and held is None:
+        memo[html] = layout
     return payload
 
 
@@ -233,7 +292,9 @@ _CONTENTS_ROW = re.compile(r"^(?:part|item)\s+[0-9ivx]+", re.IGNORECASE)
 _INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 _BLOCK_TAGS = frozenset({"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"})
 
-Row = list[tuple[int, int, str]]
+type TableCell = tuple[int, int, str]
+Row = list[TableCell]
+type TableRows = Sequence[Sequence[TableCell]]
 """One table row as `(physical column, span, text)` cells."""
 
 
@@ -439,7 +500,7 @@ of years beside words) as a heading row only when asked
 (`year_headings`), so a view can read what the canonical text left."""
 
 
-def _year_heading_row(row: Row) -> bool:
+def _year_heading_row(row: Sequence[TableCell]) -> bool:
     """A multi-cell row before the body whose every non-blank cell is a
     year or a word (no other number): the source's column headings."""
 
@@ -452,7 +513,7 @@ def _year_heading_row(row: Row) -> bool:
     )
 
 
-def table_lines(rows: list[Row], *, year_headings: bool = False) -> TableLines | None:
+def table_lines(rows: TableRows, *, year_headings: bool = False) -> TableLines | None:
     """Render table rows over detected headings without canonical carry-size limits.
 
     The lines of a table of any size -- the rendering `_render_table`
@@ -470,8 +531,8 @@ def table_lines(rows: list[Row], *, year_headings: bool = False) -> TableLines |
         Rendered table, or None when no heading row can be identified.
     """
     notes: list[str] = []
-    heading_rows: list[Row] = []
-    body: list[Row] = []
+    heading_rows: list[Sequence[TableCell]] = []
+    body: list[Sequence[TableCell]] = []
     for row in rows:
         if not body and len(row) == 1 and not heading_rows:
             notes.append(row[0][2])

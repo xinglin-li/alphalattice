@@ -601,9 +601,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -934,9 +932,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -986,9 +982,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -1038,9 +1032,7 @@
       "authority_owners": [
         "feature_engine.storage.PanelStateRepository"
       ],
-      "writers": [
-        "feature_engine.storage.repositories:PanelStateRepository"
-      ],
+      "writers": [],
       "readers": [
         "causal_outcomes.execution.readers",
         "data_platform.delegation",
@@ -1334,8 +1326,7 @@
       ],
       "writers": [
         "data_layer.history_runtime:_carry",
-        "alpha_research.publication.artifacts:AlphaCurrentArtifactStore",
-        "alpha_research.scores.model_renewal:_array_file"
+        "workspace_runtime.content_store:npz_bytes"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -1376,6 +1367,7 @@
       "writers": [
         "alpha_research.experiments.development_artifacts:AlphaDevelopmentArtifactStore",
         "data_layer.history_alpha_arrays:_collect_alpha_part",
+        "data_layer.history_alpha_arrays:parquet_body",
         "product_host.research_authoring.factor_handoff:execute_alpha_in_child"
       ],
       "readers": [
@@ -1467,9 +1459,7 @@
       ],
       "writers": [
         "data_layer.history_runtime:_carry_kept_files",
-        "feature_engine.panels.closure:PanelClosurePublisher",
-        "feature_engine.panels.closure_artifacts:PanelClosureArtifactStore",
-        "feature_engine.panels.closure_files:FolderFiles"
+        "feature_engine.panels.closure:PanelClosurePublisher"
       ],
       "readers": [
         "alpha_research.experiments.canonical_development",
@@ -1770,10 +1760,10 @@
         "artifacts:storage-governance/panel-residue-receipts"
       ],
       "authority_owners": [
-        "feature_engine.panels.PanelRetentionResidueOwner"
+        "data_layer.panel_storage.publish_panel_retention_receipt"
       ],
       "writers": [
-        "feature_engine.panels.retention_residue:PanelRetentionResidueOwner"
+        "data_layer.panel_storage:publish_panel_retention_receipt"
       ],
       "readers": [
         "product_host.storage.input_references"
@@ -2117,7 +2107,7 @@
       "summary": "published mark chunks and manifests",
       "class": "derived",
       "tier": 4,
-      "home": "catalog results.series",
+      "home": "catalog results.session_mark and log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -2192,10 +2182,10 @@
       ]
     },
     "tradability": {
-      "summary": "tradability Parquet chunks and their JSON authorities",
+      "summary": "tradability chunks (catalog rows; Parquet in a 0.2.10 workspace) and their JSON authorities",
       "class": "derived",
       "tier": 4,
-      "home": "catalog derived rows, a cache keyed by input digest in log cache_entry",
+      "home": "catalog results.tradability_decision and results.tradability_execution; log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -2207,7 +2197,8 @@
       "writers": [
         "portfolio_inputs.tradability.publication:CurrentTradabilityDataService",
         "portfolio_inputs.tradability.surface:HistoricalTradabilityBuilder",
-        "portfolio_inputs.tradability.surface:TradabilityArtifactStore"
+        "portfolio_inputs.tradability.surface:TradabilityArtifactStore",
+        "portfolio_inputs.tradability.surface:_chunk_identity"
       ],
       "readers": [
         "portfolio_inputs.tradability.readback",
@@ -2612,10 +2603,10 @@
       "readers": []
     },
     "risk-returns": {
-      "summary": "Risk return Parquet chunks and their manifest",
+      "summary": "Risk return chunks (catalog rows; Parquet in a 0.2.10 workspace) and their manifest",
       "class": "derived",
       "tier": 4,
-      "home": "catalog derived rows, a cache keyed by input digest",
+      "home": "catalog results.risk_return and log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -2642,23 +2633,57 @@
         "risk_research.experiments.window"
       ]
     },
+    "panel-body-admissions": {
+      "summary": "Immutable typed Panel parts, closure proofs, and upstream Feature input snapshots",
+      "class": "sealed-result",
+      "tier": 1,
+      "home": "catalog results.panel_body and results.panel_part",
+      "location": "data-root",
+      "bytes": null,
+      "covers": [
+        "artifacts:feature-input",
+        "artifacts:feature-panel/manifests"
+      ],
+      "authority_owners": [
+        "data_layer.StorePort"
+      ],
+      "writers": [
+        "data_layer.panel_catalog:_array_digest",
+        "data_layer.panel_storage:encode_panel_closure",
+        "data_layer.panel_storage:place_feature_input_file",
+        "data_layer.panel_storage:place_panel_closure_file",
+        "data_layer.panel_storage:publish_feature_input_file",
+        "data_layer.panel_storage:publish_panel_manifest_file"
+      ],
+      "readers": [
+        "data_layer.panel_storage",
+        "data_platform.runtime",
+        "feature_engine.panels.artifacts",
+        "feature_engine.panels.closure",
+        "feature_engine.panels.closure_artifacts",
+        "feature_engine.panels.closure_source",
+        "feature_engine.panels.logical_identity",
+        "feature_engine.publication.snapshots"
+      ]
+    },
     "panel-chunks": {
-      "summary": "Panel chunks, manifests and DuckDB exit receipts",
+      "summary": "Compatibility bodies for sealed Panel parts",
       "class": "derived",
       "tier": 4,
       "home": "catalog derived.feature_set_<name> and derived.training_sample",
       "location": "workspace-artifacts",
       "bytes": 590684437,
       "covers": [
-        "artifacts:feature-panel/chunks"
+        "artifacts:feature-panel/chunks",
+        "artifacts:feature-panel/panel-duckdb-exit/receipts"
       ],
       "authority_owners": [
         "workspace_runtime.ArtifactResolver"
       ],
       "writers": [
+        "data_layer.panel_storage:publish_panel_chunk_file",
         "feature_engine.panels.artifacts:PanelArtifactCompositionOwner",
-        "feature_engine.panels.rematerialization:ArtifactOnlyPanelRematerializer",
-        "workspace_runtime.artifacts:ArtifactResolver"
+        "feature_engine.panels.rematerialization:ArtifactOnlyPanelRematerializer"
       ],
       "readers": [
         "alpha_research.experiments.canonical_development",
@@ -2870,10 +2895,11 @@
         "artifacts:runtime/execution"
       ],
       "authority_owners": [
-        "alternative_evidence.runtime.CpuBudgetStore"
+        "kernel_resources.cpu_budget.write_cpu_budget"
       ],
       "writers": [
-        "alternative_evidence.runtime.execution:CpuBudgetStore"
+        "alternative_evidence.runtime.execution:CpuBudgetStore",
+        "kernel_resources.cpu_budget:write_cpu_budget"
       ],
       "readers": [
         "alternative_evidence.runtime.service",
@@ -3058,7 +3084,6 @@
         "causal_outcomes.execution.PreparedLocalQASnapshotRows"
       ],
       "writers": [
-        "alpha_research.publication.artifacts:AlphaCurrentArtifactStore",
         "alpha_research.publication.workspace_history:_WorkspaceObservationHistoryStore"
       ],
       "readers": [
@@ -3210,7 +3235,6 @@
       "location": "workspace-runtime",
       "bytes": null,
       "writers": [
-        "identity.file_facts:FileDigestTrust",
         "workspace_runtime.verified_facts:FileTrustScrub",
         "workspace_runtime.verified_facts:_TrustJournal",
         "workspace_runtime.verified_facts:_append",
@@ -3227,6 +3251,24 @@
         "product_host.composition.verification_sweep",
         "workspace_runtime.content_store",
         "workspace_runtime.writer_lease"
+      ]
+    },
+    "keyed-control-file-seals": {
+      "summary": "byte seals for control records whose lookup keys do not identify their full contents",
+      "class": "sealed-result",
+      "tier": 3,
+      "home": "a .seal companion beside each Goal declaration, Guanyin incident, research Program document index and CRO register",
+      "location": "workspace-runtime",
+      "bytes": null,
+      "writers": [
+        "identity.file_facts:_replace_keyed_bytes",
+        "identity.file_facts:publish_keyed_file"
+      ],
+      "readers": [
+        "guanyin.tasks.supervision",
+        "product_host.publication.goals",
+        "research_program.authoring.workflow",
+        "chief_risk_officer.publication.portfolio_review"
       ]
     },
     "person-settings": {
@@ -3283,6 +3325,7 @@
       "location": "workspace-runtime",
       "bytes": 1106792,
       "writers": [
+        "task_control.upgrade:_freeze_requests",
         "task_control.upgrade:carry_tasks",
         "task_control.upgrade:set_aside"
       ],
@@ -3336,7 +3379,6 @@
       "writers": [
         "domain_contracts.spawn:_show_warnings_in",
         "product_host.composition.entry:_run",
-        "product_host.composition.web_launcher:_detach",
         "product_host.composition.web_launcher:_open_launch_log",
         "task_control.child:_call"
       ],
@@ -3870,10 +3912,11 @@
         "data_layer.root:sync_body",
         "data_layer.store:stage",
         "data_layer.backup:restore_data_root",
-        "data_layer.backup:_relocate_catalog",
+        "data_layer.backup:relocate_catalog",
         "data_layer.backup:_snapshot",
         "data_layer.experiences:_keep",
         "data_layer.arrays:_place",
+        "data_layer.arrays:_write_staged",
         "data_layer.arrays:Described",
         "data_layer.inputs:_keep",
         "data_layer.inputs:keep_binding",
@@ -3890,6 +3933,10 @@
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
     "domain_contracts.persistence:replace_durably": "the shared durable atomic replacement; each caller is a family's writer",
+    "identity.file_facts:SealingOutput": "the shared sealing write: a writer's new private file, hashed as each byte is written; each caller is a family's writer",
+    "identity.file_facts:seal_bytes": "the shared sealing write of bytes in hand into a new private file; each caller is a family's writer",
+    "identity.file_facts:seal_file": "the shared seal of a private file its publisher staged: hashed and synced off one open; each caller is a family's writer",
+    "workspace_runtime.verified_facts:write_sealed_file": "the shared sealed write: it writes a private sibling through the sealing helpers, publishes it durably and records the digest it took; each caller is a family's writer",
     "workspace_runtime.reader_threads:_DuckDB": "the storage port's driver, which opens every DuckDB instance: the workspace database for its repositories, whose tables the storage authorities list, and the in-memory sessions"
   },
   "not_persisting": {
@@ -3900,10 +3947,9 @@
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
     "causal_outcomes.execution.artifacts:_local_qa_ipc": "serializes a table to an in-memory buffer (pa.BufferOutputStream)",
-    "factor_research.inputs.execution_target:_table_content_hash": "serializes a table to an in-memory buffer to hash it",
+    "domain_contracts.arrow_identity:_ipc_table_buffer": "serializes a table to an in-memory buffer to preserve the existing Arrow IPC identities",
     "feature_engine.panels.closure_artifacts:sealed_before_content_hash": "serializes a table to an in-memory buffer to hash it",
     "sector_research.inputs.surface:_payload": "serializes a table to an in-memory buffer; the caller's store publishes the bytes",
-    "task_control.runner:TaskHeartbeatReader": "opens an unswitched heartbeat SQLite file read-only; otherwise queries the held log or a mode=ro attach",
     "task_control.upgrade:_stored_heartbeats": "opens the old heartbeat SQLite file with mode=ro for equality verification before retiring it",
     "product_host.composition.research_update_automation:ResearchUpdateAutomation": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",

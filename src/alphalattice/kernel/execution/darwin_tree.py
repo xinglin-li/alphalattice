@@ -36,16 +36,6 @@ class _ProcessID(ctypes.Structure):
     ]
 
 
-class _RUsageInfoV0(ctypes.Structure):
-    # Darwin's RUSAGE_INFO_V0 layout through its final process exit time.
-    _fields_ = [
-        ("uuid", ctypes.c_ubyte * 16),
-        ("through_resident_size", ctypes.c_uint64 * 7),
-        ("physical_footprint", ctypes.c_uint64),
-        ("start_and_exit", ctypes.c_uint64 * 2),
-    ]
-
-
 class DarwinTree:
     """Retain the root and observed ancestor IDs, which are independent of PIDs."""
 
@@ -61,22 +51,11 @@ class DarwinTree:
             ctypes.c_int,
         ]
         self._query.restype = ctypes.c_int
-        self._usage = ctypes.CFUNCTYPE(
-            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, use_errno=True
-        )(("proc_pid_rusage", libproc))
         identity = self._identity(root)
         if identity is None:
             raise OSError("spawn.darwin_tree_unavailable")
         self._root = identity[0]
         self._seen = {self._root}
-
-    def physical_footprint(self, pid: int) -> int:
-        """Read the per-process footprint charged by Darwin."""
-        usage = _RUsageInfoV0()
-        if self._usage(pid, 0, ctypes.byref(usage)) != 0:  # RUSAGE_INFO_V0
-            number = ctypes.get_errno()
-            raise OSError(number, f"cannot read physical footprint for pid {pid}")
-        return int(usage.physical_footprint)
 
     def _identity(self, pid: int) -> tuple[int, int] | None:
         observed = _ProcessID()

@@ -29,8 +29,8 @@ from alphalattice.foundation.data_layer.root import (
     seed_rows,
     sql_path,
 )
-from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel.resources import cpu_width
+from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer.root_knowledge import assert_knowledge_tables
 from tests.integration.data_layer.root_protected_validation import (
     assert_old_receipt_catalog_is_refused,
@@ -453,7 +453,7 @@ def _check_a_moved_data_root_names_its_repair(tmp_path: Path) -> None:
     assert sql_path(original / "data") in str(refused.value)
     with HostLog.open(moved) as log:
         with pytest.raises(DataError, match="restore a machine backup") as refused:
-            StorePort.open(moved, log)
+            open_store_fixture(moved, log)
         assert refused.value.failure.code == "data_layer.root_moved"
 
     moved.rename(original)
@@ -461,14 +461,54 @@ def _check_a_moved_data_root_names_its_repair(tmp_path: Path) -> None:
         assert reading.execute("SELECT count(*) FROM raw_bar_asof(1)").fetchall() == [(0,)]
 
 
+def _check_setup_failure_closes_session(tmp_path, monkeypatch, case):
+    from unittest.mock import Mock
+
+    session = Mock()
+
+    def fail(*_args):
+        raise RuntimeError("open failed")
+
+    monkeypatch.setattr(root, case, fail)
+    if case == "enable_catalog_wal":
+        owner = Mock(cursor=Mock(return_value=session))
+        with pytest.raises(RuntimeError, match="open failed"):
+            catalog(tmp_path, owner=owner)
+        owner.cursor.assert_called_once_with()
+        owner.close.assert_not_called()
+    else:
+        monkeypatch.setattr(root.storage, "connect", lambda *args, **kwargs: session)
+        if case == "bound_reads":
+            monkeypatch.setattr(root, "load_extensions", lambda _connection: None)
+        with pytest.raises(RuntimeError, match="open failed"):
+            duckdb_session(tmp_path)
+    session.close.assert_called_once_with()
+
+
 @pytest.mark.proves("data_layer.root_created_twice_is_all_equal")
 @pytest.mark.parametrize(
     "case",
     [
-        "reopen",
-        "moved",
+        pytest.param("reopen", id="reopen"),
+        pytest.param("moved", id="moved"),
+        pytest.param(
+            "load_extensions",
+            id="load-extensions-failure",
+            marks=pytest.mark.proves("data_layer.failed_open_closes_its_session"),
+        ),
+        pytest.param(
+            "bound_reads",
+            id="bound-reads-failure",
+            marks=pytest.mark.proves("data_layer.failed_open_closes_its_session"),
+        ),
+        pytest.param(
+            "enable_catalog_wal",
+            id="catalog-wal-failure",
+            marks=pytest.mark.proves("data_layer.failed_open_closes_its_session"),
+        ),
         pytest.param(
             "windows-extension-repair",
+            id="windows-extension-repair",
             marks=pytest.mark.proves("data_layer.windows_extension_refusal_offers_short_tool_path"),
         ),
     ],
@@ -482,6 +522,9 @@ def test_a_data_root_created_twice_is_all_equal_and_refuses_another_version(
         return
     if case == "moved":
         _check_a_moved_data_root_names_its_repair(tmp_path)
+        return
+    if case != "reopen":
+        _check_setup_failure_closes_session(tmp_path, monkeypatch, case)
         return
     older = tmp_path / "sha256-root"
     machine = older / "machine"

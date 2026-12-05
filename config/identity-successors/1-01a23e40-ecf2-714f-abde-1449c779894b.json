@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:890130363fc7a503c378e80b904a68032c5759cf70f4c63ae1e883594ce67507",
+   "successor": "blake3:d2c74e99b302cea9b431d9eac6b12671d83049e85a0e12bb8cf7456c49c699ce",
+   "change": "Show stored source verification in Evidence Task timings",
+   "reason": "Evidence now proves each stored body it reads through the verification center, which counts every proof; the three Evidence bindings that include this code move to recorded successors, while every Evidence content field, all 66 stage results and the 175 stored World files stay equal in a replay of the retained SEC responses."
+  },
+  {
+   "role": "alternative_evidence.canonicalization_binding",
+   "predecessor": "blake3:9fe8609302373b6629a138f590fc9e9245f8a934674415d50b9ac216b9e36a07",
+   "successor": "blake3:b48160422fdce63a0b44ea2f833b64f0ef05c71fa546c8979c6549b2ad374a02",
+   "change": "Show stored source verification in Evidence Task timings",
+   "reason": "Evidence now proves each stored body it reads through the verification center, which counts every proof; the three Evidence bindings that include this code move to recorded successors, while every Evidence content field, all 66 stage results and the 175 stored World files stay equal in a replay of the retained SEC responses."
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:2bff780231091ef1ddbbd892b79821c5cf6dc180136e959da7835e7dd5a864db",
+   "successor": "blake3:03bf693caad4bff8a6c5389bb6927e95bc911526c063c8db16ecb94afebd5a10",
+   "change": "Show stored source verification in Evidence Task timings",
+   "reason": "Evidence now proves each stored body it reads through the verification center, which counts every proof; the three Evidence bindings that include this code move to recorded successors, while every Evidence content field, all 66 stage results and the 175 stored World files stay equal in a replay of the retained SEC responses."
+  }
+ ]
+}

@@ -3,22 +3,25 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
+from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
 from alphalattice.interface.local_application.cli_contract import (
     ClientRefusal,
+    agent_provenance_headers,
     client_failure,
     worded,
 )
-from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
+from alphalattice.interface.local_application.cli_invocation import environment
+from alphalattice.interface.local_application.thin_cli import connect_current_host
 
 WORKSPACE_SCAN_LIMIT: Final = 64
 """Maximum project workspaces checked; overflow is reported as partial."""
 
 
-def serving_workspaces(project: Path, make_client: Callable[..., Any]) -> dict[str, Any]:
+def serving_workspaces(project: Path) -> dict[str, Any]:
     """Find authenticated Hosts in this project's workspaces, without switching: each direct
     folder of the project (the documented launch's `./alphalattice-workspace`) and of its
     `workspaces/` folder."""
@@ -48,17 +51,15 @@ def serving_workspaces(project: Path, make_client: Callable[..., Any]) -> dict[s
     if absent == 2:
         return {"status": "ABSENT", "workspaces": [], "unverified": 0}
     found: list[str] = []
+    provenance = agent_provenance_headers(environment())
     for workspace in workspaces[:WORKSPACE_SCAN_LIMIT]:
         try:
-            host = make_client(workspace, timeout=1)
-            response = host.request(
-                {"operation": "OPERATION_LIST", "schema_operation": "WORKSPACE_SHOW"}
-            )
-            if response.get("status") == "REFUSED" or response.get("refused"):
-                unverified += 1
-            else:
+            contact = connect_current_host(workspace, 1, mode="discover", provenance=provenance)
+            if contact.status == "SERVING":
                 found.append(str(workspace.resolve()))
-        except (OSError, LocalResearchClientError):
+            else:
+                unverified += 1
+        except WorkspaceDataRootRefusal:
             unverified += 1
     return {
         "status": "PARTIAL" if len(workspaces) > WORKSPACE_SCAN_LIMIT else "CHECKED",
@@ -67,9 +68,9 @@ def serving_workspaces(project: Path, make_client: Callable[..., Any]) -> dict[s
     }
 
 
-def serving_workspace_notice(project: Path, make_client: Callable[..., Any]) -> str:
+def serving_workspace_notice(project: Path) -> str:
     """Disclose discovered Hosts and any incomplete workspace scan."""
-    result = serving_workspaces(project, make_client)
+    result = serving_workspaces(project)
     notices = []
     if result["workspaces"]:
         notices.append(
@@ -93,12 +94,9 @@ def failure_with_hosts(
     request_timeout: float,
     answered: bool,
     workspace: Path,
-    make_client: Callable[..., Any],
 ) -> tuple[ClientRefusal, dict[str, Any]]:
     """Add authenticated Host discovery to the existing no-Host refusal."""
     refusal, facts = client_failure(code, document, cause, request_timeout, answered, workspace)
     if code == "local_client.service_not_running":
-        refusal = refusal._replace(
-            detail=refusal.detail + serving_workspace_notice(Path.cwd(), make_client)
-        )
+        refusal = refusal._replace(detail=refusal.detail + serving_workspace_notice(Path.cwd()))
     return refusal, facts

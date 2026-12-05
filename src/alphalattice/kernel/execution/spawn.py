@@ -24,14 +24,22 @@ import threading
 import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, suppress
 from ctypes import wintypes
 from functools import partial
+from multiprocessing.context import BaseContext
 from pathlib import Path
 from sys import _getframe
 from typing import Any, Protocol, Self
 
-from alphalattice.kernel.resources import TaskResource, register_task_resource
+from alphalattice.kernel.resources import (
+    TaskResource,
+    active_task_resources,
+    register_task_resource,
+    worker_width,
+)
+from alphalattice.kernel.telemetry import label, private_bytes
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -41,6 +49,7 @@ from .linux_scope import LinuxScope, enable_child_subreaper, is_host_observer
 from .linux_scope import attach as attach_linux_scope
 from .linux_scope import available as linux_scope_available
 from .linux_scope import own_group as linux_scope_group
+from .linux_scope import own_memory_bytes as linux_memory_bytes
 from .linux_scope import release_limit as release_linux_limit
 from .linux_scope import start as start_linux_scope
 from .linux_scope import worker_scope as linux_worker_scope
@@ -78,14 +87,51 @@ class TreeMemory:
         self.peak_bytes = 0
         self.breached = False
         self.unproved: str | None = None
+        self._reserve_lock = threading.Lock()
+        self._reserved_bytes = 0
+        self.read_bytes: Callable[[], int | None] | None = None
         self.ended: tuple[Path, dict[str, str]] | None = None
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
+
+    def __getstate__(self) -> dict[str, object]:
+        """The copy a spawned observer receives (the Linux Host's): its budget and policy, never
+        the serving process's admission lock, live reader or reservations, which stay here."""
+        state = dict(self.__dict__)
+        del state["_reserve_lock"]
+        return state | {"read_bytes": None, "_reserved_bytes": 0}
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        """Rebuild a received copy with its own admission lock."""
+        self.__dict__.update(state)
+        self._reserve_lock = threading.Lock()
 
     @property
     def enforce(self) -> bool:
         """A tree with no declared budget only observes, regardless of mode."""
         return self.mode == "enforce" and self.budget_bytes is not None
+
+    def reserve(
+        self, additional_bytes: int, *, on_close: Callable[[], None]
+    ) -> TaskResource | None:
+        """Admit a disposable Task buffer against its serving tree's budget."""
+        if not active_task_resources() or self.read_bytes is None or self.budget_bytes is None:
+            return None
+        with self._reserve_lock:
+            try:
+                held = self.read_bytes()
+            except (OSError, RuntimeError, ValueError):
+                return None
+            if held is None or held + self._reserved_bytes + additional_bytes > self.budget_bytes:
+                return None
+            self._reserved_bytes += additional_bytes
+
+        def returned() -> None:
+            on_close()
+            with self._reserve_lock:
+                self._reserved_bytes -= additional_bytes
+
+        return register_task_resource("host-tree-memory", returned, settle_on_success=returned)
 
     def unprove(self, reason: str) -> None:
         """Observe a budget whose native enforcement could not be proved, naming why."""
@@ -139,13 +185,16 @@ class TreeMemory:
 
 
 def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
-    """Start the Host log reader's single service, returned by its Host owner."""
-    return subprocess.Popen(
+    """Start the Host log reader's single service, returned by its Host owner and labelled
+    with its kind, log_reader."""
+    process = subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    label(process.pid, "log_reader")
+    return process
 
 
 @contextmanager
@@ -173,7 +222,7 @@ def below_normal_thread() -> Iterator[bool]:
 
 
 def lower_worker_priority() -> None:
-    """Keep a parallel worker below the person's foreground processes."""
+    """Keep a worker below the person's foreground processes."""
     if sys.platform == "win32":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = wintypes.HANDLE
@@ -300,6 +349,8 @@ def attached(
         )
         try:
             job.assign_and_resume(process, thread)
+            if memory is not None:
+                label(pid, memory.kind)
             wait_ms = int(DEFAULT_TIMEOUT * 1000)
             while _winapi.WaitForSingleObject(process, wait_ms) == _winapi.WAIT_TIMEOUT:
                 if (reason := stop_reason()) is not None:
@@ -489,6 +540,21 @@ def stop_tree(
 
 def _reap_time(deadline: float | None) -> float:
     return REAP_TIMEOUT if deadline is None else max(0.0, deadline - time.monotonic())
+
+
+def open_kept_process(
+    context: BaseContext,
+    *,
+    initialize: Callable[..., None],
+    arguments: tuple[Any, ...],
+) -> ProcessPoolExecutor:
+    """Construct the kept-worker owner's native executor with its spawn binding."""
+    return ProcessPoolExecutor(
+        max_workers=worker_width(1),
+        mp_context=context,
+        initializer=initialize,
+        initargs=arguments,
+    )
 
 
 def _join_pool_worker(child: Any, deadline: float) -> None:
@@ -720,15 +786,15 @@ class _PosixMemoryWatch:
             _, descendants = self.lineage.members(self.processes.process_iter())
             live.extend(member for member in descendants if member not in live)
             self.lineage.remember(descendants)
+        if self.memory is None:
+            return 0
         used = 0
-        if self.memory is not None:
-            for member in live:
-                with suppress(self.processes.NoSuchProcess, ProcessLookupError):
-                    used += (
-                        self.lineage.physical_footprint(member.pid)
-                        if self.lineage is not None
-                        else int(member.memory_full_info().uss)
-                    )
+        for member in live:
+            held = private_bytes(member.pid)
+            # an exited or zombie member drops out; a live one must read
+            if held is None and member.is_running() and _running(member, self.processes):
+                raise OSError(f"spawn.tree_memory_unreadable: pid {member.pid}")
+            used += held or 0
         return used
 
     def _watch(self) -> None:
@@ -886,6 +952,7 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
     pool._owned_process_trees = owners
 
     def observe(worker: Any, scope: LinuxScope | None = None) -> None:
+        label(worker.pid, memory.kind)
         lineage = DarwinTree(worker.pid) if sys.platform == "darwin" else None
         owners.append(
             _PosixMemoryWatch(
@@ -914,6 +981,20 @@ def own_pool_trees(pool: Any, processes: ProcessObservations, memory: TreeMemory
             worker = next(child for pid, child in pool._processes.items() if pid not in previous)
             observe(worker, linux_worker_scope(worker.pid) if has_linux_scope else None)
             release.send_bytes(b"1")
+
+    pool._spawn_process = start
+
+
+def label_windows_pool_workers(pool: Any, kind: str) -> None:
+    """Label each worker a Windows pool starts with its registered kind: there no tree owner
+    wraps the start (`own_pool_trees` labels POSIX workers as it observes them)."""
+    launch = pool._spawn_process
+
+    def start() -> None:
+        started = set(pool._processes)
+        launch()
+        for pid in set(pool._processes) - started:
+            label(pid, kind)
 
     pool._spawn_process = start
 
@@ -986,6 +1067,15 @@ def held_memory() -> dict[str, object] | None:
     return {"mode": _HELD[-1].mode, "unproved": _HELD[-1].unproved} if _HELD else None
 
 
+def reserve_host_tree_memory(
+    additional_bytes: int, *, on_close: Callable[[], None]
+) -> TaskResource | None:
+    """Admit an optional buffer through the serving Host's own tree."""
+    if _HELD and _HELD[-1].kind == "host":
+        return _HELD[-1].reserve(additional_bytes, on_close=on_close)
+    return None
+
+
 def _cgroup_admits() -> bool:
     """A new tree takes the cgroup path only while its Host did not fail to prove one."""
     return not (_HELD and _HELD[-1].unproved) and linux_scope_available()
@@ -994,6 +1084,7 @@ def _cgroup_admits() -> bool:
 @contextmanager
 def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator[None]:
     """Own a real serving process throughout its operating-system lifetime."""
+    label(os.getpid(), memory.kind)
     _HELD.append(memory)
     try:
         if sys.platform == "win32":
@@ -1004,6 +1095,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
                 job.close()
                 raise
             try:
+                memory.read_bytes = job._job_memory
                 yield
             finally:
                 job.finish_memory()
@@ -1016,6 +1108,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
             with _observed_host(processes, memory):
                 yield
     finally:
+        memory.read_bytes = None
         _HELD.remove(memory)
 
 
@@ -1035,6 +1128,7 @@ def _observed_host(processes: ProcessObservations, memory: TreeMemory) -> Iterat
         _LOG.warning("spawn.host_observer_unavailable: kind=%s phase=start", memory.kind)
         yield
         return
+    memory.read_bytes = watch._sample
     try:
         yield
     finally:
@@ -1099,6 +1193,7 @@ def _supervised_linux_host(processes: ProcessObservations, memory: TreeMemory) -
                 if owner.poll(_OBSERVER_READY_SECONDS):
                     answer = owner.recv_bytes()
             if answer == b"ready":
+                memory.read_bytes = linux_memory_bytes
                 try:
                     yield
                 finally:
@@ -1354,6 +1449,8 @@ def run(
             except BaseException as cleanup:
                 error.add_note(f"Closing the failed child start: {cleanup}")
         raise
+    if memory is not None:
+        label(process.pid, memory.kind)
 
     group_stopped = False
     group_lock = threading.Lock()
@@ -1771,6 +1868,13 @@ class _ExtendedLimits(ctypes.Structure):
     ]
 
 
+class _JobMemoryUsage(ctypes.Structure):
+    _fields_ = [
+        ("JobMemory", ctypes.c_uint64),
+        ("PeakJobMemoryUsed", ctypes.c_uint64),
+    ]
+
+
 class _Accounting(ctypes.Structure):
     _fields_ = [
         ("TotalUserTime", ctypes.c_longlong),
@@ -1976,6 +2080,14 @@ class ChildJob:
         reserve, self._memory_reserve = self._memory_reserve, None
         if reserve is not None:
             self.kernel.VirtualFree(reserve, 0, 0x8000)  # MEM_RELEASE
+
+    def _job_memory(self) -> int:
+        value = _JobMemoryUsage()
+        if not self.kernel.QueryInformationJobObject(
+            self.handle, 28, ctypes.byref(value), ctypes.sizeof(value), None
+        ):  # JobObjectMemoryUsageInformation
+            raise OSError("spawn.job_memory_unavailable: read current")
+        return int(value.JobMemory)
 
     def _job_peak(self) -> int:
         value = _ExtendedLimits()

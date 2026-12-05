@@ -37,6 +37,7 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -45,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
-    BoundedMemo,
+    ScopedStageDigests,
     StageDigests,
     stage_digests,
 )
@@ -80,8 +81,8 @@ from alphalattice.kernel.execution import (
     ExecutionStopped,
     carry_cancellation,
     child_process,
-    execution_port,
     interrupt_on_execution_stop,
+    process_execution,
     stop_deadline,
     stop_reason,
     worker_cancellation,
@@ -91,9 +92,11 @@ from alphalattice.kernel.resources import (
     bound_native_threads,
     cpu_width,
     current_resource_lease,
+    native_thread_ceiling,
     task_has_parallel_policy,
     task_parallel_width,
     task_resource_lifetime,
+    task_resource_owner,
     use_resource_lease,
     worker_resource_lease,
     worker_width,
@@ -136,6 +139,7 @@ class _TaskWorkers:
 
 _TASK_WORKERS: dict[ResourceLease, _TaskWorkers] = {}
 """Kept workers and their pending warm start belong to the Task's exact grant."""
+_LOCAL_WORKERS: ContextVar[_TaskWorkers | None] = ContextVar("local_child_workers", default=None)
 _WORKER_LOCK = threading.Lock()
 _BUSY: dict[ProcessPoolExecutor, int] = {}
 """Each kept worker's calls in flight; one with none retires after `KEPT_WORKER_IDLE_SECONDS`."""
@@ -167,15 +171,15 @@ One no Task adopts retires after `KEPT_WORKER_IDLE_SECONDS`, before any start of
 it (`_worker`), past the last finished Task's width (`_hand_back`), and at the Host's stop
 (`retire_idle_workers`): a spare never runs beside a worker a Task had to start. A retiring one
 stays in `_RETIRING` until its shutdown succeeds."""
-type _Start = tuple[int, tuple[str, ...], bool]
+type _Start = tuple[int, tuple[str, ...]]
 _RETIRING: dict[ProcessPoolExecutor, threading.Event] = {}
 """Each spare taken out of `_SPARES` to retire, until its shutdown has succeeded (`_stop_spare`):
 a worker's start waits for them before it publishes one (`_await_retiring`), and the Host's stop
 joins each, one whose shutdown failed included."""
 _STARTS: weakref.WeakKeyDictionary[ProcessPoolExecutor, _Start] = weakref.WeakKeyDictionary()
-"""How each kept worker started: its native thread width, the modules it imported ahead and
-whether it lowered its priority. A spare serves only a start of the same, so it holds what a
-worker started anew would hold."""
+"""How each kept worker started: its native thread width and the modules it imported ahead. A
+spare serves only a start of the same, so it holds what a worker started anew would hold.
+Every worker runs below normal priority (`_worker_started`)."""
 _PHASES: weakref.WeakKeyDictionary[ProcessPoolExecutor, str] = weakref.WeakKeyDictionary()
 """The caller phase whose digests each kept worker holds until that phase's release."""
 
@@ -856,11 +860,11 @@ def _hand_back(owned: _TaskWorkers) -> None:
         for worker, pool in list(owned.pools.items()):
             if getattr(pool, "_pending_work_items", None) or not _healthy(pool):
                 continue
-            execution_port().hand_back_pool(pool)  # its Task entry, when it holds one
+            process_execution().hand_back_pool(pool)  # its Task entry, when it holds one
             del owned.pools[worker]
             timer = threading.Timer(KEPT_WORKER_IDLE_SECONDS, _retire_spare, (pool,))
             timer.daemon = True
-            _SPARES[pool] = _Spare(_STARTS.get(pool, (1, (), False)), timer)
+            _SPARES[pool] = _Spare(_STARTS.get(pool, (1, ())), timer)
             timers.append(timer)
         while len(_SPARES) > width:
             retired.append(_retiring(next(iter(_SPARES))))
@@ -897,7 +901,7 @@ def _adopted(start: _Start, retired: list[ProcessPoolExecutor]) -> ProcessPoolEx
             if (reason := stop_reason()) is not None:  # a stop accepted first: it stays a spare
                 raise ExecutionStopped(reason)
             _drop_spare(pool)
-            execution_port().adopt_pool(pool, name="task-child")
+            process_execution().adopt_pool(pool, name="task-child")
             if (bell := _BELLS.get(pool)) is not None:
                 bell.clear()
             return pool
@@ -1154,27 +1158,50 @@ def _failed_call(error: BaseException) -> dict[str, Any]:
     }
 
 
-def _kept_workers(worker: _WorkerKey = 0) -> dict[_WorkerKey, ProcessPoolExecutor]:
-    if not isinstance(worker, int):
-        return _WORKERS
-    lease = current_resource_lease()
+def _worker_scope() -> _TaskWorkers | None:
+    lease = task_resource_owner()
     owned = _TASK_WORKERS.get(lease) if lease is not None else None
+    return owned if owned is not None else _LOCAL_WORKERS.get()
+
+
+def _kept_workers(worker: _WorkerKey = 0) -> dict[_WorkerKey, ProcessPoolExecutor]:
+    owned = _worker_scope() if isinstance(worker, int) else None
     return _WORKERS if owned is None else owned.pools
 
 
 def _task_owns_pool(pool: ProcessPoolExecutor) -> bool:
-    lease = current_resource_lease()
-    if lease is None:
-        return False
     with _WORKER_LOCK:
-        owned = _TASK_WORKERS.get(lease)
+        owned = _worker_scope()
         return owned is not None and pool in owned.pools.values()
+
+
+@contextmanager
+def bounded_child_workers() -> Iterator[None]:
+    """Use the Task's kept workers or a temporary set owned by one standalone operation."""
+    with _WORKER_LOCK:
+        existing = _worker_scope()
+    if existing is not None:
+        yield
+        return
+    token = _LOCAL_WORKERS.set(_TaskWorkers({}, None))
+    try:
+        yield
+    finally:
+        failure = sys.exception()
+        try:
+            stop_task_workers()
+        except BaseException as error:
+            if failure is None:
+                raise
+            failure.add_note(f"Stopping standalone workers: {error}")
+        finally:
+            _LOCAL_WORKERS.reset(token)
 
 
 def spare_task_workers() -> None:
     """At a finished Task's end, before its workers are joined (`stop_task_workers`), hand its idle
     healthy ones to the Host as spares (`_hand_back`)."""
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     with _WORKER_LOCK:
         owned = _TASK_WORKERS.get(lease) if lease is not None else None
     if owned is not None:
@@ -1182,10 +1209,9 @@ def spare_task_workers() -> None:
 
 
 def stop_task_workers() -> None:
-    """Join this Task's workers before a terminal outcome can release its running place."""
-    lease = current_resource_lease()
+    """Join the scoped workers before their owner releases its running place."""
     with _WORKER_LOCK:
-        owned = _TASK_WORKERS.get(lease) if lease is not None else None
+        owned = _worker_scope()
         if owned is None:
             return
         pools = tuple(owned.pools.items())
@@ -1222,7 +1248,7 @@ def stop_task_workers() -> None:
 
 def warm_task_workers() -> None:
     """Consume the current Task's warm start once, including after a deferred decision."""
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     with _WORKER_LOCK:
         owned = _TASK_WORKERS.get(lease) if lease is not None else None
         if owned is None or owned.start is None:
@@ -1239,7 +1265,7 @@ def warm_child_workers(workers: int, *, modules: tuple[str, ...]) -> Iterator[Ca
     """Hold a Task's kept workers and give its runner the startup after claim."""
     from alphalattice.foundation.data_layer.root import DATA_ROOT_ENV  # lazy: the data layer
 
-    lease = current_resource_lease()
+    lease = task_resource_owner()
     assert lease is not None
 
     def start() -> None:
@@ -1295,6 +1321,12 @@ def _worker(
     return kept
 
 
+def _native_width(threads: int | None) -> int:
+    """A worker's native pools: the Task's grant, never past the ceiling this Host published."""
+    width = cpu_width(threads)
+    return min(width, native_thread_ceiling() or width)
+
+
 def _kept_or_started(
     worker: _WorkerKey,
     threads: int | None,
@@ -1309,33 +1341,25 @@ def _kept_or_started(
         if kept is not None:
             _cancel_idle(kept)
             return kept
-        width = cpu_width(threads)
-        lower_priority = (
-            workers is not _WORKERS
-            and type(worker) is int
-            and worker > 0
-            and task_has_parallel_policy()
-        )
-        start = width, () if warm is None else warm[0], lower_priority
+        width = _native_width(threads)
+        start = width, () if warm is None else warm[0]
         if workers is not _WORKERS:
             if (reason := stop_reason()) is not None:  # a stopping Task takes no worker
                 raise ExecutionStopped(reason)
-            if (kept := _adopted(start, retired)) is not None:
-                workers[worker] = kept
-                return kept
-            retired += [_retiring(pool) for pool in list(_SPARES)]
+            standalone = _LOCAL_WORKERS.get()
+            if standalone is None or workers is not standalone.pools:
+                if (kept := _adopted(start, retired)) is not None:
+                    workers[worker] = kept
+                    return kept
+                retired += [_retiring(pool) for pool in list(_SPARES)]
         if retired or _RETIRING:
             return None
         context = multiprocessing.get_context("spawn")
         bell = context.Event()
-        kept = workers[worker] = execution_port().register_pool(
-            ProcessPoolExecutor(
-                max_workers=worker_width(1),
-                mp_context=context,
-                initializer=_worker_started,
-                initargs=(width, warm, bell, lower_priority),
-            ),
-            name="task-child",
+        kept = workers[worker] = process_execution().open_kept_worker(
+            context,
+            initialize=_worker_started,
+            arguments=(width, warm, bell),
             host_lifetime=workers is _WORKERS,
         )
         _BELLS[kept] = bell
@@ -1383,11 +1407,10 @@ def _join_worker(
     vars(pool)["_task_child_joined"] = True
 
 
-def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell, parallel: bool) -> None:
+def _worker_started(threads: int, warm: _WarmImports | None, bell: Bell) -> None:
     global _BELL
     _BELL = bell
-    if parallel:
-        child_process.lower_worker_priority()
+    child_process.lower_worker_priority()  # below the person's foreground work
     bound_native_threads(threads)
     threading.Thread(target=child_process.watch_parent, name="parent-watch", daemon=True).start()
     # The worker's DuckDB driver, installed in the storage port before any call opens a file.
@@ -1429,6 +1452,7 @@ _PHASE: tuple[str, StageDigests] | None = None
 def _forget_phase(phase: str) -> None:
     global _PHASE
     if _PHASE is not None and _PHASE[0] == phase:
+        _PHASE[1].close()
         _PHASE = None
 
 
@@ -1439,8 +1463,11 @@ def _phase_digests(phase: str | None) -> StageDigests | None:
     global _PHASE  # one kept worker runs one call at a time
     if phase is None:
         return None
-    if _PHASE is None or _PHASE[0] != phase:
-        _PHASE = phase, BoundedMemo(owner_lifetime=True)
+    if _PHASE is not None and _PHASE[0] != phase:
+        _forget_phase(_PHASE[0])
+    if _PHASE is None:
+        # The caller closes this shared phase when its kept calls finish.
+        _PHASE = phase, ScopedStageDigests(owner_lifetime=True)
     return _PHASE[1]
 
 

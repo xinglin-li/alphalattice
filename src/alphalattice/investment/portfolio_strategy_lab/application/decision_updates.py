@@ -43,6 +43,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
     PreparedPortfolioBookInput,
     PreparedPortfolioComponentInput,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
+    SelectedPortfolioBook,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     FrozenStrategyPackage,
 )
@@ -53,9 +56,14 @@ from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_exe
     build_component_book,
     first_short_formation,
 )
+from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (
+    _FEASIBILITY_WEIGHT_TOLERANCE,
+)
+from alphalattice.investment.portfolio_strategy_lab.policies.contracts import policy_recipe_hash
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FrozenHistoricalBookRecipe,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import TrancheBookRecipe
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 
@@ -96,7 +104,7 @@ class PortfolioEntryBook(_Sealed):
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def state(self) -> Self:
-        """Require normalized portfolio carry and finite nonnegative component sleeve states.
+        """Require normalized carry and finite sleeves within the optimizer's feasibility bound.
 
         Returns:
             This contract after its declared consistency checks.
@@ -120,7 +128,7 @@ class PortfolioEntryBook(_Sealed):
             sleeves.ndim != 2
             or sleeves.shape[1] != weights.size
             or not np.isfinite(sleeves).all()
-            or np.any(sleeves < 0)
+            or np.any(sleeves < -_FEASIBILITY_WEIGHT_TOLERANCE)
             or (not self.component_sleeve_counts and abs(float(sleeves.sum()) - 1.0) > 1e-8)
         ):
             raise ValueError("portfolio_update.sleeve_state_invalid")
@@ -153,6 +161,10 @@ class PortfolioDecisionCheckpoint(_Sealed):
     book_task_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     package: FrozenStrategyPackage
     recipe: FrozenHistoricalBookRecipe
+    selected_book: SelectedPortfolioBook | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    selected_risk_relative: str | None = Field(default=None, exclude_if=lambda value: value is None)
     ordered_listing_ids: tuple[str, ...]
     listing_labels: tuple[str, ...]
     model_authority_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -198,6 +210,13 @@ class PortfolioDecisionCheckpoint(_Sealed):
         """
         return self.component_authority_hashes or (self.model_authority_hash,)
 
+    def calibrates(self, component_index: int) -> bool:
+        """Whether this component's executable policy consumes the causal rank curve."""
+        if self.selected_book is None:
+            return self.recipe.components[component_index].weight_rule == "mu.iv0"
+        policy = self.selected_book.policy
+        return isinstance(policy, TrancheBookRecipe) and policy.consumes_mu
+
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def binding(self) -> Self:
         """Require coherent frozen policy, component authority, axes and entry carry position.
@@ -213,9 +232,25 @@ class PortfolioDecisionCheckpoint(_Sealed):
         """
         policy, component = self.package.frozen_policy, self.recipe.components
         axis, book = self.ordered_listing_ids, self.initial_book
+        selected = self.selected_book
+        recipe_hash = (
+            self.recipe.recipe_hash if selected is None else policy_recipe_hash(selected.policy)
+        )
+        if selected is None:
+            sleeve_rows = self.recipe.tranches * len(component)
+        else:
+            if len(component) != 1 or self.purpose != "PERSON_ACTIVATED_FORWARD_RESEARCH":
+                raise ValueError("portfolio_update.checkpoint_selection_invalid")
+            sleeve_rows = (
+                selected.policy.tranches if isinstance(selected.policy, TrancheBookRecipe) else 1
+            )
         if (
             policy is None
-            or policy.policy_recipe_hash != self.recipe.recipe_hash
+            or policy.policy_recipe_hash != recipe_hash
+            or (
+                self.selected_risk_relative is not None
+                and (selected is None or selected.risk_surface_hash is None)
+            )
             or self.package.strategy_id != self.recipe.strategy_id
             or not component
             or sum(c.allocation_basis_points for c in component) != 10_000
@@ -228,12 +263,15 @@ class PortfolioDecisionCheckpoint(_Sealed):
             or axis != tuple(sorted(set(axis)))
             or len(self.listing_labels) != len(axis)
             or len(book.weights) != len(axis)
-            or len(book.sleeves) != self.recipe.tranches * len(component)
+            or len(book.sleeves) != sleeve_rows
             or (
                 len(component) > 1
                 and book.component_sleeve_counts != (self.recipe.tranches,) * len(component)
             )
-            or len(self.formation_sessions) <= self.recipe.sizing_activation_formation
+            or (
+                selected is None
+                and len(self.formation_sessions) <= self.recipe.sizing_activation_formation
+            )
             or self.formation_sessions != tuple(sorted(set(self.formation_sessions)))
             or book.next_position >= len(self.formation_sessions)
             or self.formation_sessions[book.next_position] != book.schedule.entry_session
@@ -328,8 +366,8 @@ class PortfolioObservedSettlement(_Sealed):
         if self.pretrade_weights is not None and (
             len(self.pretrade_weights) != len(self.entry.weights)
             or not np.isfinite(self.pretrade_weights).all()
-            or any(v < 0 or v > 1 for v in self.pretrade_weights)
-            or sum(self.pretrade_weights) > 1 + 1e-12
+            or any(not -TOLERANCE <= value <= 1.0 + TOLERANCE for value in self.pretrade_weights)
+            or sum(self.pretrade_weights) > 1.0 + TOLERANCE
         ):
             raise ValueError("portfolio_update.pretrade_weights_invalid")
         returns = (self.gross_return, self.net_return_5bps, self.net_return_10bps)
@@ -979,11 +1017,23 @@ def _values(values: FloatArray) -> tuple[float, ...]:
     return tuple(float(v) for v in values)
 
 
+type ForwardBookProvider = Callable[
+    [PortfolioDecisionCheckpoint, PortfolioEntryBook, PreparedPortfolioComponentInput],
+    ComponentBookProvider,
+]
+"""Open the selected executor through the Host's composed, verified sizing owner."""
+
+
 def _provider(
     checkpoint: PortfolioDecisionCheckpoint,
     book: PortfolioEntryBook,
     prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
+    open_selected_book: ForwardBookProvider | None,
 ) -> ComponentBookProvider:
+    if checkpoint.selected_book is not None:
+        if open_selected_book is None or not isinstance(prepared, PreparedPortfolioComponentInput):
+            raise ValueError("portfolio_update.selected_input_invalid")
+        return open_selected_book(checkpoint, book, prepared)
     recipe = checkpoint.recipe
     inputs = (
         prepared.components if isinstance(prepared, PreparedPortfolioBookInput) else (prepared,)
@@ -1072,20 +1122,27 @@ def require_proposal_position(
         raise ValueError("portfolio_update.component_order_invalid")
     if len(items) != len(checkpoint.recipe.components):
         raise ValueError("portfolio_update.component_input_count_invalid")
-    for item, component, recipe_hash in zip(
-        items, checkpoint.recipe.components, checkpoint.model_recipe_hashes, strict=True
+    for index, (item, component, recipe_hash) in enumerate(
+        zip(items, checkpoint.recipe.components, checkpoint.model_recipe_hashes, strict=True)
     ):
+        calibrates = checkpoint.calibrates(index)
         if (
             item.component_recipe_hash != recipe_hash
+            or (item.forward_sizing is not None) != (checkpoint.selected_book is not None)
             or (
-                component.weight_rule == "mu.iv0"
+                calibrates
                 and (
                     item.rule is None
+                    or item.rule.selected_top_k
+                    != (
+                        None if checkpoint.selected_book is None else checkpoint.selected_book.top_k
+                    )
+                    or item.rule.activation_position >= len(checkpoint.formation_sessions)
                     or checkpoint.formation_sessions[item.rule.activation_position]
                     != item.rule.activation_session
                 )
             )
-            or (component.weight_rule == "ew" and item.rule is not None)
+            or (not calibrates and item.rule is not None)
             or any(
                 live and score == component.outsider_sentinel
                 for live, score in zip(item.decision_eligible, item.scores, strict=True)
@@ -1116,6 +1173,7 @@ def make_proposal(
     book: PortfolioEntryBook,
     prepared: PreparedPortfolioComponentInput | PreparedPortfolioBookInput,
     observed: LocalQAMarketSnapshot,
+    open_selected_book: ForwardBookProvider | None = None,
 ) -> PortfolioConditionalProposal:
     """Estimate a conditional formation proposal using explicit observed close marks.
 
@@ -1172,7 +1230,7 @@ def make_proposal(
     close, cash = mark_book_to_session_close(
         weights=np.asarray(book.weights), cash=book.cash, marks_by_session={day: marks}, session=day
     )
-    estimate = _provider(checkpoint, book, prepared)(
+    estimate = _provider(checkpoint, book, prepared, open_selected_book)(
         formation_index=0,
         reference_weights=np.asarray(book.weights),
         pretrade_weights=close,
@@ -1209,6 +1267,7 @@ def settle_entry(
     checkpoint: PortfolioDecisionCheckpoint,
     proposal: PortfolioConditionalProposal,
     observed: LocalQAMarketSnapshot,
+    open_selected_book: ForwardBookProvider | None = None,
 ) -> PortfolioObservedSettlement:
     """Settle a conditional proposal using observed QA entry prices and eligibility.
 
@@ -1235,7 +1294,7 @@ def settle_entry(
     rows = local_qa_point_rows(observed, proposal.schedule).to_pylist()
     eligible_statuses = {v.value for v in _ELIGIBLE}
     pretrade, cash, _ = _drift_to_exit(proposal.book, observed)
-    provider = _provider(checkpoint, proposal.book, proposal.input)
+    provider = _provider(checkpoint, proposal.book, proposal.input, open_selected_book)
     decision = provider(
         formation_index=0,
         reference_weights=np.asarray(proposal.reference_weights),
@@ -1350,6 +1409,7 @@ def advance_decision_state(
     previous_checkpoint: PortfolioDecisionCheckpoint | None = None,
     revised_source_hash: str | None = None,
     source_revision: PortfolioSourceRevision | None = None,
+    open_selected_book: ForwardBookProvider | None = None,
 ) -> PortfolioUpdatePublication:
     """Evaluate one observed prefix, then optionally issue the next close proposal."""
     if observed.ordered_listing_ids != checkpoint.ordered_listing_ids:
@@ -1369,7 +1429,12 @@ def advance_decision_state(
         events.append(settle_outcome(active, prior_market))
         active = None
     if pending is not None and pending.schedule.entry_session <= observed.through:
-        active = settle_entry(checkpoint=prior_checkpoint, proposal=pending, observed=prior_market)
+        active = settle_entry(
+            checkpoint=prior_checkpoint,
+            proposal=pending,
+            observed=prior_market,
+            open_selected_book=open_selected_book,
+        )
         events.append(active)
         book, pending = active.entry, None
         if active.entry.schedule.holding_end_session <= observed.through:
@@ -1411,7 +1476,11 @@ def advance_decision_state(
         if pending is not None:
             raise ValueError("portfolio_update.previous_entry_pending")
         pending = make_proposal(
-            checkpoint=checkpoint, book=book, prepared=prepared, observed=observed
+            checkpoint=checkpoint,
+            book=book,
+            prepared=prepared,
+            observed=observed,
+            open_selected_book=open_selected_book,
         )
     if not events and prepared is None and source_revision is None:
         raise ValueError("portfolio_update.no_new_observations")

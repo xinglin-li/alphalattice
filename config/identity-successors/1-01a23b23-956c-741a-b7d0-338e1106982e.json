@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:a59aeae38ebf6adf7194981af1aa578adb7612e4cbf83ab3063c251d7a09a4a9",
+   "successor": "blake3:914713ac8d1f7877ba049ac88c70000143e1c7c61936b39c56b38766541d1ac2",
+   "change": "Preparing research inputs on Windows no longer copies the feature panel",
+   "reason": "On Windows research inputs are staged by link and the Panel lifecycle file is sealed when placed, now beside the canonical hash develop adopted; stored results and recorded identities are unchanged, as the paired first uses matching all 47,371 records showed"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:714ac4d3370f272b53833baef7f8cdd005767f287c99fdb6da51c481cd8b8aaa",
+   "successor": "blake3:f7e047c447d424659b5ab92cee3bf9f9a2b2cfaba4cf1c11d06af5f453f6c77e",
+   "change": "Preparing research inputs on Windows no longer copies the feature panel",
+   "reason": "On Windows research inputs are staged by link and the Panel lifecycle file is sealed when placed, now beside the canonical hash develop adopted; stored results and recorded identities are unchanged, as the paired first uses matching all 47,371 records showed"
+  }
+ ]
+}

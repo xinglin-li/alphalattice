@@ -14,7 +14,6 @@ detections, so a wake is sent once for it.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -25,7 +24,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_valid
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import seal_model_from_dump
 from alphalattice.control.observation_runtime.guardian import RuntimeIncident
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    publish_keyed_file,
+    read_keyed_file,
+)
 
 INCIDENTS_DIRECTORY = Path("runtime") / "guanyin" / "incidents"
 """Under a workspace: one record per incident, named by its key."""
@@ -229,9 +233,12 @@ class IncidentStore:
         if not path.is_file():
             return None
         try:
-            return cast(IncidentRecord, IncidentRecord.model_validate_json(path.read_bytes()))
+            record = read_keyed_file(path, IncidentRecord.model_validate_json)
         except (OSError, ValueError) as error:
             raise ValueError("guanyin.incident_record_unreadable") from error
+        if record is None:
+            raise ValueError("guanyin.incident_record_unreadable")
+        return cast(IncidentRecord, record)
 
     def records(self) -> tuple[IncidentRecord, ...]:
         """Every record that reads, open ones first, newest first within each."""
@@ -240,9 +247,11 @@ class IncidentStore:
         found = []
         for path in self.root.glob("*.json"):
             try:
-                found.append(IncidentRecord.model_validate_json(path.read_bytes()))
+                record = read_keyed_file(path, IncidentRecord.model_validate_json)
             except (OSError, ValueError):
                 continue
+            if record is not None:
+                found.append(record)
         return tuple(
             sorted(
                 found,
@@ -257,6 +266,5 @@ class IncidentStore:
         """Write a record whole, atomically."""
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / f"{blake3_filename(record.key)}.json"
-        staged = path.with_name(f"{path.name}.partial")
-        staged.write_text(json.dumps(record.model_dump(mode="json"), sort_keys=True), "utf-8")
-        os.replace(staged, path)
+        body = json.dumps(record.model_dump(mode="json"), sort_keys=True).encode("utf-8")
+        publish_keyed_file(path, body)

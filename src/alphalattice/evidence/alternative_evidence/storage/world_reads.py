@@ -10,7 +10,6 @@ the workspace's own source-object store answers, as 0.2.7 did.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
@@ -18,10 +17,16 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import (
+    WORLD_OBJECT,
+    verified_body,
+    verified_body_file,
+    world_body_key,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_blake3
+from alphalattice.kernel.identity import blake3_hex, identity_blake3, is_blake3
 
 from ..sources.contracts import (
     AcquiredEvidenceDocument,
@@ -29,33 +34,43 @@ from ..sources.contracts import (
     source_object_bytes,
 )
 
-WORLD_OBJECT: Final = b"alphalattice-source-object world 1\n"
-"""A source address pointing at its BLAKE3-addressed body in the machine data root."""
-
 
 def workspace_body(
     path: Path, reference: AcquiredEvidenceDocumentReference, *, root: Path | None = None
 ) -> bytes:
     """Read the original object or its world locator at the sealed BLAKE3 address."""
-    stored = path.read_bytes()
-    if stored.startswith(WORLD_OBJECT) and (
-        len(stored) != reference.content_bytes or blake3_digest(stored) != reference.content_digest
-    ):
-        if root is None:
-            port = serving()
-            root = data_root() if port is None else port.root
-        stored = locator_body(stored, root)
-    return source_object_bytes(stored, reference.content_digest, reference.content_bytes)
+    digest, size = reference.content_digest, reference.content_bytes
+    locator: bytes | None = None
+
+    def decode(stored: bytes) -> bytes | None:
+        nonlocal locator
+        if not stored.startswith(WORLD_OBJECT):
+            body: bytes | None = source_object_bytes(stored, digest, size)
+            return body
+        body = verified_body(stored, digest, form="raw", size=size)
+        if body is None:
+            locator = stored
+        return body
+
+    original: bytes | None = verified_body_file(path, ("workspace-source", digest, size), decode)
+    if original is not None:
+        return original
+    assert locator is not None  # Locate the world file anew before using its proof.
+    if root is None:
+        port = serving()
+        root = data_root() if port is None else port.root
+    return locator_body(locator, root, digest=digest, size=size)
 
 
-def locator_body(locator: bytes, root: Path) -> bytes:
+def locator_body(
+    locator: bytes, root: Path, *, digest: str | None = None, size: int | None = None
+) -> bytes:
     """Read the world body at a locator and verify its content address."""
-    key = locator[len(WORLD_OBJECT) :]
-    if not locator.startswith(WORLD_OBJECT) or re.fullmatch(rb"[0-9a-f]{64}", key) is None:
-        raise ValueError("alternative_evidence.source_object_tampered")
-    digest = key.decode("ascii")
-    body = _blob(root / "blobs" / digest)
-    if integrity_blake3(body).hexdigest() != digest:
+    key = world_body_key(locator)
+    body = None if key is None else _blob(root / "blobs" / key, key, size=size)
+    if body is None or (
+        digest is not None and (not is_blake3(digest) or blake3_hex(digest) != key)
+    ):
         raise ValueError("alternative_evidence.source_object_tampered")
     return body
 
@@ -125,8 +140,8 @@ def exact(port: Any, doc_id: str, version_id: str, cutoff_us: int) -> bytes:
             code="alternative_evidence.source_object_missing",
         )
     digest, byte_count = row
-    content = _blob(port.root / "blobs" / digest)
-    if len(content) != byte_count or integrity_blake3(content).hexdigest() != digest:
+    content = _blob(port.root / "blobs" / digest, digest, size=byte_count)
+    if content is None:
         raise DataError(
             f"world evidence body {doc_id}@{version_id} differs from its digest",
             code="alternative_evidence.source_object_tampered",
@@ -189,8 +204,12 @@ def body(
     read with others' in one statement; without it, this read makes its own."""
     held = False
     for digest, known in versions(port, (reference,), as_of)[0] if found is None else found:
-        content = _blob(port.root / "blobs" / digest)
-        if blake3_digest(content) != reference.content_digest:
+        content = _blob(
+            port.root / "blobs" / digest,
+            blake3_hex(reference.content_digest),
+            size=reference.content_bytes,
+        )
+        if content is None:
             continue  # another version's body, of the same length
         if known:
             return Served(content, True)
@@ -214,10 +233,15 @@ def known(port: Any, content: bytes, as_of: datetime) -> bool | None:
     return bool(knew) if held else None
 
 
-def _blob(path: Path) -> bytes:
-    """A body world holds; refused by name when its blob is not there, as world holds it."""
+def _blob(path: Path, digest: str, *, size: int | None) -> bytes | None:
+    """Read the verified world body; a missing held blob is refused by name."""
     try:
-        return path.read_bytes()
+        body = verified_body_file(
+            path,
+            ("world-blob", digest),
+            lambda stored: verified_body(stored, digest, form="raw", tagged=False),
+        )
+        return body if body is not None and (size is None or len(body) == size) else None
     except OSError as error:
         raise DataError(
             f"world holds the evidence body {path.name} but it is not under {path.parent} "

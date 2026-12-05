@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/evidence/live_evidence/online_sources.py::<module>._LAYOUTS::evidence-unit-layouts": {
+      "owner": "alphalattice.evidence.live_evidence",
+      "defined_by": [
+        "src/alphalattice/evidence/live_evidence/online_sources.py::_LAYOUTS"
+      ],
+      "definition_line": 116,
+      "key": "Exact immutable filing bytes within one Evidence unit",
+      "dependency_coverage": "The filing bytes and installed inline-XBRL and layout normalization",
+      "invalidation_rule": "Canonicalization completes, acquisition produces no source set, or Task resources settle",
+      "size_bound": "24 MiB",
+      "bound_scope": "One Evidence unit, admitted against the serving Host tree budget",
+      "eviction": "Least recently used at capacity; cleared at scope exit",
+      "safe_to_drop": "Yes. Normalize the verified filing again before applying the reader's table policy.",
+      "location": {
+        "scope": "Evidence unit",
+        "path_expression": "In-memory _LAYOUTS while extracting or canonicalizing the unit"
+      },
+      "description": "Retains normalized layout bytes only after Markdown extraction succeeds."
+    },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._FILE_OBSERVATIONS::request-file-observations": {
       "owner": "alphalattice.control.workspace_runtime",
       "defined_by": [
@@ -20,6 +39,25 @@
         "path_expression": "In-memory _FILE_OBSERVATIONS in its owner"
       },
       "description": "Keeps a settled observation within its request or Task stage for which it was taken."
+    },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._PUBLISHED_BODIES::request-published-bodies": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_PUBLISHED_BODIES"
+      ],
+      "definition_line": 104,
+      "key": "a published body's file identity (device, file), or its normalized absolute name before its first read, within one request or Task stage",
+      "dependency_coverage": "Each identity holds the size and modification time its digest was sealed or proved at; a published body is never rewritten in place",
+      "invalidation_rule": "the body's size or modification time changes, a new file is published by rename, or the scope ends",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "request",
+      "eviction": "LRU at capacity; scope exit",
+      "safe_to_drop": "Yes: the next read hashes the body once more",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _PUBLISHED_BODIES in its owner"
+      },
+      "description": "Keeps a published body's first proof within its request or Task stage, so its links and rereads there take it."
     },
     "src/alphalattice/interface/local_application/thin_cli.py::_build::process-host-build": {
       "owner": "alphalattice.interface.local_application",
@@ -701,12 +739,12 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches each distribution's installed version or absence until process restart."
     },
-    "src/alphalattice/capabilities/domain_contracts/environment.py::_module_lister::module-module-lister": {
-      "owner": "alphalattice.capabilities.domain_contracts",
+    "src/alphalattice/kernel/resources/numerical.py::_module_lister::module-module-lister": {
+      "owner": "alphalattice.kernel.resources",
       "defined_by": [
-        "src/alphalattice/capabilities/domain_contracts/environment.py::_module_lister"
+        "src/alphalattice/kernel/resources/numerical.py::_module_lister"
       ],
-      "definition_line": 118,
+      "definition_line": 40,
       "key": "unit key; installed module namespace",
       "dependency_coverage": "Yes for the process OS API handle; no mutable research input",
       "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
@@ -799,7 +837,7 @@
         "path_expression": "In-memory _MODULE_STAMPS in source_identity"
       },
       "source_commit": "a31a8dfb41cccaaea75de370781874053b6b488e",
-      "description": "Reuses the canonical module input across roles that reach the same file."
+      "description": "Reuses the canonical module input for closures and roles that reach the same file."
     },
     "src/alphalattice/protocols/actor_execution/projections.py::_cl100k::module-cl100k": {
       "owner": "alphalattice.protocols.actor_execution",
@@ -847,9 +885,9 @@
         "src/alphalattice/capabilities/domain_contracts/source_identity.py::_PARSED"
       ],
       "definition_line": 145,
-      "key": "Complete source bytes, relative-import package and moved-module bindings",
-      "dependency_coverage": "Yes: source bytes, relative-import package and bindings used to name syntax imports",
-      "invalidation_rule": "A change to any key input computes a new entry",
+      "key": "Complete source bytes or source path and confirmed stamp, relative-import package and moved-module bindings",
+      "dependency_coverage": "Yes: exact bytes or file identity, size and change clocks, plus the package and bindings used to name syntax imports",
+      "invalidation_rule": "Changed inputs compute a new entry; untrusted or unsettled stamps use bytes",
       "size_bound": "2048 entries",
       "bound_scope": "process",
       "eviction": "LRU at capacity",
@@ -859,7 +897,7 @@
         "path_expression": "In-memory _PARSED in its module, instance, or call namespace"
       },
       "source_commit": "d058b5a3630e1e14b1713299f0ac176916f07d0e",
-      "description": "Keeps Python syntax digests and import bindings for identical source bytes and package context."
+      "description": "Keeps Python syntax digests and imports for identical source bytes and package context, avoiding a byte read for a confirmed stamp."
     },
     "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._TREES::source-ast-bytes": {
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -3282,12 +3320,31 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Coalesces repeated Yahoo GETs within one acquisition's Ticker by URL, frozen parameters and timeout, never keeping a body for a later acquisition."
     },
-    "src/alphalattice/capabilities/data/calendar.py::materialize_calendar_schedule.calendar::exchange-calendar-dispatcher-schedule-reuse-delegated": {
+    "src/alphalattice/capabilities/data/calendar.py::<module>._CALENDAR_READS::request-calendar-ranges": {
       "owner": "alphalattice.capabilities.data",
       "defined_by": [
-        "src/alphalattice/capabilities/data/calendar.py::materialize_calendar_schedule.calendar"
+        "src/alphalattice/capabilities/data/calendar.py::_CALENDAR_READS"
       ],
-      "definition_line": 85,
+      "definition_line": 142,
+      "key": "normalized exchange IDs within one Daily planning request",
+      "dependency_coverage": "Installed exchange rules and the exact date range covered by the held Arrow clock columns",
+      "invalidation_rule": "planning request ends",
+      "size_bound": "3 exchange sets, each holding one contiguous range of overlapping reads",
+      "bound_scope": "request",
+      "eviction": "a disjoint request for the same exchange set or scope exit",
+      "safe_to_drop": "Yes, the same installed exchange rules reconstruct the range",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _CALENDAR_READS while the planning request holds the owner's scope"
+      },
+      "description": "Shares clock columns across overlapping calendar requests, extending only uncovered dates and applying each reader's own cutoff."
+    },
+    "src/alphalattice/capabilities/data/calendar.py::load_calendar_schedule.calendar::exchange-calendar-dispatcher-schedule-reuse-delegated": {
+      "owner": "alphalattice.capabilities.data",
+      "defined_by": [
+        "src/alphalattice/capabilities/data/calendar.py::load_calendar_schedule.calendar"
+      ],
+      "definition_line": 225,
       "key": "resolved calendar name plus equality of start/end/side kwargs",
       "dependency_coverage": "Scoped installed calendar rules; implicit default horizon is construction-time state",
       "invalidation_rule": "different kwargs replaces same name; process restart",
@@ -4142,6 +4199,85 @@
       },
       "source_commit": "469ee7d0f13fd56f1e7151dc97f0c69e0158fba7",
       "description": "Keeps each published market selection's bodies as this process read them from the catalog, so a fresh database instance of any file holding the same selection fills its in-memory copy without attaching or reading the catalog again."
+    },
+    "src/alphalattice/kernel/telemetry/meter.py::_KINDS::process-kind-labels": {
+      "owner": "alphalattice.kernel.telemetry",
+      "defined_by": [
+        "src/alphalattice/kernel/telemetry/meter.py::_KINDS"
+      ],
+      "definition_line": 175,
+      "key": "Process id, with the process's start as its platform counts it",
+      "dependency_coverage": "The labelled process's identity: a reused process id reads with no kind",
+      "invalidation_rule": "The labelled process ends",
+      "size_bound": "4096 entries",
+      "bound_scope": "per process",
+      "eviction": "Each tree reading drops the entries of ended processes; past 4096 the oldest label is dropped",
+      "safe_to_drop": "No: a dropped label reads its process as unlabelled until it ends",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _KINDS in meter"
+      },
+      "source_commit": "8d1fee6537fdab2a75f2f83e31ae28063ffa5525",
+      "description": "Keeps the registered kind of each live process this process started, so the memory meter's tree reading names its bytes by kind."
+    },
+    "src/alphalattice/kernel/telemetry/meter.py::_kernel32::windows-memory-counters-library": {
+      "owner": "alphalattice.kernel.telemetry",
+      "defined_by": [
+        "src/alphalattice/kernel/telemetry/meter.py::_kernel32"
+      ],
+      "definition_line": 59,
+      "key": "Unit key: the process's one loaded library",
+      "dependency_coverage": "None: Windows' kernel32 with the memory meter's calls typed, fixed for the process",
+      "invalidation_rule": "Process end",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process end",
+      "safe_to_drop": "Yes: the next reading loads the library again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _kernel32 in meter"
+      },
+      "source_commit": "7d96fb1694d1d04e9a4a26e739056c753ee1b43e",
+      "description": "Keeps Windows' kernel32, its memory-counter calls typed, for the memory meter's readings in one process."
+    },
+    "src/alphalattice/kernel/telemetry/meter.py::_proc_pid_rusage::macos-process-usage-call": {
+      "owner": "alphalattice.kernel.telemetry",
+      "defined_by": [
+        "src/alphalattice/kernel/telemetry/meter.py::_proc_pid_rusage"
+      ],
+      "definition_line": 79,
+      "key": "Unit key: the process's one loaded library",
+      "dependency_coverage": "None: macOS' libproc proc_pid_rusage with its argument types, fixed for the process",
+      "invalidation_rule": "Process end",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process end",
+      "safe_to_drop": "Yes: the next reading loads the library again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _proc_pid_rusage in meter"
+      },
+      "source_commit": "7d96fb1694d1d04e9a4a26e739056c753ee1b43e",
+      "description": "Keeps macOS' proc_pid_rusage, typed, for the memory meter's footprint readings in one process."
+    },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._BODY_PROOFS::request-body-proofs": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_BODY_PROOFS"
+      ],
+      "definition_line": 110,
+      "key": "Exact immutable body object or normalized file path and settled stamp, plus its expected identity and decode form",
+      "dependency_coverage": "Verified stored and decoded body, original digest, size, and decoder identity",
+      "invalidation_rule": "A new body object, a changed file stamp, the end of the file scope, or full proof",
+      "size_bound": "64 entries and 20 MiB of retained body buffers per verified file scope, with one charge for aliased buffers",
+      "bound_scope": "request or Task stage",
+      "eviction": "Least recently used at capacity; cleared at scope exit",
+      "safe_to_drop": "Yes. Open and prove the body again using its original commitment.",
+      "location": {
+        "scope": "request or Task stage",
+        "path_expression": "In-memory _BODY_PROOFS"
+      },
+      "description": "Keeps verified Evidence bodies scoped to the file proof that admitted them."
     }
   }
 }

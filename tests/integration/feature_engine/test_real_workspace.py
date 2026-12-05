@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer import panel_storage
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
@@ -113,7 +113,7 @@ def test_panel_manifest_resolves_through_the_same_resolver_production_uses(
         raise OSError("simulated manifest directory sync failure")
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(artifacts, "fsync_directory", interrupted, raising=False)
+        scoped.setattr(panel_storage, "fsync_directory", interrupted)
         with pytest.raises(OSError, match="simulated manifest directory sync failure"):
             build_and_publish(
                 workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True

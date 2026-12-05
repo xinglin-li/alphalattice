@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     open_workspace_database,
 )
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -101,7 +101,7 @@ class PanelClosureSourceRepository:
     ) -> None:
         """Bind the source database, resolver, and optional snapshot scope."""
         self._database_path = database_path.resolve()
-        self._resolver = resolver
+        self._resolver = PanelArtifactResolver(resolver.root)
         self._snapshot_hashes = snapshot_hashes
 
     def inventory_snapshots(self) -> tuple[PanelSnapshotSource, ...]:
@@ -133,12 +133,12 @@ class PanelClosureSourceRepository:
             first = chunks[0]
             if not isinstance(first, dict):
                 raise ValueError("Panel closure source chunk descriptor is invalid")
-            first_path = self._resolver.resolve_feature_panel_chunk_ref(
+            first_part = self._resolver.open_feature_panel_chunk_ref(
                 uri=str(first["uri"]),
                 content_hash=str(first["chunk_hash"]),
                 metadata_hash=str(first["metadata_hash"]),
             )
-            schema = pq.read_schema(first_path)
+            schema = first_part.schema
             factor_ids = tuple(
                 column for column in schema.names if column not in PANEL_IDENTITY_COLUMNS
             )
@@ -152,12 +152,12 @@ class PanelClosureSourceRepository:
                 (item for item in chunks if isinstance(item, dict)),
                 key=panel_chunk_order,
             ):
-                chunk_path = self._resolver.resolve_feature_panel_chunk_ref(
+                part = self._resolver.open_feature_panel_chunk_ref(
                     uri=str(raw_chunk["uri"]),
                     content_hash=str(raw_chunk["chunk_hash"]),
                     metadata_hash=str(raw_chunk["metadata_hash"]),
                 )
-                axes = pq.read_table(chunk_path, columns=["session_date", "listing_id"])
+                axes = part.rows(["session_date", "listing_id"])
                 listing_ids.update(
                     str(value) for value in pc.unique(axes["listing_id"]).to_pylist()
                 )

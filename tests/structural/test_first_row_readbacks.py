@@ -68,7 +68,7 @@ SQLITE_READERS = {
     "foundation/data_layer/backup.py": {
         "_consistent": {"con"},
         "_head": {"con"},
-        "_relocate_catalog": {"con"},
+        "relocate_catalog": {"con"},
         "_snapshot": {"dst"},
         "verify_data_root": {"con"},
     },

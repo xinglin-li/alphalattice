@@ -61,6 +61,10 @@ hashes differently while saying something stronger.
 """
 
 
+class PortfolioReportWeightError(ValueError):
+    """An executed or preceding book weight exceeds the long-only feasibility residue."""
+
+
 def project_declared_path_report(
     *,
     spec: PortfolioResearchSpec,
@@ -218,10 +222,21 @@ def _project_window_end_book(
             boundary_kind = "FLAT_PATH_OPENING"
             preceding_session = None
 
+    # Deferred: the public Portfolio path imports this module, and its import closure
+    # never holds the optimizer lane (test_public_policy_import_closure).
+    from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (  # lazy: closure
+        _FEASIBILITY_WEIGHT_TOLERANCE,
+    )
+
+    if np.any(ending < -_FEASIBILITY_WEIGHT_TOLERANCE) or np.any(
+        preceding < -_FEASIBILITY_WEIGHT_TOLERANCE
+    ):
+        raise PortfolioReportWeightError("portfolio_application.book_weight_outside_feasibility")
+
     positions: list[PortfolioBookPosition] = []
     for index, listing_id in enumerate(listings):
-        weight = float(ending[index])
-        before = float(preceding[index])
+        weight = max(float(ending[index]), 0.0)
+        before = max(float(preceding[index]), 0.0)
         held_now = weight > HELD_WEIGHT_EPSILON
         held_before = before > HELD_WEIGHT_EPSILON
         if not held_now and not held_before:

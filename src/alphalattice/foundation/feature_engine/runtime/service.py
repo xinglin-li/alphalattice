@@ -6,7 +6,7 @@ import json
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -159,8 +159,9 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.price_integrity import TradingSessionAuthority
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import ExecutionStopped, execution_port
+from alphalattice.kernel.execution import ExecutionStopped, ThreadWork, execution_port
 from alphalattice.kernel.resources import (
     carry_resource_lease,
     cpu_width,
@@ -277,8 +278,8 @@ def materialize_listing_rows(
     kernel_capability: str,
     kernel_capability_payload: dict[str, object] | None,
     listing_id: str,
-    source: FeatureSourceInputs,
-    source_sessions: tuple[date, ...] | None,
+    projected_bars: pd.DataFrame,
+    stock_input_hash: str,
     market_bars: pd.DataFrame,
     sessions: tuple[date, ...],
     preserved_rows: tuple[dict[date, tuple[str, ...]], pa.Table] | None,
@@ -287,14 +288,11 @@ def materialize_listing_rows(
 ) -> tuple[pd.DataFrame, pd.DataFrame, tuple[FeatureRowIdentity, ...], str]:
     """One listing's Feature rows for `sessions` and its ineligibility facts, in a Host worker.
 
-    The writer reads the listing inputs, including any stored factors that remain
-    unchanged. This call assembles the final rows and computes their identities
-    once. The shipped kernels are rebuilt in the worker and checked against the
-    capability the build installed unless the build sends its own registry.
+    The writer sends the projected inputs and its digest, including any stored
+    factors that remain unchanged. This call assembles the final rows and computes
+    their identities once. The shipped kernels are rebuilt in the worker and checked
+    against the capability the build installed unless the build sends its own registry.
     """
-    projected_bars = feature_source_frame(source, sessions=source_sessions)
-    with span("hash", "listing_inputs"):
-        stock_input_hash = feature_source_values_hash(projected_bars, _REQUIRED_COLUMNS)
     registry = kernel_registry
     if registry is None:
         registry = _WORKER_KERNELS.get(kernel_capability)
@@ -586,7 +584,7 @@ class FeatureFoundationService:
         should_refresh_sector = refresh_sector and self.feature_state.sector_revision_refresh_due(
             self.manifest, observed_at=now
         )
-        sector_executor: ThreadPoolExecutor | None = None
+        sector_executor: ThreadWork | None = None
         sector_future: Future[SectorRefreshOutcome] | None = None
         sector_stager: SectorRefreshStager | None = None
         if (
@@ -610,13 +608,7 @@ class FeatureFoundationService:
                 transport_policy=self.sector_transport_policy,
                 activation_coordinator=self.sector_activation,
             )
-            sector_executor = execution_port().register_pool(
-                ThreadPoolExecutor(
-                    max_workers=worker_width(1),
-                    thread_name_prefix="sector-refresh-coordinator",
-                ),
-                name="feature-sector",
-            )
+            sector_executor = execution_port().open_threads("feature-sector", workers=1)
             sector_digests = open_stage_digests()
             acquire = partial(sector_stager.acquire, observed_at=now)
 
@@ -962,6 +954,7 @@ class FeatureFoundationService:
                             sorted({day for _part, _plan, targets in remaining for day in targets})
                         )
                         work.calendar = calendar
+                        projected_inputs: dict[date, tuple[pd.DataFrame, str]] = {}
                         for part, listing_plan, target_factors in remaining:
                             selected_sessions = tuple(sorted(target_factors))
                             narrowed_start = self._bounded_input_start(
@@ -978,6 +971,19 @@ class FeatureFoundationService:
                                     _connection=base_connection,
                                 )
                             source = sources[narrowed_start]
+                            if narrowed_start not in projected_inputs:
+                                frame = verified_frame if narrowed_start == input_start else None
+                                if frame is None:
+                                    frame = feature_source_frame(
+                                        source,
+                                        sessions=self._source_sessions(calendar, narrowed_start),
+                                    )
+                                with span("hash", "listing_inputs"):
+                                    stock_input_hash = feature_source_values_hash(
+                                        frame, _REQUIRED_COLUMNS
+                                    )
+                                projected_inputs[narrowed_start] = frame, stock_input_hash
+                            projected_bars, stock_input_hash = projected_inputs[narrowed_start]
                             work.parts.append(
                                 _PartWork(
                                     catalog=part,
@@ -1008,10 +1014,8 @@ class FeatureFoundationService:
                                     "kernel_capability": kernel_capability,
                                     "kernel_capability_payload": kernel_payload,
                                     "listing_id": listing.listing_id,
-                                    "source": source,
-                                    "source_sessions": self._source_sessions(
-                                        calendar, narrowed_start
-                                    ),
+                                    "projected_bars": projected_bars,
+                                    "stock_input_hash": stock_input_hash,
                                     "sessions": selected_sessions,
                                     "preserved_rows": preserved_rows,
                                 },
@@ -1162,7 +1166,7 @@ class FeatureFoundationService:
                 )
         except (AssertionError, ChildStartFailed, ExecutionStopped, HostStopping):
             if sector_executor is not None:
-                sector_executor.shutdown(wait=True, cancel_futures=True)
+                sector_executor.close()
             raise
         except Exception as exc:
             materialization_failure = {
@@ -1214,7 +1218,7 @@ class FeatureFoundationService:
             if sector_executor is not None:
                 # A background worker must never outlive the owning task and
                 # continue mutating the workspace after a blocked outcome.
-                sector_executor.shutdown(wait=True, cancel_futures=True)
+                sector_executor.close()
             return FeatureBuildOutcome(
                 FeatureBuildStatus.BLOCKED,
                 request.request_hash,
@@ -1247,7 +1251,7 @@ class FeatureFoundationService:
                 )
             finally:
                 assert sector_executor is not None
-                sector_executor.shutdown(wait=True)
+                sector_executor.close(cancel_pending=False)
             if sector_outcome.status != "completed":
                 # A previously complete taxonomy remains usable while its next
                 # full review is merely deferred. Initial initialization has no
@@ -1415,22 +1419,17 @@ class FeatureFoundationService:
             with (
                 self.panel_state.panel_write_connection() as carry_connection,
                 self.mutation_gate.hold(),
+                storage.transaction(carry_connection),
             ):
-                carry_connection.execute("BEGIN TRANSACTION")
-                try:
-                    PanelAvailabilityRepository().carry(
-                        carry_connection,
-                        cross_section_by_session=composition.cross_section_by_session(),
-                        from_catalog_hash=held_columns.binding.catalog_hash,
-                        to_catalog_hash=self.catalog.binding.catalog_hash,
-                        policy_hash=panel_binding.policy_hash,
-                        factor_ids=held_columns.factor_ids,
-                        observed_at=now,
-                    )
-                    carry_connection.execute("COMMIT")
-                except Exception:
-                    carry_connection.execute("ROLLBACK")
-                    raise
+                PanelAvailabilityRepository().carry(
+                    carry_connection,
+                    cross_section_by_session=composition.cross_section_by_session(),
+                    from_catalog_hash=held_columns.binding.catalog_hash,
+                    to_catalog_hash=self.catalog.binding.catalog_hash,
+                    policy_hash=panel_binding.policy_hash,
+                    factor_ids=held_columns.factor_ids,
+                    observed_at=now,
+                )
         # A compatible base (same rule, catalog, policy and factor axis; the
         # manifest, sector map and SPY revision may differ) lets the plan
         # stay sparse: only cells a source delta reaches, or sessions whose
@@ -1590,22 +1589,20 @@ class FeatureFoundationService:
                                 payload=record.model_dump(mode="json"),
                                 receipt_hash=record.receipt_hash,
                             )
-                            with self.mutation_gate.hold(), span("write", "panel_availability"):
-                                panel_connection.execute("BEGIN TRANSACTION")
-                                try:
-                                    availability_repository.upsert(
-                                        panel_connection,
-                                        cross_section_by_session=cross_section_by_session,
-                                        catalog_hash=self.catalog.binding.catalog_hash,
-                                        policy_hash=panel.binding.policy_hash,
-                                        availability=panel.availability,
-                                        materialization_receipt_hash=panel.receipt_hash,
-                                        observed_at=now,
-                                    )
-                                    panel_connection.execute("COMMIT")
-                                except Exception:
-                                    panel_connection.execute("ROLLBACK")
-                                    raise
+                            with (
+                                self.mutation_gate.hold(),
+                                span("write", "panel_availability"),
+                                storage.transaction(panel_connection),
+                            ):
+                                availability_repository.upsert(
+                                    panel_connection,
+                                    cross_section_by_session=cross_section_by_session,
+                                    catalog_hash=self.catalog.binding.catalog_hash,
+                                    policy_hash=panel.binding.policy_hash,
+                                    availability=panel.availability,
+                                    materialization_receipt_hash=panel.receipt_hash,
+                                    observed_at=now,
+                                )
                             panel_receipts.append(panel.receipt_hash)
                             # A chunk counts once, at its last run.
                             if run_sessions[-1] != chunk_sessions[-1]:

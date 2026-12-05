@@ -3,20 +3,24 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import os
 import sys
 import weakref
 from _thread import LockType
-from collections.abc import Callable, MutableMapping
+from collections.abc import Buffer, Callable, MutableMapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from stat import S_ISREG
-from threading import Lock
+from tempfile import NamedTemporaryFile
+from threading import Lock, RLock
 from typing import BinaryIO, Protocol
 
 from ._digests import (
+    BLAKE3_TAG,
     Blake3Digest,
+    blake3_digest,
     blake3_hex,
     integrity_blake3,
     integrity_blake3_stream,
@@ -104,6 +108,102 @@ class TrustEntry:
     model_seal: tuple[str, str] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Sealed:
+    """What a writer knows of the private file it just wrote: the BLAKE3 of the bytes it wrote,
+    taken as they were written, and the stamp of that file once closed (``FileDigestTrust.written``
+    binds them to the published name)."""
+
+    digest: str
+    stamp: Stamp
+
+
+class SealingOutput(io.RawIOBase):
+    """A writable stream into a new private file that hashes each byte as it is written, so its
+    writer (a Parquet or pandas writer, a serializer) gets the digest of its file from the bytes it
+    writes, never by reading them back. ``seal`` closes it and names what it holds."""
+
+    def __init__(self, path: Path) -> None:
+        """Open `path` new for writing, so no other file is ever sealed under its name."""
+        super().__init__()
+        self._path = path
+        self._handle = path.open("xb")
+        self._hasher = integrity_blake3()
+        self._size = 0
+
+    def writable(self) -> bool:
+        """A sink is written, never read or sought."""
+        return True
+
+    def write(self, b: Buffer, /) -> int:
+        """Write all of `b` and fold it into the digest."""
+        view = memoryview(b).cast("B")
+        self._handle.write(view)
+        self._hasher.update(view)
+        self._size += len(view)
+        return len(view)
+
+    def tell(self) -> int:
+        """The bytes written so far: a Parquet writer's offsets."""
+        return self._size
+
+    def close(self) -> None:
+        """Close the file; a sink left unsealed holds nothing anyone trusts."""
+        self._handle.close()
+        super().close()
+
+    def seal(self) -> Sealed:
+        """Close the file and name the bytes written by their digest and the stamp its writer's
+        own handle held once flushed (``_closed_seal``)."""
+        super().close()
+        return _closed_seal(self._handle, self._path, tagged_blake3(self._hasher))
+
+
+def _closed_seal(handle: BinaryIO, path: Path, digest: str) -> Sealed:
+    """Bind `digest` to the file its writer's `handle` holds: flushed, stamped through that handle,
+    closed, and refused when the closed name no longer has that stamp, since then another writer's
+    bytes stand where the digest was taken."""
+    try:
+        handle.flush()
+        stamp = handle_stamp(handle)
+    finally:
+        handle.close()
+    if file_stamp(path) != stamp:
+        raise OSError(f"{path} changed after its writer sealed it")
+    return Sealed(digest, stamp)
+
+
+def seal_bytes(path: Path, payload: Buffer, digest: str | None = None) -> Sealed:
+    """Write `payload` into a new private file with one hash of the bytes in hand, or none when
+    its writer already holds their `digest` (a body named by it): no read."""
+    if digest is None:
+        with SealingOutput(path) as output:
+            output.write(payload)
+            return output.seal()
+    if not is_blake3(digest):
+        raise ValueError("identity.blake3_digest_invalid")
+    handle = path.open("xb")
+    try:
+        handle.write(payload)
+    except BaseException:
+        handle.close()
+        raise
+    return _closed_seal(handle, path, digest)
+
+
+def seal_file(path: Path) -> Sealed:
+    """Name and sync a private file its publisher did not write through a sink (a plugin's staged
+    result): its bytes hashed and flushed to disk off one open, under the stamp they kept
+    throughout. A file that changed meanwhile refuses: something else writes the private file."""
+    with path.open("r+b") as handle:
+        stamp = handle_stamp(handle)
+        digest = whole_digest(handle)
+        os.fsync(handle.fileno())
+        if handle_stamp(handle) != stamp:
+            raise OSError(f"{path} changed while it was hashed")
+    return Sealed(digest, stamp)
+
+
 class _FileHandle(ctypes.Structure):
     """Linux's struct file_handle, with room for the largest handle (MAX_HANDLE_SZ)."""
 
@@ -188,6 +288,113 @@ def seal_kept(handle: BinaryIO, opened: Stamp | None) -> bool:
         return False
 
 
+def read_sealed[T](
+    path: Path, digest: str, decode: Callable[[bytes], T], proves: Callable[[T], bool]
+) -> T | None:
+    """The value of a file its writer sealed under `digest` (`record_sealed`), read once.
+
+    While the record holds `digest` under the file's stamp the decoded value is the writer's.
+    Otherwise `proves` is asked of the decoded value.
+    None when `proves` refuses it: the file was replaced. `decode`'s errors, and OSError for a
+    missing or unreadable file, reach the caller, who keeps its own refusals."""
+    with path.open("rb") as handle:
+        held, opened = seal_read(path, digest, handle)
+        value = decode(handle.read())
+        if held and seal_kept(handle, opened):
+            return value
+        return value if proves(value) else None
+
+
+def _body_seal_path(path: Path) -> Path:
+    return path.with_name(path.name + ".seal")
+
+
+_KEYED_FILE_LOCK = RLock()
+_KEYED_DIGEST_SIZE = len(BLAKE3_TAG) + 64
+_UNREADABLE_KEYED_PROOF = b"-"
+
+
+def _keyed_staging_path(path: Path) -> Path:
+    return path.with_name(f".{path.name}.placing")
+
+
+def _replace_keyed_bytes(path: Path, payload: bytes) -> None:
+    staged = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as stream:
+            staged = Path(stream.name)
+            stream.write(payload)
+        os.replace(staged, path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def _keyed_file_proof(path: Path) -> tuple[bytes | None, bool]:
+    """The selected digest and whether the companion is mid-publication.
+
+    A pending companion carries the previous proof and the next proof. The body rename
+    consumes its staged name, so only the proof on the corresponding side of that rename
+    can be used. An empty previous slot represents a genuine legacy body.
+    """
+    try:
+        with _body_seal_path(path).open("rb") as stream:
+            encoded = stream.read(2 * _KEYED_DIGEST_SIZE + 2)
+    except FileNotFoundError:
+        return None, False
+    previous, separator, successor = encoded.partition(b"\n")
+    if not separator:
+        return previous or _UNREADABLE_KEYED_PROOF, False
+    if not is_blake3(successor.decode("ascii", errors="replace")):
+        return _UNREADABLE_KEYED_PROOF, False
+    if previous and not is_blake3(previous.decode("ascii", errors="replace")):
+        previous = _UNREADABLE_KEYED_PROOF
+    try:
+        _keyed_staging_path(path).stat()
+    except FileNotFoundError:
+        return successor, True
+    return previous or None, True
+
+
+def publish_keyed_file(path: Path, payload: bytes) -> None:
+    """Place the body and its byte proof with the body rename as the commit point."""
+    seal = _body_seal_path(path)
+    staged = _keyed_staging_path(path)
+    digest = blake3_digest(payload).encode("ascii")
+    with _KEYED_FILE_LOCK:
+        previous, pending = _keyed_file_proof(path)
+        if pending:
+            # Settle the previous attempt before reusing the stage name that selects its proof.
+            if previous is None:
+                seal.unlink()
+            else:
+                _replace_keyed_bytes(seal, previous)
+        _replace_keyed_bytes(staged, payload)
+        _replace_keyed_bytes(seal, (previous or b"") + b"\n" + digest)
+        os.replace(staged, path)
+        _replace_keyed_bytes(seal, digest)
+
+
+def keyed_file_seal_holds(path: Path, payload: bytes) -> bool | None:
+    """Compare the body already in hand with its companion, or report an older file."""
+    with _KEYED_FILE_LOCK:
+        expected, _ = _keyed_file_proof(path)
+    return None if expected is None else blake3_digest(payload).encode("ascii") == expected
+
+
+def read_keyed_file[T](
+    path: Path, decode: Callable[[bytes], T], proves_legacy: Callable[[T], bool] | None = None
+) -> T | None:
+    """Prove one body read against its byte seal, or apply the existing check to a legacy file."""
+    with _KEYED_FILE_LOCK:
+        payload = path.read_bytes()
+        held = keyed_file_seal_holds(path, payload)
+    if held is False:
+        return None
+    value = decode(payload)
+    return value if held or proves_legacy is None or proves_legacy(value) else None
+
+
 class TrustStore(Protocol):
     """Where the trust record keeps each file's entry; its composer owns memory and the journal."""
 
@@ -197,6 +404,15 @@ class TrustStore(Protocol):
 
     def kept(self, path: Path, key: str, entry: TrustEntry) -> None:
         """A new entry, for the composer to keep beyond this process when its root is kept."""
+
+
+type PublishedProof = tuple[int, int, str | None] | None
+"""Under a published body's identity, its size and modification time and the digest proved at
+them; under a published name not yet read, None."""
+
+
+def _name(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
 
 
 class FileDigestTrust:
@@ -221,14 +437,17 @@ class FileDigestTrust:
         time_ns: Callable[[], int],
         trusting: Callable[[], bool],
         observations: Callable[[], MutableMapping[str, Stamp] | None] = lambda: None,
+        published: Callable[[], MutableMapping[object, PublishedProof] | None] = (lambda: None),
     ) -> None:
-        """Bind the record's store, lock, measurement, clock and switch."""
+        """Bind the record's store, lock, measurement, clock and switch, and the scope's proofs of
+        published bodies (``published_body``)."""
         self._store = store
         self._lock = lock
         self._span = span
         self._time_ns = time_ns
         self._trusting = trusting
         self._observations = observations
+        self._published = published
         self._digest_locks: weakref.WeakValueDictionary[str, LockType] = (
             weakref.WeakValueDictionary()
         )
@@ -306,13 +525,20 @@ class FileDigestTrust:
 
     @staticmethod
     def proven_bytes(path: Path, digest: str) -> bytes | None:
-        """The file's bytes when, read once, they hash to this BLAKE3 (tagged or its hex), else
-        None: the bytes returned are the very bytes hashed, so a change in place cannot pass."""
+        """The file's bytes when they hash to this BLAKE3 and the path still names that file.
+
+        The digest and returned bytes come from the same read. The final identity check also
+        refuses a replacement published while proving the open descriptor.
+        """
         kept: list[bytes] = []
         with path.open("rb") as handle:
             if blake3_hex(whole_digest(handle, kept)) != digest.removeprefix("blake3:"):
                 return None
-        return kept[0]
+            opened = os.fstat(handle.fileno())
+        try:
+            return kept[0] if os.path.samestat(opened, path.stat()) else None
+        except (FileNotFoundError, NotADirectoryError):
+            return None
 
     def _settled(self, stamp: Stamp) -> bool:
         return self._time_ns() - max(stamp[-2:]) > RACY_SECONDS * 10**9
@@ -467,6 +693,9 @@ class FileDigestTrust:
         settled = self._settled(before)
         trusting = self._trusting()
         entries, key = self._store.place(path)
+        published = self._published() if trusting and before[1] else None
+        body = None if published is None else published.get((before[0], before[1]))
+        named = published is not None and (body is not None or _name(path) in published)
         if trusting:
             with self._lock:
                 held = entries.get(key)
@@ -479,6 +708,11 @@ class FileDigestTrust:
                         with self._span("hash", "file_digest"):
                             return tagged_blake3(integrity_blake3(kept[-1])), False
                 return held.digest, True
+            if body is not None and body[2] is not None and body[:2] == before[2:4]:
+                if kept is not None:  # a published body is never rewritten in place
+                    handle.seek(0)
+                    kept.append(handle.read())
+                return body[2], False
             with self._span("hash", "file_digest"):
                 digest = whole_digest(handle, kept)
         else:
@@ -491,6 +725,8 @@ class FileDigestTrust:
             with self._span("verify", "file_stamp_unavailable"):
                 pass
             return digest, False
+        if published is not None and named and before == after:
+            published[(before[0], before[1])] = (before[2], before[3], digest)
         if before == after and settled:
             if trusting:
                 self._keep(path, entries, key, TrustEntry(after, digest, whole_file=True))
@@ -505,52 +741,59 @@ class FileDigestTrust:
     def written(
         self,
         path: Path,
-        digest: str | None = None,
+        sealed: Sealed,
         *,
         model_seal: tuple[str, str] | None = None,
+        published: bool = False,
     ) -> str:
-        """Record, as its writer after the atomic rename, the digest of the bytes the file holds,
-        and return it.
+        """Record, as its writer after the durable rename, the digest it took of the bytes it
+        wrote (``SealingOutput``), and return it: no read. A `published` body is also named for
+        the scope (``published_body``).
 
-        The hash, the flush to disk and the stamp are taken off one open of the file, so a crash
-        cannot leave other bytes under this stamp and a path replaced since the writer's rename
-        never lends its stamp to them. The stamp is read before the hash and again after the
-        flush, so an edit in place meanwhile never pairs its stamp with the earlier bytes. A file
-        whose bytes are not the writer's `digest` (it was replaced meanwhile), whose stamp moved
-        while it was hashed, or that cannot be opened, flushed or stamped now (another process
-        holds it unshared), keeps no entry: its next read hashes it. With trust off, a writer that
-        names its digest is answered without a hash.
-        """
-        if digest is not None and not is_blake3(digest):
+        The writer's private file was stamped once closed. The name now holds those bytes while
+        it is the same file (device and identity), with the same size and modification time: a
+        rename keeps all four, and only its change time moves. The entry is kept with the stamp
+        the name has now, so any later change refuses it as before. A file replaced or edited
+        since the writer closed it, or that cannot be stamped now, keeps no entry: its next read
+        hashes it. With trust off nothing is recorded."""
+        if not is_blake3(sealed.digest):
             raise ValueError("identity.blake3_digest_invalid")
         self._forget_observation(path)
-        if digest is not None and not self._trusting():
-            return digest
+        if not self._trusting():
+            return sealed.digest
         try:
-            handle = path.open("r+b")
+            stamp = file_stamp(path)
         except OSError:
-            return digest if digest is not None else integrity_blake3_path(path)
-        with handle:
-            try:
-                before = handle_stamp(handle)
-            except OSError:
-                before = None
-            with self._span("hash", "file_written"):
-                held = whole_digest(handle)
-            if before is None or not self._trusting() or (digest is not None and held != digest):
-                return held
-            try:
-                os.fsync(handle.fileno())
-                stamp = handle_stamp(handle)
-            except OSError:
-                return held
-            if stamp != before:
-                return held
+            return sealed.digest
+        if not stamp[1] or stamp[:4] != sealed.stamp[:4]:
+            return sealed.digest
         entries, key = self._store.place(path)
         self._keep(
-            path, entries, key, TrustEntry(stamp, held, whole_file=True, model_seal=model_seal)
+            path,
+            entries,
+            key,
+            TrustEntry(stamp, sealed.digest, whole_file=True, model_seal=model_seal),
         )
-        return held
+        if published:
+            self.published_body(path, sealed.digest, stamp=stamp)
+        return sealed.digest
+
+    def published_body(
+        self, path: Path, digest: str | None = None, *, stamp: Stamp | None = None
+    ) -> None:
+        """Name the file at `path` a published body for this scope: one its owner placed by rename
+        or link, whose law forbids an in-place rewrite. Until the scope ends its identity (device,
+        file, size, modification time) answers the digest its writer sealed (`digest`, at the
+        `stamp` it holds) or its name's first read proved, with no hash. A link moves only its
+        change time, which says nothing of its bytes; a new file by rename, or a changed size or
+        time, is proved cold."""
+        published = self._published() if self._trusting() else None
+        if published is None:
+            return
+        if stamp is None:  # no stamp in hand: the name's first read proves it, with no extra open
+            published[_name(path)] = None
+        elif stamp[1]:
+            published[(stamp[0], stamp[1])] = (stamp[2], stamp[3], digest)
 
     def sealed(
         self,

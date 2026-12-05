@@ -45,6 +45,11 @@ CASES = {  # line i's (old, new): ("", new) puts a line before it, (old, None) d
     "a red node its solo rerun passed": ({}, NEEDED | {"passing": True}, None),
     "a solo rerun past its time": ({}, {}, None),
     "a node still red alone": ({}, {}, None),
+    "a size unmeasured here by its own OS mark": (
+        {4: ('"PASSED"', '"PASSED", "size_unmeasured": "win32: an OS no stage host runs"')},
+        {},
+        None,
+    ),
     "a host-skipped step": (
         {3: ('"PASS", "exit": 0', '"SKIPPED_BY_HOST", "exit": null')},
         {},

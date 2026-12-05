@@ -16,12 +16,19 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
 from alphalattice.control.workspace_runtime.verified_facts import (
-    record_sealed_file,
     verified_bytes,
     verified_file_digest,
+    write_sealed_file,
 )
 from alphalattice.foundation.data_layer import history
-from alphalattice.kernel.identity import blake3_filename, integrity_blake3, is_blake3, tagged_blake3
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    canonical_json,
+    identity_blake3,
+    integrity_blake3,
+    is_blake3,
+    tagged_blake3,
+)
 
 from .compile import _SCHEMA_ID, _schema
 from .contracts import (
@@ -64,20 +71,25 @@ def chunk_identity(ordered: pa.Table) -> str:
     ordered by formation session and listing. A formation session is encoded as ``str(value)`` by
     the canonical encoder, so the columns are read once each and the session is given as that
     string: the same bytes, without a dict per row."""
-    identity: str = canonical_hash(
-        {
-            "schema": _SCHEMA_ID,
-            "rows": tuple(
-                zip(
-                    ordered.column("listing_id").to_pylist(),
-                    (str(value) for value in ordered.column("formation_session").to_pylist()),
-                    ordered.column("row_hash").to_pylist(),
-                    strict=True,
-                )
-            ),
-        }
-    )
-    return identity
+    digest = identity_blake3(b'{"rows":[')
+    keys = ordered.select(["listing_id", "formation_session", "row_hash"])
+    for index, batch in enumerate(keys.to_batches(max_chunksize=8192)):
+        if index:
+            digest.update(b",")
+        listings, dates, hashes = batch.columns
+        rows = tuple(
+            zip(
+                listings.to_pylist(),
+                map(str, dates.to_pylist()),
+                hashes.to_pylist(),
+                strict=True,
+            )
+        )
+        digest.update(memoryview(canonical_json(rows).encode("ascii"))[1:-1])
+    digest.update(b'],"schema":')
+    digest.update(canonical_json(_SCHEMA_ID).encode("ascii"))
+    digest.update(b"}")
+    return tagged_blake3(digest)
 
 
 def rows_intact(rows: list[dict[str, object]]) -> bool:
@@ -341,8 +353,8 @@ class _ExecutionOutcomeArtifactStore:
         if self._preparation_capacity is None:
             raise ValueError("causal_outcomes.qa_preparation_capacity_required")
         self._preparation_capacity(len(content))
-        self._atomic_write(path, content)
-        record_sealed_file(path, digest or tagged_blake3(integrity_blake3(content)))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(path, content, digest=digest)
 
     def publish_local_qa_preparation(
         self,
@@ -432,9 +444,7 @@ class _ExecutionOutcomeArtifactStore:
         self, *, category: str, payload: Mapping[str, object], identity_field: str
     ) -> ArtifactDescriptor:
         value = str(payload[identity_field])
-        content = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-        ).encode("utf-8")
+        content = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         path = self._json_path(category, value)
         if path.exists() and path.read_bytes() != content:
             raise ValueError("causal execution identity was reused with different bytes")
@@ -458,9 +468,7 @@ class _ExecutionOutcomeArtifactStore:
         return payload
 
     def publish_chunk(self, *, split: str, table: pa.Table) -> CausalExecutionOutcomeChunk:
-        ordered = table.combine_chunks().sort_by(
-            [("formation_session", "ascending"), ("listing_id", "ascending")]
-        )
+        ordered = table.sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
         content_hash = chunk_identity(ordered)
         history.write_execution_outcome(content_hash, ordered)
         metadata = {
@@ -468,17 +476,15 @@ class _ExecutionOutcomeArtifactStore:
             "alphalattice.chunk_hash": content_hash,
             "alphalattice.split": split,
         }
-        metadata_hash = tagged_blake3(
-            integrity_blake3(json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode())
-        )
-        dates = ordered.column("formation_session").to_pylist()
-        year = dates[0].year
+        metadata_hash = canonical_hash(metadata)
+        dates = ordered.column("formation_session")
+        first, last = dates[0].as_py(), dates[-1].as_py()
         return CausalExecutionOutcomeChunk(
             split=split,
-            year=year,
+            year=first.year,
             row_count=ordered.num_rows,
-            first_formation_session=min(dates),
-            last_formation_session=max(dates),
+            first_formation_session=first,
+            last_formation_session=last,
             content_hash=content_hash,
             metadata_hash=metadata_hash,
             uri=self._uri(f"{split.casefold().replace('_', '-')}/chunks", content_hash),
@@ -496,10 +502,21 @@ class _ExecutionOutcomeArtifactStore:
     ) -> pa.Table:
         """Read a chunk's body from the data root's catalog."""
         table = history.read_execution_outcome(chunk.content_hash, columns)
-        if table.num_rows != chunk.row_count:
-            raise ValueError("causal execution outcome catalog row count is invalid")
+        self._check_row_count(chunk, table.num_rows)
         schema = _schema() if columns is None else pa.schema([_schema().field(c) for c in columns])
         return table.cast(schema)
+
+    def verify_chunk_extent(self, chunk: CausalExecutionOutcomeChunk) -> str:
+        """Admit the sealed chunk's catalog coverage without ordering or reading its values."""
+        artifact: str
+        artifact, count = history.execution_outcome_extent(chunk.content_hash)
+        self._check_row_count(chunk, count)
+        return artifact
+
+    @staticmethod
+    def _check_row_count(chunk: CausalExecutionOutcomeChunk, count: int) -> None:
+        if count != chunk.row_count:
+            raise ValueError("causal execution outcome catalog row count is invalid")
 
     def manifests(self) -> tuple[CausalExecutionOutcomeManifest, ...]:
         root = self.root / "manifests"

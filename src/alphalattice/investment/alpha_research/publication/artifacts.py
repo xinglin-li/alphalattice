@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import zipfile
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
-from io import BytesIO
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
@@ -22,6 +21,9 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
     immutable_npz_arrays,
+    iter_immutable_npz_arrays,
+    npz_bytes,
+    stable_npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_value,
@@ -30,6 +32,10 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_value,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_alpha_scores import (
+    FrozenScoreKeys,
+    FrozenScoreRegistrations,
+)
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
 )
@@ -81,10 +87,12 @@ from .contracts import (
 )
 from .workspace_history import (
     RebaseKeep,
+    WorkspaceObservationBacking,
     WorkspaceObservationHistoryRetention,
     _WorkspaceObservationHistoryStore,
     patched,
     rebased,
+    same_history_bits,
 )
 
 _OHLCV = frozenset({"open", "high", "low", "close", "volume"})
@@ -132,38 +140,25 @@ def _close(
     content: bytes | memoryview,
     payload: Mapping[str, npt.NDArray[Any]],
     agreement: tuple[float, float],
-) -> bool:
-    """Whether a stored block holds these columns, its floats within the rule's agreement."""
-    with np.load(pa.BufferReader(content), allow_pickle=False) as stored:
-        if set(stored.files) != set(payload):
-            return False
-        for name, values in payload.items():
-            old = stored[name]
-            if old.dtype != values.dtype or old.shape != values.shape:
-                return False
+) -> dict[str, npt.NDArray[Any]] | None:
+    """Decode the earlier block if its columns agree with the proposed values."""
+    decoded: dict[str, npt.NDArray[Any]] = {}
+    with closing(iter_immutable_npz_arrays(content)) as arrays:
+        for name, old in arrays:
+            values = payload.get(name)
+            if values is None or old.dtype != values.dtype or old.shape != values.shape:
+                return None
             if values.dtype.kind != "f" or name in _OHLCV:  # prices as stored, exactly
                 if not np.array_equal(old, values, equal_nan=values.dtype.kind == "f"):
-                    return False
+                    return None
             elif not np.allclose(old, values, rtol=agreement[0], atol=agreement[1], equal_nan=True):
-                return False
-    return True
+                return None
+            decoded[name] = old
+    return decoded if decoded.keys() == payload.keys() else None
 
 
 FROZEN_BLOCK_SESSIONS = 21
 """Sessions per frozen-observation block: a day rewrites its last block and shares the rest."""
-
-
-def _packed_block(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
-    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
-    payload = BytesIO()
-    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
-        for name, values in arrays.items():
-            member = BytesIO()
-            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
-            archive.writestr(
-                zipfile.ZipInfo(f"{name}.npy", (1980, 1, 1, 0, 0, 0)), member.getvalue()
-            )
-    return payload.getvalue()
 
 
 class AlphaCurrentArtifactReadbackError(AlphaDevelopmentArtifactReadbackError):
@@ -193,17 +188,39 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
 
     _packed_readback_error = AlphaCurrentArtifactReadbackError
 
+    _score_registrations: FrozenScoreRegistrations | None = None
+
+    def bind_score_registration(self, workspace: Callable[[], str]) -> FrozenScoreRegistrations:
+        """Bind current score publication to the Host's existing workspace log."""
+        self._score_registrations = FrozenScoreRegistrations(workspace, self._legacy_score_keys)
+        return self._score_registrations
+
+    def _legacy_score_keys(self) -> Iterator[FrozenScoreKeys]:
+        for digest in self.development_category_identities("frozen-component-scores"):
+            yield self._frozen_score_keys(self.load_frozen_component_score(digest))
+
+    @staticmethod
+    def _frozen_score_keys(value: FrozenComponentScoreSnapshot) -> FrozenScoreKeys:
+        return FrozenScoreKeys(
+            value.snapshot_hash,
+            value.request_hash,
+            value.strategy_package_hash,
+            value.component_recipe_hash,
+        )
+
     def load_workspace_observation_history(
-        self, scope_hash: str
+        self, scope_hash: str, *, backing: WorkspaceObservationBacking | None = None
     ) -> tuple[WorkspaceObservationHistoryHead, Mapping[str, npt.NDArray[np.float64]]] | None:
         """Verify a stable component/source slot and return immutable exact observation columns.
 
         An absent initial marker is cold. Corrupt or missing named current/previous artifacts
         refuse without repair; the caller proves the actual current dependency prefix before reuse.
+        A caller holding the retained roots for one step can share verified decoded values
+        between its reads through ``backing``. Each slot's marker and heads are still verified.
         """
         loaded = _WorkspaceObservationHistoryStore(
             self.root, error=AlphaCurrentArtifactReadbackError
-        ).load(scope_hash)
+        ).load(scope_hash, backing=backing)
         return cast(
             tuple[WorkspaceObservationHistoryHead, Mapping[str, npt.NDArray[np.float64]]] | None,
             loaded,
@@ -291,6 +308,26 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             ValueError: Existing identity-addressed payload or snapshot conflicts with this
                 publication.
         """
+        return self._publish_observations(source, disposition)[0]
+
+    def freeze_workspace_observations(
+        self, source: FrozenPriceVolumeInputs
+    ) -> tuple[FrozenScoreObservationSnapshot, FrozenPriceVolumeInputs]:
+        """Publish workspace observations and hand their sealed values to the current inference."""
+        snapshot, arrays = self._publish_observations(source, "RECORDED_INPUT_QA", project=True)
+        for name, values in arrays.items():
+            if values.flags.writeable:
+                arrays[name] = view = values.view()
+                view.setflags(write=False)
+        return snapshot, self._frozen_observation_values(snapshot, arrays)
+
+    def _publish_observations(
+        self,
+        source: FrozenPriceVolumeInputs,
+        disposition: Literal["RECORDED_INPUT_QA", "SYNTHETIC_INPUT_QA"],
+        *,
+        project: bool = False,
+    ) -> tuple[FrozenScoreObservationSnapshot, dict[str, npt.NDArray[Any]]]:
         arrays: dict[str, npt.NDArray[Any]] = {
             **{
                 name: getattr(source, name)
@@ -323,23 +360,46 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         # so a block with no other change keeps its bytes; the rebases scale them when read.
         listings, kept = source.ordered_listing_ids, source.kept_rows
         earlier = _Earlier(self, source) if source.rebases else None
-        blocks = tuple(
-            self._block(
-                {
-                    name: patched(
-                        values[start : start + FROZEN_BLOCK_SESSIONS],
-                        f"ohlcv::{name}" if name in _OHLCV else name,
-                        start,
-                        kept,
-                        listings,
-                    )
-                    for name, values in arrays.items()
-                },
-                earlier,
-                start // FROZEN_BLOCK_SESSIONS,
-            )
-            for start in range(0, len(source.formation_sessions), FROZEN_BLOCK_SESSIONS)
-        )
+        blocks: list[str] = []
+        changed: dict[str, npt.NDArray[Any]] = {}
+        for index, start in enumerate(
+            range(0, len(source.formation_sessions), FROZEN_BLOCK_SESSIONS)
+        ):
+            rows = slice(start, start + FROZEN_BLOCK_SESSIONS)
+            prepared = {name: values[rows] for name, values in arrays.items()}
+            payload = {
+                name: patched(
+                    values,
+                    f"ohlcv::{name}" if name in _OHLCV else name,
+                    start,
+                    kept,
+                    listings,
+                )
+                for name, values in prepared.items()
+            }
+            block, retained = self._block(payload, earlier, index)
+            blocks.append(block)
+            if project and (earlier is not None or kept):
+                published = rebased(
+                    retained if retained is not None else payload,
+                    listings,
+                    source.rebases,
+                    prefix="",
+                    offset=start,
+                )
+                for name, values in published.items():
+                    # The writer checks identical bool/int cells before choosing a kept block.
+                    # Compare float bits after applying the same read projection to this block.
+                    if (
+                        values is not prepared[name]
+                        and values.dtype == np.float64
+                        and not same_history_bits(prepared[name], values)
+                    ):
+                        lane = changed.get(name)
+                        if lane is None:
+                            lane = changed[name] = arrays[name].copy()
+                        lane[rows] = values
+        array_blocks = tuple(blocks)
         snapshot = seal_current_contract(
             FrozenScoreObservationSnapshot,
             {
@@ -352,8 +412,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                     if (record := SectorHistoryRecord.of(source.sector_by_listing_id)) is not None
                     else {}
                 ),
-                "array_content_hash": array_blocks_digest(blocks),
-                "array_blocks": blocks,
+                "array_content_hash": array_blocks_digest(array_blocks),
+                "array_blocks": array_blocks,
                 "source_binding_hash": source.source_binding_hash,
                 "reference_eligibility_recorded": source.reference_eligible is not None,
                 "nominal_population_recorded": source.nominal_member_count is not None,
@@ -372,26 +432,31 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             "snapshot_hash",
         )
         self._publish("frozen-observation-snapshots", snapshot, "snapshot_hash")
-        return snapshot
+        arrays.update(changed)
+        return snapshot, arrays
 
     def _block(
         self, payload: Mapping[str, npt.NDArray[Any]], earlier: _Earlier | None, index: int
-    ) -> str:
+    ) -> tuple[str, dict[str, npt.NDArray[Any]] | None]:
         """A frozen block's file: the earlier snapshot's at this index when a rebase day's new
-        values differ from it only by rounding, else these values' own."""
-        packed = _packed_block(payload)
+        values differ from it only by rounding, with its decoded columns for projection."""
+        packed = stable_npz_bytes(payload)
         category = "current/frozen-observation-arrays"
         digest = tagged_blake3(integrity_blake3(packed))
         if earlier is not None and history.alpha_part_body_digest(digest, category) is None:
             block = earlier.block(index)
             if block is not None:
                 content = self._frozen_payload("frozen-observation-arrays", block)
-                if _close(content, payload, earlier.source.rebase_agreement):
+                decoded = _close(content, payload, earlier.source.rebase_agreement)
+                if decoded is not None:
                     earlier.kept.append(index)
-                    return self._publish_packed_bytes(
-                        category=category, payload=content, durable=False
+                    return (
+                        self._publish_packed_bytes(
+                            category=category, payload=content, durable=False
+                        ),
+                        decoded,
                     )
-        return self._publish_packed_bytes(category=category, payload=packed, durable=False)
+        return self._publish_packed_bytes(category=category, payload=packed, durable=False), None
 
     def load_frozen_observation_snapshot(self, content_hash: str) -> FrozenScoreObservationSnapshot:
         """Load and validate a frozen observation snapshot by its declared identity.
@@ -403,6 +468,15 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             Validated observation snapshot with declared packed-array and source commitments.
         """
         return self._observation_snapshot_fact(content_hash)[0]
+
+    def load_frozen_observation_snapshots(
+        self, content_hashes: Iterable[str]
+    ) -> dict[str, FrozenScoreObservationSnapshot]:
+        """Read each requested snapshot descriptor once in request order."""
+        return {
+            digest: self.load_frozen_observation_snapshot(digest)
+            for digest in dict.fromkeys(content_hashes)
+        }
 
     def _observation_snapshot_fact(
         self, content_hash: str
@@ -682,7 +756,12 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         Raises:
             ValueError: Existing content at that identity conflicts with the supplied record.
         """
-        return self._publish("frozen-component-scores", value, "snapshot_hash")
+        if self._score_registrations is not None:
+            self._score_registrations.prepare()
+        uri = self._publish("frozen-component-scores", value, "snapshot_hash")
+        if self._score_registrations is not None:
+            self._score_registrations.register(self._frozen_score_keys(value))
+        return uri
 
     def publish_frozen_feature_preparation(
         self,
@@ -704,10 +783,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             Sealed preparation binding vintages, source/value identities and the packed feature
             payload.
         """
-        payload = BytesIO()
-        np.savez(payload, features=np.stack([value.features for value in surfaces]))
+        payload = npz_bytes({"features": np.stack([value.features for value in surfaces])})
         content = self._publish_packed_bytes(
-            category="current/frozen-feature-arrays", payload=payload.getvalue()
+            category="current/frozen-feature-arrays", payload=payload
         )
         result = seal_current_contract(
             FrozenFeaturePreparation,
@@ -964,9 +1042,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             b"alphalattice.content_hash": content_hash.encode(),
             b"alphalattice.metadata_hash": metadata_hash.encode(),
         }
-        output = pa.BufferOutputStream()
-        pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
-        history.keep_alpha_part(content_hash, "current/" + category, output.getvalue().to_pybytes())
+        history.keep_alpha_part(
+            content_hash,
+            "current/" + category,
+            history.parquet_body(table.replace_schema_metadata(metadata)),
+        )
         self.resolve_current_candidate_score_chunk(reference)
         return reference
 

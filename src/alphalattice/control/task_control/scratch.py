@@ -222,11 +222,19 @@ def _ended(pid: int, created: float) -> bool:
 
 
 def reclaim_task_scratch(workspace: Path, epoch: str) -> dict[str, object]:
-    """Under the acquired workspace writer, only reap proved ended Task directories."""
+    """Under the acquired workspace writer, reap each Task directory its holder no longer holds.
+
+    The owner record is read at removal. A directory goes when its holder has ended, or when it
+    is an earlier writer's of this process and no scope here holds it open; one a live process
+    holds stays, named in `held`. One whose owner cannot be proved stays, named in `unproved`.
+    """
+    import psutil  # lazy: only a reclaim reads a holder's process
+
     removed: list[str] = []
+    held: dict[str, str] = {}
     unproved: dict[str, str] = {}
     root = _root(workspace)
-    result: dict[str, object] = {"removed": removed, "unproved": unproved}
+    result: dict[str, object] = {"removed": removed, "held": held, "unproved": unproved}
     try:
         _require_real(root)
         paths = sorted(root.iterdir())
@@ -235,13 +243,17 @@ def reclaim_task_scratch(workspace: Path, epoch: str) -> dict[str, object]:
     except (OSError, ValueError):
         unproved[root.name] = "task_scratch.root_unproved"
         return result
+    here = psutil.Process()
+    this = (here.pid, here.create_time())
     for path in paths:
         try:
             with _open_scope(path):
                 holder, pid, created = _proved_lease(path)
-                if holder != epoch or _ended(pid, created):
+                if (holder != epoch and (pid, created) == this) or _ended(pid, created):
                     _remove_owned(path)
                     removed.append(path.name)
+                else:
+                    held[path.name] = "task_scratch.holder_alive"
         except (OSError, ValueError, OverflowError):
             unproved[path.name] = "task_scratch.owner_or_removal_unproved"
     return result

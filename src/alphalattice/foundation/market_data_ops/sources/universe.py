@@ -11,7 +11,6 @@ standard) records it as eligible in a frozen workspace manifest.
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 
@@ -23,8 +22,9 @@ from alphalattice.capabilities.data.universe import (
     parse_membership,
     provider_symbol,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.identity import identity_blake3, is_blake3, tagged_blake3
+from alphalattice.kernel.identity import is_blake3
 
 
 @dataclass(frozen=True)
@@ -273,8 +273,7 @@ def bootstrap_from_candidate_manifest_document(
 
 
 def _canonical_hash(value: object) -> str:
-    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return stage_canonical_digest(value, ensure_ascii=False)
 
 
 def _build_candidate_manifest(

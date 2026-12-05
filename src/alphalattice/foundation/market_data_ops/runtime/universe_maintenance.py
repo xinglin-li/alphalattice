@@ -9,7 +9,6 @@ quality gates: it advances a frozen quality-filtered manifest with a bounded
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
@@ -82,9 +81,8 @@ from alphalattice.foundation.market_data_ops.storage.rebase import (
     standing,
 )
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.execution import ExecutionStopped, execution_port, stop_reason
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
-from alphalattice.kernel.resources import worker_width
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -371,24 +369,17 @@ class CurrentUniverseMaintenance:
                 before_fetch()
             systemic_failure: str | None = None
             last_chunk = index == len(chunks) - 1
-            width = worker_width(min(self.max_workers, len(jobs) or 1))
-            with execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=width), name="universe-refresh"
-            ) as pool:
-                futures = {
-                    pool.submit(
+            pool = execution_port().held_threads("universe-refresh", workers=self.max_workers)
+            futures = {}
+            try:
+                for item, listing, existing, audit_start in jobs:
+                    future = pool.submit(
                         self._fetch_with_retry,
                         listing,
                         audit_start,
                         listing.listing_id not in self.full_audit_listing_ids,
-                    ): (
-                        item,
-                        listing,
-                        existing,
-                        audit_start,
                     )
-                    for item, listing, existing, audit_start in jobs
-                }
+                    futures[future] = item, listing, existing, audit_start
                 # One retained instance serves every completed fetch that is
                 # ready to apply and, for the last chunk, the run's close, so a
                 # one-listing run pays one open and one checkpoint after its
@@ -401,7 +392,8 @@ class CurrentUniverseMaintenance:
                     while pending:
                         # Every fetch completed by now applies as one batch: a replay's whole
                         # chunk, a network run's arrivals, so writes still overlap the fetches.
-                        done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                        done = pool.wait_next(pending)
+                        pending.difference_update(done)
                         if not held:
                             retained.enter_context(self._retained())
                             held = True
@@ -450,6 +442,9 @@ class CurrentUniverseMaintenance:
                     self._publish_running()
                     if last_chunk:
                         return self._close_run(now)
+            except BaseException:
+                pool.cancel_batch(futures)
+                raise
         with self._retained():
             return self._close_run(now)
 
@@ -661,6 +656,8 @@ class CurrentUniverseMaintenance:
         window: RefreshWindow,
     ) -> HydrationEvidence:
         for attempt in range(1, self.retry_budget + 1):
+            if reason := stop_reason():
+                raise ExecutionStopped(reason)
             try:
                 return self._fetch_hydration(
                     listing,
@@ -668,6 +665,8 @@ class CurrentUniverseMaintenance:
                     end=window.end,
                 )
             except ProviderFetchError as exc:
+                if reason := stop_reason():
+                    raise ExecutionStopped(reason) from exc
                 if exc.retryable and attempt < self.retry_budget:
                     exc.backed_off(attempt, self.retry_budget)
                     continue
@@ -1148,12 +1147,10 @@ class CurrentUniverseMaintenance:
             raise RuntimeError(item.listing_id)
         if needs_full:
             try:
-                with execution_port().register_pool(
-                    ThreadPoolExecutor(max_workers=worker_width(1)), name="universe-write"
-                ) as pool:
-                    hydration = pool.submit(
-                        self._fetch_with_retry, listing, first_session, False
-                    ).result()
+                pool = execution_port().held_threads("universe-write", workers=1)
+                hydration = pool.submit(
+                    self._fetch_with_retry, listing, first_session, False
+                ).result()
                 full_batch = sanitize_payload(
                     self.manifest,
                     self.provider.name,

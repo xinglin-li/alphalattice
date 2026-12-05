@@ -31,9 +31,11 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from errno import EACCES, EAGAIN
 from functools import partial
 from os import PathLike
-from typing import Any, Protocol, cast
+from pathlib import Path
+from typing import IO, Any, Final, Protocol, cast
 from weakref import WeakKeyDictionary, finalize
 
 from alphalattice.kernel.resources import (
@@ -42,12 +44,52 @@ from alphalattice.kernel.resources import (
     register_task_resource,
 )
 
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
+HOST_LOCK_NAME: Final = "host.lock"
+LOCK_AT: Final = 1 << 30
+"""The Windows lease byte is past the holder's readable name at the start of the file."""
+
+
 MEMORY = ":memory:"
 """The in-memory target, counted as one target however many instances it names."""
 
 
 class StoragePort(Protocol):
     """The kernel port for persistent storage sessions and objects."""
+
+
+def host_lease_path(root: Path) -> Path:
+    """The exclusive writer lease for the data root."""
+    return root / "machine" / HOST_LOCK_NAME
+
+
+def lock_byte(handle: IO[bytes]) -> None:
+    """Take the file's exclusive lease without blocking until the handle closes."""
+    if sys.platform == "win32":
+        handle.seek(LOCK_AT)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def host_lease_held(root: Path) -> bool:
+    """Probe the existing lease without creating its file or changing its holder record."""
+    try:
+        handle = host_lease_path(root).open("rb", buffering=0)
+    except FileNotFoundError:
+        return False
+    with handle:
+        try:
+            lock_byte(handle)
+        except OSError as error:
+            if error.errno in {EACCES, EAGAIN}:
+                return True
+            raise
+    return False
 
 
 class Driver(Protocol):

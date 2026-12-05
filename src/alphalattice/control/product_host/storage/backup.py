@@ -96,6 +96,7 @@ from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import DECISIONS_DATABASE
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
+    BLAKE3_TAG,
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
@@ -778,7 +779,7 @@ class WorkspaceBackups:
         stem = Path(name).stem
         suffix = stem.rsplit("-", 1)[-1]
         if len(suffix) == 16 and all(character in "0123456789abcdef" for character in suffix):
-            row["generation_hash"] = f"blake3:{suffix}"
+            row["generation_hash"] = BLAKE3_TAG + suffix
         return row
 
     @staticmethod
@@ -836,7 +837,7 @@ class WorkspaceBackups:
             paths = sorted(folder.glob("*.json"))
         except OSError as error:
             raise WorkspaceBackupError("workspace_backup.generation_not_found") from error
-        prefix = generation_hash.removeprefix("blake3:")
+        prefix = generation_hash.removeprefix(BLAKE3_TAG)
         earlier = prefix == generation_hash
         if (
             not (len(prefix) == 64 if earlier else 1 <= len(prefix) <= 64)

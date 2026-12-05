@@ -112,6 +112,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_autho
     FrozenHistoricalBookRecipe,
     PostObservedStrategyAuthorityManifest,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import TrancheBookRecipe
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
@@ -390,7 +391,9 @@ class StrategyActivation:
             (v for v in FROZEN_RESEARCH_BOOK_RECIPES if v.strategy_id == package_id), None
         )
         source = (
-            LifecycleResearchScoreSource.drafted(manifest_path=path, strategy_id=package_id)
+            LifecycleResearchScoreSource.drafted(
+                manifest_path=path, strategy_id=package_id, workspace=self.workspace
+            )
             if recipe is None
             else LifecycleResearchScoreSource(manifest_path=path, recipe=recipe)
         )
@@ -437,7 +440,10 @@ class StrategyActivation:
         ):
             # The book continues from its strategy's last formation, decided from its first.
             raise ValueError(f"strategy_activation.book_not_whole:{sessions[0]}..{sessions[-1]}")
-        if len(sessions) <= recipe.sizing_activation_formation:
+        if (
+            source.manifest.selected_book is None
+            and len(sessions) <= recipe.sizing_activation_formation
+        ):
             raise ValueError("strategy_activation.book_shorter_than_its_activation")
         return _Book(task_id, package, recipe, source, execution, boundary)
 
@@ -1210,24 +1216,51 @@ class StrategyActivation:
         """The calibration seed from the authority's own lanes on the book's formations."""
         source, manifest = book.source, book.source.manifest
         evidence = next(v for v in manifest.components if v.component_id == component_id)
-        sessions = source.formation_sessions
-        scores = source._lane(
+        chosen = manifest.selected_book
+        score_lane = source._lane(
             evidence.scores_hash,
             (len(evidence.formation_sessions), len(source.ordered_listing_ids)),
-        )[source._rows(evidence.formation_sessions)]
-        shared = source.resolve()
+        )
+        if chosen is None:
+            sessions = source.formation_sessions
+            scores = score_lane[source._rows(evidence.formation_sessions)]
+            shared = source.resolve()
+            returns, decision = shared.realized_simple_returns, shared.decision_eligible
+            rule = FrozenRankCalibrationRule.create(
+                activation_session=sessions[book.recipe.sizing_activation_formation]
+            )
+        else:
+            # The selected book starts when its curve is mature. Keep the admitted observations
+            # that predate that narrower Portfolio formation axis for the next causal curve.
+            source.verify()
+            score_rows = {day: index for index, day in enumerate(evidence.formation_sessions)}
+            rows, sessions = zip(
+                *(
+                    (index, day)
+                    for index, day in enumerate(manifest.formation_sessions)
+                    if day in score_rows and day <= source.formation_sessions[-1]
+                ),
+                strict=True,
+            )
+            shape = (len(manifest.formation_sessions), len(source.ordered_listing_ids))
+            scores = score_lane[[score_rows[day] for day in sessions]]
+            returns = source._lane(manifest.returns_hash, shape)[list(rows)]
+            decision = source._lane(manifest.decision_hash, shape, "?")[list(rows)]
+            rule = FrozenRankCalibrationRule.create(
+                activation_session=source.formation_sessions[0],
+                activation_position=0,
+                selected_top_k=chosen.top_k,
+            )
         holding = dict(zip(manifest.formation_sessions, manifest.holding_end_sessions, strict=True))
         seed = publish_observations(
             PortfolioResearchArtifactStore(self.workspace / "artifacts"),
             scores=np.ascontiguousarray(scores, dtype=np.float64),
-            returns=np.ascontiguousarray(shared.realized_simple_returns, dtype=np.float64),
-            eligible=np.ascontiguousarray(shared.decision_eligible, dtype=np.bool_),
+            returns=np.ascontiguousarray(returns, dtype=np.float64),
+            eligible=np.ascontiguousarray(decision, dtype=np.bool_),
             origin="FROZEN_RESEARCH_INPUTS",
             strategy_package_hash=book.package.package_hash,
             component_recipe_hash=recipe_hash,
-            rule=FrozenRankCalibrationRule.create(
-                activation_session=sessions[book.recipe.sizing_activation_formation]
-            ),
+            rule=rule,
             formation_sessions=sessions,
             holding_end_sessions=tuple(holding[day] for day in sessions),
             ordered_listing_ids=source.ordered_listing_ids,
@@ -1275,6 +1308,8 @@ class StrategyActivation:
             book_task_id=book.task_id,
             package=book.package,
             recipe=book.recipe,
+            selected_book=book.source.manifest.selected_book,
+            selected_risk_relative=book.source.manifest.sizing_risk_relative,
             ordered_listing_ids=axis,
             listing_labels=labels,
             model_authority_hash=authorities[0]
@@ -1349,10 +1384,16 @@ class StrategyActivation:
                         )
                         for component, grant in zip(book.recipe.components, grants, strict=True)
                     )
+                    selected = book.source.manifest.selected_book
                     calibrated = [
                         (c.component_id, g)
                         for c, g in zip(book.recipe.components, grants, strict=True)
-                        if c.weight_rule == "mu.iv0"
+                        if (
+                            c.weight_rule == "mu.iv0"
+                            if selected is None
+                            else isinstance(selected.policy, TrancheBookRecipe)
+                            and selected.policy.consumes_mu
+                        )
                     ]
                 with self._stage(seconds, package_id, "seed"):
                     seed = (

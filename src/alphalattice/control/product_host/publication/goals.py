@@ -38,7 +38,7 @@ from alphalattice.interface.local_application.goals import (
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from alphalattice.kernel.execution import EVENTS
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_filename, read_keyed_file
 
 
 class GoalRefusal(ValueError):
@@ -287,7 +287,10 @@ class GoalStore:
         if not path.is_file():
             return None
         try:
-            return UUID(json.loads(path.read_bytes())["goal_id"])
+            entry = read_keyed_file(path, json.loads)
+            if entry is None:
+                raise ValueError("goal.declaration_index_invalid")
+            return UUID(entry["goal_id"])
         except (KeyError, TypeError, ValueError, OSError) as error:
             raise ValueError("goal.declaration_index_invalid") from error
 
@@ -300,7 +303,8 @@ class GoalStore:
                 return held
             entry = {"goal_id": str(goal_id), "opener": opener, "encoding": DECLARATION_ENCODING}
             path = self._declarations() / f"{blake3_filename(key)}.json"
-            self.content.atomic_write(path, json.dumps(entry, sort_keys=True).encode())
+            body = json.dumps(entry, sort_keys=True).encode()
+            self.content.publish_keyed_file(path, body)
             return goal_id
 
     def declare_opened(self, opened_id: Callable[[GoalDeclaration, object], UUID]) -> int:

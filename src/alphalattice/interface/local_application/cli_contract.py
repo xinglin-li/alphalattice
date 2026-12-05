@@ -1202,6 +1202,30 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal("REFUSED", _INSPECT, "local_client.flow_deadline"),
     ),
     (
+        "data_layer.host_running",
+        ClientRefusal(
+            "REFUSED",
+            "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+            "host.contact.occupied",
+        ),
+    ),
+    (
+        "local_client.host_handover_pending",
+        ClientRefusal(
+            "REFUSED",
+            "RETRY_AFTER_THE_HOST_RELEASES_THE_ROOT",
+            "host.contact.handover_pending",
+        ),
+    ),
+    (
+        "local_client.connection_not_local",
+        ClientRefusal(
+            "REFUSED",
+            _REOPEN,
+            "host.contact.nonlocal",
+        ),
+    ),
+    (
         "local_client.connection_unreadable",
         ClientRefusal(
             "NO_HOST",
@@ -1903,7 +1927,11 @@ def add_residency_options(parser: ArgumentParser) -> None:
 
 
 def terminal_serve_command(
-    workspace: Path | None, *, port: int = 0, new_research: bool = False
+    workspace: Path | None,
+    *,
+    port: int = 0,
+    new_research: bool = False,
+    foreground: bool = False,
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal."""
     prefix = command_prefix()
@@ -1923,7 +1951,7 @@ def terminal_serve_command(
         "--port",
         str(port),
         "--no-browser",
-        "--detach",
+        *([] if foreground else ["--detach"]),
         *(["--new-research"] if new_research else []),
     ]
 

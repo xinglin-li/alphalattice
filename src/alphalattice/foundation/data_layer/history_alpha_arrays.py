@@ -24,6 +24,20 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.kernel.identity import is_blake3
 
 
+def parquet_body(table: Any) -> Callable[[], bytes]:
+    """A part's Zstandard Parquet encode, run only when the part owner finds no kept body."""
+
+    def body() -> bytes:
+        import pyarrow as pa  # lazy: the Host's data extra, only when a part is encoded
+        import pyarrow.parquet as pq  # lazy: as above
+
+        output = pa.BufferOutputStream()
+        pq.write_table(table, output, compression="zstd")
+        return bytes(output.getvalue().to_pybytes())
+
+    return body
+
+
 def _alpha_part_link(read: Callable[..., Any], content_hash: str, layout: str) -> Any:
     """The checked relation and array profile, read together from the log."""
     rows = read(
@@ -83,7 +97,10 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
     """The Host keeps a successful child's parts through the ordinary array door."""
     for (content_hash, layout), (digest, path) in parts.items():
         kept = keep_alpha_part(
-            content_hash, layout, _read_collected_alpha_part(digest, path), durable=False
+            content_hash,
+            layout,
+            lambda digest=digest, path=path: _read_collected_alpha_part(digest, path),
+            durable=False,
         )
         if kept != digest:
             raise DataError(
@@ -107,7 +124,7 @@ def _collect_alpha_part(
     parts: AlphaParts,
     content_hash: str,
     layout: str,
-    payload: bytes | memoryview,
+    body: Callable[[], bytes | memoryview],
     capacity: Callable[[int], None] | None,
 ) -> str:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
@@ -115,11 +132,12 @@ def _collect_alpha_part(
     key = (content_hash, layout)
     if key in parts:
         return parts[key][0]
-    digest = alpha_part_body_digest(content_hash, layout)
-    if digest is not None:
+    kept = kept_alpha_part(content_hash, layout)
+    if kept is not None:
         # Preserve the first body even when a later fit serialized it differently.
-        payload = read_alpha_part(content_hash, layout)
+        digest, payload = kept
     else:
+        payload = body()
         digest = arrays.packed_digest(payload)
         if capacity is not None:
             capacity(len(payload))
@@ -132,16 +150,18 @@ def _collect_alpha_part(
 def keep_alpha_part(
     content_hash: str,
     layout: str,
-    payload: bytes | memoryview,
+    body: Callable[[], bytes | memoryview],
     *,
     capacity: Callable[[int], None] | None = None,
     durable: bool = True,
     upgrade_owner: tuple[HostLog, Path, str | None] | None = None,
 ) -> str:
-    """Keep a legacy-format body and relate it to its unchanged content and layout identities."""
+    """Relate a body to its unchanged content and layout identities and return its digest. The
+    body already related to the pair is held and linked, with `body` never called; else `body()`
+    is encoded once and kept."""
     collected = _ALPHA_PARTS.get()
     if collected is not None and upgrade_owner is None:
-        return _collect_alpha_part(*collected, content_hash, layout, payload, capacity)
+        return _collect_alpha_part(*collected, content_hash, layout, body, capacity)
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
@@ -152,23 +172,10 @@ def keep_alpha_part(
             with _held_log() as found:
                 current = found
             log, workspace, root = current if current is not None else (held(), None, data_root())
-        link = _alpha_part_link(log.read, content_hash, layout)
-        if link is not None:
-            existing = str(link[2])
-            # The first body for this semantic identity remains authoritative and is held here.
-            body = arrays.read_packed(root, log.read, existing)
-            if (
-                arrays.keep_packed(
-                    root, log, body, workspace=workspace, durable=False, capacity=capacity
-                )
-                != existing
-            ):
-                raise DataError("the Alpha part body changed", code="data_layer.part_invalid")
-            arrays._hold(log, str(link[0]), workspace)
-            if durable:
-                log.flush()
+        existing = _link(log, root, workspace, content_hash, layout, durable)
+        if existing is not None:
             return existing
-        described = arrays.describe_packed(payload)
+        described = arrays.describe_packed(body())
         digest = arrays._keep(root, log, described, workspace, False, capacity)
         name = "alpha_part"
         versions = log.read(
@@ -215,18 +222,46 @@ def keep_alpha_part(
         return digest
 
 
-def read_alpha_part(content_hash: str, layout: str) -> memoryview:
-    """Resolve the typed Alpha part relation and read its verified packed body."""
+def _link(
+    log: HostLog,
+    root: Path,
+    workspace: str | None,
+    content_hash: str,
+    layout: str,
+    durable: bool,
+) -> str | None:
+    """The first body for a semantic identity stays authoritative: it and its relation are held
+    here, its file present. Its bytes are proved where they are read (`read_alpha_part`)."""
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
+
+    link = _alpha_part_link(log.read, content_hash, layout)
+    if link is None:
+        return None
+    body = root / "blobs" / str(link[1])
+    with arrays._writing:
+        if body not in arrays._unplaced and not body.is_file():
+            raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+        arrays._hold(log, str(link[1]), workspace)
+    arrays._hold(log, str(link[0]), workspace)
+    if durable:
+        log.flush()
+    return str(link[2])
+
+
+def kept_alpha_part(content_hash: str, layout: str) -> tuple[str, memoryview] | None:
+    """The packed-body digest and verified packed body linked to a content and layout pair, from
+    one lookup of the typed relation; None when none is linked, so a caller that checks before it
+    reads asks once."""
     staged = _collected_alpha_part(content_hash, layout)
     if staged is not None:
-        return _read_collected_alpha_part(*staged)
+        return staged[0], _read_collected_alpha_part(*staged)
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
     with _array_reader() as (root, read):
         link = _alpha_part_link(read, content_hash, layout)
         if link is None:
-            raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+            return None
         digest, artifact, shape = str(link[2]), str(link[1]), link[5]
 
         def profile(_sql: str, args: tuple[Any, ...]) -> list[Any]:
@@ -234,7 +269,15 @@ def read_alpha_part(content_hash: str, layout: str) -> memoryview:
                 raise DataError("the Alpha array profile changed", code="data_layer.part_invalid")
             return [(artifact, "present", shape)]
 
-        return arrays.read_packed(root, profile, digest, packed_only=True)
+        return digest, arrays.read_packed(root, profile, digest, packed_only=True)
+
+
+def read_alpha_part(content_hash: str, layout: str) -> memoryview:
+    """Resolve the typed Alpha part relation and read its verified packed body."""
+    kept = kept_alpha_part(content_hash, layout)
+    if kept is None:
+        raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+    return kept[1]
 
 
 def alpha_part_body_digest(content_hash: str, layout: str) -> str | None:
@@ -317,7 +360,9 @@ def _import_alpha_parts(root: Path, log: HostLog, folder: Path, workspace: str) 
                 continue  # admitted at an earlier start: this workspace holds it and its body
             body = arrays.read_packed(root, log.read, digest, packed_only=True)
             if (
-                keep_alpha_part(content, layout, body, upgrade_owner=(log, root, workspace))
+                keep_alpha_part(
+                    content, layout, lambda body=body: body, upgrade_owner=(log, root, workspace)
+                )
                 != digest
             ):
                 raise ValueError("part relation differs from the held one")

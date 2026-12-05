@@ -22,7 +22,7 @@ import re
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
@@ -33,10 +33,15 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
 from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
 from alphalattice.capabilities.domain_contracts.project_layout import installation
+from alphalattice.control.workspace_runtime.verified_facts import (
+    published_body,
+    record_sealed_file,
+)
 from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
+from alphalattice.kernel.identity import Sealed
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
@@ -141,6 +146,21 @@ def world_table_ids(connection: Any, *, attached: bool = False) -> dict[str, str
     )
 
 
+@dataclass(frozen=True)
+class WorldCatalog:
+    """The world views' default catalog, or a workspace's bound catalog and registered IDs."""
+
+    name: str = "lake"
+    table_ids: Mapping[str, str] | None = None
+
+    def table_id(self, table: str) -> str:
+        """Bind a recorded world table ID or use the installed view macro."""
+        if self.table_ids is None:
+            return f"world_table_id('{table}')"
+        identity = self.table_ids.get(table)
+        return "NULL" if identity is None else "'" + identity.replace("'", "''") + "'"
+
+
 def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
     """Bind stored ids as constants so the catalog filters its table before the anti-join."""
     if table_ids:
@@ -219,9 +239,18 @@ def sync_body(body: Path) -> None:
 
 
 def publish_body(
-    staged: Path, target: Path, *, manifest: str | None = None, synced: bool = False
+    staged: Path,
+    target: Path,
+    *,
+    sealed: Sealed | None = None,
+    manifest: str | None = None,
+    synced: bool = False,
 ) -> None:
-    """Publish a staged body or generation. A log writer syncs before it records the body."""
+    """Publish a staged body or generation. A log writer syncs before it records the body. A body
+    its writer hashed as it wrote it (`sealed`: ``SealingOutput``, ``seal_bytes``) is recorded
+    under that digest once named, so no read hashes it again; a copy, a link, a database or a
+    generation folder is published with none. A body is named a published body for the file
+    scope, never rewritten in place, so its first proof answers its later reads there."""
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
@@ -229,6 +258,10 @@ def publish_body(
     else:
         os.rename(staged, target)
     fsync_directory(target.parent)
+    if sealed is not None:
+        record_sealed_file(target, sealed, published=True)
+    elif manifest is None:
+        published_body(target)
 
 
 def stage_body_copy(
@@ -283,11 +316,13 @@ def link_body(
         return True
     with written:
         staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+        published_body(source)  # the link names the same published file: one proof answers both
         try:
             os.link(source, staged)
         except OSError:  # another volume, or a file system without links
             copy_body(source, target, verify=verify)
             return True
+        published_body(staged)
         try:
             if verify is not None:
                 verify(staged)
@@ -383,6 +418,17 @@ def sql_path(path: PurePath) -> str:
     extended-length path (`//?/D:/...`, `//?/UNC/server/...` as forward slashes give them) in its
     ordinary spelling, which DuckDB can open and derive its WAL's name from."""
     return _without_extended_prefix(path.as_posix()).replace("'", "''")
+
+
+@contextmanager
+def attached_output(connection: Any, destination: Path, *, name: str) -> Iterator[None]:
+    """Write a new portable database through the existing writer's instance."""
+    alias = '"' + name.replace('"', '""') + '"'
+    connection.execute(f"ATTACH '{sql_path(destination)}' AS {alias}").complete()
+    try:
+        yield
+    finally:
+        connection.execute(f"DETACH {alias}").complete()
 
 
 def _without_extended_prefix(text: str) -> str:

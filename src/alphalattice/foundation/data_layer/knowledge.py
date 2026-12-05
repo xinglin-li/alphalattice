@@ -14,7 +14,7 @@ import sqlite3
 import time
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
@@ -34,6 +34,7 @@ from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.encoders import DEADLINE_SECONDS, SHORTLIST
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.identity import blake3_hex, is_blake3
 from alphalattice.kernel.resources import carry_resource_lease, cpu_width, worker_width
 
 type Precision = Literal["float16", "int8"]
@@ -639,13 +640,13 @@ class KnowledgeStore:
                 " AND (? IS NULL OR e.recorded_us <= ?)",
                 (experience_id, version, workspace_id, cutoff_us, cutoff_us),
             ).fetchone()
-        if row is None or re.fullmatch(r"blake3:[0-9a-f]{64}", row[0]) is None:
+        if row is None or not is_blake3(row[0]):
             raise DataError(
                 f"experience {experience_id}@{version} is not held in workspace {workspace_id}",
                 code="data_layer.knowledge_source_missing",
             )
         try:
-            body = (blobs / row[0].removeprefix("blake3:")).read_bytes()
+            body = (blobs / blake3_hex(row[0])).read_bytes()
             content = body.decode("utf-8")
         except (OSError, UnicodeError) as error:
             raise DataError(
@@ -1403,7 +1404,7 @@ class NumpyVectorIndex:
 
     def __init__(self, store: KnowledgeStore, *, recipe_id: str, model_id: str, directory: Path):
         """Map `model_id`'s vectors for `recipe_id`: the derived files in `directory` while their
-        stamp holds (`INDEX_FILE`), with the log's chunks after them written into new files, so an
+        stamp holds (`INDEX_FILE`), with the log's chunks after them appended to those files, so an
         open holds every row in one matrix and scores them in one product, as a full build does;
         a model the log does not hold is refused."""
         self.store, self.recipe_id, self.model_id = store, recipe_id, model_id
@@ -1424,8 +1425,8 @@ class NumpyVectorIndex:
         self._rebuild_required = False
         try:
             rows = self._after()
-            # Any chunk after the files goes into them: a BLAS product's float32 scores depend on
-            # the rows it is given, so a tail scored apart from the matrix could seal other bits.
+            # Any chunk after the files is appended to them: a BLAS product's float32 scores depend
+            # on the rows it is given, so a tail scored apart from the matrix could seal other bits.
             if rows:
                 self._write(rows)
             else:
@@ -1444,7 +1445,7 @@ class NumpyVectorIndex:
         self._version_codes: dict[str, int] = {}
         self._source_codes: dict[str, int] = {}
         self._codes = self._row_sources = self._ordinals = np.empty(0, dtype=np.int32)
-        self._last = 0
+        self._last = self._base_rows = self._tail_bytes = 0
         self.matrix: Matrix = self._none()
         try:
             with np.load(self._stem.with_suffix(".npz")) as held:
@@ -1469,25 +1470,65 @@ class NumpyVectorIndex:
                     or ids[-1] != stamp[4]
                 ):
                     return
+                names = ids.tolist(), versions.tolist(), sources.tolist(), ordinals.tolist()
+                base, (last, last_id, committed) = ids.size, self._records(names, last, stamp[4])
                 matrix = self._stem.with_suffix(".f32")
                 size = matrix.stat().st_size
-                if size != ids.size * self._dimension * np.dtype(np.float32).itemsize:
+                # A longer file holds rows appended after the rows its sidecars name, whose record
+                # was never committed (`_write`): the named rows are the matrix, the rest rewritten.
+                if size < len(names[0]) * self._dimension * np.dtype(np.float32).itemsize:
                     return
                 found = con.execute(
                     "SELECT chunk_id FROM knowledge_chunk WHERE rowid = ?", (last,)
                 ).fetchone()
-                if found is None or found[0] != stamp[4]:
+                if found is None or found[0] != last_id:
                     return
-                places = list(zip(sources.tolist(), ordinals.tolist(), strict=True))
                 mapped = np.memmap(
-                    matrix, mode="r", dtype=np.float32, shape=(ids.size, self._dimension)
+                    matrix, mode="r", dtype=np.float32, shape=(len(names[0]), self._dimension)
                 )
         except (OSError, KeyError, ValueError, OverflowError, EOFError, zipfile.BadZipFile):
             return
         self.matrix = mapped
-        self._ids, self._versions = ids.tolist(), versions.tolist()
-        self._places = places
-        self._last = last
+        self._ids, self._versions = names[0], names[1]
+        self._places = list(zip(names[2], names[3], strict=True))
+        self._last, self._base_rows, self._tail_bytes = last, base, committed
+
+    def _records(
+        self, names: tuple[list[Any], ...], last: int, last_id: str
+    ) -> tuple[int, str, int]:
+        """Extend the sidecar's rows (`names`) with the tail file's committed records, in order:
+        each is one line naming the rows it follows and its rows' ids, versions, sources, ordinals
+        and last rowid. A line not ended, unreadable, or not following the rows before it (a
+        record of an earlier sidecar) ends the committed records; the last rowid and chunk the
+        rows reach, and the committed bytes, are returned."""
+        try:
+            tail = self._stem.with_suffix(".tail").read_bytes()
+        except FileNotFoundError:
+            return last, last_id, 0
+        committed = 0
+        for line in tail.splitlines(keepends=True):
+            try:
+                record = json.loads(line) if line.endswith(b"\n") else None
+                parts = [record[key] for key in ("ids", "versions", "sources", "ordinals")]
+                kinds = (str, str, str, int)
+                if (
+                    record["count"] != len(names[0])
+                    or not parts[0]
+                    or len(set(map(len, parts))) != 1
+                    or not all(
+                        type(value) is kind
+                        for kind, part in zip(kinds, parts, strict=True)
+                        for value in part
+                    )
+                    or type(record["last"]) is not int
+                ):
+                    break
+            except (ValueError, TypeError, KeyError):
+                break
+            for held, part in zip(names, parts, strict=True):
+                held.extend(part)
+            last, last_id, committed = record["last"], parts[0][-1], committed + len(line)
+        return last, last_id, committed
 
     def _after(self) -> list[Any]:
         """The recipe's chunks after the last one held; a chunk without its vector is refused."""
@@ -1526,25 +1567,58 @@ class NumpyVectorIndex:
         self._take(rows)
 
     def _write(self, rows: Sequence[Any]) -> None:
-        """Write the matrix and `rows` after it into new derived files, then map them. The old
-        files go first, so a crash leaves no stamp naming another matrix."""
-        held = len(self._ids)
-        matrix, staged = self._stem.with_suffix(".f32"), self._stem.with_suffix(".f32.staging")
+        """Write `rows` after the rows held, then record them in the sidecar and map the whole.
+        The held rows' bytes never move, so an update writes only its tail and maps the matrix a
+        full write gives; a sidecar names a prefix of the file, so a crash after the rows and
+        before the sidecar leaves the rows it names, and the next open writes its tail over the
+        rest. The rows' names go the same way: one record appended to the tail file, after the
+        records committed, so an update writes its tail's names; once the tail holds more rows
+        than the sidecar, the sidecar is written whole with every row and the tail dropped, so its
+        rewrites stay in proportion to the rows added. With no row held the files are written
+        anew, the old sidecars first, so a crash leaves no stamp naming another matrix. The owner
+        (`recall._index`, under its lock) closes the index it held before it opens one, so no
+        reader maps the rows this rewrites."""
+        held, width = len(self._ids), self._dimension * np.dtype(np.float32).itemsize
+        matrix, tail = self._stem.with_suffix(".f32"), self._stem.with_suffix(".tail")
+        self._close_matrix()
+        if not held:
+            tail.unlink(missing_ok=True)
+            self._stem.with_suffix(".npz").unlink(missing_ok=True)
+        with matrix.open("r+b" if held else "wb") as handle:
+            handle.truncate((held + len(rows)) * width)
         writable = np.memmap(
-            staged, mode="w+", dtype=np.float32, shape=(held + len(rows), self._dimension)
+            matrix,
+            mode="r+",
+            dtype=np.float32,
+            offset=held * width,
+            shape=(len(rows), self._dimension),
         )
-        writable[:held] = self.matrix
-        decode_batches(self.store.log, rows, writable, held, self._dimension, self._precision)
+        decode_batches(self.store.log, rows, writable, 0, self._dimension, self._precision)
         writable.flush()
         writable._mmap.close()
         del writable
-        self._close_matrix()
-        self._stem.with_suffix(".npz").unlink(missing_ok=True)
-        os.replace(staged, matrix)
         self.matrix = np.memmap(
             matrix, mode="r", dtype=np.float32, shape=(held + len(rows), self._dimension)
         )
         self._take(rows)
+        if held and len(self._ids) - self._base_rows <= self._base_rows:
+            record = {
+                "count": held,
+                "ids": [str(row[0]) for row in rows],
+                "versions": [str(row[2]) for row in rows],
+                "sources": [str(row[4]) for row in rows],
+                "ordinals": [int(row[5]) for row in rows],
+                "last": self._last,
+            }
+            line = (json.dumps(record, separators=(",", ":")) + "\n").encode()
+            with tail.open("ab"):
+                pass
+            with tail.open("r+b") as handle:  # after the committed records, over a torn one
+                handle.truncate(self._tail_bytes)
+                handle.seek(self._tail_bytes)
+                handle.write(line)
+            self._tail_bytes += len(line)
+            return
         names = self._stem.with_suffix(".npz.staging")
         with names.open("wb") as handle:
             np.savez(
@@ -1564,6 +1638,8 @@ class NumpyVectorIndex:
                 ordinals=np.array([ordinal for _, ordinal in self._places], dtype=np.int64),
             )
         os.replace(names, self._stem.with_suffix(".npz"))
+        tail.unlink(missing_ok=True)  # its records follow an earlier sidecar: never read again
+        self._base_rows, self._tail_bytes = len(self._ids), 0
 
     def refresh_scopes(self) -> None:
         """Project workspace, kind and validity into arrays off the query path, as of the log's
@@ -1654,13 +1730,14 @@ class NumpyVectorIndex:
     ) -> tuple[tuple[SearchHit, ...], tuple[SearchHit, ...]]:
         """Overlap FTS with matrix ranking while the caller owns both SQLite reads."""
         with self._guard:
-            with execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=worker_width(1)), name="knowledge-evidence"
-            ) as pool:
-                selected = pool.submit(
-                    carry_resource_lease(partial(self._search, query, scope, limit, per_source))
-                )
+            pool = execution_port().held_threads("knowledge-evidence", workers=1)
+            selected = pool.submit(
+                carry_resource_lease(partial(self._search, query, scope, limit, per_source))
+            )
+            try:
                 words = lexical()
+            finally:
+                wait((selected,))
             return words, self._hits(*selected.result(timeout=0))
 
     def _search(

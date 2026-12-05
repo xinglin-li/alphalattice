@@ -322,9 +322,9 @@
       "roots": [
         "artifacts"
       ],
-      "semantic_role": "Mutate only operational residue after an accepted logical cutover",
-      "authority_owner": "feature_engine.panels.PanelRetentionResidueOwner",
-      "retention_owner": "feature_engine",
+      "semantic_role": "Publish the Data-owned receipt for operational residue after an accepted logical cutover",
+      "authority_owner": "data_layer.panel_storage.publish_panel_retention_receipt",
+      "retention_owner": "data_layer",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
       "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
@@ -1049,8 +1049,51 @@
     },
     {
       "path_prefixes": [
-        "feature-panel/chunks",
-        "feature-panel/manifests",
+        "feature-panel/chunks"
+      ],
+      "roots": [
+        "artifacts",
+        "experiment"
+      ],
+      "semantic_role": "Keep the sole compatibility Parquet body for an admitted immutable Panel part",
+      "authority_owner": "data_layer.panel_storage.publish_panel_chunk_file",
+      "retention_owner": "data_layer",
+      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
+      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
+      "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
+    },
+    {
+      "path_prefixes": [
+        "feature-panel/manifests"
+      ],
+      "roots": [
+        "artifacts",
+        "experiment"
+      ],
+      "semantic_role": "Expose the original Panel manifest after the Data admission lands",
+      "authority_owner": "data_layer.panel_storage.publish_panel_manifest_file",
+      "retention_owner": "data_layer",
+      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
+      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
+      "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
+    },
+    {
+      "path_prefixes": [
+        "feature-input"
+      ],
+      "roots": [
+        "artifacts",
+        "experiment"
+      ],
+      "semantic_role": "Keep the separately sealed FeatureInputSnapshot compatibility body",
+      "authority_owner": "data_layer.panel_storage.place_feature_input_file",
+      "retention_owner": "data_layer",
+      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
+      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
+      "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
+    },
+    {
+      "path_prefixes": [
         "feature-panel/panel-duckdb-exit/receipts",
         "feature-panel/panel-duckdb-exit/transitions",
         "feature-panel/preprocessing-marker"

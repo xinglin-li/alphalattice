@@ -20,7 +20,6 @@ set by construction, and the ratio cannot straddle an adjustment boundary.
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
@@ -39,7 +38,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_row_lists,
     canonical_row_hashes,
 )
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedBar,
     project_research_series,
@@ -49,8 +48,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     blake3_filename,
-    identity_blake3,
-    tagged_blake3,
+    canonical_hash,
 )
 
 _HASH = BLAKE3_PATTERN
@@ -390,24 +388,34 @@ def _chunk_identity(ordered: pa.Table, identities: pa.Array) -> str:
     )
 
 
+_KIND: Final = "session_mark"
+
+
 def _metadata_identity(metadata: Mapping[bytes, bytes]) -> str:
-    serialized = json.dumps(
-        {key.decode(): value.decode() for key, value in sorted(metadata.items())},
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode()
-    return tagged_blake3(identity_blake3(serialized))
+    return canonical_hash({key.decode(): value.decode() for key, value in metadata.items()})
+
+
+def carried_chunk_check(_workspace: Path, digest: str, profile: object, table: pa.Table) -> None:
+    """Refuse a carried mark block that carries a profile, as none is written for one, or whose
+    rows are not the ones `digest` names: each row's identity over its cells, and the block's
+    over its rows' (session, listing, row identity)."""
+    ordered = table.select(_mark_schema().names).cast(_mark_schema()).combine_chunks()
+    identities = _row_identities(ordered)
+    if (
+        profile is not None
+        or not ordered.column("row_hash").combine_chunks().equals(identities)
+        or _chunk_identity(ordered, identities) != digest
+    ):
+        raise SessionMarkError("market_data_ops.session_mark_chunk_tampered")
 
 
 class SessionMarkArtifactStore:
-    """Durable home for published mark chunks and manifests.
+    """Durable home for published mark chunks, admitted to the catalog, and manifests.
 
-    Reads verify. Every invariant below was checked at publication and none of
-    them was checked again on the way out, which made the whole store worth
-    exactly as much as the filesystem it sat on: a rewritten Parquet file, a
-    permuted listing axis or a deleted row would all have been read back as
-    facts. The Risk return store had settled these invariants already, so this
-    follows that shape rather than inventing a second one.
+    A block a 0.2.10 workspace keeps as Parquet is verified once, completely, before its
+    rows are admitted: a rewritten file, a permuted listing axis or a deleted row is
+    refused by name rather than read back as fact. The Risk return store follows the
+    same shape.
     """
 
     def __init__(
@@ -445,7 +453,8 @@ class SessionMarkArtifactStore:
         return f"manifests/{blake3_filename(surface_hash)}.json"
 
     def publish_chunk(self, table: pa.Table) -> SessionMarkChunk:
-        """Seal a sorted mark block, publish it and verify its stored bytes."""
+        """Seal a sorted mark block and admit its rows to the catalog under its identity; a
+        block already admitted, by this store or another, is held and not written again."""
         ordered = table.combine_chunks().sort_by(
             [("session_date", "ascending"), ("listing_id", "ascending")]
         )
@@ -455,30 +464,17 @@ class SessionMarkArtifactStore:
         sessions = ordered["session_date"]
         listings = pc.unique(ordered["listing_id"])
         content_hash = _chunk_identity(ordered, identities)
-        target = self._chunk_path(content_hash)
-        target.parent.mkdir(parents=True, exist_ok=True)
         metadata = {
             b"alphalattice.snapshot_kind": b"SessionMarkChunk",
             b"alphalattice.schema_id": _SCHEMA_ID.encode(),
             b"alphalattice.chunk_hash": content_hash.encode(),
         }
-        if not target.exists():
-            sealed = pa.Table.from_arrays(
-                [
-                    *(ordered.column(name) for name in _ROW_IDENTITY_COLUMNS),
-                    identities,
-                ],
-                # Built against the declared schema rather than by appending a
-                # column: an appended one is nullable, and a file written with a
-                # nullable column would be refused by the exact-schema check the
-                # reader runs -- which is the check, so it must not be relaxed.
-                schema=_mark_schema(),
-            )
-            buffer = pa.BufferOutputStream()
-            pq.write_table(sealed.replace_schema_metadata(metadata), buffer, compression="zstd")
-            content = buffer.getvalue().to_pybytes()
-            self._publish_bytes(target, content)
-        chunk = SessionMarkChunk(
+        sealed = pa.Table.from_arrays(
+            [*(ordered.column(name) for name in _ROW_IDENTITY_COLUMNS), identities],
+            schema=_mark_schema(),
+        )
+        history.write_surface_chunk(_KIND, content_hash, sealed, capacity=self._capacity)
+        return SessionMarkChunk(
             first_session=sessions[0].as_py(),
             last_session=sessions[-1].as_py(),
             session_count=len(pc.unique(sessions)),
@@ -488,14 +484,35 @@ class SessionMarkArtifactStore:
             metadata_hash=_metadata_identity(metadata),
             uri=self.chunk_uri(content_hash),
         )
-        # Published, then read back through the same gate a consumer uses. A
-        # publisher that certified its own in-memory table would leave the one
-        # step that can actually fail -- the write -- unchecked.
-        self.resolve_chunk(chunk)
-        return chunk
 
-    def resolve_chunk(self, chunk: SessionMarkChunk) -> Path:
-        """Re-verify one durable block completely, and return where it lives.
+    def _uri(self, chunk: SessionMarkChunk) -> None:
+        if chunk.uri != self.chunk_uri(chunk.content_hash):
+            raise SessionMarkError("market_data_ops.session_mark_chunk_uri_invalid")
+
+    def admit(self, chunk: SessionMarkChunk) -> None:
+        """Hold the block for the Host's workspace, admitting it first when a 0.2.10 workspace
+        keeps it as Parquet (`read_chunk`)."""
+        self._uri(chunk)
+        if not history.hold_surface_chunk(_KIND, chunk.content_hash):
+            self.read_chunk(chunk, ["session_date"])
+
+    def read_chunk(self, chunk: SessionMarkChunk, columns: list[str] | None = None) -> pa.Table:
+        """The block's rows from the catalog, in session and listing order.
+
+        A block no artifact names is one a 0.2.10 workspace keeps as Parquet under this store:
+        it is proved once, completely (`_stored`), and in a Host admitted under the same
+        identity, so every later read, under any name, takes the catalog's rows.
+        """
+        self._uri(chunk)
+        table = history.surface_rows(
+            _KIND, chunk.content_hash, chunk.row_count, lambda: self._stored(chunk), columns
+        )
+        if table.num_rows != chunk.row_count:
+            raise SessionMarkError("market_data_ops.session_mark_chunk_row_count_invalid")
+        return table.cast(pa.schema([_mark_schema().field(name) for name in table.column_names]))
+
+    def _stored(self, chunk: SessionMarkChunk) -> pa.Table:
+        """Verify one block a 0.2.10 workspace keeps as Parquet, completely, and return its rows.
 
         The whole of what the store promises, in one place: the URI is canonical
         for the identity, the schema is exact, the metadata block hashes to what
@@ -508,8 +525,6 @@ class SessionMarkArtifactStore:
         prices moves the row identity -- so there is no single-field change to
         this file that a reader accepts.
         """
-        if chunk.uri != self.chunk_uri(chunk.content_hash):
-            raise SessionMarkError("market_data_ops.session_mark_chunk_uri_invalid")
         target = self._chunk_path(chunk.content_hash)
         try:
             table = pq.read_table(target, columns=_mark_schema().names).combine_chunks()
@@ -565,7 +580,7 @@ class SessionMarkArtifactStore:
             or len(listings) != chunk.listing_count
         ):
             raise SessionMarkError("market_data_ops.session_mark_chunk_tampered")
-        return target
+        return ordered.replace_schema_metadata(None)
 
     def publish_manifest(self, surface: SessionMarkSurface) -> str:
         """Publish a sealed surface manifest under its content hash."""
@@ -601,10 +616,9 @@ class SessionMarkArtifactStore:
         exactly that order, so a consumer cannot silently receive a permuted
         listing axis and multiply the wrong weight by the wrong move.
 
-        Every block touched is re-verified through ``resolve_chunk`` first. This
-        used to open the Parquet files directly, which meant the durable store
-        checked its own bytes exactly once, at publication, and every read after
-        that trusted the disk.
+        Every block touched is read through ``read_chunk``: the catalog's rows,
+        proved when they were admitted, or a 0.2.10 block proved completely
+        before its admission.
         """
         if not sessions or not listing_ids:
             raise SessionMarkError("market_data_ops.session_mark_axis_empty")
@@ -623,9 +637,8 @@ class SessionMarkArtifactStore:
         # session and listing on the requested axes, from the columns of each
         # verified block; a cell no block filled is refused, and a cell two
         # blocks filled is refused as before -- unreachable while the surface
-        # validator holds (it refuses overlapping chunk ranges, and
-        # ``resolve_chunk`` refuses a repeated ``(session, listing)`` inside
-        # one block), kept as the second layer.
+        # validator holds (it refuses overlapping chunk ranges, and a block's
+        # key holds one row per ``(session, listing)``), kept as the second layer.
         session_axis = pa.array(sessions, type=pa.date32())
         listing_axis = pa.array(listing_ids, type=pa.string())
         grid: npt.NDArray[np.float64] = np.full(
@@ -635,10 +648,7 @@ class SessionMarkArtifactStore:
         for chunk in surface.chunks:
             if chunk.last_session < sessions[0] or chunk.first_session > sessions[-1]:
                 continue
-            table = pq.read_table(
-                self.resolve_chunk(chunk),
-                columns=["session_date", "listing_id", "intraday_simple_return"],
-            )
+            table = self.read_chunk(chunk, ["session_date", "listing_id", "intraday_simple_return"])
             row_positions = pc.fill_null(
                 pc.index_in(table["session_date"], value_set=session_axis), -1
             ).to_numpy()

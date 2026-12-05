@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:47bced5085c8ce452b108028500e0d4348fc80fea73b36e2a3dc9cf163c2d6bc",
+   "successor": "blake3:87ef391763043f47c4d048f55340f54652624cede1c05498fc8706ccbe81a3a1",
+   "change": "Keep the optimizer off the public Portfolio path's import closure",
+   "reason": "the optimizer import moved into the one function that reads it; no value moves"
+  }
+ ]
+}

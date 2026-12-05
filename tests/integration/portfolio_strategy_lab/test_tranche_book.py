@@ -10,12 +10,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, timedelta
+from uuid import UUID
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import (
+    ADMITTED_WEIGHT_RULES,
     AGGREGATE_NAME_CAP,
     INSTALLED_TRANCHE_BOOK_RECIPE,
     MU_FLOOR_SPREAD_SHARE,
@@ -29,6 +31,150 @@ from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import
     sleeve_target_weights,
 )
 from tests._support.identity_fixtures import fixture_digest
+
+
+@pytest.mark.parametrize(
+    "sizing",
+    (
+        "ew",
+        "iv1",
+        "iv2",
+        "mu.iv1",
+        "mu.iv2",
+        "covariance",
+        "covariance-wide",
+        "unregistered",
+        "retired-alpha",
+        "retired-risk",
+        "reinstall",
+        pytest.param(None, id="frozen-default"),
+    ),
+)
+def test_recipe_identity_is_tamper_evident_and_stable(sizing: str | None) -> None:
+    """A frozen or selected recipe preserves its exact sizing and refuses invalid authority."""
+    from alphalattice.control.product_host.data_preparation.research_strategy import (
+        ResearchStrategyPreparation,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application import research_experiment
+    from alphalattice.investment.portfolio_strategy_lab.contracts import TopKMinimumVariancePolicy
+    from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
+        REBOUND_RETURN_BOOK_RECIPE,
+        frozen_book_package,
+    )
+
+    if sizing is None:
+        payload = INSTALLED_TRANCHE_BOOK_RECIPE.model_dump(mode="json")
+        payload["top_k"] = 50
+        with pytest.raises(ValidationError, match="tranche_recipe_identity_invalid"):
+            TrancheBookRecipe.model_validate(payload)
+        assert TrancheBookRecipe.create().recipe_hash == INSTALLED_TRANCHE_BOOK_RECIPE.recipe_hash
+        package = frozen_book_package(
+            recipe=REBOUND_RETURN_BOOK_RECIPE, evidence_identity_hash=fixture_digest("default")
+        )
+        assert package.frozen_policy.policy_recipe_hash == REBOUND_RETURN_BOOK_RECIPE.recipe_hash
+        assert package.controls.frozen_control("weight_rule").frozen_display == "mu.iv0"
+        return
+
+    assert getattr(research_experiment, "SelectedPortfolioBook", None) is not None
+    covariance = sizing in {"covariance", "covariance-wide"}
+    policy = (
+        TopKMinimumVariancePolicy(
+            family="TOP_K_MINIMUM_VARIANCE",
+            top_k=80 if sizing == "covariance-wide" else 20,
+            maximum_weight=0.1,
+        )
+        if covariance
+        else TrancheBookRecipe.create(
+            weight_rule=sizing if sizing in ADMITTED_WEIGHT_RULES else "ew"
+        )
+    )
+    book = research_experiment.SelectedPortfolioBook(
+        selection=research_experiment.PortfolioBookSelection(
+            task_id=UUID(int=1), receipt_hash=fixture_digest("portfolio receipt")
+        ),
+        executor_id="UNREGISTERED" if sizing == "unregistered" else policy.policy_id,
+        policy=policy,
+        input_binding_hash=fixture_digest("research input"),
+        alpha_task_id=UUID(int=2),
+        alpha_program_hash=fixture_digest("alpha program"),
+        risk_task_id=UUID(int=3),
+        risk_program_hash=fixture_digest("risk program"),
+        risk_surface_hash=fixture_digest("risk surface"),
+    )
+    reopened = research_experiment.SelectedPortfolioBook.model_validate_json(book.model_dump_json())
+    assert reopened == book
+    parents = {
+        str(task_id): {
+            "kind": kind,
+            "lifecycle": "SUCCEEDED",
+            "research_lane": "PROMOTION",
+            "program_hash": program,
+            "input_binding_hash": book.input_binding_hash,
+        }
+        for task_id, program, kind in (
+            (book.alpha_task_id, book.alpha_program_hash, "alpha.model-development"),
+            (book.risk_task_id, book.risk_program_hash, "risk.covariance-development"),
+        )
+    }
+    if sizing == "unregistered":
+        with pytest.raises(ValueError, match="portfolio_executor_unregistered:UNREGISTERED"):
+            reopened.installed_policy()
+        return
+    if sizing.startswith("retired-"):
+        role = sizing.removeprefix("retired-")
+        del parents[str(getattr(book, f"{role}_task_id"))]
+        with pytest.raises(ValueError, match=f"portfolio_{role}_authority_retired"):
+            ResearchStrategyPreparation._require_book_parents(reopened, parents)
+        return
+    ResearchStrategyPreparation._require_book_parents(reopened, parents)
+    adapter = reopened.installed_policy()
+    assert adapter.policy_id == policy.policy_id
+    assert reopened.policy == policy
+    package = frozen_book_package(
+        recipe=REBOUND_RETURN_BOOK_RECIPE,
+        evidence_identity_hash=fixture_digest("selected"),
+        selected_book=reopened,
+    )
+    assert (
+        package.frozen_policy.policy_adapter_binding_hash
+        == adapter.describe_adapter_binding().binding_hash
+    )
+    assert package.controls.frozen_control("top_k").frozen_display == str(policy.top_k)
+    assert package.controls.frozen_control("weight_rule").frozen_display == (
+        policy.family if covariance else policy.weight_rule
+    )
+    if covariance:
+        from alphalattice.interface.local_application.portfolio_research import spec_from_document
+        from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
+            StrategyPackageError,
+            control_values_of,
+        )
+
+        try:
+            package.admit_control_values({"top_k": str(policy.top_k)})
+        except StrategyPackageError as error:
+            raise AssertionError(f"The package refused its selected top_k: {error}") from error
+        omitted = spec_from_document(
+            package.request_controls({}), tranche_controls=package.uses_tranche_controls
+        )
+        explicit = spec_from_document(
+            package.request_controls({"top_k": policy.top_k}),
+            tranche_controls=package.uses_tranche_controls,
+        )
+        assert omitted == explicit and explicit.top_k == policy.top_k
+        package.admit_control_values(control_values_of(explicit))
+        old = spec_from_document(
+            package.request_controls({"top_k": 35}), tranche_controls=package.uses_tranche_controls
+        )
+        with pytest.raises(StrategyPackageError, match="post_observed_controls_frozen"):
+            package.admit_control_values(control_values_of(old))
+    if sizing == "reinstall":
+        installed_again = frozen_book_package(
+            recipe=REBOUND_RETURN_BOOK_RECIPE,
+            evidence_identity_hash=fixture_digest("selected"),
+            selected_book=book,
+        )
+        assert installed_again.model_dump(mode="json") == package.model_dump(mode="json")
 
 
 def test_authored_data_quarantine_preserves_source_and_requires_a_usable_remainder():
@@ -728,14 +874,6 @@ def test_the_caps_are_frozen_and_not_a_control() -> None:
     payload["aggregate_name_cap"] = 0.10
     with pytest.raises(ValidationError, match="tranche_caps_not_frozen"):
         TrancheBookRecipe.model_validate(payload)
-
-
-def test_recipe_identity_is_tamper_evident_and_stable() -> None:
-    payload = INSTALLED_TRANCHE_BOOK_RECIPE.model_dump(mode="json")
-    payload["top_k"] = 50
-    with pytest.raises(ValidationError, match="tranche_recipe_identity_invalid"):
-        TrancheBookRecipe.model_validate(payload)
-    assert TrancheBookRecipe.create().recipe_hash == INSTALLED_TRANCHE_BOOK_RECIPE.recipe_hash
 
 
 def test_a_changed_control_rotates_the_recipe_identity() -> None:

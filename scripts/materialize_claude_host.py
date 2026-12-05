@@ -36,6 +36,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from alphalattice.control.product_host.composition.committee import MEMBER_COMMANDS  # noqa: E402
 from alphalattice.interface.local_application.failure_codes import setup_failure  # noqa: E402
 
+SESSION = "<workspace>/output/<session>"
+"""Where an agent saves what it writes: one folder per session in the workspace's `output/`."""
 CARDS = ROOT / ".codex" / "agents"
 OPERATIONS = ROOT / "src" / "alphalattice" / "interface" / "local_application" / "operations.json"
 SKILLS = ROOT / ".agents" / "skills"
@@ -101,54 +103,55 @@ _FEATURE_REVIEW = RoleCommand(
     "The review packet; its `standing` says whether the contract passed.",
 )
 _CURATE = RoleCommand(
-    'curation submit --from "<out>/curation.json" --choices "<out>/choices.yaml" '
-    '--output "<out>/decision.json"',
+    f'curation submit --from "{SESSION}/curation.json" --choices "{SESSION}/choices.yaml" '
+    f'--output "{SESSION}/decision.json"',
     "Sends the curation choices; the answer offers the Alpha `handoff`.",
 )
 _HANDOFF = RoleCommand(
-    'handoff preview --from "<out>/decision.json" --save-declaration "<out>/alpha.yaml" '
-    '--output "<out>/handoff.json"',
+    f'handoff preview --from "{SESSION}/decision.json" --save-declaration "{SESSION}/alpha.yaml" '
+    f'--output "{SESSION}/handoff.json"',
     "The Alpha declaration on the curated factors; its default target and model stand.",
 )
 _FEATURE_CONTROLS = RoleCommand(
-    'feature controls --binding <binding> --save-declaration "<out>/feature.yaml"',
+    f'feature controls --binding <binding> --save-declaration "{SESSION}/feature.yaml"',
     "The formula language and a feature declaration to edit.",
 )
 _FEATURE_PLAN = RoleCommand(
-    'feature plan --file "<out>/feature.yaml" --output "<out>/feature-plan.json"',
+    f'feature plan --file "{SESSION}/feature.yaml" --output "{SESSION}/feature-plan.json"',
     "Plans one `CREATE`; offers the `trial` and the Alpha study to choose.",
 )
 _TRIAL_START = RoleCommand(
-    'trial run --from "<out>/feature-plan.json" --task <alpha_task> --output "<out>/trial.json"',
+    f'trial run --from "{SESSION}/feature-plan.json" --task <alpha_task> --output '
+    f'"{SESSION}/trial.json"',
     "Builds and screens the feature against an eligible Alpha study.",
 )
 _TRIAL_SHOW = RoleCommand(
-    'trial show --from "<out>/trial.json" --wait --output "<out>/trial-show.json"',
+    f'trial show --from "{SESSION}/trial.json" --wait --output "{SESSION}/trial-show.json"',
     "Follows the trial; completed, it offers each factor's `review`.",
 )
 _REVIEW = RoleCommand(
-    'feature review --from "<out>/trial-show.json" --output "<out>/review.json"',
+    f'feature review --from "{SESSION}/trial-show.json" --output "{SESSION}/review.json"',
     "The review packet, from the trial's `review`.",
 )
 _BOOK_DRAFT = RoleCommand(
-    'book draft --from "<out>/alpha.json" --candidate <candidate_id> '
-    '--save-declaration "<out>/portfolio.yaml" --output "<out>/draft.json"',
+    f'book draft --from "{SESSION}/alpha.json" --candidate <candidate_id> '
+    f'--save-declaration "{SESSION}/portfolio.yaml" --output "{SESSION}/draft.json"',
     "Drafts a book from the Alpha study saved in alpha.json.",
 )
 _LINK_RISK = RoleCommand(
-    'risk-link add --from "<out>/book-run.json" --risk-study <risk_task>',
+    f'risk-link add --from "{SESSION}/book-run.json" --risk-study <risk_task>',
     "Attaches a Risk report to the book as evidence; weights unchanged.",
 )
 _PREVIEW = RoleCommand(
-    'issue preview <id> --option <id> --output "<out>/preview.json"',
+    f'issue preview <id> --option <id> --output "{SESSION}/preview.json"',
     "Previews one offered option; applies nothing.",
 )
 _DATA_PLAN = RoleCommand(
-    'data-update plan --output "<out>/update-plan.json"',
+    f'data-update plan --output "{SESSION}/update-plan.json"',
     "Plans a data update without fetching; an unfinished update returns its own plan.",
 )
 _DATA_RUN = RoleCommand(
-    'data-update run --from "<out>/update-plan.json" --wait',
+    f'data-update run --from "{SESSION}/update-plan.json" --wait',
     "Runs the saved plan as the network allows, or resumes the same update.",
 )
 _ANSWERS_EDGE = "any answer: exit 2 → its `next_requests`; exit 3 → wait once or use `task show`"
@@ -173,19 +176,20 @@ ROLE_COMMANDS: dict[str, RoleCapability] = {
         ),
         execute=(
             RoleCommand(
-                'study controls --input <input> --save-declaration "<out>/factor.yaml"',
+                f'study controls --input <input> --save-declaration "{SESSION}/factor.yaml"',
                 "Writes a Factor declaration to edit.",
             ),
             RoleCommand(
-                'study plan --input <input> --file "<out>/factor.yaml" --output "<out>/plan.json"',
+                f'study plan --input <input> --file "{SESSION}/factor.yaml" --output '
+                f'"{SESSION}/plan.json"',
                 "Plans it; nothing runs.",
             ),
             RoleCommand(
-                'study run --from "<out>/plan.json" --wait --output "<out>/run.json"',
+                f'study run --from "{SESSION}/plan.json" --wait --output "{SESSION}/run.json"',
                 "Runs it.",
             ),
             RoleCommand(
-                'curation show --from "<out>/run.json" --output "<out>/curation.json"',
+                f'curation show --from "{SESSION}/run.json" --output "{SESSION}/curation.json"',
                 "Saves the study's curation choices for a decision.",
             ),
             _CURATE,
@@ -224,18 +228,19 @@ ROLE_COMMANDS: dict[str, RoleCapability] = {
         execute=(
             _HANDOFF,
             RoleCommand(
-                'study plan --from "<out>/handoff.json" --file "<out>/alpha.yaml" '
-                '--output "<out>/alpha-plan.json"',
+                f'study plan --from "{SESSION}/handoff.json" --file "{SESSION}/alpha.yaml" '
+                f'--output "{SESSION}/alpha-plan.json"',
                 "Plans it with the handoff's references; nothing runs.",
             ),
             RoleCommand(
-                'study run --from "<out>/alpha-plan.json" --wait --output "<out>/alpha-run.json"',
+                f'study run --from "{SESSION}/alpha-plan.json" --wait --output '
+                f'"{SESSION}/alpha-run.json"',
                 "Runs it.",
             ),
             RoleCommand(
-                'study draft --from "<out>/alpha-run.json" --save-declaration '
-                '"<out>/alpha-next.yaml" --output "<out>/draft.json"',
-                'Continues the study; plan it `--from "<out>/draft.json"`.',
+                f'study draft --from "{SESSION}/alpha-run.json" --save-declaration '
+                f'"{SESSION}/alpha-next.yaml" --output "{SESSION}/draft.json"',
+                f'Continues the study; plan it `--from "{SESSION}/draft.json"`.',
             ),
         ),
         graph=(
@@ -260,16 +265,17 @@ ROLE_COMMANDS: dict[str, RoleCapability] = {
         execute=(
             RoleCommand(
                 "study controls --input <input> "
-                '--kind risk.covariance-development --save-declaration "<out>/risk.yaml"',
+                f'--kind risk.covariance-development --save-declaration "{SESSION}/risk.yaml"',
                 "Writes a Risk declaration to edit.",
             ),
             RoleCommand(
-                'study plan --input <input> --file "<out>/risk.yaml" '
-                '--output "<out>/risk-plan.json"',
+                f'study plan --input <input> --file "{SESSION}/risk.yaml" '
+                f'--output "{SESSION}/risk-plan.json"',
                 "Plans it; nothing runs.",
             ),
             RoleCommand(
-                'study run --from "<out>/risk-plan.json" --wait --output "<out>/risk-run.json"',
+                f'study run --from "{SESSION}/risk-plan.json" --wait --output '
+                f'"{SESSION}/risk-run.json"',
                 "Runs it.",
             ),
         ),
@@ -296,17 +302,18 @@ ROLE_COMMANDS: dict[str, RoleCapability] = {
         ),
         execute=(
             RoleCommand(
-                'study show <alpha_task> --output "<out>/alpha.json"',
+                f'study show <alpha_task> --output "{SESSION}/alpha.json"',
                 "Saves the Alpha study a book draws from; `result.candidates` names each one.",
             ),
             _BOOK_DRAFT,
             RoleCommand(
-                'study plan --from "<out>/draft.json" --file "<out>/portfolio.yaml" '
-                '--output "<out>/book-plan.json"',
+                f'study plan --from "{SESSION}/draft.json" --file "{SESSION}/portfolio.yaml" '
+                f'--output "{SESSION}/book-plan.json"',
                 "Plans it; nothing runs.",
             ),
             RoleCommand(
-                'study run --from "<out>/book-plan.json" --wait --output "<out>/book-run.json"',
+                f'study run --from "{SESSION}/book-plan.json" --wait --output '
+                f'"{SESSION}/book-run.json"',
                 "Runs it.",
             ),
             _LINK_RISK,
@@ -335,7 +342,7 @@ ROLE_COMMANDS: dict[str, RoleCapability] = {
         ),
         execute=(
             RoleCommand(
-                'issue list --output "<out>/issues.json"',
+                f'issue list --output "{SESSION}/issues.json"',
                 "Saves the cases for a preview.",
             ),
             _PREVIEW,
@@ -362,7 +369,7 @@ BUNDLE_READ = (
 SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     _WORKSPACE,
     RoleCommand(
-        'problem report --output "<out>/report.json"',
+        f'problem report --output "{SESSION}/report.json"',
         "Writes a redacted local problem report; show it and ask before sending it.",
     ),
     RoleCommand(
@@ -393,12 +400,12 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         ("--package",),
     ),
     RoleCommand(
-        'strategy-book review --package <package> --dir "<out>/analysts"',
+        f'strategy-book review --package <package> --dir "{SESSION}/analysts"',
         "Runs or reuses the whole-support book, prepares its Evidence, writes the Analyst bundles.",
         ("--dir",),
     ),
     RoleCommand(
-        'review continue --dir "<out>/analysts" --cro-dir "<out>/cro"',
+        f'review continue --dir "{SESSION}/analysts" --cro-dir "{SESSION}/cro"',
         "Submits and follows the answers in the folder. It writes any outstanding Analyst "
         "bundles and offers the CRO only after every prepared unit has an answer. After the CRO "
         "it offers a dated review's committee (its report once closed) and, with --package, "
@@ -411,7 +418,7 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         ("--update",),
     ),
     RoleCommand(
-        'bundle prepare --role ALPHA --task <task> --dir "<out>/committee/alpha"',
+        f'bundle prepare --role ALPHA --task <task> --dir "{SESSION}/committee/alpha"',
         "A specialist's bundle; on a date's update, its view of the positions and the floor.",
         ("--role",),
     ),
@@ -422,20 +429,20 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         ("--role",),
     ),
     RoleCommand(
-        'committee show --update <task> --output "<out>/committee/floor.json"',
+        f'committee show --update <task> --output "{SESSION}/committee/floor.json"',
         "The floor: its stage, members, agenda points, below-line points, messages and, "
         "once closed, the report.",
         ("--update",),
     ),
     RoleCommand(
         "research-update plan --package <package> --date <date> --output "
-        '"<out>/research-update-plan.json"',
+        f'"{SESSION}/research-update-plan.json"',
         "Plans the update for a date's positions, entered on that trade date and decided at the "
         "close before it; without `--date`, the next session's. Offers `run`.",
         ("--date",),
     ),
     RoleCommand(
-        'research-update run --from "<out>/research-update-plan.json" --wait',
+        f'research-update run --from "{SESSION}/research-update-plan.json" --wait',
         "Runs the saved plan, or resumes or reuses the same update.",
     ),
     RoleCommand(
@@ -443,24 +450,27 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
         "The update's published positions, their dates and claim.",
     ),
     RoleCommand(
-        'study controls --input <input> --save-declaration "<out>/study.yaml"',
+        f'study controls --input <input> --save-declaration "{SESSION}/study.yaml"',
         "A new study's declaration to edit: Factor, or the kind --kind names.",
         ("--kind",),
     ),
     RoleCommand(
-        'study plan --input <input> --file "<out>/study.yaml" --output "<out>/plan.json"',
+        f'study plan --input <input> --file "{SESSION}/study.yaml" --output "{SESSION}/plan.json"',
         "Plans a declaration; nothing runs.",
     ),
     RoleCommand(
-        'study run --from "<out>/plan.json" --wait --output "<out>/run.json"', "Runs a plan."
+        f'study run --from "{SESSION}/plan.json" --wait --output "{SESSION}/run.json"',
+        "Runs a plan.",
     ),
     RoleCommand(
-        'study show <task> --output "<out>/study.json"', "A study, verified: `standing` first."
+        f'study show <task> --output "{SESSION}/study.json"',
+        "A study, verified: `standing` first.",
     ),
     _BOOK_DRAFT,
     _FEATURE_CONTROLS,
     RoleCommand(
-        'issue list --output "<out>/issues.json"', "Open data cases and their preview requests."
+        f'issue list --output "{SESSION}/issues.json"',
+        "Open data cases and their preview requests.",
     ),
     _PREVIEW,
     _TASK,
@@ -752,7 +762,8 @@ STAGE_BOUNDARIES = "\n".join(
         "guide navigation, not authority. The assignment and the host's permissions must both "
         "allow an action; never bypass a refusal or escalate.",
         "- The product's owners compute, validate and publish. ANALYZE and REVIEW write nothing; "
-        "EXECUTE writes only new paths under the assigned `<out>`. Run no numerical code, read no "
+        f"EXECUTE writes only new paths under the assigned `{SESSION}/`. Run no numerical code, "
+        "read no "
         "raw arrays or model weights, edit no research input and delegate nothing.",
         "- Change no network setting and take no decision the [guide](../../AGENTS.md) leaves to "
         "the person.",

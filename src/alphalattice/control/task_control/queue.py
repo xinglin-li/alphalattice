@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from alphalattice.kernel.resources import logical_cpu_count
+from alphalattice.kernel.resources import inherited_posix_cpu_count, logical_cpu_count
 
 if TYPE_CHECKING:
     from alphalattice.control.task_control.contracts import (
@@ -147,8 +147,7 @@ def waiting_places(setting: TaskQueueSetting) -> tuple[int, str]:
     """How many Tasks may wait now, and why."""
     if setting.tasks_waiting != "auto":
         return setting.tasks_waiting, f"set to {setting.tasks_waiting}"
-    affinity = getattr(os, "sched_getaffinity", None)
-    processors = len(affinity(0)) if affinity is not None else logical_cpu_count() or 1
+    processors = inherited_posix_cpu_count()
     places = max(1, processors // PROCESSORS_PER_WAITING_PLACE)
     return places, (
         f"auto: one waiting place per {PROCESSORS_PER_WAITING_PLACE} of the {processors} processors"

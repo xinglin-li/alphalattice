@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Final, cast
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_payload_digest,
@@ -22,6 +21,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
 )
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, PanelChunkFile
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -275,7 +275,7 @@ class PanelArtifactCompositionOwner:
 
     def __init__(self, resolver: ArtifactResolver) -> None:
         """Locate composition staging under the artifact resolver."""
-        self.resolver = resolver
+        self.resolver = PanelArtifactResolver(resolver.root)
         self._staging_root: Path = Path(resolver.root) / "feature-panel" / "composition-staging"
 
     def begin(
@@ -1000,10 +1000,7 @@ class PanelCompositionSession:
         """
         if base.chunk_hash in self._base_axes:
             return self._base_axes[base.chunk_hash]
-        path = self.owner.resolver.resolve_feature_panel_chunk_ref(
-            uri=base.uri, content_hash=base.chunk_hash, metadata_hash=base.metadata_hash
-        )
-        table = pq.read_table(path, columns=["session_date"])
+        table = self._open_chunk(base).rows(["session_date"])
         axis = _session_axis(table)
         if (
             not axis
@@ -1028,28 +1025,27 @@ class PanelCompositionSession:
             result[(chunk.year, chunk.part)] = chunk
         return result
 
-    def _chunk_path(self, chunk: PreparedPanelChunk) -> Path:
-        path: Path = self.owner.resolver.resolve_feature_panel_chunk_ref(
+    def _open_chunk(self, chunk: PreparedPanelChunk) -> PanelChunkFile:
+        return self.owner.resolver.open_feature_panel_chunk_ref(
             uri=chunk.uri,
             content_hash=chunk.chunk_hash,
             metadata_hash=chunk.metadata_hash,
         )
-        return path
 
     def _load_base_table(self, chunk: PreparedPanelChunk) -> pa.Table:
-        return pq.read_table(self._chunk_path(chunk)).replace_schema_metadata(None)
+        return self._open_chunk(chunk).rows().replace_schema_metadata(None)
 
     def _identity_table(self, chunk: PreparedPanelChunk) -> pa.Table:
         """The partition's identity columns, read once per finalization."""
         table = self._identity_tables.get(chunk.chunk_hash)
         if table is None:
-            table = pq.read_table(self._chunk_path(chunk), columns=list(_IDENTITY_COLUMNS))
+            table = self._open_chunk(chunk).rows(list(_IDENTITY_COLUMNS))
             self._identity_tables[chunk.chunk_hash] = table
         return table
 
     def _chunk_schema(self, chunk: PreparedPanelChunk) -> pa.Schema:
         """The whole schema of a written partition, from its metadata alone."""
-        return pq.read_schema(self._chunk_path(chunk)).remove_metadata()
+        return self._open_chunk(chunk).schema.remove_metadata()
 
     def _year_axis(self, sessions: Sequence[date]) -> PanelYearKeyAxis:
         """Every (session, listing) row the year holds: each session's members."""

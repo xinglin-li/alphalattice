@@ -8,17 +8,19 @@ the existing advancement store until the Portfolio branch is ready to expose.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, Self, cast
+from sys import getsizeof
+from typing import Any, Literal, Protocol, Self, cast
 from uuid import UUID
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.calendar import calendar_read_scope
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -66,7 +68,7 @@ from alphalattice.control.product_host.composition.strategy_calibration import (
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     PreparedWorkspaceComponentInputs,
-    score_source_identity,
+    workspace_input_status,
     workspace_score_source_identity,
 )
 from alphalattice.control.product_host.composition.strategy_scoring import (
@@ -88,8 +90,11 @@ from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
+    InputStatus,
     WorkspaceDataUpdateApplication,
+    owner_answer,
     read_workspace_inputs,
+    score_source_identity,
 )
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.task_control.carried import carried_by
@@ -104,6 +109,7 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskReplan,
     WorkItemDefinition,
+    WorkItemLifecycle,
     failure_code_from,
 )
 from alphalattice.control.task_control.runner import (
@@ -113,7 +119,9 @@ from alphalattice.control.task_control.runner import (
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
     CommittedKind,
+    verified_array_read_scope,
     verified_model_read_scope,
+    verified_request_value,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.causal_outcomes.execution.readers import (
@@ -122,12 +130,16 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
     planned_local_qa_schedule,
     read_local_qa_market_snapshot,
 )
+from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.questions import network_question
 from alphalattice.investment.alpha_research.publication.contracts import (
     FrozenComponentScoreSnapshot,
     FrozenFeaturePreparation,
+)
+from alphalattice.investment.alpha_research.publication.workspace_history import (
+    WorkspaceObservationBacking,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     AdmittedRenewingInference,
@@ -146,6 +158,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.calibration impo
     select_calibration_scores,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    ForwardBookProvider,
     PortfolioDecisionCheckpoint,
     PortfolioUpdatePublication,
     advance_decision_state,
@@ -200,12 +213,9 @@ def latest_per_recipe(
     )
 
 
-_HELD_COMPLETED_SCORES: ContextVar[list[tuple[FrozenComponentScoreSnapshot, ...]] | None] = (
-    ContextVar("held_completed_scores", default=None)
-)
-"""Within one plan request, the completed updates' scores as verified at its first read: the
-plan asks for them up to three times, and nothing it reads changes while it plans."""
-"""The role this advancement's implementation is recorded under in the identity successors."""
+_REQUEST_SOURCE: ContextVar[list[InputStatus] | None] = ContextVar("request_source", default=None)
+"""Within one plan request, the workspace's input status as its first read found it: the plan
+compares its source with every prior plan it weighs, and reads the input status whole once."""
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
@@ -410,6 +420,25 @@ def _advancement_identities() -> tuple[str, str, str, str]:
     return str(canonical_hash([own, score, calibration, decision])), score, calibration, decision
 
 
+class SelectedDailySizing(Protocol):
+    """Prepare and open the installed Portfolio book on sealed Daily inputs."""
+
+    def prepare(
+        self,
+        checkpoint: PortfolioDecisionCheckpoint,
+        base: PreparedPortfolioComponentInput,
+        *,
+        check_cancelled: Callable[[], None],
+    ) -> PreparedPortfolioComponentInput:
+        """Seal the selected policy's formation inputs before opening it."""
+        ...
+
+    @property
+    def open_book(self) -> ForwardBookProvider:
+        """The installed policy's executor on the prepared formation."""
+        ...
+
+
 class DecisionAdvancementApplication:
     """One advancement schema, composed into the existing dispatcher and ledger."""
 
@@ -423,7 +452,13 @@ class DecisionAdvancementApplication:
     )
     """The re-plan of the Task kind this owner admits, which the recovery view offers."""
 
-    def __init__(self, updates: PortfolioUpdateApplication, data: WorkspaceDataUpdateApplication):
+    def __init__(
+        self,
+        updates: PortfolioUpdateApplication,
+        data: WorkspaceDataUpdateApplication,
+        *,
+        selected_sizing: SelectedDailySizing | None = None,
+    ) -> None:
         """Compose decision, data, scoring and calibration owners for durable QA updates.
 
         The application registers its completed score/input readbacks with the retained
@@ -432,12 +467,15 @@ class DecisionAdvancementApplication:
         Args:
             updates: Portfolio update owner retaining checkpoint, session and clock.
             data: Workspace data transition owner.
+            selected_sizing: Composed owner for installed selected Portfolio books.
         """
         self.updates, self.data = updates, data
+        self.selected_sizing = selected_sizing
         self.calibration, self.scoring = updates.calibration, updates.calibration.scoring
         self.session, self.clock = updates.session, updates.clock
         self.ledger = AdvancementLedgerStore(self.session.workspace / "runtime" / "artifacts")
         self.index = CommittedIndex(self.ledger.root, self.ledger.content)
+        self.scoring.legacy_daily_publication = self._legacy_daily_publication
         self.scoring.additional_publications = self._completed_scores
         self.calibration.additional_input = self._completed_input
         data.cycle_owner = self._cycle_owner
@@ -568,12 +606,35 @@ class DecisionAdvancementApplication:
                 unavailable, workspace transition is not prepared, or a bind's owner is unproved
                 (`workspace_maintenance.membership_owner_unproved`).
         """
+        if (owner := self.data.transition_owner()) is not None:
+            # An unfinished update owns the workspace's membership transition: the Daily waits on
+            # it, asked first, so no package, book or input read refuses before naming it.
+            return {
+                "status": "REFUSED",
+                "failure_code": "research_update.workspace_transition_required",
+                "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
+                **owner_answer(owner),
+            }
         restored = self.data.restored(self._cycle_owner)
-        held = _HELD_COMPLETED_SCORES.set([])
+        source = _REQUEST_SOURCE.set([])
         try:
-            return {**self._plan(package_id, target), **restored}
+            with calendar_read_scope(), verified_array_read_scope():
+                return {**self._plan(package_id, target), **restored}
         finally:
-            _HELD_COMPLETED_SCORES.reset(held)
+            _REQUEST_SOURCE.reset(source)
+
+    def _source_now(self, *, recheck: bool = False) -> str:
+        """The workspace's score source: read whole once per plan request and carried in it,
+        rechecked by its revisions where a decision rests on it now (`recheck`), or read whole
+        for a caller outside a plan request."""
+        held = _REQUEST_SOURCE.get()
+        if held is None:
+            return workspace_input_status(self.session.workspace).source_identity
+        if not held:
+            held.append(workspace_input_status(self.session.workspace))
+        elif recheck:
+            held[0] = held[0].recheck()
+        return held[0].source_identity
 
     def _plan(self, package_id: str, target: date | None) -> dict[str, object]:
         checkpoint = self.updates._checkpoint(package_id)
@@ -606,9 +667,7 @@ class DecisionAdvancementApplication:
                 ):
                     continue
                 sealed = self._step(prior, STAGES[2])
-                if sealed is not None and sealed.source_hash != workspace_score_source_identity(
-                    self.session.workspace
-                ):
+                if sealed is not None and sealed.source_hash != self._source_now():
                     continue
                 if self.reusable(prior):
                     return self._plan_body(prior, True)
@@ -639,8 +698,7 @@ class DecisionAdvancementApplication:
             if first <= p.formation_session <= min(target, checkpoint.epoch_end)
         )
         source_changed = previous is not None and (
-            self.updates._load_plan(previous.plan_hash).source_hash
-            != workspace_score_source_identity(self.session.workspace)
+            self.updates._load_plan(previous.plan_hash).source_hash != self._source_now()
         )
         if not decisions and source_changed:
             source_changed = (
@@ -676,9 +734,8 @@ class DecisionAdvancementApplication:
         )
         requests: list[tuple[int, date]] = []
         historical: list[str] = []
-        for index, (binding, component) in enumerate(
-            zip(bindings, checkpoint.recipe.components, strict=True)
-        ):
+        observation_checks: list[tuple[int, date, str, str]] = []
+        for index, binding in enumerate(bindings):
             authority = self.scoring.authority_for_formation(
                 binding, min(target, checkpoint.epoch_end)
             )
@@ -686,7 +743,7 @@ class DecisionAdvancementApplication:
                 package_id, authority.authority.model_set.recipe_hash
             )
             needed = set(decisions)
-            if component.weight_rule == "mu.iv0":
+            if checkpoint.calibrates(index):
                 seed, _, _, _ = load_observations(
                     self.calibration.store, self.calibration._binding(package_id).seed_hash
                 )
@@ -710,20 +767,23 @@ class DecisionAdvancementApplication:
                 for d in needed
             ):
                 raise ValueError("research_update.model_epoch_unavailable")
-            current_source = workspace_score_source_identity(self.session.workspace)
-            requests.extend(
-                (index, d)
-                for d in sorted(needed)
-                if d not in existing
-                or (
-                    d in decisions
-                    and self.scoring.store.load_frozen_observation_snapshot(
-                        existing[d].observation_snapshot_hash
-                    ).source_binding_hash
-                    != current_source
-                )
-            )
+            current_source = self._source_now()
+            for day in sorted(needed):
+                if day not in existing:
+                    requests.append((index, day))
+                elif day in decisions:
+                    observation_checks.append(
+                        (index, day, existing[day].observation_snapshot_hash, current_source)
+                    )
             historical.extend(existing[d].snapshot_hash for d in sorted(existing) if d <= target)
+        observations = self.scoring.store.load_frozen_observation_snapshots(
+            digest for _, _, digest, _ in observation_checks
+        )
+        requests.extend(
+            (index, day)
+            for index, day, digest, current_source in observation_checks
+            if observations[digest].source_binding_hash != current_source
+        )
         requests.sort(key=lambda item: (item[1], item[0]))
         score_days = tuple(sorted({d for _, d in requests}))
         # Seal this Task's own data plan.
@@ -849,7 +909,7 @@ class DecisionAdvancementApplication:
             if cached
             else self.data.source_access(plan.data_plan),
             "calibration": "CAUSAL_MATURED_HISTORY"
-            if any(c.weight_rule == "mu.iv0" for c in checkpoint.recipe.components)
+            if any(checkpoint.calibrates(i) for i in range(len(checkpoint.recipe.components)))
             else "NOT_CONSUMED_EW_COMPONENTS",
             "continuation_basis": "AS_ISSUED",
             "work": "Reopen verified artifacts; no source request, predictions or fits."
@@ -989,10 +1049,22 @@ class DecisionAdvancementApplication:
     def _stopped(
         self, envelope: TaskInputEnvelope, *, matched: TaskRecord | None = None
     ) -> TaskRecord | None:
-        """The plan's stopped Task a rerun takes up as itself, if any."""
+        """The plan's stopped Task a rerun takes up as itself, if any: deferred, owed a recovery,
+        or blocked by a data stage stop its rerun resumes (a full-history audit confirmed)."""
         tasks = (matched,) if matched is not None else self.session.task_control_registry.tasks()
         stops = {TaskLifecycle.DEFERRED, TaskLifecycle.RECOVERY_REQUIRED}
-        return next((t for t in tasks if t.input == envelope and t.lifecycle in stops), None)
+        return next(
+            (
+                t
+                for t in tasks
+                if t.input == envelope
+                and (
+                    t.lifecycle in stops
+                    or (t.lifecycle is TaskLifecycle.BLOCKED and self.data.resumes(t.failure_code))
+                )
+            ),
+            None,
+        )
 
     def _cycle_owner(self, cycle_id: str) -> str | None:
         """The update Task whose own plan derives a data cycle, for a bind recorded before binds
@@ -1102,7 +1174,9 @@ class DecisionAdvancementApplication:
         """
         task = self.session.task_control_registry.task(task_id)
         self._plan_of(task)
-        self.session.execute_admitted(task, self, self.clock, expected_task_hash)
+        # Its stages take the market snapshot it sealed once verified, until this run returns.
+        with self.ledger.task_observation_reads():
+            self.session.execute_admitted(task, self, self.clock, expected_task_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Describe structural plan/schema, checkpoint and framework execution compatibility.
@@ -1240,7 +1314,9 @@ class DecisionAdvancementApplication:
         source = self._need(plan, STAGES[1]).source_hash
         if stage == STAGES[2]:
             self._fresh(plan)
-            if workspace_score_source_identity(self.session.workspace) != source:
+            # The stage's one whole read: every later check rechecks its recorded revisions.
+            carried = workspace_input_status(self.session.workspace)
+            if carried.source_identity != source:
                 raise ValueError("research_update.source_changed_before_seal")
             checkpoint = self.updates._checkpoint(plan.package_id)
             market = MarketDataRepository(self.session.workspace)
@@ -1251,7 +1327,7 @@ class DecisionAdvancementApplication:
             covered = market.manifest_raw_range(manifest)
             assert covered is not None
             first_input = checkpoint.initial_book.schedule.formation_session
-            if any(c.weight_rule == "mu.iv0" for c in checkpoint.recipe.components):
+            if any(checkpoint.calibrates(i) for i in range(len(checkpoint.recipe.components))):
                 seed, _, _, _ = load_observations(
                     self.calibration.store, self.calibration._binding(plan.package_id).seed_hash
                 )
@@ -1264,13 +1340,14 @@ class DecisionAdvancementApplication:
             warm_start = calendar[max(0, calendar.index(first_input) - 20)]
             # Tradability uses twenty prior sessions; models retain their captured history.
             market_start = min(warm_start, checkpoint.initial_book.schedule.formation_session)
+            observed_at = self.clock()
             with span("materialize", "market_snapshot"):
                 snapshot = read_local_qa_market_snapshot(
                     store=market,
                     start=market_start,
                     through=plan.target,
                     listing_ids=checkpoint.ordered_listing_ids,
-                    observed_at=self.clock(),
+                    observed_at=observed_at,
                     retained_listing_ids=checkpoint.ordered_listing_ids,
                 )
             if not set(plan.decision_sessions) <= {v.session_date for v in snapshot.bars}:
@@ -1317,56 +1394,83 @@ class DecisionAdvancementApplication:
                 )
                 for index in range(len(plan.bindings))
             }
+            through = {
+                index: max(days)
+                for index, days in pending.items()
+                if days and plan.bindings[index].source_kind == "WORKSPACE_DATA_FEATURE"
+            }
+            remaining = set(through)
             prepared_inputs: dict[int, PreparedWorkspaceComponentInputs | None] = {}
+            decoded_backings: WorkspaceObservationBacking = {}
+            prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] = {}
+            without_rebases: set[int] = set()
             sealed: list[tuple[int, Any]] = []
             checked = False  # a full source check after every source read of this stage
-            for index, day in plan.requests:
-                self._cancel(task)
-                score_plan = self._score_plan(plan, day, source, index)
-                self._save("score-programs", score_plan, "plan_hash")
-                key = "features_" + (f"{index}_" if plan.score_bindings else "") + day.isoformat()
-                held = self._step(plan, key)
-                if held is None:
-                    binding = plan.bindings[index]
-                    if (
-                        index not in prepared_inputs
-                        and binding.source_kind == "WORKSPACE_DATA_FEATURE"
-                    ):
-                        with span("materialize", "score_inputs"):
-                            prepared_inputs[index] = self.scoring.prepare_inputs(
-                                binding,
-                                through=max(pending[index]),
-                                expected_source_hash=source,
-                                captured_authority_hash=effective_authorities.get(index),
-                                observed_at=self.clock(),
-                            )
-                    with span("features", "score_features"):
-                        result = self.scoring.execute_step(
-                            score_plan,
-                            SCORE_STAGES[1],
-                            lambda _: "",
-                            captured_authority_hash=effective_authorities.get(index),
-                            prepared_inputs=prepared_inputs.get(index),
-                        )
-                    evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
-                    # The whole source, the Panel's files with it, before the receipt publishes.
-                    if workspace_score_source_identity(self.session.workspace) != source:
-                        raise ValueError("research_update.source_changed_during_seal")
-                    checked = True
-                    held = self._commit(plan, key, evidence, source)
-                plans, preparations = carried_by(self._verified, execution, lambda: ({}, {}))
-                with span("verify", "score_features"):
-                    self._verify_features(
-                        held,
-                        verified_feature_plans=plans,
-                        verified_feature_preparations=preparations,
+            try:
+                for index, day in plan.requests:
+                    self._cancel(task)
+                    score_plan = self._score_plan(plan, day, source, index)
+                    self._save("score-programs", score_plan, "plan_hash")
+                    key = (
+                        "features_" + (f"{index}_" if plan.score_bindings else "") + day.isoformat()
                     )
-                feature_preparation = preparations[held.products[1]]
-                effective_authorities[index] = feature_preparation.inference_authority_hash
-                sealed.append((index, feature_preparation))
-                products.append(held.content_hash)
-            self._record_kept(task, plan, sealed, prepared_inputs)
-            if not checked and workspace_score_source_identity(self.session.workspace) != source:
+                    held = self._step(plan, key)
+                    if held is None:
+                        binding = plan.bindings[index]
+                        if index in remaining:
+                            with span("materialize", "score_inputs"):
+                                component_capture = self.scoring.prepare_inputs(
+                                    binding,
+                                    through=through[index],
+                                    expected_source_hash=source,
+                                    captured_authority_hash=effective_authorities.get(index),
+                                    observed_at=observed_at,
+                                    decoded_backings=decoded_backings,
+                                    prepared_backings=prepared_backings,
+                                    inputs=carried,
+                                )
+                            prepared_inputs[index] = component_capture
+                            if component_capture is not None and not component_capture.rebases:
+                                without_rebases.add(index)
+                            del component_capture
+                            remaining.remove(index)
+                            if not remaining:
+                                decoded_backings.clear()
+                                prepared_backings.clear()
+                        with span("features", "score_features"):
+                            result = self.scoring.execute_step(
+                                score_plan,
+                                SCORE_STAGES[1],
+                                lambda _: "",
+                                captured_authority_hash=effective_authorities.get(index),
+                                prepared_inputs=prepared_inputs.get(index),
+                            )
+                        if day == through.get(index):
+                            del prepared_inputs[index]
+                        evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
+                        # The whole source, the Panel's files with it, before the receipt publishes.
+                        carried = carried.recheck()
+                        if carried.source_identity != source:
+                            raise ValueError("research_update.source_changed_during_seal")
+                        checked = True
+                        held = self._commit(plan, key, evidence, source)
+                    plans, preparations = carried_by(self._verified, execution, lambda: ({}, {}))
+                    with span("verify", "score_features"):
+                        self._verify_features(
+                            held,
+                            verified_feature_plans=plans,
+                            verified_feature_preparations=preparations,
+                        )
+                    feature_preparation = preparations[held.products[1]]
+                    effective_authorities[index] = feature_preparation.inference_authority_hash
+                    sealed.append((index, feature_preparation))
+                    products.append(held.content_hash)
+            finally:
+                decoded_backings.clear()
+                prepared_backings.clear()
+                prepared_inputs.clear()
+            self._record_kept(task, plan, sealed, without_rebases)
+            if not checked and carried.recheck().source_identity != source:
                 raise ValueError("research_update.source_changed_during_seal")
             return self._commit(plan, stage, tuple(products), source)
         captured = self._need(plan, STAGES[2])
@@ -1401,18 +1505,17 @@ class DecisionAdvancementApplication:
             products = []
             for day in plan.decision_sessions:
                 children = []
-                for index, (component, recipe_hash) in enumerate(
-                    zip(checkpoint.recipe.components, checkpoint.model_recipe_hashes, strict=True)
-                ):
+                for index, recipe_hash in enumerate(checkpoint.model_recipe_hashes):
                     self._cancel(task)
+                    calibrates = checkpoint.calibrates(index)
                     score = scores[recipe_hash, day]
                     key = (
-                        ("calibration_" if component.weight_rule == "mu.iv0" else "ew_")
+                        ("calibration_" if calibrates else "ew_")
                         + (f"{index}_" if plan.score_bindings else "")
                         + day.isoformat()
                     )
                     held = self._step(plan, key)
-                    if held is None and component.weight_rule == "mu.iv0":
+                    if held is None and calibrates:
                         if market_rows is None:
                             with span("materialize", "calibration_rows"):
                                 market_rows = PreparedLocalQASnapshotRows(
@@ -1477,7 +1580,32 @@ class DecisionAdvancementApplication:
                     with span("verify", "component_input"):
                         self._verify_input(held)
                     children.append(held.content_hash)
-                if len(children) == 1:
+                if checkpoint.selected_book is not None:
+                    original = self._load("decision-stages", children[0], DecisionAdvancementStep)
+                    base = self._verify_input(original)
+                    if self.selected_sizing is None or not isinstance(
+                        base, PreparedPortfolioComponentInput
+                    ):
+                        raise ValueError("research_update.selected_input_invalid")
+                    key = "selected_input_" + day.isoformat()
+                    step = self._step(plan, key)
+                    if step is None:
+                        selected = self.selected_sizing.prepare(
+                            checkpoint, base, check_cancelled=lambda: self._cancel(task)
+                        )
+                        self.calibration.store.publish(
+                            category="prepared-component-inputs",
+                            value=selected,
+                            identity_field="content_hash",
+                        )
+                        step = self._commit(
+                            plan,
+                            key,
+                            (original.content_hash, selected.content_hash, checkpoint.content_hash),
+                            source,
+                        )
+                    products.append(step.content_hash)
+                elif len(children) == 1:
                     products.append(children[0])
                 else:
                     parts = tuple(
@@ -1567,6 +1695,9 @@ class DecisionAdvancementApplication:
                             plan_hash=dp.plan_hash,
                             published_at=self.clock(),
                             previous_checkpoint=self.updates.prior_checkpoint(previous, checkpoint),
+                            open_selected_book=(
+                                self.selected_sizing.open_book if self.selected_sizing else None
+                            ),
                             revised_source_hash=raw.content_hash if raw != prefix else None,
                             source_revision=self.updates.revision_impact(
                                 raw, previous, continued=prefix
@@ -1694,7 +1825,7 @@ class DecisionAdvancementApplication:
         if len(matching) != 1 or score.strategy_package_hash != checkpoint.package.package_hash:
             raise ValueError("research_update.score_component_invalid")
         component = checkpoint.recipe.components[matching[0]]
-        if component.weight_rule != "ew":
+        if checkpoint.calibrates(matching[0]):
             raise ValueError("research_update.calibration_required")
         day = score.formation_session
         history = tuple(
@@ -1726,6 +1857,31 @@ class DecisionAdvancementApplication:
     def _verify_input(
         self, step: DecisionAdvancementStep
     ) -> PreparedPortfolioComponentInput | PreparedPortfolioBookInput:
+        if step.step.startswith("selected_input_"):
+            original, input_hash, checkpoint_hash = step.products
+            base = self._verify_input(
+                self._load("decision-stages", original, DecisionAdvancementStep)
+            )
+            value = self.calibration.store.load(
+                category="prepared-component-inputs",
+                content_hash=input_hash,
+                model=PreparedPortfolioComponentInput,
+                identity_field="content_hash",
+            )
+            checkpoint = self.updates.store.load_decision_checkpoint(checkpoint_hash)
+            sizing, selected = value.forward_sizing, checkpoint.selected_book
+            if (
+                not isinstance(base, PreparedPortfolioComponentInput)
+                or sizing is None
+                or selected is None
+                or (
+                    sizing.risk is not None
+                    and sizing.risk.historical_surface_hash != selected.risk_surface_hash
+                )
+                or value != base.with_forward_sizing(sizing)
+            ):
+                raise ValueError("research_update.selected_input_evidence_invalid")
+            return value
         if step.step.startswith("ew_"):
             if len(step.products) != 4:
                 raise ValueError("research_update.ew_evidence_invalid")
@@ -1764,42 +1920,66 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.calibration_evidence_invalid")
         return self.calibration.read_input(plan, step.products[1], step.products[2])
 
-    def _completed_scores(self) -> tuple[FrozenComponentScoreSnapshot, ...]:
-        held = _HELD_COMPLETED_SCORES.get()
-        if held:
-            return held[0]
-        completed: list[
-            tuple[DecisionAdvancementPlan, tuple[FrozenComponentScoreSnapshot, ...]]
-        ] = []
-        with span("verify", "completed_scores"):
-            for task in self.session.task_control_registry.tasks():
-                if (
-                    task.input.input_schema_id == SCHEMA
-                    and task.lifecycle is TaskLifecycle.SUCCEEDED
-                ):
+    def _legacy_daily_publication(self, task: TaskRecord) -> ScoreStagePublication | None:
+        if task.task_kind != ADVANCEMENT_TASK_KIND or task.input.input_schema_id != SCHEMA:
+            return None
+        stages = self.session.task_control_registry.work_items(task.task_id)
+        if not any(
+            stage.stage_id == STAGES[3] and stage.lifecycle is WorkItemLifecycle.VERIFIED
+            for stage in stages
+        ):
+            return None
+        plan = self._plan_of(task, current=False)
+        step = self._need(plan, STAGES[3])
+        return ScoreStagePublication(task.task_id, STAGES[3], step.content_hash, step.products)
+
+    def _completed_scores(
+        self,
+        publications: tuple[tuple[TaskRecord, tuple[str, ...]], ...],
+        opened: Mapping[str, FrozenComponentScoreSnapshot],
+    ) -> tuple[FrozenComponentScoreSnapshot, ...]:
+        """Verify the matched Daily receipts and keep one proof per planning request."""
+        key = (
+            "daily-completed-scores",
+            str(self.scoring.store.root),
+            tuple((task.task_id, identities) for task, identities in publications),
+        )
+
+        def read() -> tuple[FrozenComponentScoreSnapshot, ...]:
+            completed: list[
+                tuple[DecisionAdvancementPlan, tuple[FrozenComponentScoreSnapshot, ...]]
+            ] = []
+            with span("verify", "completed_scores"):
+                for task, identities in publications:
                     plan = self._plan_of(task, current=False)
-                    # Every completed update stays bound to its sealed Task evidence, and each
-                    # score loads by its own snapshot hash, which covers every number
-                    # calibration reads.
                     self._verify_task_evidence(task, plan)
-                    completed.append(
-                        (
-                            plan,
-                            tuple(
-                                self.scoring.store.load_frozen_component_score(h)
-                                for h in self._need(plan, STAGES[3]).products
-                            ),
-                        )
+                    if not set(identities) <= set(self._need(plan, STAGES[3]).products):
+                        raise ValueError("research_update.task_evidence_invalid")
+                    scores = tuple(
+                        opened.get(digest) or self.scoring.store.load_frozen_component_score(digest)
+                        for digest in identities
                     )
-            # The latest score of each recipe is the one whose authority and observations a plan
-            # acts on, so its whole chain, preparation and observation arrays included, is
-            # verified again; an older day's chain was verified when its Task completed.
-            for index in latest_per_recipe(tuple(scores for _plan, scores in completed)):
-                self._verify_products(completed[index][0], STAGES[3])
-        values = tuple(score for _plan, scores in completed for score in scores)
-        if held is not None:
-            held.append(values)
-        return values
+                    completed.append((plan, scores))
+                # Re-prove the latest chain. Each older score keeps its own seal.
+                for index in latest_per_recipe(tuple(scores for _plan, scores in completed)):
+                    plan, scores = completed[index]
+                    self._verify_products(
+                        plan, STAGES[3], opened_scores={v.snapshot_hash: v for v in scores}
+                    )
+            return tuple(score for _plan, scores in completed for score in scores)
+
+        def retained_bytes(value: object) -> int:
+            size = getsizeof(value)
+            if isinstance(value, FrozenComponentScoreSnapshot):
+                fields = vars(value)
+                return size + getsizeof(fields) + sum(map(retained_bytes, fields.values()))
+            if isinstance(value, tuple):
+                return size + sum(map(retained_bytes, value))
+            return size
+
+        return verified_request_value(
+            key, read, nbytes=lambda scores: retained_bytes((key, scores)), _request_only=True
+        )
 
     def _completed_input(
         self, content_hash: str
@@ -1818,11 +1998,12 @@ class DecisionAdvancementApplication:
     def _historical_scores(
         self, package_id: str, component_recipe_hash: str
     ) -> dict[date, FrozenComponentScoreSnapshot]:
+        package_hash = self.scoring.packages[package_id].package_hash
         return {
             v.formation_session: v
             for v in select_calibration_scores(
-                self.scoring.published_scores(),
-                package_hash=self.scoring.packages[package_id].package_hash,
+                self.scoring.published_scores(package_hash, (component_recipe_hash,)),
+                package_hash=package_hash,
                 component_recipe_hash=component_recipe_hash,
                 issued=self.updates.issued_score_hashes(package_id, component_recipe_hash),
             )
@@ -1878,6 +2059,7 @@ class DecisionAdvancementApplication:
         stage: str,
         *,
         verified_branch: tuple[PortfolioUpdatePublication, ...] | None = None,
+        opened_scores: Mapping[str, FrozenComponentScoreSnapshot] | None = None,
         verified_feature_plans: dict[tuple[str, str, tuple[str, ...]], StrategyScorePlan]
         | None = None,
         verified_feature_preparations: dict[str, FrozenFeaturePreparation] | None = None,
@@ -1920,9 +2102,14 @@ class DecisionAdvancementApplication:
                 ):
                     raise ValueError("research_update.features_binding_invalid")
         elif stage == STAGES[3]:
+            product_pairs = tuple(
+                zip(step.products, self._need(plan, STAGES[2]).products[1:], strict=True)
+            )
+            if opened_scores is not None:
+                product_pairs = tuple(pair for pair in product_pairs if pair[0] in opened_scores)
             feature_steps = tuple(
-                self._load("decision-stages", h, DecisionAdvancementStep)
-                for h in self._need(plan, STAGES[2]).products[1:]
+                self._load("decision-stages", feature_hash, DecisionAdvancementStep)
+                for _, feature_hash in product_pairs
             )
             preparations = (
                 verified_feature_preparations if verified_feature_preparations is not None else {}
@@ -1932,9 +2119,12 @@ class DecisionAdvancementApplication:
                 verified_feature_plans=verified_feature_plans,
                 verified_feature_preparations=preparations,
             )
-            for h, v, sp in zip(step.products, feature_steps, score_plans, strict=True):
+            for (h, _), v, sp in zip(product_pairs, feature_steps, score_plans, strict=True):
                 score = self.scoring.verify_score_step(
-                    sp, SCORE_STAGES[2], self.scoring._evidence(SCORE_STAGES[2], h)
+                    sp,
+                    SCORE_STAGES[2],
+                    self.scoring._evidence(SCORE_STAGES[2], h),
+                    opened=None if opened_scores is None else opened_scores[h],
                 )
                 preparation = preparations.get(v.products[1])
                 if preparation is None:
@@ -1977,7 +2167,7 @@ class DecisionAdvancementApplication:
         task: TaskRecord,
         plan: DecisionAdvancementPlan,
         sealed: Sequence[tuple[int, Any]],
-        prepared: Mapping[int, PreparedWorkspaceComponentInputs | None],
+        without_rebases: set[int],
     ) -> None:
         """Record on the update's Goal the observations its snapshots kept as stored, by the rule.
 
@@ -1988,7 +2178,7 @@ class DecisionAdvancementApplication:
             preparation
             for index, preparation in sealed
             if plan.bindings[index].source_kind == "WORKSPACE_DATA_FEATURE"
-            and ((inputs := prepared.get(index)) is None or inputs.rebases)
+            and index not in without_rebases
         ]
         decide = self.data.data_rule(task.task_id) if rebased and self.data.data_rule else None
         if decide is None:
@@ -2031,7 +2221,8 @@ class DecisionAdvancementApplication:
                 verified_feature_plans=plans,
                 verified_feature_preparations=preparations,
             )
-        if evidence != self._evidence(self._need(plan, work_item.stage_id)):
+        step = self._need(plan, work_item.stage_id)
+        if evidence != self._evidence(step):
             raise ValueError("research_update.task_evidence_invalid")
         if work_item.stage_id == "update_inputs":
             from ..maintenance.daily_health import (  # lazy: after verifying Daily inputs
@@ -2040,6 +2231,9 @@ class DecisionAdvancementApplication:
 
             record_daily_health(self.session.task_control_registry, task, plan.target, self.clock())
         if work_item.stage_id == STAGES[3]:  # the last stage that reads a Feature step
+            self.scoring.score_registrations.attach(
+                ScoreStagePublication(task.task_id, STAGES[3], step.content_hash, step.products)
+            )
             self._verified.pop(task.task_id, None)
         return evidence
 
@@ -2080,13 +2274,12 @@ class DecisionAdvancementApplication:
                 self._verify_task_evidence(task, plan)
                 for stage in STAGES:
                     self._verify_products(plan, stage)
-                if (
-                    workspace_score_source_identity(self.session.workspace)
-                    != self._need(plan, STAGES[2]).source_hash
-                ):
-                    raise ValueError("research_update.source_changed_requires_new_plan")
-                return cast(UUID, task.task_id)
-        return None
+                break
+        else:
+            return None
+        if self._source_now(recheck=True) != self._need(plan, STAGES[2]).source_hash:
+            raise ValueError("research_update.source_changed_requires_new_plan")
+        return cast(UUID, task.task_id)
 
     def publication_task(self, publication_hash: str) -> UUID | None:
         """Find one succeeded advancement task that produced an exact publication.

@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:fd140a4b4a072f4f6685486baa091f697c7b95111eed9a1a4b2e362a7ffc480c",
+   "successor": "blake3:aa6a9720ba2684793d6c016e213b334b6776ca38bede303ab346b7127765e772",
+   "change": "Strategy builds run their studies at once and keep each study's result",
+   "reason": "The Risk study now runs in its own child with one native thread beside the first Alpha study, which shortens the strategy build by about two minutes; its covariance diagnostic's last bits change in 1,181 of 1,297 evaluations, and both Alpha studies and every other field are equal (carried across composition on 5e65b044aa5a6cd77e19c5788c24e02d082ad612)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:1abefdf9a3b93202914e4eb1d98baabccca9c6243a774840215e8d444005b56a",
+   "successor": "blake3:954b47f0a94502204666c5196d7dd16dd5d6c5956248e2e2ab3ad67b8b246654",
+   "change": "Strategy builds run their studies at once and keep each study's result",
+   "reason": "The Risk study now runs in its own child with one native thread beside the first Alpha study, which shortens the strategy build by about two minutes; its covariance diagnostic's last bits change in 1,181 of 1,297 evaluations, and both Alpha studies and every other field are equal (carried across composition on 5e65b044aa5a6cd77e19c5788c24e02d082ad612)"
+  }
+ ]
+}

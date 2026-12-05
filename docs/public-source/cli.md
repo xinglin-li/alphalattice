@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -11,7 +11,13 @@ in place of `ALPHALATTICE_DATA_ROOT`. The last `--data-root` wins if repeated.
 Give an absolute folder without leading or trailing whitespace. Empty, padded
 or relative values are refused before the command runs. An existing workspace
 supplies its recorded data root when you use `--workspace` alone. If an explicit
-`--data-root` conflicts, remove it and retry. Offered commands use your safe launch prefix.
+`--data-root` conflicts, remove it and retry. For an unbound Windows workspace whose
+profile is redirected into a sandbox package, the CLI asks for an explicit root before
+starting. It offers the ordinary user location when the profile identifies it. In Codex,
+a refused detached start returns the same foreground terminal offer from both explicit
+and implicit launches. Once the offered Host is ready, retry the operation that
+triggered an implicit start. For an explicit `serve`, the readiness result completes
+startup. Offered commands use your safe launch prefix.
 A uvx line that carries a
 credential, such as a signed package URL, is never repeated: its offers name
 the environment's `alphalattice` instead. [Getting started](getting-started.md) covers installation;
@@ -40,7 +46,7 @@ stays `ACTIVATED` and the first update answers separately. The
 
 ## Background Host residency
 
-In 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
+Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
 To keep a Host resident for one launch, run:
 
 ```powershell
@@ -55,9 +61,20 @@ when the Host starts. These choices apply when a new Host starts. Use
 reply names the Tasks that are still settling. If its shutdown deadline expires,
 the Host retains its workspace lease until the live work can be settled.
 
-A resident Host releases its database connections and writer lease after two
-idle minutes and reopens them on the next request. After thirty idle minutes
-or under memory pressure it also unloads models and retires extra workers.
+A start-capable command reuses the Host already serving this workspace on the
+current build. If a previous build's Host refuses to stop, the command reports
+the refusal. During shutdown, a command waits for the Host's writer lease even
+after discovery disappears. If the lease is still held at the deadline, the
+refusal says to retry after the Host releases it. If another workspace holds the
+data root, the command reports that Host and leaves it serving. Doctor,
+discovery, and Task follow only read an existing Host.
+
+A resident Host releases its workspace database connections and workspace
+writer lease after two idle minutes and reopens them on the next request. It
+keeps its data-root lease while it serves. After thirty idle minutes
+or under memory pressure it also unloads models, retires extra workers, and
+releases the history reader, verified-content cache and Evidence review runtime.
+They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.
 
 ## Answers and refusals
@@ -110,9 +127,9 @@ labels and full position rows are named in `omitted_sections` for `--section`.
 Read a saved full answer locally, without a workspace, session or Host:
 
 ```powershell
-alphalattice answer show --file answer.json --list-sections
-alphalattice answer show --file answer.json --section position
-alphalattice answer show --file answer.yaml --section result.items.3:6
+alphalattice answer show --file "<workspace>/output/<session>/answer.json" --list-sections
+alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section position
+alphalattice answer show --file "<workspace>/output/<session>/answer.yaml" --section result.items.3:6
 ```
 
 The snapshot is marked `HISTORICAL_SAVED_ANSWER_NOT_REVERIFIED` with its source
@@ -168,7 +185,7 @@ section separately when the Host is available.
 
 Run `alphalattice storage reclaim` in a terminal to review the workspace's
 exact cleanup plan and confirm it once. In a non-interactive session, save the
-plan with `alphalattice storage reclaim --output cleanup.json`. After the
+plan with `alphalattice storage reclaim --output "<workspace>/output/<session>/cleanup.json"`. After the
 person approves that plan, apply it with
 `alphalattice storage reclaim --confirm <plan-hash> --asked "QUESTION_AS_ASKED" --person-said "YES_AS_SAID"`
 using the full saved `plan_hash`, the question as asked, and the person's own
@@ -178,7 +195,7 @@ anything. The answer's `deleted_paths` counts the paths removed. See [storage an
 ## Dates and network permission
 
 ```powershell
-alphalattice research-update plan --package <package> --date <date> --output update-plan.json
+alphalattice research-update plan --package <package> --date <date> --output "<workspace>/output/<session>/update-plan.json"
 ```
 
 `--date` names the entry session for the positions, not the formation session or the last downloaded date. A non-refused plan answer carries `positions_for.trade_date`, `positions_for.as_of_session`, `positions_for.as_of_close_at` and its `reading`: positions entered at that session's open are decided at the preceding session's close. Without `--date`, the plan uses the next session after the latest completed formation close. Invalid or unavailable dates return their own refusal and offered way on; `--date` and `--through` cannot be combined.
@@ -198,6 +215,8 @@ Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check w
 `alphalattice plugin list` lists each installed capability with its plugin, effect, state and input schema, read from its manifest; no plugin code runs. `alphalattice plugin run factor.session_dollar_volume --params @params.json` runs one capability and answers its receipt. The command also takes each string, integer, number or boolean parameter of the capability's input schema, or array of them, as an option of its own, which its `--help` lists; any other parameter goes in the `--params` object, inline JSON or `@` and a file. The Host refuses by name, before anything runs, a capability it does not list, parameters the schema refuses (a missing or mistyped one, or one it does not declare), a capability that writes the ledger, and workspace plugins. Workspace custom factors run through research after the person approves recording their results. The Workbench's Plugins page shows the same list and a run form made from the schema.
 
 ## How a review's Analysts are read
+
+Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing. Use `review continue` on the directory that already holds the bundles. Its `remaining_bundles` field counts Analyst bundles still offered, including zero when the CRO's turn begins.
 
 When a review needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. If a review continues while that choice is pending, `review continue` returns the same question and relay command. Relay an answer already given before continuing. The answer stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the setting.
 
@@ -229,6 +248,10 @@ failures to queue it appear in Task activity. Under an active Codex goal, wait i
 the turn instead: the goal's next turn starts before a queued notice is taken. A
 registration answering `local_client.codex_unreachable` means the Host cannot reach
 Codex (it runs inside the agent's sandbox), so no notice will come: wait inside the turn.
+A `strategy build` continuation carries one `--study` for each study the build
+started. That field belongs to the continuation, never a choice to make. When the
+allowance ends after the build's result, the answer keeps the result and lists the
+studies whose outcome it did not read in `outcomes_unread`, each with its STATUS read.
 
 Before following a Task the client prints its id and executable `read`, ahead
 of stage progress. If the tool window ends, send that read to resume the wait.

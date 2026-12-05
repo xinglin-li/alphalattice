@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -18,7 +18,6 @@ import pyarrow.parquet as pq
 
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -62,7 +61,7 @@ from alphalattice.foundation.feature_engine.producers.preprocessing.robust_cross
     allows_missing_source_rows,
     panel_ordered_members_identity,
 )
-from alphalattice.kernel.identity import blake3_filename, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import SealingOutput, blake3_filename, canonical_hash
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -304,11 +303,12 @@ class ArtifactOnlyPanelRematerializer:
                     b"alphalattice.schema_hash": schema_hash.encode("ascii"),
                 }
                 output = temp_root / f"{blake3_filename(expected.chunk_hash)}.parquet"
-                pq.write_table(hashed.replace_schema_metadata(metadata), output, compression="zstd")
-                physical_sha = verified_file_digest(
-                    output
-                )  # a temporary file: read once, never kept
-                metadata_hash = _metadata_hash(output)
+                with SealingOutput(output) as sink:  # a temporary file: hashed as written
+                    pq.write_table(
+                        hashed.replace_schema_metadata(metadata), sink, compression="zstd"
+                    )
+                    physical_sha = sink.seal().digest
+                metadata_hash = _metadata_hash(metadata)  # the file's: Parquet keeps the map
                 if metadata_hash != expected.metadata_hash:
                     raise PanelRematerializationMismatch(
                         "feature_panel.rematerialization_physical_mismatch"
@@ -1018,13 +1018,11 @@ def availability_rows(table: pa.Table) -> list[dict[str, object]]:
     return cast(list[dict[str, object]], table.to_pylist())
 
 
-def _metadata_hash(path: Path) -> str:
-    metadata = pq.ParquetFile(path).schema_arrow.metadata or {}
+def _metadata_hash(metadata: Mapping[bytes, bytes]) -> str:
     normalized = {
         key.decode("utf-8"): value.decode("utf-8") for key, value in sorted(metadata.items())
     }
-    payload = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return canonical_hash(normalized)
 
 
 def recipe_sector_history(

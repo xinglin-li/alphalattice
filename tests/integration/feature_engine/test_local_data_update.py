@@ -10,11 +10,18 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
 
+from alphalattice.control.data_platform.readiness import (
+    WorkspaceConsentAction,
+    WorkspaceReadinessConsent,
+)
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+)
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
@@ -252,6 +259,57 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         with full_content_proof(), pytest.raises(ValueError):
             owner.confirm(plan["plan_hash"], caller="HUMAN")
         stored.write_bytes(original)
+        # The approved change starts its onboarding and the Host ends under it, unsettled.
+        registry = service.session.task_control_registry
+        task = registry.task(UUID(approved["task_id"]))
+        gate.start_approved_onboarding(
+            WorkspaceReadinessConsent(
+                consent_id=uuid5(NAMESPACE_URL, plan["plan_hash"]),
+                market_profile_id="us-current-index-research",
+                action=WorkspaceConsentAction.REFRESH_MANIFEST,
+                approved_at=task.admitted_at,
+            )
+        )
+        registry.start_next(
+            compatibility=owner.compatibility(task),
+            worker_instance_id=uuid4(),
+            observed_at=change_time,
+            expected_task_id=task.task_id,
+        )
+    _next_start_names_the_onboarding_owner(workspace, manifest, change_time, task.task_id)
+
+
+def _next_start_names_the_onboarding_owner(
+    workspace: Path, manifest: ResearchWorkspaceManifest, now: datetime, task_id: UUID
+) -> None:
+    """At the next Host start the onboarding's owner is owed a recovery; the data plan and the
+    Daily, asked first, name it to wait on before any package, book or input read."""
+    from alphalattice.control.product_host.composition.application_session import (
+        WorkspaceApplicationSession,
+    )
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+    from alphalattice.control.task_control.contracts import TaskLifecycle
+
+    with WorkspaceApplicationSession.acquire(workspace) as session:
+        assert session.task_control_registry.task(task_id).lifecycle is (
+            TaskLifecycle.RECOVERY_REQUIRED
+        )
+        stored = MarketDataRepository(workspace).readiness.load("us-current-index-research")
+        assert stored is not None and stored.status == "ONBOARDING_IN_PROGRESS"
+        data = WorkspaceDataUpdateApplication(session=session, manifest=manifest, clock=lambda: now)
+        unread = SimpleNamespace(scoring=SimpleNamespace())  # a book read here fails the case
+        daily = DecisionAdvancementApplication(
+            SimpleNamespace(calibration=unread, session=session, clock=lambda: now), data
+        )
+        wait = {"operation": "STATUS", "task_id": str(task_id), "wait_seconds": 20}
+        for answer, code in (
+            (data.plan(fresh=True), "workspace_data_update.existing_owner_action_required"),
+            (daily.plan("any-installed-package"), "research_update.workspace_transition_required"),
+        ):
+            assert (answer["failure_code"], answer["blocking_task_id"]) == (code, str(task_id))
+            assert answer["next_requests"]["wait"] == wait
 
 
 @pytest.mark.parametrize("repair_source", [True, False])
@@ -504,17 +562,14 @@ def test_new_source_member_is_feature_qualified_before_entry_and_its_history_sta
     calls = []
     made = ChildCalls.make
 
-    # A listing's Feature computation, as the build hands it to a Host worker (W10), with the
-    # sessions of the input frame the worker projects from the stored inputs.
+    # A listing's Feature computation and the sessions handed to its Host worker.
     def counted(self, arguments, **shipped):
-        if "source" in arguments:
+        if "projected_bars" in arguments:
             calls.append(
                 (
                     arguments["listing_id"],
                     market.membership_events("us-current-index-research"),
-                    len(arguments["source_sessions"])
-                    if arguments["source_sessions"] is not None
-                    else arguments["source"].bars.num_rows,
+                    len(arguments["projected_bars"]),
                 )
             )
         return made(self, arguments, **shipped)
@@ -713,7 +768,7 @@ def test_a_stale_member_on_the_entrant_recheck_day_is_governed_before_any_featur
 
     # A listing's Feature computation, as the build hands it to a Host worker (W10).
     def counted(self, arguments, **shipped):
-        if "source" in arguments:
+        if "projected_bars" in arguments:
             built.append(arguments["listing_id"])
         return made(self, arguments, **shipped)
 

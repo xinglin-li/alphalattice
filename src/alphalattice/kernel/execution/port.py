@@ -1,7 +1,7 @@
 """Task execution, scheduling and cancellation."""
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from concurrent.futures import Future, ProcessPoolExecutor
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
+from concurrent.futures import Future
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -81,6 +81,30 @@ class KeptWorkerAdmission:
     calls: KeptCallFactory
 
 
+class ThreadWork(Protocol):
+    """Submit work through a purpose-scoped pool without its underlying executor."""
+
+    def submit[T](self, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
+        """Queue a callable and return its completion."""
+        ...
+
+    def submit_latest(self, key: Hashable, call: Callable[[], object]) -> None:
+        """Keep the latest request arriving while this key is in flight."""
+        ...
+
+    def wait_next[T](self, futures: Iterable[Future[T]]) -> set[Future[T]]:
+        """Wait for a completion or wake for the Task's accepted stop."""
+        ...
+
+    def cancel_batch(self, futures: Iterable[Future[Any]]) -> None:
+        """Cancel queued work and settle the running work within the stop deadline."""
+        ...
+
+    def close(self, *, deadline: float | None = None, cancel_pending: bool = True) -> None:
+        """Close submission and settle the workers within the supplied deadline."""
+        ...
+
+
 class ExecutionPort(Protocol):
     """Run an admitted callable under the owner's execution budget."""
 
@@ -105,16 +129,24 @@ class ExecutionPort(Protocol):
         """Stop the matching live execution after its authority accepts cancellation."""
         ...
 
-    def register_pool[T](self, pool: T, *, name: str, host_lifetime: bool = False) -> T:
-        """Register a pool and declare when its bounded workers live with the Host."""
+    def task_pool(self, name: str, *, workers: int | None = None) -> ThreadWork:
+        """Return this Task's held pool for the purpose and admitted worker width."""
         ...
 
-    def hand_back_pool(self, pool: Any) -> bool:
-        """Release a running Task-owned executor from its Task, so it outlives the Task."""
+    def held_threads(self, name: str, *, workers: int | None = None) -> ThreadWork:
+        """Hold work in this Task when one owns it, or in the process for standalone use."""
         ...
 
-    def adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None:
-        """Enroll a running executor the Host holds in the current Task."""
+    def process_threads(self, name: str, *, workers: int | None = None) -> ThreadWork:
+        """Return a process-held pool for the purpose and admitted worker width."""
+        ...
+
+    def open_threads(self, name: str, *, workers: int, host_lifetime: bool = False) -> ThreadWork:
+        """Open a separate pool for a caller that owns the lifetime of its work."""
+        ...
+
+    def close_work_pools(self, *, deadline: float) -> None:
+        """Close held Task pools before process pools at this Host's stop boundary."""
         ...
 
     def loky_stream[T](

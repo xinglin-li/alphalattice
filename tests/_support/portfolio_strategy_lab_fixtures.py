@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,27 @@ from alphalattice.investment.alpha_research.scores.product_recipe import (
 from alphalattice.investment.alpha_research.scores.product_replay import EVIDENCE_PACKAGE_ID
 from alphalattice.kernel.identity import integrity_blake3_path
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
+
+
+def replace_after_payload_read(
+    monkeypatch: pytest.MonkeyPatch, path: Path, replacement: Path
+) -> None:
+    """Publish the prepared replacement when the proof closes its real file descriptor."""
+    open_path = Path.open
+
+    @contextmanager
+    def replace_on_close(handle):
+        with handle:
+            yield handle
+        replacement.replace(path)
+
+    def open_and_replace(candidate, mode="r", *args, **kwargs):
+        handle = open_path(candidate, mode, *args, **kwargs)
+        if candidate == path and mode == "rb" and replacement.exists():
+            return replace_on_close(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", open_and_replace)
 
 
 @pytest.fixture

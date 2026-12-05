@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import numpy as np
 import pytest
@@ -861,11 +862,13 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         prior_raw_market_hash=prior.content_hash,
     )
     load = store.content.load_model
-    part_reads = []
+    part_reads, heads = [], []  # a snapshot opened cold reads its head
 
     def counted(**query):
         if query["category"] == "decision-observation-parts":
             part_reads.append(query["content_hash"])
+        elif query["category"] == "decision-observation-heads":
+            heads.append(query["content_hash"])
         return load(**query)
 
     monkeypatch.setattr(store.content, "load_model", counted)
@@ -881,6 +884,23 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
         app._observed(plan)
     removed.write_bytes(body)
     assert app._observed(plan) == issued
+
+    # One Task's scope takes the snapshot it verified last by its hash; another hash is cold.
+    # A concurrent request on its own thread, a readback, loads cold: it neither inherits the
+    # Task's snapshot nor replaces it.
+    heads.clear()
+    with store.task_observation_reads(), ThreadPoolExecutor(1) as request:
+        for value in (issued, issued, raw, raw, issued):
+            assert store.load_decision_observation(value.content_hash) == value
+        assert request.submit(store.load_decision_observation, raw.content_hash).result() == raw
+        removed.unlink()
+        with pytest.raises(ValueError, match="artifact_missing"):
+            request.submit(store.load_decision_observation, issued.content_hash).result()
+        assert store.load_decision_observation(issued.content_hash) == issued
+    assert len(heads) == 5 and heads[0] == heads[2] == heads[4] != heads[1] == heads[3], heads
+    with pytest.raises(ValueError, match="artifact_missing"):  # released: the next load is cold
+        store.load_decision_observation(issued.content_hash)
+    removed.write_bytes(body)
 
 
 @pytest.mark.parametrize("parts", [False, True], ids=["one-model-file", "observation-parts"])
@@ -1394,6 +1414,7 @@ def test_the_completed_scores_seam_refuses_a_changed_latest_chain_and_a_changed_
         DecisionAdvancementApplication,
     )
     from alphalattice.control.task_control.contracts import TaskLifecycle
+    from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
     from alphalattice.investment.alpha_research.experiments.development_contracts import (
         seal_current_contract,
     )
@@ -1433,7 +1454,7 @@ def test_the_completed_scores_seam_refuses_a_changed_latest_chain_and_a_changed_
     deep: list[str] = []
     refused: set[str] = set()
 
-    def verify_products(plan: str, stage: str) -> None:
+    def verify_products(plan: str, stage: str, *, opened_scores) -> None:
         assert stage == STAGES[3]
         deep.append(plan)
         if plan in refused:
@@ -1442,13 +1463,13 @@ def test_the_completed_scores_seam_refuses_a_changed_latest_chain_and_a_changed_
     tasks = [
         SimpleNamespace(
             name=name,
+            task_id=uuid4(),
             input=SimpleNamespace(input_schema_id=SCHEMA),
             lifecycle=TaskLifecycle.SUCCEEDED,
         )
         for name in updates
     ]
     owner = SimpleNamespace(
-        session=SimpleNamespace(task_control_registry=SimpleNamespace(tasks=lambda: tasks)),
         scoring=SimpleNamespace(store=store),
         _plan_of=lambda task, current: task.name,
         _verify_task_evidence=lambda task, plan: None,
@@ -1457,11 +1478,22 @@ def test_the_completed_scores_seam_refuses_a_changed_latest_chain_and_a_changed_
         ),
         _verify_products=verify_products,
     )
-    completed = DecisionAdvancementApplication._completed_scores
-    assert completed(owner) == (*updates["older"], *updates["latest"])
+    refs = tuple(
+        (task, tuple(score.snapshot_hash for score in updates[task.name])) for task in tasks
+    )
+
+    def completed(owner):
+        return DecisionAdvancementApplication._completed_scores(owner, refs, {})
+
+    with verified_array_read_scope():
+        assert completed(owner) == (*updates["older"], *updates["latest"])
+        assert completed(owner) == (*updates["older"], *updates["latest"])
     assert deep == ["latest"]
     refused.add("latest")
-    with pytest.raises(ValueError, match=r"^research_update\.features_binding_invalid$"):
+    with (
+        verified_array_read_scope(),
+        pytest.raises(ValueError, match=r"^research_update\.features_binding_invalid$"),
+    ):
         completed(owner)
     refused.clear()
     (older,) = updates["older"]

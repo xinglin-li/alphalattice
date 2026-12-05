@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-from contextlib import closing
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import NamedTemporaryFile
@@ -14,7 +13,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.history_runtime import _open, holding
 from alphalattice.foundation.data_layer.knowledge import KnowledgeStore, SourceOrigin
-from alphalattice.foundation.data_layer.log import attach
+from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel import storage
 
@@ -100,7 +99,7 @@ def carry_knowledge_snapshots(
         with log.reading() as con:
             payload = _snapshot_set(con, workspace)
     elif (where / "machine" / "log.sqlite").is_file():
-        with closing(attach(where)) as con, storage.transaction(con, begin="BEGIN"):
+        with read_committed_log(where) as con, storage.transaction(con, begin="BEGIN"):
             payload = _snapshot_set(con, workspace)
     else:
         payload = None

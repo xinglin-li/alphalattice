@@ -12,13 +12,13 @@ from typing import Any, cast
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 from pydantic import BaseModel
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
     PanelSourceExclusion,
@@ -101,7 +101,7 @@ class PanelClosurePublisher:
         progress: Callable[[str, int, int, str | None], None] | None = None,
     ) -> None:
         """Bind the source, resolver, store, and optional progress observer."""
-        self._resolver = resolver
+        self._resolver = PanelArtifactResolver(resolver.root)
         self._source = source
         self._store = store
         self._progress = progress
@@ -441,10 +441,10 @@ class PanelClosurePublisher:
         ]
 
         def load_identity_columns(chunk: PreparedPanelChunk) -> pa.Table:
-            path = self._resolver.resolve_feature_panel_chunk_ref(
+            part = self._resolver.open_feature_panel_chunk_ref(
                 uri=chunk.uri, content_hash=chunk.chunk_hash, metadata_hash=chunk.metadata_hash
             )
-            return pq.read_table(path, columns=["session_date", "listing_id", "row_hash"])
+            return part.rows(["session_date", "listing_id", "row_hash"])
 
         try:
             content = panel_content_identity(
@@ -480,16 +480,13 @@ class PanelClosurePublisher:
             assert isinstance(chunks, list)
             for item in chunks:
                 assert isinstance(item, dict)
-                path = self._resolver.resolve_feature_panel_chunk_ref(
+                part = self._resolver.open_feature_panel_chunk_ref(
                     uri=str(item["uri"]),
                     content_hash=str(item["chunk_hash"]),
                     metadata_hash=str(item["metadata_hash"]),
                 )
                 tables.append(
-                    pq.read_table(
-                        path,
-                        columns=["session_date", "listing_id", "materialization_receipt_hash"],
-                    )
+                    part.rows(["session_date", "listing_id", "materialization_receipt_hash"])
                 )
             table = pa.concat_tables(tables).combine_chunks()
             assignment_content = arrow_table_content_hash(table)

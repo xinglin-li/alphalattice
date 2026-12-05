@@ -16,11 +16,41 @@ from alphalattice.kernel.config import Change, declare_native_startup
 from alphalattice.kernel.config import current as process_config
 
 from .caches import CacheBound, CacheRow, cache_bound, cache_register
+from .cpu_budget import (
+    CPU_BUDGET_FILE,
+    EXECUTION_DIRECTORY,
+    MAXIMUM_CPU_BUDGET,
+    NATIVE_THREAD_VARIABLES,
+    ProcessCapacityError,
+    _declare_numerical_threads,
+    apply_process_affinity,
+    budget_cores,
+    current_allowed_logical_processors,
+    logical_cpu_count,
+    native_worker_thread_settings,
+    parse_cpu_budget,
+    read_cpu_budget,
+    safe_intra_op_threads,
+    workspace_cpu_ceiling,
+    write_cpu_budget,
+)
+from .numerical import (
+    SINGLE_THREAD_NUMERICAL_WIDTH,
+    limit_numerical_threads,
+    numerical_thread_counts,
+    numerical_thread_pools,
+)
 from .port import ResourceAmounts, ResourceLease, ResourcesPort
 
 __all__ = [
+    "CPU_BUDGET_FILE",
+    "EXECUTION_DIRECTORY",
+    "MAXIMUM_CPU_BUDGET",
+    "NATIVE_THREAD_VARIABLES",
+    "SINGLE_THREAD_NUMERICAL_WIDTH",
     "CacheBound",
     "CacheRow",
+    "ProcessCapacityError",
     "ResourceAmounts",
     "ResourceLease",
     "ResourceLeases",
@@ -29,32 +59,49 @@ __all__ = [
     "ResourcesPort",
     "TaskResource",
     "active_task_resources",
+    "apply_process_affinity",
+    "bound_native_fold_threads",
     "bound_native_threads",
+    "budget_cores",
     "cache_bound",
     "cache_register",
     "carry_resource_lease",
     "check_task_resources",
     "cpu_width",
+    "current_allowed_logical_processors",
     "current_resource_lease",
     "finish_task_resources",
+    "inherited_posix_cpu_count",
+    "initialize_script_numerical_threads",
     "logical_cpu_count",
     "native_thread_ceiling",
     "native_thread_settings",
+    "native_worker_thread_settings",
+    "numerical_thread_counts",
+    "numerical_thread_limit",
+    "numerical_thread_pools",
     "open_file_limit",
+    "parse_cpu_budget",
     "raise_open_file_limit",
+    "read_cpu_budget",
     "register_task_resource",
+    "safe_intra_op_threads",
     "task_has_parallel_policy",
     "task_parallel_width",
     "task_resource_lifetime",
+    "task_resource_owner",
     "use_resource_lease",
     "worker_resource_lease",
     "worker_width",
+    "workspace_cpu_ceiling",
+    "write_cpu_budget",
 ]
 
 
-def logical_cpu_count() -> int | None:
-    """Read a machine fact for the policy resolver and diagnostic surfaces."""
-    return os.cpu_count()
+def inherited_posix_cpu_count() -> int:
+    """Count the scheduler's allowed processors where a POSIX affinity query is offered."""
+    affinity = getattr(os, "sched_getaffinity", None)
+    return len(affinity(0)) if affinity is not None else logical_cpu_count() or 1
 
 
 def open_file_limit() -> dict[str, int | None] | None:
@@ -293,6 +340,12 @@ def current_resource_lease() -> ResourceLease | None:
     return _CURRENT.get()
 
 
+def task_resource_owner() -> ResourceLease | None:
+    """Keep the Task's original owner when its grant grows between work items."""
+    scope = _TASK_RESOURCES.get()
+    return current_resource_lease() if scope is None else scope.lease
+
+
 def worker_width(requested: int | None = None) -> int:
     """Size the current operation's worker pool within the holder's grant.
 
@@ -319,7 +372,37 @@ def cpu_width(requested: int | None = None) -> int:
     return max(1, min(requested or ceiling, share or ceiling, ceiling))
 
 
-NATIVE_THREAD_VARIABLES = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+@contextmanager
+def numerical_thread_limit(limits: int, *, preload_models: bool = True) -> Iterator[None]:
+    """Hold the numerical libraries to a scoped limit within the active Task grant."""
+    if current_resource_lease() is not None:
+        limits = cpu_width(limits)
+    with limit_numerical_threads(limits, preload_models=preload_models):
+        yield
+
+
+def bound_native_fold_threads(requested: int) -> None:
+    """Set the admitted numerical width in a process dedicated to fold execution."""
+    _declare_numerical_threads(
+        cpu_width(requested),
+        ("BLIS_NUM_THREADS", "NUMEXPR_NUM_THREADS"),
+        "native-fold-thread-budget",
+    )
+
+
+def initialize_script_numerical_threads(*, preserve_inherited: bool) -> None:
+    """Give a standalone numerical command its startup width before libraries load."""
+    supplemental = (
+        ("NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+        if preserve_inherited
+        else ("NUMEXPR_NUM_THREADS",)
+    )
+    _declare_numerical_threads(
+        SINGLE_THREAD_NUMERICAL_WIDTH,
+        supplemental,
+        "script-native-thread-budget",
+        preserve_inherited=preserve_inherited,
+    )
 
 
 def native_thread_settings() -> dict[str, str | None]:
@@ -440,6 +523,11 @@ class ResourceLeases:
         with self._lock:
             return max((lease.amounts.cpu for lease in self._leases.values()), default=None)
 
+    def held(self, holder: str | UUID) -> ResourceLease | None:
+        """Read the holder's current grant under the same lock that debits it."""
+        with self._lock:
+            return self._leases.get(holder)
+
     def grant(self, holder: str | UUID, request: ResourceAmounts) -> ResourceLease:
         """Debit all seven quantities atomically without consulting existing grants."""
         _validate(request)
@@ -456,6 +544,32 @@ class ResourceLeases:
             self._leases[holder] = lease
             self._available = remaining
             return lease
+
+    def widen(self, lease: ResourceLease, request: ResourceAmounts) -> ResourceLease:
+        """Replace the current grant at a work boundary without changing issued grants."""
+        _validate(request)
+        with self._lock:
+            if self._leases.get(lease.holder) is not lease:
+                raise ResourceRefused("resources.holder_lease_changed")
+            if any(wanted < prior for wanted, prior in zip(request, lease.amounts, strict=True)):
+                raise ResourceRefused("resources.widen_reduces_grant")
+            remaining = ResourceAmounts(
+                *(
+                    free + prior - wanted
+                    for free, prior, wanted in zip(
+                        self._available, lease.amounts, request, strict=True
+                    )
+                )
+            )
+            for name, left in zip(ResourceAmounts._fields, remaining, strict=True):
+                if left < 0:
+                    raise ResourceRefused(f"resources.capacity_exceeded:{name}")
+            replacement = ResourceLease(lease.holder, request)
+            self._leases[lease.holder] = replacement
+            self._available = remaining
+        if _CURRENT.get() is lease:
+            _CURRENT.set(replacement)
+        return replacement
 
     def release(self, lease: ResourceLease) -> None:
         """Credit only the current grant; repeated or stale releases are harmless."""

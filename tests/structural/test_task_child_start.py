@@ -99,7 +99,7 @@ def test_every_process_pool_owner_is_in_the_child_start_class():
             call.args[0]
             for call in calls
             if isinstance(call.func, ast.Attribute)
-            and call.func.attr == "register_pool"
+            and call.func.attr == "_register_pool"
             and call.args
         }
         if path.relative_to(root).as_posix() == OWNER:
@@ -111,11 +111,17 @@ def test_every_process_pool_owner_is_in_the_child_start_class():
                 "LokyExecutor",
                 "Parallel",
             }:
-                assert call in enrolled, f"{path.relative_to(root)}:{call.lineno}"
+                relative = path.relative_to(root).as_posix()
+                if call.func.id == "ThreadPoolExecutor":
+                    assert relative == OWNER, f"{relative}:{call.lineno}"
+                elif call.func.id == "ProcessPoolExecutor":
+                    assert relative == "kernel/execution/spawn.py", f"{relative}:{call.lineno}"
+                else:
+                    assert call in enrolled, f"{relative}:{call.lineno}"
                 registrations[call.func.id] += 1
     assert registrations == {
-        "ThreadPoolExecutor": 13,
-        "ProcessPoolExecutor": 2,
+        "ThreadPoolExecutor": 2,
+        "ProcessPoolExecutor": 1,
         "LokyExecutor": 1,
         "Parallel": 1,
     }

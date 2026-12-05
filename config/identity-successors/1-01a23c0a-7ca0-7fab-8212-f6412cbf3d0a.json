@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:437e8a2a0feaf213ec07c78cb0c47515d4897df64e5c3d4100165e974cf4cfab",
+   "successor": "blake3:9ae6d791be9bef5d22f073dbd4891234d9ca8394d0d81165936dc82e1c1dda81",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:4f2bc215de9e49385cf6b4de7a2fd64ed604184af80e62c6a61d2fcc07550818",
+   "successor": "blake3:ca7f0f5c911feec3a5b69a23339e7f5b729c1c5a4b60129cb38315ca7321437c",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:c20319f6359d1e6f339238a250ef01599ace6fa308b4d7526845b0c669b353ac",
+   "successor": "blake3:8eb8dcd86aa50246231308089e92a43053c0c919c3f5268bf774ee53fc2f6a27",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c85772e024adecf8c63f65a3e1ebfc4eb977d717ab114e6197eaf62b8a1e6cc2",
+   "successor": "blake3:bff5148bfa76a415f3b869193118911d53588700e31a036f2382ff0590d42916",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:4cd1bcf0ed234dd0c61c7dd00a41ea8282e6064105281420e2de09e547e3f6b2",
+   "successor": "blake3:5f3922efeae1d51df783806ec6da5a9dd5d740fa99f81917d136f8b2afbf164c",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:fb83d278273116014d42068bdb851cde57494fb27be6c2110169e7178c35df86",
+   "successor": "blake3:111415fe9e697cceaf1882c85c72597463c41423618635ec84905553ed541380",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:6f5f4274ada48070ebf4ce17d725ea4be5527ac411b0b4dfb0d86c887eabfe6e",
+   "successor": "blake3:bd0e983203dafa7721f258d1cf553cb5aa15e8c1df94b455bec688bf855e5e67",
+   "change": "Install research strategies with the selected Portfolio book sizing",
+   "reason": "The seven roles read a Portfolio book selected at first use as the strategy's research sizing; a strategy with no selected book keeps the frozen path, and a development replay of first use and the next day matched all 47,372 records against the base"
+  }
+ ]
+}

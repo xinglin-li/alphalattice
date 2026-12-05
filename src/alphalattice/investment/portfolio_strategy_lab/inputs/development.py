@@ -9,7 +9,6 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.causal_inputs.schedules import (
     entry_session_by_formation,
@@ -106,7 +105,7 @@ def _tradability_matrices(
     execution_chunks = [
         chunk for chunk in execution.chunks if session_set.intersection(chunk.formation_sessions)
     ]
-    decision_tables = [pq.read_table(artifacts.resolve_chunk(chunk)) for chunk in decision_chunks]
+    decision_tables = [artifacts.read_chunk(chunk) for chunk in decision_chunks]
     decision_table = pa.concat_tables(decision_tables)
     decision_table = decision_table.filter(
         pc.and_(
@@ -117,7 +116,7 @@ def _tradability_matrices(
             pc.is_in(decision_table["listing_id"], value_set=pa.array(listings, type=pa.string())),
         )
     )
-    execution_tables = [pq.read_table(artifacts.resolve_chunk(chunk)) for chunk in execution_chunks]
+    execution_tables = [artifacts.read_chunk(chunk) for chunk in execution_chunks]
     execution_table = pa.concat_tables(execution_tables)
     execution_table = execution_table.filter(
         pc.and_(

@@ -244,12 +244,17 @@ def test_a_bare_amount_carries_the_source_scale_statement_nearest_before_it() ->
     assert _unit_declaration("no scale is stated in this filing at all. ", 20, "$29,595") is None
 
 
-def test_a_one_cell_layout_table_keeps_its_amount_in_the_sentence() -> None:
+def test_a_one_cell_layout_table_keeps_its_amount_in_the_sentence(monkeypatch) -> None:
     """A one cell layout table keeps its amount in the sentence."""
 
+    import trafilatura
+
+    from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
     from alphalattice.evidence.live_evidence.online_sources import (
         CANONICAL_EXTRACTION_RULES_ID,
+        LiveEvidenceError,
         extract_canonical_markdown,
+        use_unit_layouts,
     )
 
     assert CANONICAL_EXTRACTION_RULES_ID.endswith(".v6")
@@ -262,7 +267,15 @@ def test_a_one_cell_layout_table_keeps_its_amount_in_the_sentence() -> None:
         b" million and in December 2025 redeemed $<table><tr><td>750</td></tr></table> "
         b"million of notes and paid the related premiums.</p></body></html>"
     )
-    text = extract_canonical_markdown(amount, input_cap_bytes=100_000).decode("utf-8")
+    memo = BoundedMemo[bytes, bytes](capacity=2)
+    with use_unit_layouts(memo):
+        with monkeypatch.context() as refused:
+            refused.setattr(trafilatura, "extract", lambda *_args, **_kwargs: None)
+            with pytest.raises(LiveEvidenceError, match="no extractable narrative"):
+                extract_canonical_markdown(amount, input_cap_bytes=100_000)
+        assert amount not in memo
+        text = extract_canonical_markdown(amount, input_cap_bytes=100_000).decode("utf-8")
+        assert amount in memo
     assert "$ 2,375 billion unsecured five-year revolving credit facility" in text
     assert "redeemed $ 500 million and in December 2025 redeemed $ 750 million" in text
     real = (

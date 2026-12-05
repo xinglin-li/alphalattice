@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5db6b7fe61ce883406ba0a4a2caee2fbb21337cc0abc92f14be2998deb1726ae",
+   "successor": "blake3:ff01f84ff6e851e96ca769942102281eac7d36f693a07db05e8335727d6c0ac2",
+   "change": "Release the Host's held readers and verified cache at deep trim",
+   "reason": "The Host releases its idle history reader, verified-content cache and Evidence runtime at deep trim and reopens them on the next request; after its merge with the current develop, a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the same three source fingerprints move."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8530d3449598fac6d4bff3ee3c62392dac6387e2af369108c236b40aab4ee5b9",
+   "successor": "blake3:9ae3e91077eceb01d277689b27d0cd9d507f9a93c6ee6eb05b068a1b0e06aea3",
+   "change": "Release the Host's held readers and verified cache at deep trim",
+   "reason": "The Host releases its idle history reader, verified-content cache and Evidence runtime at deep trim and reopens them on the next request; after its merge with the current develop, a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the same three source fingerprints move."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a0a5f1843d12bd73fa1cceaf1f2f746509d03b48eba30d787758c908544d3a2f",
+   "successor": "blake3:a960808805742aa770c24dd48e61b406a98500e247abdd2e31dfb87f1e4d585a",
+   "change": "Release the Host's held readers and verified cache at deep trim",
+   "reason": "The Host releases its idle history reader, verified-content cache and Evidence runtime at deep trim and reopens them on the next request; after its merge with the current develop, a clean replay of 47,372 records across 11 listing families matched the base value for value, so only the same three source fingerprints move."
+  }
+ ]
+}

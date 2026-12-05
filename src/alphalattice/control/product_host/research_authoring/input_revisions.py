@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -50,7 +51,13 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, blake3_from_filename
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    blake3_from_filename,
+    read_sealed,
+    record_sealed,
+)
 
 CAPTURE_TASK_KIND = "research_input_capture"
 
@@ -225,6 +232,16 @@ class ResearchInputRevision(BaseModel):  # type: ignore[misc]
         return self
 
 
+def _receipt(digest: str) -> Callable[[object], bool]:
+    """Whether a publication body is the receipt its file's name digests: its receipt_hash
+    is that digest, the canonical hash of the rest of the body."""
+    return lambda body: (
+        isinstance(body, dict)
+        and body.get("receipt_hash") == digest
+        and canonical_hash({k: v for k, v in body.items() if k != "receipt_hash"}) == digest
+    )
+
+
 class ResearchInputRevisions:
     """Read/write one publication family; filesystem presence alone admits nothing."""
 
@@ -264,14 +281,9 @@ class ResearchInputRevisions:
             OSError: The publication or one of its exact dependencies could not be read.
             ValueError: Its identity, task, source or succeeded-stage evidence differs.
         """
-        body = json.loads(path.read_text(encoding="utf-8"))
+        named = blake3_from_filename(path.stem)
+        body = None if named is None else read_sealed(path, named, json.loads, _receipt(named))
         if not isinstance(body, dict):
-            raise ValueError("research_input.publication_invalid")
-        identity = body.get("receipt_hash")
-        if (
-            blake3_from_filename(path.stem) != identity
-            or canonical_hash({k: v for k, v in body.items() if k != "receipt_hash"}) != identity
-        ):
             raise ValueError("research_input.publication_invalid")
         if body.get("kind") is not None:
             revision = ResearchInputRevision.model_validate(body)
@@ -508,7 +520,9 @@ class ResearchInputRevisions:
                 stream.flush()
                 os.fsync(stream.fileno())
                 temporary = Path(stream.name)
-            os.replace(temporary, self.root / f"{blake3_filename(revision.receipt_hash)}.json")
+            target = self.root / f"{blake3_filename(revision.receipt_hash)}.json"
+            os.replace(temporary, target)
+            record_sealed(target, revision.receipt_hash)
             if self.for_task(revision.task_id) != revision:
                 raise ValueError("research_input.publication_readback_failed")
 

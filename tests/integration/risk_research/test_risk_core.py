@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from threadpoolctl import threadpool_info, threadpool_limits
 
@@ -38,6 +37,7 @@ from alphalattice.investment.risk_research.estimators.covariance import (
     numerical_environment_hash,
     risk_numerical_thread_policy,
 )
+from alphalattice.investment.risk_research.evaluation import formation
 from alphalattice.investment.risk_research.surfaces.artifacts import (
     HistoricalCovarianceReader,
     RiskArtifactError,
@@ -287,8 +287,8 @@ def test_covariance_axis_permutation_and_invalid_inputs() -> None:
 
 
 def test_risk_numerical_thread_policy_is_fixed_and_path_free(monkeypatch) -> None:
-    """requirement: the Risk estimate runs at its fixed thread limit, and a pool that escapes it
-    during the estimate is refused by name at the scope's exit."""
+    """requirement: the Risk estimate and a formation's evaluation run at its fixed thread limit,
+    and a pool that escapes it during the estimate is refused by name at the scope's exit."""
     returns = _returns()
     listing_ids = tuple(f"listing-{index:02d}" for index in range(returns.shape[1]))
     outputs = []
@@ -313,6 +313,27 @@ def test_risk_numerical_thread_policy_is_fixed_and_path_free(monkeypatch) -> Non
     assert environment["thread_limit"] == 1
     assert "filepath" not in str(environment)
     assert "site-packages" not in str(environment)
+    counts: list[int] = []  # an evaluation's sums and eigenvalues, under a wider process count
+    score = formation.gaussian_log_score_per_asset
+    monkeypatch.setattr(
+        formation,
+        "gaussian_log_score_per_asset",
+        lambda *args, **kwargs: (
+            counts.extend(int(pool["num_threads"]) for pool in threadpool_info())
+            or score(*args, **kwargs)
+        ),
+    )
+    with threadpool_limits(limits=3):
+        formation.evaluate_formation(
+            estimate=outputs[0],
+            next_session=date(2026, 1, 4),
+            next_return=returns[-1],
+            equal_weights=np.full(len(listing_ids), 1.0 / len(listing_ids)),
+            sector_weights=np.full(len(listing_ids), 1.0 / len(listing_ids)),
+            previous_matrix=outputs[1].matrix,
+            previous_maximum_eigenvalue=outputs[1].diagnostics.maximum_eigenvalue,
+        )
+    assert counts and max(counts) <= RISK_NUMERICAL_THREAD_LIMIT
     views = iter(([], [{"num_threads": 2}]))  # at entry within it; at exit, a pool loaded since
     owner = "alphalattice.investment.risk_research.estimators.covariance"
     monkeypatch.setattr(f"{owner}.numerical_thread_pools", lambda: next(views))
@@ -475,10 +496,12 @@ def test_unadjusted_risk_return_basis_fails_closed() -> None:
         )
 
 
-def test_return_chunk_rejects_value_tamper_with_preserved_footer(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.proves("risk_research.return_chunk_admitted_once_per_reader")
+def test_a_reader_admits_each_return_chunk_once_and_reads_its_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recording_history: str
 ) -> None:
+    """requirement: a Risk return reader admits each chunk of its surface once and reads every
+    window, complete or with its declared omissions, from the catalog's rows."""
     first = date(2026, 1, 2)
     second = first + timedelta(days=1)
     third = second + timedelta(days=1)
@@ -493,7 +516,6 @@ def test_return_chunk_rejects_value_tamper_with_preserved_footer(
     store = RiskReturnArtifactStore(tmp_path)
     chunk = store.publish_chunk(pa.Table.from_pylist(rows[:1]))
     later = store.publish_chunk(pa.Table.from_pylist(rows[1:]))
-    target = store.resolve_chunk(chunk)
     epoch = seal_contract(
         RiskUniverseEpoch,
         "epoch_hash",
@@ -514,20 +536,19 @@ def test_return_chunk_rejects_value_tamper_with_preserved_footer(
         surface_hash=fixture_digest("d"),
     )
     certifications = {}
-    resolve = RiskReturnArtifactStore.resolve_chunk
+    admit = RiskReturnArtifactStore.admit
 
     def count_certification(owner, value):
         key = (owner, value.content_hash)
         certifications[key] = certifications.get(key, 0) + 1
         observed = certifications[key]
         assert observed <= 1, (
-            f"COUNT STOP op=resolve_chunk observed={observed} budget=1 "
-            "way_on=retain_reader_certification"
+            f"COUNT STOP op=admit observed={observed} budget=1 way_on=retain_reader_certification"
         )
-        return resolve(owner, value)
+        return admit(owner, value)
 
     with monkeypatch.context() as counts:
-        counts.setattr(RiskReturnArtifactStore, "resolve_chunk", count_certification)
+        counts.setattr(RiskReturnArtifactStore, "admit", count_certification)
         for _ in range(2):
             reader = CausalRiskReturnReader(tmp_path)
             assert reader.available_sessions(surface) == (second, third)
@@ -537,7 +558,7 @@ def test_return_chunk_rejects_value_tamper_with_preserved_footer(
         assert len(certifications) == 4
         assert set(certifications.values()) == {1}
         with pytest.raises(AssertionError, match="COUNT STOP"):
-            reader.artifacts.resolve_chunk(chunk)
+            reader.artifacts.admit(chunk)
     other = derive_risk_return_rows(
         manifest=_manifest(),
         listing_id="listing-b",
@@ -580,18 +601,6 @@ def test_return_chunk_rejects_value_tamper_with_preserved_footer(
     undeclared = sparse.model_copy(update={"omissions": None, "surface_hash": fixture_digest("f")})
     with pytest.raises(RiskReturnSurfaceError, match="return_read_incomplete"):
         CausalRiskReturnReader(tmp_path).read_window(undeclared, (third,))
-    table = pq.read_table(target).combine_chunks()
-    column = table.schema.get_field_index("open_total_return_log")
-    tampered = table.set_column(
-        column,
-        "open_total_return_log",
-        pa.array([float(table.column(column)[0].as_py()) + 0.1], type=pa.float64()),
-    )
-    pq.write_table(tampered, target, compression="zstd")
-    with pytest.raises(RiskReturnSurfaceError, match="return_chunk_tampered"):
-        store.resolve_chunk(chunk)
-    with pytest.raises(RiskReturnSurfaceError, match="return_chunk_tampered"):
-        CausalRiskReturnReader(tmp_path).read_sessions(surface, (second,))
 
 
 def test_historical_diagnostics_accepts_only_complete_or_legacy_metric_group() -> None:

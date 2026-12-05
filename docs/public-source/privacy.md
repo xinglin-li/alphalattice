@@ -1,5 +1,5 @@
 # Privacy and native usage reading
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 The workspace Host accepts native agent OTLP on its existing authenticated loopback
 socket. Before storage it discards prompt and tool text, bodies, opt-in attributes and
@@ -54,7 +54,7 @@ telemetry alone cannot attribute a Claude subagent to a committee member.
 The Codex binding authorizer still reads only the bounded first `session_meta` record
 to prove a thread's parent. It never reads turns or token records. This authorization
 source is separate from observational lineage in the catalog. Prior file-derived
-usage observations remain readable in the release that owns them. 0.2.10 opens
+usage observations remain readable in the release that owns them. Since 0.2.10 the product opens
 its new storage format. It allocates no transcript-reading checkpoints.
 
 Offline developer checks can still read explicitly supplied native evidence files to

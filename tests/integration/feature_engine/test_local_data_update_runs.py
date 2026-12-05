@@ -89,9 +89,10 @@ def quarantine_scale_seed(tmp_path_factory):
 
 def _bytes(root: Path):
     """Every workspace file's bytes, except the writer lease and the sealed plan previews
-    (`runtime/plan-previews`): a plan seals its preview, planning included, so those files move
-    with the request itself and say nothing about what the update wrote. A live Host keeps its
-    stores open, so they are read outside the engine (`storage.outside`), as any byte reader is."""
+    (`runtime/plan-previews`) with their trust lines: a plan seals its preview, planning included,
+    so those files and the journal lines naming them move with the request itself and say nothing
+    about what the update wrote; every other trust line is compared. A live Host keeps its stores
+    open, so they are read outside the engine (`storage.outside`), as any byte reader is."""
     previews = root / "runtime" / "plan-previews"
     files = [
         path
@@ -100,8 +101,21 @@ def _bytes(root: Path):
         and path.name != ".alphalattice-writer.lock"
         and previews not in path.parents
     ]
+    trust = root / "runtime" / "file-trust.jsonl"
     with storage.outside(*files):
-        return {str(p.relative_to(root)): sha256(p.read_bytes()).hexdigest() for p in files}
+        return {
+            str(p.relative_to(root)): sha256(
+                b"".join(
+                    line
+                    for line in p.read_bytes().splitlines(keepends=True)
+                    if not line.strip()
+                    or not json.loads(line)[0].startswith("runtime/plan-previews/")
+                )
+                if p == trust
+                else p.read_bytes()
+            ).hexdigest()
+            for p in files
+        }
 
 
 @pytest.mark.parametrize(
@@ -2040,6 +2054,12 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
         app.plan()
         app.admit(app.last_plan)
         assert app.provider.calls == []
+        # An onboarding no update's approved change owns: an ordinary update is never named.
+        market.readiness.save(**{**state, "status": "ONBOARDING_IN_PROGRESS"})
+        waits = app.plan(fresh=True)
+        market.readiness.save(**state)
+        assert waits["failure_code"] == "workspace_data_update.existing_owner_action_required"
+        assert "blocking_task_id" not in waits and app.transition_owner() is None
     finally:
         service.stop()
     with pytest.raises(ValueError, match="unsettled_tasks"):

@@ -18,6 +18,11 @@ DETAIL = "owner-private-detail-7b2e"
 
 # These classes are not public typed refusal cases; each exclusion has its source reason.
 EXCLUDED_POSITIVE = {
+    "alphalattice.interface.local_application.thin_cli.HostStartRefusal": (
+        "thin_cli.py:_read_host_start_refusal and entry.py:_run; relays the already assembled "
+        "cold-launch reply between the CLI adapters. The CLI catches it before returning, "
+        "and a serving Web handler cannot issue a Host-start offer."
+    ),
     "alphalattice.evidence.alternative_evidence.analysis.contracts._NeedInvariantError": (
         "contracts.py:611-638,769-829; private Pydantic validator detail, wrapped as "
         "ValidationError before leaving the model, not an owner refusal"

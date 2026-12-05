@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPConnection, HTTPException
@@ -584,12 +585,13 @@ def test_each_answer_surface_resolves_the_same_plugin_decision(live, surface, ca
 
 
 def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, monkeypatch):
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
     from contextlib import contextmanager
 
     from alphalattice.control.workspace_runtime.database import open_workspace_database
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.data_layer import recall
+    from alphalattice.foundation.data_layer.reading import LogReader
     from alphalattice.interface.local_application import dispatcher
     from alphalattice.kernel import storage
 
@@ -668,18 +670,92 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         live._reopen_workspace()
     assert lease.held
 
-    pressure_trims = []
+    pressure_trims, read_in_transition = [], []
+    floor = {"private_bytes": 7, "kinds": {"host": 7}, "unlabelled": [], "unread": []}
+
+    def reading() -> dict:  # taken while the dispatcher still holds admission
+        read_in_transition.append(live.dispatcher._lock._is_owned())
+        return floor
+
     with monkeypatch.context() as patch:
         patch.setattr(recall, "close", lambda: pressure_trims.append(ticks[0]))
+        patch.setattr(
+            "alphalattice.evidence.alternative_evidence.runtime.execution.memory_reading", reading
+        )
         assert trim(memory_pressure=True) and lease.held
         assert not trim(memory_pressure=True)
-        assert pressure_trims == [before + 120]
+        assert pressure_trims == [before + 120] and read_in_transition == [True]
+        log = live.workspace / "runtime" / "execution" / "memory.jsonl"
+        kept = json.loads(log.read_bytes().splitlines()[-1])
+        assert (kept["boundary"], kept["private_bytes"]) == ("deep_retirement", 7)
         assert not live.dispatcher.worker_alive
         assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
 
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
     assert live.dispatcher._last_needed == ticks[0]
+
+    dispatcher = live.dispatcher
+    application = live.application
+    assert application is not None
+    releasing = Future[None]()
+    finish_release, task_arrived = threading.Event(), threading.Event()
+    release_settled = threading.Event()
+    close_reader, admit = LogReader.close, PortfolioRunCommand.admit
+
+    def close_while_idle(reader):
+        assert dispatcher._lock._is_owned()
+        releasing.set_result(None)
+        assert finish_release.wait(20)
+        close_reader(reader)
+        release_settled.set()
+
+    def admit_after_release(command):
+        assert release_settled.is_set()
+        return admit(command)
+
+    def submit_after_arrival():
+        task_arrived.set()
+        return dispatcher.submit(
+            PortfolioRunCommand(
+                application=application, spec=PortfolioResearchSpec.create(top_k=20)
+            )
+        )
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as calls:
+        patch.setattr(LogReader, "close", close_while_idle)
+        patch.setattr(PortfolioRunCommand, "admit", admit_after_release)
+        trimming = calls.submit(trim, memory_pressure=True)
+        try:
+            done, _ = wait((releasing, trimming), timeout=20, return_when=FIRST_COMPLETED)
+            assert releasing in done, "Deep trim did not release the history reader"
+            releasing.result()
+            submitting = calls.submit(submit_after_arrival)
+            assert task_arrived.wait(20) and not submitting.done()
+        finally:
+            finish_release.set()
+        assert trimming.result(timeout=20)
+        assert submitting.result(timeout=20).disposition == "ADMITTED"
+    dispatcher.drain_for_tests()
+
+    # A due pressure trim is not lost to an incidental read (a supervision pass) it meets.
+    read_held, finish_read = threading.Event(), threading.Event()
+
+    def incidental_read():
+        read_held.set()
+        assert finish_read.wait(20)
+
+    with ThreadPoolExecutor(max_workers=2) as calls:
+        observing = calls.submit(dispatcher.observe_while_awake, incidental_read)
+        try:
+            assert read_held.wait(20)
+            trimming = calls.submit(trim, memory_pressure=True)
+            wait((trimming,), timeout=2)
+        finally:
+            finish_read.set()
+        observing.result(timeout=20)
+        assert trimming.result(timeout=20)
+
     from alphalattice.interface.local_application import cli_contract
 
     ticks[0] += 901
@@ -2652,6 +2728,8 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     inputs: Path, tmp_path: Path, monkeypatch
 ):
     """Binding refuses corrupt or changed inputs."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     from alphalattice.control.product_host.research_authoring import factor_inputs as owner
 
@@ -2682,7 +2760,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # The source moves after the copies were taken: the final pass refuses.
     lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    staged_copy = "_copy_input_bytes" if os.name == "nt" else "_copy_input"
+    staged_copy = "_copy_input"
     copy_input = getattr(owner, staged_copy)
     original_bytes = lifecycle.read_bytes()
     original_stat = lifecycle.stat()
@@ -2701,13 +2779,70 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         lifecycle.write_bytes(original_bytes)
         monkeypatch.setattr(owner, staged_copy, copy_input)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
+    # A workspace-owned source: _copy_input stages its sealed Parquet chunks by link on every
+    # platform. A chunk's shared body changed once it is linked: the binding refuses it.
+    owned = workspace / "owned-source"
+    shutil.copytree(source, owned)
+    linked: list[Path] = []
+
+    def change_linked_chunk(workspace_, src, target):
+        copy_input(workspace_, src, target)
+        if linked or "feature-panel" not in src.as_posix() or not target.samefile(src):
+            return
+        linked.append(target)
+        table, before = pq.read_table(src), src.stat()
+        column = next(i for i, f in enumerate(table.schema) if pa.types.is_floating(f.type))
+        values = table.column(column).to_pylist()
+        values[0] = 1.0 if values[0] is None else values[0] + 1.0
+        changed = pa.BufferOutputStream()
+        pq.write_table(table.set_column(column, table.field(column), pa.array(values)), changed)
+        src.write_bytes(changed.getvalue().to_pybytes())  # in place: the link sees it
+        os.utime(src, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    monkeypatch.setattr(owner, staged_copy, change_linked_chunk)
+    try:
+        with pytest.raises(AuthoringError, match="source_changed_during_binding"):
+            bind_factor_inputs(**{**bind, "source": owned})
+    finally:
+        monkeypatch.setattr(owner, staged_copy, copy_input)
+        shutil.rmtree(owned)
+    assert linked  # the real staging linked the chunk it then refused
+    assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it.
     # On one volume equal bytes are kept once, so the source's own view holds
     # the same body and the Panel reader refuses the changed chunk before
     # anything is kept; across volumes the kept body is its own file, and the
     # kept check refuses it.
-    binding = bind_factor_inputs(**bind)
+    # Each source is confirmed by its path once per binding, staged or kept: on Windows that
+    # confirmation reads the file's change stamp, the census's stamp open. The database is
+    # confirmed before staging, for its recorded fact, and again by the final pass.
+    # A workspace on another volume than the data root reaches its sources through a folder
+    # link, so a source is confirmed by that name or by the one it resolves to: each is counted
+    # by the folder it resolves to, never by its spelling.
+    stamped: Counter[str] = Counter()
+    stamp = owner.FileDigestTrust.stamp
+    once = {1} if os.name == "nt" else set()
+
+    def resolved(folder: Path) -> Path:
+        return Path(os.path.realpath(folder).removeprefix("\\\\?\\"))
+
+    root = resolved(source)
+
+    def counted(path, *, handle=None):
+        plain = resolved(Path(path).parent) / Path(path).name
+        if handle is None and plain.is_relative_to(root):
+            stamped[plain.relative_to(root).as_posix()] += 1
+        return stamp(path, handle=handle)
+
+    with monkeypatch.context() as counting:
+        counting.setattr(owner.FileDigestTrust, "stamp", staticmethod(counted))
+        binding = bind_factor_inputs(**bind)
+        database = stamped.pop("market-data.duckdb", 0)
+        assert (set(stamped.values()), database) == (once, 2 * len(once)), stamped
+        stamped.clear()
+        assert bind_factor_inputs(**bind) == binding  # kept: its first proof, confirmed once
+        assert set(stamped.values()) == once, stamped
     enhanced = read_factor_bundle(workspace, binding.binding_hash)
     view = factor_input_paths(workspace, binding.binding_hash)[0]
     kept = next(view.rglob("*.parquet"))

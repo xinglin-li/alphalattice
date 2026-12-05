@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:f9e84ec96e36980925cd79e216d909af2052ee9b49391aa72b288b6102ae297d",
+   "successor": "blake3:eb95443deace5b083d67e2e9410298df257ebe13fba5d8d04ba8ad9b9c2c3b21",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ff01f84ff6e851e96ca769942102281eac7d36f693a07db05e8335727d6c0ac2",
+   "successor": "blake3:109897e8dcca49492d80a21399c2366a9e0693c723a4081f7a575a22f2f150ce",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:9ae3e91077eceb01d277689b27d0cd9d507f9a93c6ee6eb05b068a1b0e06aea3",
+   "successor": "blake3:80844975849d5705b502938c6007cffba6fa8e8f11f83d3c1d64c13010594f6b",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:b844bbc6e3a32adeb8fef70a11c0e8ef775a755660d355117bfb40d3db285eb8",
+   "successor": "blake3:43aaf8881248049ef9d9c5d7975f23817be570d52b2b2771c5661627a8e5c228",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a960808805742aa770c24dd48e61b406a98500e247abdd2e31dfb87f1e4d585a",
+   "successor": "blake3:f95968b399aa7c5bfc66e6c0dd496cf638c1d71f161d0b7e0a28c517e9165d75",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d07d916cd34fc130e6631e4256896ec4fa6f3de653ef8c4b4df8c17b6c6e6011",
+   "successor": "blake3:c8967ebacab5eac852e217f81fcb2b9fb897968454db70df836a0fa761cddc65",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:b1eb481bfe911887101451ed90151d1c52499bc2c0d5d60cf829e37ba00f37cb",
+   "successor": "blake3:f61a8f0e288509418f7f02804aee186853759c99474419632e826b184ba8cc29",
+   "change": "Selected Portfolio books keep their sizing in the Daily",
+   "reason": "A portfolio book selected at first use now keeps its sizing in the Daily: it activates from the historical book's sealed final weights and sizes each day with its installed rule and a causal Risk forecast, where before it was refused. After its merge with the current develop, a clean replay of 47,372 records across 11 listing families, first use and the next Daily included, matched the base value for value, so only the source fingerprints of the seven roles move."
+  }
+ ]
+}

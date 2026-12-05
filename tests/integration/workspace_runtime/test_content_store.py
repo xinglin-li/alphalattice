@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import threading
+import zlib
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
@@ -58,7 +59,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase, table_columns
 from alphalattice.foundation.data_layer import backup
 from alphalattice.kernel.config import Change, override
-from alphalattice.kernel.identity import FileDigestTrust, blake3_filename, file_stamp
+from alphalattice.kernel.identity import FileDigestTrust, Sealed, blake3_filename, file_stamp
 from alphalattice.kernel.identity import file_facts as digests
 from alphalattice.kernel.resources import (
     ResourceAmounts,
@@ -434,7 +435,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
 
     table = pq.read_table(path).set_column(0, "value", pa.array([7.0, 8.0, 9.0]))
     sink = pa.BufferOutputStream()
-    pq.write_table(table, sink, use_dictionary=False)
+    pq.write_table(table, sink, use_dictionary=False, compression="none")  # as the writer encodes
     replacement = sink.getvalue().to_pybytes()
     assert len(replacement) == len(written)
     original_read = pq.read_table
@@ -1540,7 +1541,7 @@ _TWO = "blake3:" + blake3(b"two").hexdigest()
 
 def _request_file_observations(facts, target, clock, tmp_path, monkeypatch, *, form):
     """Keep a stamp in one request and check each boundary that ends reuse."""
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     native = digests.handle_stamp
     stamps: list[Path] = []
@@ -1587,10 +1588,10 @@ def _request_file_observations(facts, target, clock, tmp_path, monkeypatch, *, f
         assert stamps == request_stamps and not hashes
         if form == "write":
             target.write_bytes(b"two")
-            facts.record_sealed_file(target, _TWO)
+            facts.record_sealed_file(target, Sealed(_TWO, file_stamp(target)))
             clock.settle(target)
             assert read() == _TWO
-            facts.record_sealed_file(target, _TWO)
+            facts.record_sealed_file(target, Sealed(_TWO, file_stamp(target)))
             before = len(stamps)
             assert read() == _TWO
             assert len(stamps) == before + 1  # even a same-content publication renews it
@@ -1620,7 +1621,9 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
     wire = json.dumps(values, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     snapshot = "blake3:" + blake3(wire).hexdigest()
     payload = {**values, "snapshot_hash": snapshot}
-    resolver = artifacts.ArtifactResolver(tmp_path)
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+
+    resolver = PanelArtifactResolver(tmp_path)
     uri = resolver.publish_feature_panel_manifest(payload=payload, snapshot_hash=snapshot).uri
     digest = artifacts.blake3_digest
     proofs: list[bytes] = []
@@ -1649,7 +1652,7 @@ def _check_panel_manifest_request_proof(tmp_path, monkeypatch) -> None:
 
 
 def _write_then_read(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.verified_file_digest(target, written=True)
+    assert facts.write_sealed_file(target, b"one") == _ONE  # hashed as written: no file hash
     clock.settle(target)
     return facts.verified_file_digest(target)
 
@@ -1664,7 +1667,7 @@ def _read_twice(facts, target, clock, tmp_path, monkeypatch) -> str:
 def _racy_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
     # A same-size rewrite inside one clock tick leaves the whole stamp unchanged.
     stamp = file_stamp(target)
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     monkeypatch.setattr(digests, "handle_stamp", lambda _handle: stamp)
     target.write_bytes(b"two")
     return facts.verified_file_digest(target)
@@ -1680,7 +1683,7 @@ def _file_scrub(facts, workspace):
 
 def _scrubbed_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
     workspace = target.parent.parent
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     target.write_bytes(b"two")
     clock.settle(target)
     assert _file_scrub(facts, workspace).run(lambda: True)
@@ -1692,7 +1695,7 @@ def _scrubbed_rewrite(facts, target, clock, tmp_path, monkeypatch) -> str:
 
 def _scrub_interrupted_append(facts, target, clock, tmp_path, monkeypatch) -> str:
     workspace = target.parent.parent
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     captured = Event()
     release = Event()
@@ -1742,7 +1745,7 @@ def _scrub_interrupted_append(facts, target, clock, tmp_path, monkeypatch) -> st
 
 
 def _mtime_changed(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     stat = target.stat()
     os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     clock.settle(target)
@@ -1750,7 +1753,7 @@ def _mtime_changed(facts, target, clock, tmp_path, monkeypatch) -> str:
 
 
 def _renamed_over(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     stat = target.stat()
     staged = target.with_name("staged.parquet")
     staged.write_bytes(b"two")
@@ -1762,14 +1765,14 @@ def _renamed_over(facts, target, clock, tmp_path, monkeypatch) -> str:
 
 def _switch_off(facts, target, clock, tmp_path, monkeypatch) -> str:
     with override(Change("file-trust-off", {"ALPHALATTICE_FILE_TRUST": "0"})):
-        facts.verified_file_digest(target, written=True)
+        facts.write_sealed_file(target, b"one")
         clock.settle(target)
         facts.verified_file_digest(target)
         return facts.verified_file_digest(target)
 
 
 def _copied_root(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     workspace = target.parents[1]
     facts.release_file_facts(workspace)
     shutil.copytree(workspace, tmp_path / "copy")  # its trust journal with it
@@ -1779,31 +1782,27 @@ def _copied_root(facts, target, clock, tmp_path, monkeypatch) -> str:
 
 
 def _foreign_write(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.record_sealed_file(target, _TWO)  # the writer's digest; the path holds other bytes
+    sealed = digests.seal_bytes(target.with_name("staged.parquet"), b"two")
+    facts.record_sealed_file(target, sealed)  # the writer's private file was never renamed here
     clock.settle(target)
     return facts.verified_file_digest(target)
 
 
-def _edited_while_hashed(facts, target, clock, tmp_path, monkeypatch) -> str:
-    counted = digests.integrity_blake3_stream
-
-    def then_edited(*args, **kwargs):
-        held = counted(*args, **kwargs)
-        with target.open("r+b") as other:  # the same file, edited in place after its hash
-            other.write(b"two")
-        stat = target.stat()
-        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
-        return held
-
-    monkeypatch.setattr(digests, "integrity_blake3_stream", then_edited)
-    facts.verified_file_digest(target, written=True)
-    monkeypatch.setattr(digests, "integrity_blake3_stream", counted)
+def _edited_before_its_record(facts, target, clock, tmp_path, monkeypatch) -> str:
+    staged = target.with_name("staged.parquet")
+    sealed = digests.seal_bytes(staged, b"one")
+    os.replace(staged, target)
+    with target.open("r+b") as other:  # the same file, edited in place after its writer closed it
+        other.write(b"two")
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    facts.record_sealed_file(target, sealed)
     clock.settle(target)
     return facts.verified_file_digest(target)
 
 
 def _backup(facts, target, clock, tmp_path, monkeypatch) -> str:
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     stamp = file_stamp(target)
     monkeypatch.setattr(digests, "handle_stamp", lambda _handle: stamp)
@@ -1821,7 +1820,7 @@ def _scrub_yields_between_files(facts, target, clock, tmp_path, monkeypatch) -> 
     other = target.with_name("other.parquet")
     other.write_bytes(b"one")
     for path in (target, other):
-        facts.record_sealed_file(path, _ONE)
+        facts.record_sealed_file(path, Sealed(_ONE, file_stamp(path)))
         clock.settle(path)
 
     today = datetime(2026, 11, 22, tzinfo=UTC)
@@ -1884,7 +1883,7 @@ def _removed_file_compacted(facts, target, clock, tmp_path, monkeypatch) -> str:
     gone = target.with_name("gone.parquet")
     gone.write_bytes(b"one")
     for path in (target, gone):
-        facts.record_sealed_file(path, _ONE)
+        facts.record_sealed_file(path, Sealed(_ONE, file_stamp(path)))
         clock.settle(path)
     gone.unlink()
     facts.release_file_facts(workspace)
@@ -1901,16 +1900,15 @@ def _removed_file_compacted(facts, target, clock, tmp_path, monkeypatch) -> str:
 
 def _request_during_the_fsync(facts, target, clock, tmp_path, monkeypatch) -> str:
     workspace = target.parent.parent
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     journal = workspace / facts.FILE_TRUST
     journal.write_text(journal.read_text(encoding="utf-8") * 1100, encoding="utf-8")
     facts.release_file_facts(workspace)
     facts.keep_file_facts(workspace)
     other = target.with_name("other.parquet")
-    other.write_bytes(b"one")
     before = journal.read_bytes()
-    facts.verified_file_digest(other, written=True)  # a foreground fact only appends, however long
+    facts.write_sealed_file(other, b"one")  # a foreground fact only appends, however long
     grown = journal.read_bytes()
     assert grown.startswith(before) and len(grown) > len(before)
     requests, sync, replace, replaced = [], os.fsync, os.replace, []
@@ -1948,7 +1946,7 @@ def _seal_compacts_once(facts, target, clock, tmp_path, monkeypatch) -> str:
     gone = target.with_name("gone.parquet")
     gone.write_bytes(b"one")
     for path in (target, gone):
-        facts.record_sealed_file(path, _ONE)
+        facts.record_sealed_file(path, Sealed(_ONE, file_stamp(path)))
         clock.settle(path)
     gone.unlink()  # trusted in this process; its scrub finds it gone
     journal = workspace / facts.FILE_TRUST
@@ -1996,7 +1994,7 @@ def _growth_arms_nothing(facts, target, clock, tmp_path, monkeypatch) -> str:
     from alphalattice.kernel.execution import Timers
 
     workspace = target.parent.parent
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     now = [datetime(2026, 11, 22, tzinfo=UTC)]
     published = lambda action: (action(), True)[1]
@@ -2022,7 +2020,7 @@ def _growth_arms_nothing(facts, target, clock, tmp_path, monkeypatch) -> str:
         for tick in range(1100):  # a rewritten file's foreground facts outgrow the bound
             os.utime(target, ns=(base, base + tick * 1000))
             clock.settle(target)
-            facts.record_sealed_file(target, _ONE)
+            facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
         job.idle()
         assert job.wake.seconds_until_due(now[0]) == armed  # the crossing arms nothing
         assert len(journal.read_text(encoding="utf-8").splitlines()) > 1100
@@ -2039,7 +2037,7 @@ def _discard_survives_compaction(facts, target, clock, tmp_path, monkeypatch) ->
     other, gone = target.with_name("other.parquet"), target.with_name("gone.parquet")
     for path in (target, other, gone):
         path.write_bytes(b"one")
-        facts.record_sealed_file(path, _ONE)
+        facts.record_sealed_file(path, Sealed(_ONE, file_stamp(path)))
         clock.settle(path)
     stamp, real_stamp = file_stamp(other), digests.handle_stamp
     monkeypatch.setattr(
@@ -2063,7 +2061,7 @@ def _discard_survives_compaction(facts, target, clock, tmp_path, monkeypatch) ->
     for tick in range(1100):  # the same Host's later facts outgrow the bound
         os.utime(fresh, ns=(base, base + tick * 1000))
         clock.settle(fresh)
-        facts.record_sealed_file(fresh, _ONE)
+        facts.record_sealed_file(fresh, Sealed(_ONE, file_stamp(fresh)))
     assert _next_scrub(facts, workspace).run(lambda: True)  # its next scheduled cycle
     text = journal.read_text(encoding="utf-8")
     assert "gone.parquet" not in text and facts._SCRUB_DISCARDED not in text  # compacted
@@ -2078,7 +2076,7 @@ def _failed_replace_stays_due(facts, target, clock, tmp_path, monkeypatch) -> st
     gone = target.with_name("gone.parquet")
     gone.write_bytes(b"one")
     for path in (target, gone):
-        facts.record_sealed_file(path, _ONE)
+        facts.record_sealed_file(path, Sealed(_ONE, file_stamp(path)))
         clock.settle(path)
     gone.unlink()
     journal = workspace / facts.FILE_TRUST
@@ -2103,7 +2101,7 @@ def _failed_replace_stays_due(facts, target, clock, tmp_path, monkeypatch) -> st
 
 def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
     workspace = target.parent.parent
-    facts.record_sealed_file(target, _ONE)
+    facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
     clock.settle(target)
     journal = workspace / facts.FILE_TRUST
     line = json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])
@@ -2126,59 +2124,169 @@ def _load_probes_no_file(facts, target, clock, tmp_path, monkeypatch) -> str:
     return facts.verified_file_digest(target)
 
 
-# Each input, the trust record's hashes it costs (a writer's hash of the file it renamed into
-# place included, and backup's single BLAKE3 proof) and the digest its last read gives.
+def _stored_body_forms(facts, target, clock, tmp_path, monkeypatch) -> str:
+    content = b"one"
+    key = blake3(content).hexdigest()
+    reads = []
+
+    def read_world(address):
+        reads.append(address)
+        return content
+
+    world = b"alphalattice-source-object world 1\n" + key.encode("ascii")
+    zlib_header = b"alphalattice-source-object zlib 1\n"
+    cases = (
+        ("raw", content, _ONE, len(content), content, 1),
+        ("world", world, _ONE, len(content), content, 1),
+        ("zlib", zlib_header + zlib.compress(content), _ONE, len(content), content, 1),
+        ("raw", content, _TWO, len(content), None, 1),
+        ("raw", content, _ONE, len(content) + 1, None, 0),
+        ("raw", b"two", _ONE, len(content), None, 1),
+        ("world", world + b"x", _ONE, len(content), None, 0),
+        ("zlib", zlib_header + b"bad stream", _ONE, len(content), None, 0),
+    )
+    for form, stored, digest, size, expected, hashes in cases:
+        with collect() as timing:
+            body = facts.verified_body(stored, digest, size=size, form=form, read_world=read_world)
+        assert body == expected
+        if form != "zlib":
+            assert body is expected
+        counted = sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest")
+        assert counted == hashes
+    with (
+        collect() as timing,
+        pytest.raises(ValueError, match=r"verification\.body_form_unknown: unnamed"),
+    ):
+        facts.verified_body(content, _ONE, size=len(content), form="unnamed")
+    assert all(row["detail"] != "body_digest" for row in timing.rows())
+    assert reads == [key]
+
+    with facts.verified_file_scope(), collect() as timing:
+        assert facts.verified_body(content, _ONE, form="raw") is content
+        assert facts.verified_body(content, _ONE, form="raw", size=len(content)) is content
+        assert facts.verified_body(content, key, form="raw", tagged=False) is content
+        assert facts.verified_body(content, _ONE, form="raw", size=len(content) + 1) is None
+        assert facts.verified_body(b"two", _ONE, form="raw") is None
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 2
+
+    with facts.verified_file_scope(), collect() as timing:
+        assert facts.verified_body(content, _ONE, form="raw") is content
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 1
+
+    with facts.verified_file_scope(), collect() as timing:
+        stored = zlib_header + zlib.compress(content)
+        body = facts.verified_body(stored, _ONE, form="zlib", size=len(content))
+        assert body == content
+        assert facts.verified_body(body, _ONE, form="raw") is body
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 1
+
+    _check_largest_stored_body(facts, target, clock)
+
+    target.write_bytes(content)
+    clock.settle(target)
+
+    def read():
+        return facts.verified_body_file(
+            target, ("raw", _ONE), lambda body: facts.verified_body(body, _ONE, form="raw")
+        )
+
+    with facts.verified_file_scope(), collect() as timing:
+        first = read()
+        assert first == content
+        assert read() is first
+        replacement = tmp_path / "body-replacement"
+        replacement.write_bytes(b"two")
+        replacement.replace(target)
+        clock.settle(target)
+        assert read() is None
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 2
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("counting unavailable")
+
+    with collect() as timing:
+        monkeypatch.setattr(timing, "add", unavailable)
+        assert facts.verified_body(content, _ONE, size=len(content), form="raw") is content
+    return _ONE
+
+
+def _check_largest_stored_body(facts, target, clock) -> None:
+    from alphalattice.evidence.alternative_evidence.contracts import MAXIMUM_SOURCE_DOCUMENT_BYTES
+
+    largest = b"x" * MAXIMUM_SOURCE_DOCUMENT_BYTES
+    digest = "blake3:" + blake3(largest).hexdigest()
+    target.write_bytes(facts.SOURCE_OBJECT_ZLIB + zlib.compress(largest, level=0))
+    clock.settle(target)
+
+    def read():
+        return facts.verified_body_file(
+            target,
+            ("zlib", digest, len(largest)),
+            lambda body: facts.verified_body(body, digest, form="zlib", size=len(largest)),
+        )
+
+    with facts.verified_file_scope(), collect() as timing:
+        proved = read()
+        assert proved == largest
+        assert read() is proved
+        assert facts.verified_body(proved, digest, form="raw") is proved
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "body_digest") == 1
+
+
+# Each input, the trust record's file hashes it costs (a writer's record reads none, and backup's
+# single BLAKE3 proof) and the digest its last read gives.
 _TRUST_TABLE = {
-    "write then read": (_write_then_read, 1, _ONE),
+    "stored body forms": (_stored_body_forms, 0, _ONE),
+    "write then read": (_write_then_read, 0, _ONE),
     "a request reads the same file twice": (
         partial(_request_file_observations, form="repeat"),
+        0,
+        _ONE,
+    ),
+    "a request reads after a write": (partial(_request_file_observations, form="write"), 0, _TWO),
+    "a request reads rewritten bytes under the same mtime": (
+        partial(_request_file_observations, form="rewrite"),
+        1,
+        _TWO,
+    ),
+    "two concurrent requests": (partial(_request_file_observations, form="concurrent"), 0, _ONE),
+    "a new request after restart": (partial(_request_file_observations, form="restart"), 0, _ONE),
+    "full proof within a request": (
+        partial(_request_file_observations, form="full-proof"),
         1,
         _ONE,
     ),
-    "a request reads after a write": (partial(_request_file_observations, form="write"), 3, _TWO),
-    "a request reads rewritten bytes under the same mtime": (
-        partial(_request_file_observations, form="rewrite"),
-        2,
-        _TWO,
-    ),
-    "two concurrent requests": (partial(_request_file_observations, form="concurrent"), 1, _ONE),
-    "a new request after restart": (partial(_request_file_observations, form="restart"), 1, _ONE),
-    "full proof within a request": (
-        partial(_request_file_observations, form="full-proof"),
-        2,
-        _ONE,
-    ),
     "read twice": (_read_twice, 1, _ONE),
-    "bytes changed, same size, mtime inside the racy tick": (_racy_rewrite, 2, _TWO),
-    "mtime changed": (_mtime_changed, 2, _ONE),
-    "replaced by rename": (_renamed_over, 2, _TWO),
-    "switch off": (_switch_off, 3, _ONE),
-    "copied to another root": (_copied_root, 2, _ONE),
-    "a writer's digest of bytes the path does not hold": (_foreign_write, 2, _ONE),
-    "edited in place while its writer hashes it": (_edited_while_hashed, 2, _TWO),
-    "backup": (_backup, 4, _TWO),
-    "scrub detects a settled changed stamp": (_scrubbed_rewrite, 3, _TWO),
-    "scrub interruption leaves no stale journal on restart": (_scrub_interrupted_append, 4, _TWO),
-    "scrub yields between files and keeps its period": (_scrub_yields_between_files, 7, _ONE),
-    "entries for removed files are compacted at idle": (_removed_file_compacted, 2, _ONE),
+    "bytes changed, same size, mtime inside the racy tick": (_racy_rewrite, 1, _TWO),
+    "mtime changed": (_mtime_changed, 1, _ONE),
+    "replaced by rename": (_renamed_over, 1, _TWO),
+    "switch off": (_switch_off, 2, _ONE),
+    "copied to another root": (_copied_root, 1, _ONE),
+    "a writer's digest of bytes the path does not hold": (_foreign_write, 1, _ONE),
+    "edited in place before its writer's record": (_edited_before_its_record, 1, _TWO),
+    "backup": (_backup, 3, _TWO),
+    "scrub detects a settled changed stamp": (_scrubbed_rewrite, 2, _TWO),
+    "scrub interruption leaves no stale journal on restart": (_scrub_interrupted_append, 3, _TWO),
+    "scrub yields between files and keeps its period": (_scrub_yields_between_files, 5, _ONE),
+    "entries for removed files are compacted at idle": (_removed_file_compacted, 0, _ONE),
     "a request during the staged journal's sync defers its replace": (
         _request_during_the_fsync,
-        4,
+        2,
         _ONE,
     ),
-    "a scrub sealed with immediate publication compacts once": (_seal_compacts_once, 3, _ONE),
+    "a scrub sealed with immediate publication compacts once": (_seal_compacts_once, 1, _ONE),
     "a foreground crossing arms nothing; the next scrub compacts": (
         _growth_arms_nothing,
-        1103,
+        2,
         _ONE,
     ),
     "a discard sealed with a compaction due holds on reopen": (
         _discard_survives_compaction,
-        1109,
+        6,
         _ONE,
     ),
-    "a failed replace keeps the compaction due": (_failed_replace_stays_due, 3, _ONE),
-    "the lease's load probes no file": (_load_probes_no_file, 2, _ONE),
+    "a failed replace keeps the compaction due": (_failed_replace_stays_due, 1, _ONE),
+    "the lease's load probes no file": (_load_probes_no_file, 1, _ONE),
 }
 
 
@@ -2212,7 +2320,7 @@ def test_a_files_digest_outlives_its_process_for_the_lease_holders_workspace(
         _aged(target)
         clock = _Clock(facts, monkeypatch)
         clock.settle(target)
-        facts.record_sealed_file(target, _ONE)
+        facts.record_sealed_file(target, Sealed(_ONE, file_stamp(target)))
         facts.release_file_facts(workspace)
         facts.keep_file_facts(workspace)  # the next process: only the writer's journal
         calls = _counted_hashes(monkeypatch)

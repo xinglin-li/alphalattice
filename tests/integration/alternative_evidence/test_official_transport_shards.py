@@ -24,7 +24,11 @@ from alphalattice.evidence.alternative_evidence.contracts import (
     SecIssuerRegistrySnapshot,
     seal_contract,
 )
-from alphalattice.evidence.alternative_evidence.sources.admission import sec_request_rate
+from alphalattice.evidence.alternative_evidence.sources.admission import (
+    EvidenceSourceConsent,
+    acquisition_scope,
+    sec_request_rate,
+)
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
     HttpxSecOfficialTransport,
     SecEdgarSource,
@@ -332,7 +336,7 @@ def test_the_body_resource_budget_refuses_a_new_body_before_any_request(
 def test_the_product_rate_spaces_official_requests_half_a_second_apart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """requirement: the product asks the SEC at most twice a second."""
+    """requirement: the configured SEC rate determines pacing and the shown estimate."""
     monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "0")
     slept: list[float] = []
     transport = HttpxSecOfficialTransport(
@@ -349,4 +353,5 @@ def test_the_product_rate_spaces_official_requests_half_a_second_apart(
         transport.get(registry, maximum_bytes=1_000)
     finally:
         transport.close()
-    assert slept == [0.5]
+    scope = acquisition_scope(2, EvidenceSourceConsent(), issuers_per_unit=100)
+    assert (slept, scope["requests_estimated"], scope["seconds_estimated"]) == ([0.2], 15, 3)

@@ -188,3 +188,21 @@ def refusals(path: str, new: str, *parents: str) -> list[str]:
         f"{path}::{name}: {RULE}: uses {use} but names no OS: {REPAIR}"
         for name, use in sorted(unmarked(own_tests(new, *parents), new).items())
     ]
+
+
+def os_skip_reasons(source: str) -> frozenset[str]:
+    """The reasons of a module's skipif calls that name an OS (OS_MARK): how a collected skipif
+    mark, which keeps only its evaluated condition and its reason, is known as an OS mark."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return frozenset()
+    return frozenset(
+        keyword.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and OS_MARK.search(ast.unparse(node))
+        for keyword in node.keywords
+        if keyword.arg == "reason"
+        and isinstance(keyword.value, ast.Constant)
+        and isinstance(keyword.value.value, str)
+    )

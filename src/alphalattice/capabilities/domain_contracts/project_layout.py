@@ -200,11 +200,18 @@ class WorkspaceDataRootRefusal(DataRootInvalid):
     """The selected workspace cannot use the root named by this invocation."""
 
     def __init__(
-        self, code: str, recorded: str | None = None, *, detail: str = "", next_action: str = ""
+        self,
+        code: str,
+        recorded: str | None = None,
+        *,
+        detail: str = "",
+        next_action: str = "",
+        offered_data_root: str | None = None,
     ) -> None:
         """Carry the refusal name and the exact recorded root, when readable."""
         self.failure_code = code
         self.recorded = recorded
+        self.offered_data_root = offered_data_root
         self.detail = detail
         self.next_action = next_action
         super().__init__(code)
@@ -240,6 +247,30 @@ def absolute_recorded_data_root(value: str) -> str:
     return value
 
 
+def _refuse_redirected_appdata() -> None:
+    """Offer the user's usual local folder only when the profile corroborates its location."""
+    values = process_config().public
+    local = Path(values.get("LOCALAPPDATA") or "")
+    package = local.parent
+    packages = package.parent
+    if not (
+        packages.name.casefold() == "packages"
+        and package.name.casefold().startswith("sandbox.")
+        and local.name.casefold() == "ac"
+    ):
+        return
+    profile = Path(values.get("USERPROFILE") or "")
+    normal = profile / "AppData" / "Local"
+    offered = (
+        str(normal / "AlphaLattice")
+        if profile.is_absolute() and normal == packages.parent
+        else None
+    )
+    raise WorkspaceDataRootRefusal(
+        "research_workspace.data_root_redirected", offered_data_root=offered
+    )
+
+
 def resolve_workspace_data_root(
     recorded: str | None, *, require_matching_override: bool = True
 ) -> tuple[Path, bool]:
@@ -255,7 +286,11 @@ def resolve_workspace_data_root(
         else None
     )
     if recorded is None:
-        return chosen if chosen is not None else data_root().absolute(), False
+        if chosen is not None:
+            return chosen, False
+        if os.name == "nt":
+            _refuse_redirected_appdata()
+        return data_root().absolute(), False
     original = Path(absolute_recorded_data_root(recorded))
     if original.is_absolute() and original.is_dir():
         original = original.resolve()

@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import duckdb
@@ -80,12 +81,15 @@ def work_item(
     )
 
 
-def task_contract(*, salt: str = "first") -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
-    """A two-stage Factor research Task's input, goal and plan."""
+def task_contract(
+    *, salt: str = "first", study: dict[str, Any] | None = None
+) -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
+    """A two-stage Factor research Task's input, goal and plan; with `study`, its input carries
+    that study plan, as a study's does."""
     envelope = TaskInputEnvelope.create(
         task_kind="factor_research",
         input_schema_id="factor-research.confirmed-mandate",
-        payload={"cadence": "DAILY", "salt": salt},
+        payload={"cadence": "DAILY", "salt": salt, **({} if study is None else {"plan": study})},
     )
     goal = ResearchGoal.create(
         goal_kind="RUN_FACTOR_RESEARCH",

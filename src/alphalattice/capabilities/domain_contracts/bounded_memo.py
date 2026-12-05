@@ -5,13 +5,14 @@ from collections.abc import Callable, Hashable, Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from os import getpid
-from sys import _getframe
+from sys import _getframe, getsizeof
 from threading import RLock
 from typing import Final
 from uuid import uuid4
 from weakref import ref
 
 from alphalattice.capabilities.domain_contracts.spans import SpanLedger, active_ledger
+from alphalattice.kernel.identity import canonical_hash, canonical_json
 from alphalattice.kernel.resources import (
     TaskResource,
     active_task_resources,
@@ -33,6 +34,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         cache_id: str | None = None,
         retained_size_estimate: Callable[[K, V], int] | None = None,
         owner_lifetime: bool = False,
+        byte_capacity: int | None = None,
     ) -> None:
         """Retained bytes (estimate) measure owner representation, never Host commit.
 
@@ -43,6 +45,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         self._lock = RLock()
         self.cache_id, self._retained_size_estimate = cache_id, retained_size_estimate
         self._instance_ref = uuid4().hex if cache_id is not None else ""
+        self._byte_capacity = byte_capacity
         self._sizes: dict[K, int | None] = {}
         self._retained = self._unknown = self._sequence = 0
         self._task_resource: TaskResource | None = None
@@ -127,7 +130,7 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
         with self._lock:
             self._values[key] = value
             self._values.move_to_end(key)
-            if self.cache_id is not None:
+            if self.cache_id is not None or self._byte_capacity is not None:
                 self._forget_size(key)
                 try:
                     size = (
@@ -138,11 +141,16 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
                     size = size if type(size) is int and size >= 0 else None
                 except Exception:
                     size = None
+                if self._byte_capacity is not None and (size is None or size > self._byte_capacity):
+                    del self._values[key]
+                    return
                 self._sizes[key] = size
                 self._unknown += int(size is None)
                 self._retained += size or 0
             evicted = 0
-            while len(self._values) > self.capacity:
+            while len(self._values) > self.capacity or (
+                self._byte_capacity is not None and self._retained > self._byte_capacity
+            ):
                 old, _ = self._values.popitem(last=False)
                 self._forget_size(old)
                 evicted += 1
@@ -190,7 +198,31 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
 
 
 StageDigests = BoundedMemo[tuple[object, ...], tuple[object, str]]
-"""A stage's digests, held to BoundedMemo's capacity: an evicted slot digests its inputs again."""
+_CANONICAL_CONTENT_STAGE_BYTES = 16_777_216
+
+
+class ScopedStageDigests(StageDigests):
+    """Own a stage's ordinary slots and its bounded canonical content facts."""
+
+    def __init__(self, *, owner_lifetime: bool = False) -> None:
+        """Open the stage's ordinary slots and its byte-limited canonical facts."""
+        super().__init__(owner_lifetime=owner_lifetime)
+        # The stage holder's close clears this inner store. It is not an
+        # open resource of an individual call within the stage.
+        self.canonical = BoundedMemo[str, str](
+            capacity=self.capacity,
+            retained_size_estimate=lambda key, digest: getsizeof(key) + getsizeof(digest),
+            byte_capacity=_CANONICAL_CONTENT_STAGE_BYTES,
+            owner_lifetime=True,
+        )
+
+    def clear(self) -> None:
+        """Release both stores when the stage's digest holder is cleared."""
+        with self._lock:
+            self.canonical.clear()
+            super().clear()
+
+
 _STAGE_DIGESTS: ContextVar[StageDigests | None] = ContextVar("stage_digests", default=None)
 _CANONICAL_PROOFS: BoundedMemo[tuple[Callable[..., str], str], str] = BoundedMemo(capacity=2048)
 _CANONICAL_PROOF_LOCK = RLock()
@@ -201,7 +233,7 @@ _MAX_CANONICAL_PROOF_BYTES = 32_768
 @contextmanager
 def stage_digests(digests: StageDigests | None = None) -> Iterator[None]:
     """Open the stage's digest holder in the thread running its current phase."""
-    current = BoundedMemo() if digests is None else digests
+    current = ScopedStageDigests() if digests is None else digests
     token = _STAGE_DIGESTS.set(current)
     try:
         yield
@@ -214,6 +246,40 @@ def stage_digests(digests: StageDigests | None = None) -> Iterator[None]:
 def open_stage_digests() -> StageDigests | None:
     """The stage's open digest holder, for work it hands to another thread (`stage_digests`)."""
     return _STAGE_DIGESTS.get()
+
+
+def stage_canonical_digest(
+    value: object,
+    *,
+    ensure_ascii: bool = True,
+    verified: str | None = None,
+    already_encoded: bool = False,
+) -> str:
+    """Share an exact canonical wire's digest within its stage or served request.
+
+    The scoped caller may carry a digest it has already proved for this value.
+    The wire key includes its spelling, so the two recorded encodings share a
+    digest only when their actual bytes agree.
+    """
+    held = open_stage_digests()
+    if not isinstance(held, ScopedStageDigests):
+        return (
+            verified
+            if verified is not None
+            else canonical_hash(value, ensure_ascii=ensure_ascii, already_encoded=already_encoded)
+        )
+    wire = value if already_encoded else canonical_json(value, ensure_ascii=ensure_ascii)
+    if not isinstance(wire, str):
+        raise TypeError("canonical hash requires str for already encoded content")
+    facts = held.canonical
+    with facts._lock:
+        digest = facts.get(wire)
+        if digest is None:
+            digest = (
+                verified if verified is not None else canonical_hash(wire, already_encoded=True)
+            )
+            facts[wire] = digest
+        return digest
 
 
 def stage_digest[T](

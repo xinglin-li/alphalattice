@@ -41,6 +41,15 @@ def own_group(record: Path = Path("/proc/self/cgroup")) -> str:
         return ""
 
 
+def own_memory_bytes() -> int | None:
+    """Read the aggregate charge inside the serving process's v2 cgroup."""
+    group = own_group()
+    path = (_CGROUP / group.removeprefix("0::/")).resolve()
+    if not group.startswith("0::/") or not path.is_relative_to(_CGROUP):
+        return None
+    return int((path / "memory.current").read_text(encoding="ascii"))
+
+
 def release_limit(
     before: str, root: Path = _CGROUP, record: Path = Path("/proc/self/cgroup")
 ) -> None:

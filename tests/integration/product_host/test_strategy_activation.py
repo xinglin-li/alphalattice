@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import json
 import time
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import Context
@@ -29,6 +30,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
+from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -233,10 +235,10 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
         assert completed is not None
         plan_update = operations.research_updates.plan
 
-        def certify_twice():
+        def certify_twice(publications, opened):
             def certify():
                 with collect() as certification:
-                    value = completed()
+                    value = completed(publications, opened)
                 return value, readout(certification)
 
             result, first = Context().run(certify)
@@ -534,6 +536,298 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
         del live
         gc.collect()
         assert not (left := remove_tree(workspace, tmp_path)), left
+
+
+@pytest.mark.proves("portfolio_strategy_lab.selected_book_keeps_its_sizing_in_daily")
+def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
+    fresh_strategy_book: Path, monkeypatch
+) -> None:
+    """Install the selected covariance policy, then compare its Daily target and failure."""
+    import numpy as np
+
+    from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (
+        build_dynamic_panel_lightgbm_recipe,
+    )
+    from alphalattice.control.product_host.composition import daily_portfolio_sizing
+    from alphalattice.control.product_host.research_authoring.model_training import (
+        frozen_training_factor_ids,
+    )
+    from alphalattice.foundation.data_layer.history import carry_results
+    from alphalattice.investment.alpha_research.scores.product_recipe import PRODUCT_ESTIMATOR_POINT
+    from alphalattice.investment.portfolio_strategy_lab.inputs.shared_lanes import (
+        sector_exposure_lanes,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.optimizer.service import (
+        PortfolioOptimizer,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.policies.contracts import (
+        BoundPolicyDecisionInput,
+    )
+    from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
+    from devtools.evaluation.forms import decode_golden_acquisition
+    from tests.pytest_environment import owning, served_root
+
+    monkeypatch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1")
+    clock = [HELD_DATA_CLOCK]
+    next_clock = HELD_DATA_CLOCK + timedelta(days=1)
+    workspace = fresh_strategy_book
+    receipt = workspace.with_name(f"{workspace.name}.golden.json")
+    acquisition = decode_golden_acquisition(json.loads(receipt.read_bytes()))
+    golden = Path(acquisition["cache"]) / "workspace"
+    # Strategy Plan reopens the linked historical returns in addition to the book's results.
+    with owning(served_root(golden)):
+        carry_results(golden, workspace, root=served_root(golden))
+    provider = HeldDataProvider(workspace, through=next_clock.date())
+    (workspace / "runtime/local-research-connection.json").unlink(missing_ok=True)
+    live = LocalPortfolioWebSession.from_workspace(workspace, clock=lambda: clock[0])
+    live.data_provider = provider
+    live.start()
+    try:
+        end_preparation_goal(live)
+        operations = live.operations
+
+        def request(document):
+            return operations.execute(
+                PortfolioResearchRequestDocument.model_validate(document).to_operation_request(),
+                caller="HUMAN",
+            )
+
+        def run_and_read(offer, read_operation):
+            sent = request(offer)
+            assert "task_id" in sent, sent
+            expect_settled(sent)
+            return request({"operation": read_operation, "task_id": sent["task_id"]})
+
+        def expect_settled(sent, status="SUCCEEDED"):
+            task_id = UUID(str(sent["task_id"]))
+            live.dispatcher.drain_for_tests(timeout=360)
+            task = live.session.task_control_registry.task(task_id)
+            assert task.lifecycle.value == status, (
+                f"{task.task_kind} {task_id}: {task.failure_code}\n"
+                f"{live.dispatcher.failure(task_id)}"
+            )
+
+        (risk,) = [
+            row
+            for row in operations.experiments.listing()["experiments"]
+            if row["lifecycle"] == "SUCCEEDED"
+            and row["research_lane"] == "PROMOTION"
+            and row["kind"] == "risk.covariance-development"
+        ]
+        authority = {
+            "research_input_id": risk["input_id"],
+            "input_binding_hash": risk["input_binding_hash"],
+        }
+        factor_controls = request({"operation": "EXPERIMENT_CONTROLS", **authority})
+        assert factor_controls["status"] == "READY", factor_controls
+        factor_document = factor_controls["template"]
+        training_axis = set(frozen_training_factor_ids())
+        factor_document["factor"]["factor_ids"] = [
+            name for name in factor_controls["factor_options"] if name in training_axis
+        ][:4]
+        factor_plan = request(
+            {
+                "operation": "EXPERIMENT_PLAN",
+                **authority,
+                "experiment_document": factor_document,
+            }
+        )
+        assert factor_plan["status"] == "PLANNED", factor_plan
+        factor = run_and_read(factor_plan["next_requests"]["run"], "EXPERIMENT_READBACK")
+        choices = request({"operation": "EXPERIMENT_CURATION", "task_id": factor["task_id"]})
+        offered = [value for value in choices["choices"] if value["roles"]]
+        assert offered, choices
+        chosen = offered[0]
+        curated = request(
+            {
+                "operation": "EXPERIMENT_CURATE",
+                "task_id": factor["task_id"],
+                "experiment_curation": {
+                    "expected_receipt_hash": choices["receipt_hash"],
+                    "choices": [
+                        {
+                            "factor_id": chosen["factor_id"],
+                            "role": chosen["roles"][0],
+                            "rationale": "Use the first admitted factor for this fixture.",
+                        }
+                    ],
+                    "limitations_acknowledged": choices["limitations"],
+                },
+            }
+        )
+        handoff = request(curated["next_requests"]["handoff"])
+        declaration = handoff["document"]
+        seed = declaration["experiment"]["determinism"]["seed"]
+        declaration["alpha"].update(
+            target_recipe_id="CROSS_SECTIONAL_TOTAL_RETURN_STD_Z",
+            model_capability_handle="capability-2",
+            model_parameters=dict(
+                build_dynamic_panel_lightgbm_recipe(
+                    PRODUCT_ESTIMATOR_POINT.resolve(seed=seed)
+                ).parameters
+            ),
+        )
+        alpha_plan = request(
+            {
+                "operation": "EXPERIMENT_PLAN",
+                **authority,
+                "factor_task_id": factor["task_id"],
+                "curation_receipt_hash": curated["decision"]["receipt_hash"],
+                "experiment_document": declaration,
+            }
+        )
+        assert alpha_plan["status"] == "PLANNED", alpha_plan
+        alpha = run_and_read(alpha_plan["next_requests"]["run"], "EXPERIMENT_READBACK")
+        candidates = alpha["result"]["candidates"]
+        draft = request(
+            {
+                "operation": "EXPERIMENT_PORTFOLIO_DRAFT",
+                "task_id": alpha["task_id"],
+                "candidate_id": candidates[0]["candidate_id"],
+            }
+        )
+        assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
+        draft["document"]["portfolio"].update(
+            risk_task_id=risk["task_id"],
+            policy={
+                "family": "TOP_K_SCORE_RISK_COST",
+                "top_k": 20,
+                "maximum_weight": 0.15,
+                "risk_aversion": 10.0,
+                "turnover_regularization": 0.001,
+            },
+            unavailable_return_policy="quarantine_listings",
+        )
+        selection = draft["next_requests"]["plan_selected_book"]
+        plan = request(selection)
+        if plan.get("failure_code") == "research_strategy.portfolio_lifecycle_parent_required":
+            (offer,) = plan["next_requests"].values()
+            training = request(offer)
+            if offer["operation"] == "MODEL_TRAINING_INPUT_PLAN":
+                prepared = run_and_read(
+                    training["next_requests"]["prepare"], "MODEL_TRAINING_INPUT_READBACK"
+                )
+                training = request(prepared["next_requests"][f"controls:{plan['component_id']}"])
+            assert training["status"] == "DRAFT_READY", training
+            study = request(
+                {**training["plan_request"], "experiment_document": training["document"]}
+            )
+            assert study["status"] == "PLANNED", study
+            run_and_read(study["next_requests"]["run"], "EXPERIMENT_READBACK")
+            plan = request(selection)
+        assert plan["status"] == "PLANNED", plan
+        prepared = run_and_read(plan["next_requests"]["prepare"], "RESEARCH_STRATEGY_READBACK")
+        install = request(prepared["next_requests"]["install_non_default"])
+        assert install["status"] == "INSTALLED_NON_DEFAULT_RESEARCH", install
+        (package,) = install["strategy_package_ids"]
+
+        historical = request({"operation": "PLAN", "spec": {"strategy_package_id": package}})
+        assert "run" in historical["next_requests"], historical
+        book = request(historical["next_requests"]["run"])
+        assert "task_id" in book, book
+        expect_settled(book)
+        loads: Counter[str] = Counter()  # each sealed market-inputs snapshot opened cold
+        read = ContentAddressedStore.load_model
+
+        def counted(store, **query):
+            heads = query["category"] == "decision-observation-heads"
+            if heads and store.root.name == "advancement":  # the Task's own ledger, a cold open
+                loads[query["content_hash"]] += 1
+            return read(store, **query)
+
+        with monkeypatch.context() as counting:
+            counting.setattr(ContentAddressedStore, "load_model", counted)
+            activated = request({"operation": "STRATEGY_ACTIVATE", "task_id": book["task_id"]})
+            assert activated["status"] == "ACTIVATED", activated
+            first_update = activated["update"]
+            assert first_update["plan"]["status"] == "PLANNED", first_update
+            expect_settled(first_update["run"])
+        # Its stages and input checks take the snapshot it sealed as verified once.
+        assert loads and max(loads.values()) == 1, loads
+
+        updates = operations.research_updates
+        assert updates is not None
+        checkpoint = updates.updates.store.load_decision_checkpoint(activated["checkpoint_hash"])
+        selected = checkpoint.selected_book
+        assert (
+            selected is not None
+            and selected.top_k == 20
+            and selected.risk_task_id == UUID(risk["task_id"])
+        )
+        recorded = live.application.pipeline.find_for_task(UUID(book["task_id"]))
+        assert recorded is not None
+        ledger = live.application.ledger
+        report = ledger.load_result(recorded.result_hash)
+        execution = ledger.load_execution(report.execution_ledger_hash)
+        boundary = execution.final_boundary
+        assert boundary is not None and boundary.sleeve_weights_hash is not None
+        assert checkpoint.initial_book.next_position == boundary.decided_formation_count
+        assert checkpoint.initial_book.cash == boundary.optimizer_reference_cash
+        for category, digest, carried in (
+            (
+                "boundary-weights",
+                boundary.optimizer_reference_hash,
+                checkpoint.initial_book.weights,
+            ),
+            ("boundary-sleeves", boundary.sleeve_weights_hash, checkpoint.initial_book.sleeves),
+        ):
+            sealed = np.frombuffer(
+                ledger.load_lane(category=category, content_hash=digest), dtype="<f8"
+            )
+            np.testing.assert_array_equal(np.asarray(carried).ravel(), sealed)
+
+        history = updates.updates.history(checkpoint.content_hash)
+        publication = history[-1]
+        proposal = publication.pending_proposal
+        assert proposal is not None
+        prepared = proposal.input
+        assert prepared.kind == "PreparedPortfolioComponentInput"
+        sizing = prepared.forward_sizing
+        assert sizing is not None and sizing.risk is not None
+        day, listings = proposal.schedule.formation_session, prepared.ordered_listing_ids
+        forecast = daily_portfolio_sizing.DailyPortfolioSizing(workspace).read_risk(sizing.risk)
+        lane = forecast.covariance_lane(sessions=(day,), listing_ids=listings)
+        sector, anchor = sector_exposure_lanes(
+            dict(zip(listings, sizing.sectors, strict=True)), listings=listings, sessions=(day,)
+        )
+        formation = prepared.formation_input()
+        expected = selected.installed_policy().decide(
+            policy=selected.policy,
+            inputs=BoundPolicyDecisionInput(
+                scores=formation.scores,
+                covariance=lane.values[0],
+                covariance_validation=lane,
+                decision_eligible=formation.decision_eligible,
+                reference_weights=np.asarray(proposal.reference_weights),
+                previous_target_weights=np.asarray(proposal.book.sleeves[0]),
+                sector_exposure_matrix=sector,
+                equal_weight_sector_exposure=anchor,
+                ordered_listing_ids=listings,
+                formation_index=0,
+            ),
+            optimizer=PortfolioOptimizer(),
+        )
+        np.testing.assert_array_equal(proposal.estimated_weights, expected.target_weights)
+
+        def unavailable(*_args, **_kwargs):
+            raise RiskReturnSurfaceError("risk_research.forecast_return_window_missing")
+
+        clock[0] = next_clock
+        plan = request({"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": package})
+        assert plan["target_session"] > str(day), plan
+        with monkeypatch.context() as fault:
+            fault.setattr(daily_portfolio_sizing, "causal_forecast_returns", unavailable)
+            blocked = request(plan["next_requests"]["run"])
+            expect_settled(blocked, "BLOCKED")
+        refused = request({"operation": "RESEARCH_UPDATE_READBACK", "task_id": blocked["task_id"]})
+        assert refused["failure_code"].startswith(
+            "research_update.risk_return_window_unavailable"
+        ), refused
+        assert refused.get("detail")
+        assert refused["next_action"] == "READ_UPDATE_AND_PLAN_AGAIN"
+        assert updates.updates.history(checkpoint.content_hash) == history
+    finally:
+        live.stop()
 
 
 @pytest.mark.parametrize("active", (False, True))
@@ -1035,6 +1329,72 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             code, again = cli("request", "--from", str(second), "--action", "resume")
             assert (code, again["failure_code"]) == (2, "research_update.binding_changed"), again
             assert len(provider.calls) == asked
+
+
+@pytest.mark.proves("data_platform.a_research_updates_audit_stop_resumes_by_its_own_run")
+def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_confirmed(
+    tmp_path: Path, book_under_review: Path, working_membership_provider, monkeypatch, capsys
+) -> None:
+    """An update whose data stage bound its own universe and then stopped for a full-history audit
+    resumes, once the agent confirms the audit the data update proposes, as the same Task on that
+    universe. Long (about 2.5 min): a copy of the real research installation, activated."""
+
+    clock = [datetime(2026, 9, 11, 23, 5, tzinfo=UTC)]
+    provider = working_membership_provider(book_under_review)
+    provider.unavailable = False
+    provider.restate_held_bar("SAA")
+    with forward_copy(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        workspace=book_under_review,
+        provider=provider,
+        clock=lambda: clock[0],
+    ) as (live, cli, attempts):
+        # Activation admits the update; its data stage binds the candidate retry's universe, then
+        # the restated bar stops it for the audit.
+        live.dispatcher.drain_for_tests()
+        registry = live.session.task_control_registry
+        (stopped,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+        task = str(stopped.task_id)
+        audit_code = "data.full_history_audit_approval_required"
+        assert (stopped.lifecycle.value, stopped.failure_code) == ("BLOCKED", audit_code), stopped
+        own = live.operations.data_update._registry().working_binds()[-1]
+        assert (own.owner_task, own.authority) == (task, "candidate_preparation"), own
+        # The data update's plan finds that stop and proposes its audit; the agent confirms it.
+        planned_at, confirmed_at, resumed_at = (tmp_path / f"{n}.json" for n in "pcr")
+        _, planned = cli("data-update", "plan", "--output", str(planned_at))
+        assert planned["data"]["change"]["action"] == "FULL_HISTORY_AUDIT", planned
+        _, confirmed = cli(
+            "request", "--from", str(planned_at), "--action", "confirm",
+            "--output", str(confirmed_at),
+        )  # fmt: skip
+        assert confirmed["data"]["status"] == "APPROVED", confirmed
+        assert confirmed["data"]["task_id"] == task, confirmed
+        plan_hash = stopped.input.payload["plan"]["content_hash"]
+        assert confirmed["data"]["next_requests"]["resume"] == {
+            "operation": "RESEARCH_UPDATE_RUN",
+            "update_plan_hash": plan_hash,
+        }, confirmed
+        # The offered run resumes the same Task on the universe its own stage bound, and its data
+        # stage runs again with the audit admitted.
+        _, resumed = cli(
+            "request", "--from", str(confirmed_at), "--action", "resume", "--wait",
+            "--output", str(resumed_at),
+        )  # fmt: skip
+        seen = with_lifecycle(resumed, registry, task)
+        assert resumed.get("failure_code") != "research_update.binding_changed", seen
+        moved = resumed["data"]["admission"]["resumed_on_own_move"]
+        assert (moved["plan_hash"], moved["cycle_id"], moved["owner_task"]) == (
+            plan_hash,
+            own.cycle_id,
+            task,
+        ), seen
+        assert resumed["data"]["admission"]["task_id"] == task, seen
+        assert attempts(task)["update_inputs"] == 2, seen
+        assert registry.task(UUID(task)).failure_code != audit_code, seen
+        updates = [t.task_id for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
+        assert updates == [UUID(task)], seen
 
 
 def _held_data(provider: list[HeldDataProvider]) -> Callable[[Path], HeldDataProvider]:

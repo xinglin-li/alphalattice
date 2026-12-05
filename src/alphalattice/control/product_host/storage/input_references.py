@@ -609,6 +609,7 @@ class ResearchInputStorage:
         """Measure the data root and estimate the current plan without publishing it."""
         from alphalattice.control.workspace_runtime.storage.footprint import (  # lazy: status
             allocated_by_category,
+            allocated_bytes,
         )
 
         unavailable: dict[str, str] = {}
@@ -617,6 +618,11 @@ class ResearchInputStorage:
         except OSError:
             categories = None
             unavailable["bytes_by_category"] = "storage.footprint_unreadable"
+        try:  # read only: the person's outputs are never cleaned up
+            outputs = allocated_bytes(self.workspace / "output")
+        except OSError:
+            outputs = None
+            unavailable["output_bytes"] = "storage.footprint_unreadable"
         try:
             reclaimable = self._cleanup_values()["reclaimable_bytes"]
         except (OSError, ValueError, StorageRetentionError):
@@ -625,6 +631,7 @@ class ResearchInputStorage:
         return {
             "bytes_by_category": categories,
             "reclaimable_bytes": reclaimable,
+            "output_bytes": outputs,
             "scratch_cleanup": self.session.scratch_cleanup,
             **({"unavailable": unavailable} if unavailable else {}),
         }

@@ -9,6 +9,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.panels.retention_residue import (
     PanelRetentionResidueOwner,
 )
@@ -24,7 +25,7 @@ def test_residue_cleanup_keeps_only_rooted_generation_and_reports_physical_truth
     workspace = tmp_path / "runtime"
     artifact_root = workspace / "artifacts"
     workspace.mkdir(parents=True)
-    resolver = ArtifactResolver(artifact_root)
+    resolver = PanelArtifactResolver(artifact_root)
     active_identity: dict[str, object] = {"chunks": []}
     active_hash = canonical_hash(active_identity)
     evicted_hash = canonical_hash("evicted-panel")
@@ -35,19 +36,22 @@ def test_residue_cleanup_keeps_only_rooted_generation_and_reports_physical_truth
     eviction_plan_hash = canonical_hash("eviction-plan")
     availability = artifact_root / "storage-governance" / "availability"
     availability.mkdir(parents=True)
-    (availability / f"{blake3_filename(eviction_plan_hash)}.json").write_text(
-        json.dumps(
+    index = {
+        "kind": "StoragePhysicalAvailabilityIndex",
+        "eviction_plan_hash": eviction_plan_hash,
+        "entries": [
             {
-                "eviction_plan_hash": eviction_plan_hash,
-                "entries": [
-                    {
-                        "relative_path": (
-                            f"artifacts/feature-panel/manifests/{blake3_filename(evicted_hash)}.json"
-                        ),
-                        "availability": "EVICTED_BY_RETENTION",
-                    }
-                ],
-            },
+                "relative_path": (
+                    f"artifacts/feature-panel/manifests/{blake3_filename(evicted_hash)}.json"
+                ),
+                "availability": "EVICTED_BY_RETENTION",
+            }
+        ],
+    }
+    index_hash = canonical_hash(index)
+    (availability / f"{blake3_filename(index_hash)}.json").write_text(
+        json.dumps(
+            {**index, "index_hash": index_hash},
             sort_keys=True,
             separators=(",", ":"),
         ),

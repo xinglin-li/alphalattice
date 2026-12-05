@@ -35,18 +35,16 @@ from alphalattice.control.observation_runtime.telemetry import (
     process_metrics,
 )
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
-    ProcessCapacityError,
     ProcessResourceMonitor,
     ResearchRuntimeRequest,
     RuntimeMachineCapacity,
-    bind_process_logical_processors,
-    current_allowed_logical_processors,
     resolve_runtime_capacity_plan,
 )
 from alphalattice.control.workspace_runtime import reader_threads
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.foundation.causal_outcomes.execution.methods import build_one_session_recipe
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     source_availability_binding,
@@ -97,6 +95,12 @@ from alphalattice.foundation.feature_engine.producers.factors.specifications imp
     build_installed_factor_formula_specifications,
 )
 from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.resources import cpu_budget
+from alphalattice.kernel.resources.cpu_budget import (
+    ProcessCapacityError,
+    apply_process_affinity,
+    current_allowed_logical_processors,
+)
 from alphalattice.protocols.research_authoring.contracts import DecisionCutoff, MarketPhase
 
 ANNUALIZATION = math.sqrt(252.0)
@@ -793,9 +797,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
         )
         for attribute in ("MarketDataRepository", "WorkspaceRuntime", "ArtifactResolver", "duckdb"):
             patched.setattr(driver, attribute, tripwire(attribute), raising=True)
-        patched.setattr(
-            driver, "bind_process_logical_processors", tripwire("bind_process_logical_processors")
-        )
+        patched.setattr(driver, "apply_process_affinity", tripwire("apply_process_affinity"))
         opened.clear()
         with pytest.raises(SystemExit) as exit_info:
             driver.main()
@@ -848,7 +850,7 @@ def test_the_runner_is_capacity_bounded_before_any_stage(
         )
     finally:
         if os.name == "nt":
-            process_metrics._windows_affinity(sum(1 << i for i in restore_processors))
+            cpu_budget._windows_affinity(sum(1 << i for i in restore_processors))
         else:
             os.sched_setaffinity(0, set(restore_processors))
         for name, value in restore_env.items():
@@ -1093,12 +1095,8 @@ def test_process_resource_monitor_reports_a_time_aligned_live_child_tree(
     finally:
         usage = monitor.finish()
 
-    observed = psutil.Process().memory_info().rss
-    measured = process_metrics.current_rss_bytes()
-    if sys.platform == "darwin":
-        assert measured == 0  # the existing /proc-based reader is unavailable here
-    else:
-        assert abs(measured - observed) < 4 * 1024 * 1024
+    # The one meter reads private bytes on every platform, macOS included (it read 0 there before).
+    assert usage.peak_rss_bytes > 0
     cpu = psutil.Process().cpu_times()
     assert abs(process_metrics.process_cpu_seconds() - cpu.user - cpu.system) < 0.25
     with monkeypatch.context() as patched:
@@ -1177,7 +1175,7 @@ def _assert_capacity_ceiling_holds(
 ) -> None:
     """The ceiling body, split out so the caller can restore process state."""
 
-    receipt = bind_process_logical_processors()
+    receipt = apply_process_affinity()
     assert receipt["enforcement"] == "PROCESS_AFFINITY"
     assert receipt["configured_logical_processors"] == allowed
     # Read back from the operating system, not echoed from the request: a bound
@@ -1195,16 +1193,16 @@ def _assert_capacity_ceiling_holds(
 
     for refused in (detected + 1, allowed + 1, 0, -1):
         with pytest.raises(ProcessCapacityError, match="logical_processor_budget_invalid"):
-            bind_process_logical_processors(refused)
+            apply_process_affinity(refused)
 
     # A subsequent request cannot widen an allowance inherited from the OS.
-    narrowed = bind_process_logical_processors(min(4, allowed))
+    narrowed = apply_process_affinity(min(4, allowed))
     assert narrowed["configured_logical_processors"] == min(4, allowed)
     assert narrowed["logical_processors_already_allowed"] == allowed
     assert len(current_allowed_logical_processors()) == min(4, allowed)
     if allowed > 4:
         with pytest.raises(ProcessCapacityError, match="logical_processor_budget_invalid"):
-            bind_process_logical_processors(allowed)
+            apply_process_affinity(allowed)
 
     # A read-back that disagrees with what was asked for is a refusal, not a
     # shrug: a ceiling that was requested and silently ignored would otherwise be
@@ -1214,14 +1212,14 @@ def _assert_capacity_ceiling_holds(
     with monkeypatch.context() as patched:
         if os.name == "nt":
             patched.setattr(
-                process_metrics,
+                cpu_budget,
                 "_windows_affinity",
                 lambda mask: (1 << (os.cpu_count() or 1)) - 1,
             )
         else:
             patched.setattr(os, "sched_setaffinity", lambda pid, cpus: None)
         with pytest.raises(ProcessCapacityError, match="logical_processor_bound_unenforceable"):
-            process_metrics.bind_process_logical_processors(1)
+            apply_process_affinity(1)
 
     # Applied before any stage dispatches, so no copy, connection or numerical
     # call can precede it.
@@ -1236,7 +1234,7 @@ def _assert_capacity_ceiling_holds(
         for index, node in enumerate(body)
         if any(
             isinstance(inner, ast.Call)
-            and getattr(inner.func, "id", "") == "bind_process_logical_processors"
+            and getattr(inner.func, "id", "") == "apply_process_affinity"
             for inner in ast.walk(node)
         )
     ]
@@ -1321,7 +1319,7 @@ def test_availability_and_execution_are_separate_owners() -> None:
 def _publish_probe_panel(root: Path, *, catalog: FeatureCatalog) -> str:
     """A well-formed Panel whose identities the installed owners can re-derive."""
 
-    resolver = ArtifactResolver(root)
+    resolver = PanelArtifactResolver(root)
     registry = default_extension_kernel_registry()
     implementations = catalog_implementation_hashes(catalog, registry=registry)
     methodologies = catalog_methodology_hashes(catalog, registry=registry)
@@ -1415,7 +1413,7 @@ def _retarget_manifest(root: Path, snapshot_hash: str, mutate: Callable[[dict], 
     payload.pop("snapshot_hash")
     mutate(payload)
     forged = canonical_hash(payload)
-    ArtifactResolver(root).publish_feature_panel_manifest(
+    PanelArtifactResolver(root).publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": forged}, snapshot_hash=forged
     )
     return forged

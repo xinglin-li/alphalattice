@@ -50,7 +50,11 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     """Integration: real legacy files, committed log waits and SDK spans cross a failed rename
     and a reopened log; an in-memory unit cannot prove the reader/retirement boundary."""
     from alphalattice.control.task_control import upgrade as owner
-    from alphalattice.control.task_control.runner import TaskControlRunner, TaskHeartbeatReader
+    from alphalattice.control.task_control.runner import (
+        TaskControlRunner,
+        TaskHeartbeatReader,
+        task_last_seen,
+    )
     from alphalattice.control.task_control.timing import read_task_telemetry
     from alphalattice.foundation.data_layer.log import replay
 
@@ -150,6 +154,14 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
     assert family.verify(None) is True
     assert not path.exists() and (path.parent / RETIRED_DIRECTORY / path.name).is_file()
     if family_name == "task-heartbeats":
+        # A kill after the main file was set aside can leave its companions.
+        companions = [path.with_name(path.name + suffix) for suffix in ("-wal", "-shm")]
+        for companion in companions:
+            companion.write_bytes(b"abandoned old sidecar")
+        assert not family.verify(None)
+        family.step(None)
+        assert family.verify(None)
+        assert all(not companion.exists() for companion in companions)
         assert TaskHeartbeatReader(runtime).read(execution.execution_id).signals == (expected,)
         _, execution = registry.restart_recovery(
             task_id=task.task_id,
@@ -179,9 +191,14 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
         assert history.held().read(state_sql, (str(task.task_id),))[0][0] == state_before
         assert history.held().read(wait_sql, (str(task.task_id),))[0][0] == waits_before == 1
         assert history.held().read("SELECT seq, head FROM chain_head") == head_before
-        assert runner.stale_active_tasks() == ()
+        durable = registry.execution(execution.execution_id).last_heartbeat_at
+        held = runner.heartbeat_signal(execution.execution_id)
+        assert held is not None
+        seen = task_last_seen(durable, held.observed_at, clock[0])
+        assert seen is not None and seen.age_seconds == 30.0 and not seen.is_stale
         clock[0] += timedelta(microseconds=1)
-        assert tuple(row.task_id for row in runner.stale_active_tasks()) == (task.task_id,)
+        seen = task_last_seen(durable, held.observed_at, clock[0])
+        assert seen is not None and seen.is_stale
         assert runner.heartbeat_signal(execution.execution_id) == signal
         late_signal = TaskHeartbeatSignal.from_identity(
             task_id=task.task_id,

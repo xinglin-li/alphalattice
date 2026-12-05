@@ -22,9 +22,10 @@ import json
 import marshal
 import os
 import shutil
+import zipfile
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
+from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass, fields, is_dataclass
@@ -65,18 +66,21 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     named_digest,
     record_file_fact,
     record_model_file_seal,
-    record_written_model_file_seal,
     verified_bytes,
     verified_model_file_seal,
+    write_sealed_file,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.identity import (
     FileDigestTrust,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     change_xxh3_128_hex,
     integrity_blake3,
     is_blake3,
+    publish_keyed_file,
     record_sealed,
     tagged_blake3,
 )
@@ -84,6 +88,7 @@ from alphalattice.kernel.resources import worker_width
 
 _WINDOWS_REPLACE_ATTEMPTS = 6
 _VERIFIED_MODEL_CACHE_LIMIT = 128
+_CODECS = frozenset({"SNAPPY", "ZSTD", "GZIP", "LZ4", "BROTLI"})  # a held body's codecs
 _VERIFIED_MODEL_KEY = tuple[object, ...]
 _VERIFIED_MODEL_SCOPE: ContextVar[dict[_VERIFIED_MODEL_KEY, BaseModel] | None] = ContextVar(
     "content_store_verified_models", default=None
@@ -104,8 +109,6 @@ _VERIFIED_ARRAY_CACHE_BYTES = 0
 _VERIFIED_ARRAY_CACHE_LOCK = Lock()
 _VERIFIED_SOURCE_BUILDS: dict[_VERIFIED_ARRAY_KEY, Future[None]] = {}
 _VERIFIED_SOURCE_CHECK_WORKERS = 2
-_VERIFIED_SOURCE_CHECK_POOL: ThreadPoolExecutor | None = None
-_VERIFIED_SOURCE_CHECK_POOL_LOCK = Lock()
 _VERIFIED_SOURCE_CHECK_SLOTS = BoundedSemaphore(_VERIFIED_SOURCE_CHECK_WORKERS)
 _VERIFIED_SOURCE_CHECK_RUNNING: ContextVar[bool] = ContextVar(
     "content_store_verified_source_check_running", default=False
@@ -128,6 +131,18 @@ _VERIFIED_PROOF_SCOPE: ContextVar[set[tuple[object, ...]] | None] = ContextVar(
 )
 _VERIFIED_PROOF_CACHE: OrderedDict[tuple[object, ...], None] = OrderedDict()
 _VERIFIED_PROOF_CACHE_LOCK = Lock()
+
+
+def release_verified_process_cache() -> None:
+    """Drop process-held verified values and let their owners refill them on use."""
+    global _VERIFIED_ARRAY_CACHE_BYTES
+    with _VERIFIED_ARRAY_CACHE_LOCK:
+        _VERIFIED_ARRAY_CACHE.clear()
+        _VERIFIED_ARRAY_CACHE_BYTES = 0
+    with _VERIFIED_MODEL_CACHE_LOCK:
+        _VERIFIED_MODEL_CACHE.clear()
+    with _VERIFIED_PROOF_CACHE_LOCK:
+        _VERIFIED_PROOF_CACHE.clear()
 
 
 def at_the_edge[**P, R](read: Callable[P, R]) -> Callable[P, R]:
@@ -353,18 +368,9 @@ def verify_source_checks(checks: Iterable[Callable[[], None]]) -> None:
             raise failure
         return
 
-    global _VERIFIED_SOURCE_CHECK_POOL
-    with _VERIFIED_SOURCE_CHECK_POOL_LOCK:
-        if _VERIFIED_SOURCE_CHECK_POOL is None:
-            _VERIFIED_SOURCE_CHECK_POOL = execution_port().register_pool(
-                ThreadPoolExecutor(
-                    max_workers=_VERIFIED_SOURCE_CHECK_WORKERS,
-                    thread_name_prefix="content-source-check",
-                ),
-                name="content-source-check",
-                host_lifetime=True,
-            )
-        pool = _VERIFIED_SOURCE_CHECK_POOL
+    pool = execution_port().process_threads(
+        "content-source-check", workers=_VERIFIED_SOURCE_CHECK_WORKERS
+    )
     pending: list[Future[None]] = []
     submission_error: BaseException | None = None
     try:
@@ -723,31 +729,75 @@ def verified_npz_arrays(
     return dict(cached)
 
 
+def proved_array_bytes(path: Path, digest: str) -> bytes | None:
+    """Read the named array body once and keep only the bytes that prove its declared digest."""
+    with storage.outside(path):
+        return FileDigestTrust.proven_bytes(path, digest)
+
+
+def proved_array_snapshot(path: Path, digest: str) -> tuple[Stamp, bytes] | None:
+    """Prove one array body and keep its change stamp for a deferred decode."""
+    with storage.outside(path):
+        _, before = FileDigestTrust.version(path)
+        if before is None:
+            return None
+        payload = FileDigestTrust.proven_bytes(path, digest)
+        if payload is None or FileDigestTrust.version(path) != (True, before):
+            return None
+        return before, payload
+
+
+def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """Encode arrays in their supplied order using NumPy's NPZ format."""
+    stream = BytesIO()
+    np.savez(stream, **arrays)
+    return stream.getvalue()
+
+
+def stable_npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
+        for name, values in arrays.items():
+            member = BytesIO()
+            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
+            archive.writestr(
+                zipfile.ZipInfo(f"{name}.npy", (1980, 1, 1, 0, 0, 0)), member.getvalue()
+            )
+    return payload.getvalue()
+
+
 def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
-    """An NPZ's arrays in its order, each backed by immutable ``bytes``: numpy opens the archive
-    over the caller's buffer, each member is read once from its zip, CRC checked, and viewed past
-    its ``.npy`` header. A member the view cannot hold in C order (Fortran order, a later header
-    form) is decoded by numpy and copied once; numpy's refusals stand (an object array without
-    pickle, a short body)."""
-    values: list[tuple[str, npt.NDArray[Any]]] = []
+    """Keep the archive's arrays in its order, backed by immutable bytes."""
+    return tuple(iter_immutable_npz_arrays(payload))
+
+
+def iter_immutable_npz_arrays(
+    payload: bytes | memoryview,
+) -> Generator[tuple[str, npt.NDArray[Any]]]:
+    """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
     with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
         for member in archive.zip.infolist():
             if not member.filename.endswith(".npy"):
                 raise ValueError(f"{member.filename} is not an array")
-            data = archive.zip.read(member)
-            header = BytesIO(data)
-            read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
-            shape, fortran, dtype = (
-                read_header(header) if read_header is not None else ((), True, None)
+            yield (
+                member.filename.removesuffix(".npy"),
+                immutable_npy_array(archive.zip.read(member)),
             )
-            if dtype is None or dtype.hasobject or (fortran and len(shape) > 1):
-                decoded = np.lib.format.read_array(BytesIO(data), allow_pickle=False)
-                shape, dtype, data = decoded.shape, decoded.dtype, decoded.tobytes(order="C")
-                header = BytesIO()
-            count = int(np.prod(shape, dtype=np.int64))
-            array = np.frombuffer(data, dtype=dtype, count=count, offset=header.tell())
-            values.append((member.filename.removesuffix(".npy"), array.reshape(shape)))
-    return tuple(values)
+
+
+def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
+    """View an NPY body's ordinary values directly in immutable bytes."""
+    header = BytesIO(payload)
+    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
+    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
+    if dtype is None or dtype.hasobject:
+        header.seek(0)
+        decoded = np.lib.format.read_array(header, allow_pickle=False)
+        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
+    count = int(np.prod(shape, dtype=np.int64))
+    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
+    return array.reshape(shape, order="F" if fortran else "C")
 
 
 _NPY_HEADERS: Final = {
@@ -1021,6 +1071,11 @@ class ContentAddressedStore:
             self.root / category / f"{blake3_filename(content_hash)}.{extension}"
         )
 
+    def _admit_write(self, path: Path, content: bytes) -> None:
+        self._portable_path(path)
+        if self.capacity is not None:
+            self.capacity(len(content))
+
     def atomic_write(self, path: Path, content: bytes) -> None:
         """Check capacity and atomically replace the target with exact content bytes.
 
@@ -1030,9 +1085,7 @@ class ContentAddressedStore:
         Raises:
             ContentAddressedStoreError: A path component contains a colon.
         """
-        self._portable_path(path)
-        if self.capacity is not None:
-            self.capacity(len(content))
+        self._admit_write(path, content)
         with span("write", "content_store"):
             path.parent.mkdir(parents=True, exist_ok=True)
             staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
@@ -1040,15 +1093,36 @@ class ContentAddressedStore:
             os.replace(staged, path)
             staged.unlink(missing_ok=True)
 
-    def _place(self, target: Path, content: bytes, held: Path | None) -> None:
+    def publish_keyed_file(self, path: Path, content: bytes) -> None:
+        """Place a lookup-key body with its byte proof after checking store capacity."""
+        self._admit_write(path, content)
+        with span("write", "content_store"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            publish_keyed_file(path, content)
+
+    def _place(
+        self,
+        target: Path,
+        content: bytes,
+        held: Path | None,
+        model_seal: tuple[type, str, str] | None = None,
+    ) -> bool:
         """One content, one body: an equal file `held` elsewhere is named again, else the bytes
-        are written."""
+        are written; with `model_seal`, written sealed with the model seal they contain (one hash,
+        no read). True when the bytes were written here."""
         if self.link is not None and held is not None and held.is_file():
             if self.capacity is not None:
                 self.capacity(len(content))
             if self.link(held, self._portable_path(target), equal_to=content):
-                return  # other bytes there are never named: they are written below
-        self.atomic_write(target, content)
+                return False  # other bytes there are never named: they are written below
+        if model_seal is None:
+            self.atomic_write(target, content)
+            return True
+        self._admit_write(target, content)
+        with span("write", "content_store"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_sealed_file(target, content, model_seal=model_seal)
+        return True
 
     def publish_named(self, target: Path, content: bytes, *, category: str) -> None:
         """Write a file named by its key (an event's) whose bytes other keys may share: the bytes
@@ -1102,18 +1176,34 @@ class ContentAddressedStore:
                 value.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
             ).encode()
         target = self.artifact_path(category=category, content_hash=content_hash)
-        if target.is_file() and target.read_bytes() != content:
-            raise ContentAddressedStoreError("content_store.identity_reused")
+        present = target.is_file()
+        digest = self._equal_body(target, content, record_seal) if present else None
         if record_seal:
             type(value).model_validate_json(content)
-        if not target.is_file():
+        seal = (type(value), identity_field, content_hash) if record_seal else None
+        written = False
+        if not present:
             held = self.peers[category] / target.name if category in self.peers else None
-            self._place(target, content, held)
-        if record_seal:
-            record_written_model_file_seal(
-                target, type(value), identity_field, content_hash, content
-            )
+            written = self._place(target, content, held, seal)
+        if seal is not None and not written:  # a body already named: its seal joins the digest
+            if digest is None:  # of the read that proved it equal to these validated bytes
+                digest = self._equal_body(target, content, record_seal)
+            record_model_file_seal(target, type(value), identity_field, content_hash, digest)
         return self.uri(category, content_hash)
+
+    @staticmethod
+    def _equal_body(target: Path, content: bytes, sealed: bool) -> str | None:
+        """Refuse a named body whose bytes are not `content`. A body a model seal will join is read
+        through the verification center, so the digest returned is that of the very bytes compared;
+        any other is only compared."""
+        digest: str | None
+        if sealed:
+            body, digest = verified_bytes(target)
+        else:
+            body, digest = target.read_bytes(), None
+        if body != content:
+            raise ContentAddressedStoreError("content_store.identity_reused")
+        return digest
 
     def load_model[ContractT: BaseModel](
         self,
@@ -1262,8 +1352,19 @@ class ContentAddressedStore:
         with span("serialize", "columns"):
             table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
             table = table.replace_schema_metadata({"shape": json.dumps(list(shapes.pop()))})
+            # Encoded as the held body is, its codec read from its footer alone (an earlier body
+            # Snappy; none held, unreadable or new: uncompressed, as the array door writes), so
+            # equal columns are equal bytes and the held body is linked.
+            codec = "none"
+            if held is not None and held.is_file():
+                try:
+                    footer = pq.ParquetFile(held).metadata
+                    written = str(footer.row_group(0).column(0).compression)
+                    codec = written.lower() if written in _CODECS else codec
+                except (OSError, ValueError, IndexError, pa.ArrowException):
+                    codec = "none"
             sink = pa.BufferOutputStream()
-            pq.write_table(table, sink, use_dictionary=False)
+            pq.write_table(table, sink, use_dictionary=False, compression=codec)
         payload = sink.getvalue().to_pybytes()
         self._place(target, payload, held)
         if kind is not None:

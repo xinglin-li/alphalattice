@@ -1005,6 +1005,36 @@ def test_cli_saves_owner_refusals_and_rejects_removed_submit_commands(live, tmp_
     assert live.web.application.external_token not in transcript
 
 
+_DETACHED_START_CASES = {
+    "start-ready": (0, "READY"),
+    "start-reused": (3, "REUSED"),
+    "start-refused": (2, "REFUSED"),
+    "start-timed-out": (None, "REFUSED"),
+}
+
+
+def _check_detached_start(exit_code, outcome, tmp_path, monkeypatch, capsys):
+    """The implicit launcher reports what happened within the existing start bound."""
+    from alphalattice.interface.local_application import thin_cli
+
+    (tmp_path / thin_cli.MANIFEST_NAME).touch()
+    requested = []
+
+    def start(command, *, timeout, env, stdout, **_kwargs):
+        assert command[-2:] == ["--detach", "--no-browser"]
+        assert timeout == thin_cli.START_SECONDS and stdout == subprocess.DEVNULL
+        requested.append((env or {}).get(thin_cli.HOST_START_REPLY_VARIABLE))
+        if exit_code is None:
+            raise subprocess.TimeoutExpired(command, timeout)
+        return subprocess.CompletedProcess(command, exit_code, stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", start)
+    started = thin_cli.start_host(tmp_path.resolve())
+    assert getattr(started, "name", None) == outcome
+    assert requested == ["1"]
+    assert capsys.readouterr() == ("", "")
+
+
 _INFLIGHT_HOST_CASES = {
     "reply": (None, None),
     "abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
@@ -1016,26 +1046,44 @@ _INFLIGHT_HOST_CASES = {
 }
 
 
-@pytest.mark.proves("local_application.inflight_host_loss_names_the_evidence")
 @pytest.mark.parametrize(
     "fault",
     (
-        "incomplete_body",
-        "timeout_body",
-        "timeout_open",
-        "body_deadline",
-        "reply",
-        "abort",
-        "memory",
-        "unrecorded",
-        "unbound-abort",
-        "replacement-abort",
-        "replacement-memory",
+        *(
+            pytest.param(
+                case,
+                marks=pytest.mark.proves("local_application.inflight_host_loss_names_the_evidence"),
+            )
+            for case in (
+                "incomplete_body",
+                "timeout_body",
+                "timeout_open",
+                "body_deadline",
+                "reply",
+                "abort",
+                "memory",
+                "unrecorded",
+                "unbound-abort",
+                "replacement-abort",
+                "replacement-memory",
+            )
+        ),
+        *(
+            pytest.param(
+                case, marks=pytest.mark.proves("local_application.one_host_serves_its_data_root")
+            )
+            for case in _DETACHED_START_CASES
+        ),
     ),
+    ids=str,
 )
 def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     request, monkeypatch, capsys, tmp_path, fault
 ):
+    """A launch reports its own outcome, and an interrupted delivery keeps its evidence."""
+    if fault in _DETACHED_START_CASES:
+        _check_detached_start(*_DETACHED_START_CASES[fault], tmp_path, monkeypatch, capsys)
+        return
     from alphalattice.interface.local_application.cli import main
 
     if fault == "body_deadline":

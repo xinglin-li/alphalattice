@@ -29,6 +29,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     record_year_facts,
     year_facts,
 )
+from alphalattice.foundation.data_layer.panel_storage import publish_feature_input_file
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
@@ -4544,7 +4545,6 @@ class PanelStateRepository(WorkspaceRepository):
         adjusted-close mismatch greater than five basis points.
         """
         import pyarrow as pa  # lazy: only freezing a snapshot builds its Arrow table
-        import pyarrow.parquet as pq  # lazy: only freezing a snapshot writes Parquet
 
         observed_at = _utc_naive(observed_at)
         selected = tuple(manifest.listings)
@@ -4686,7 +4686,6 @@ class PanelStateRepository(WorkspaceRepository):
                 "rows": rows,
             }
         )
-        output_path.parent.mkdir(parents=True, exist_ok=True)
         table = pa.Table.from_pylist(rows)
         metadata = dict(table.schema.metadata or {})
         metadata[b"alphalattice.snapshot_kind"] = b"FeatureInputSnapshot"
@@ -4709,7 +4708,7 @@ class PanelStateRepository(WorkspaceRepository):
         ).encode("utf-8")
         metadata[b"alphalattice.alias_override_hash"] = alias_override_hash.encode("utf-8")
         metadata[b"alphalattice.snapshot_hash"] = snapshot_hash.encode("utf-8")
-        pq.write_table(table.replace_schema_metadata(metadata), output_path, compression="zstd")
+        publish_feature_input_file(output_path, table.replace_schema_metadata(metadata))
         return snapshot_hash
 
     def record_feature_input_gateway_result(

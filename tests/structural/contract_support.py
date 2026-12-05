@@ -130,6 +130,7 @@ for path in sorted(root.rglob("*.py")):
             isinstance(value, type)
             and value.__module__ == module.__name__
             and issubclass(value, pydantic.BaseModel)
+            and not value.__pydantic_generic_metadata__["args"]  # its origin holds the row
         ):
             config = value.model_config
             frozen = "frozen" if config.get("frozen") else "mutable"

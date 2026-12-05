@@ -19,7 +19,7 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Timer
-from typing import Any, Final, Literal, Self
+from typing import Any, Final, Literal, Self, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
@@ -74,10 +74,12 @@ from alphalattice.interface.local_application.cli_profile import AGENT_COMMANDS
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError as LocalResearchClientError,
 )
+from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_bundle_actions,
+    analyst_bundle_requests,
     read_resumed,
     review_prepared,
     select_preparation,
@@ -91,28 +93,26 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     HOST_READY_SECONDS,
     OPERATIONS_PATH,
+    HostContact,
     agent_session_values,
-    configured_residency,
     connect_current_host,
     connection_path,
     connection_port,
     delivery_loss,
     endpoint_path,
     loopback_connection,
-    matches_host_build,
-    start_host,
 )
 from alphalattice.interface.local_application.thin_cli import (
     workspace_connection_key as workspace_connection_key,
 )
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
+from alphalattice.kernel.identity import BLAKE3_TAG
 
 REFERENCE_LEDGER_NAME = "reference-ledger.txt"
 """Issued hashes and ids beside the connection."""
-_BLAKE3_TAG = "blake3:"
 WHOLE_REFERENCE = re.compile(
-    rf"\b(?:{_BLAKE3_TAG}[0-9a-f]{{64}}|(?<!{_BLAKE3_TAG})[0-9a-f]{{64}}"
+    rf"\b(?:{BLAKE3_TAG}[0-9a-f]{{64}}|(?<!{BLAKE3_TAG})[0-9a-f]{{64}}"
     r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b"
 )
 """Tagged BLAKE3 digest, SHA-256 or UUID."""
@@ -193,12 +193,13 @@ class LocalResearchConnection:
             ) from error
 
     @classmethod
-    def read(cls, workspace: Path, *, root: Path | None = None) -> Self:
+    def read(cls, workspace: Path, *, root: Path | None = None, current_only: bool = False) -> Self:
         """Read a bounded descriptor for this exact workspace.
 
         Args:
             workspace: The workspace expected by the client.
             root: The Host's data root when it is not this process's (a Host served apart).
+            current_only: Require this installation's build for a passive follow.
 
         Returns:
             A validated connection to its running Host.
@@ -206,37 +207,29 @@ class LocalResearchConnection:
         Raises:
             LocalResearchClientError: If the Host or descriptor is unavailable or unsafe.
         """
-        path = cls.path(workspace, root=root)
+        contact = connect_current_host(
+            workspace,
+            DEFAULT_HTTP_WAIT_SECONDS,
+            mode="describe",
+            root=root,
+            current_only=current_only,
+        )
+        return cls._contact_descriptor(contact)
+
+    @classmethod
+    def _contact_descriptor(cls, contact: HostContact) -> Self:
+        if contact.exchange is not None:
+            contact.exchange.close()
+        if contact.status != "SERVING" or contact.record is None:
+            raise host_contact_error(contact)
         try:
-            if path.stat().st_size > 4096:
-                raise ValueError("oversized connection")
-            record = json.loads(path.read_bytes())
-            if not isinstance(record, dict):
-                raise ValueError("not a connection record")
-            value = cls(**record)
-        except FileNotFoundError as error:
-            raise LocalResearchClientError("local_client.service_not_running") from error
-        except (ValueError, TypeError, OSError) as error:
+            return cls(**cast(dict[str, Any], contact.record))
+        except (TypeError, ValueError) as error:
             raise LocalResearchClientError("local_client.connection_unreadable") from error
-        if Path(value.workspace).resolve() != workspace.resolve():
-            raise LocalResearchClientError("local_client.workspace_mismatch")
-        return value
 
 
 def attached(workspace: Path, **options: Any) -> LocalResearchClient:
-    """A client of `workspace`'s Host for a Host-backed command, starting its data root's Host
-    once when none answers for it (`thin_cli.start_host`): a bound session's commands, and every
-    command the thin path leaves to this client. No record, or a record no Host answers at (a
-    crashed one's), starts it; the root's lock decides whether the start is this workspace's."""
-    try:
-        return LocalResearchClient(workspace, answering=True, **options)
-    except LocalResearchClientError as error:
-        if str(error) != "local_client.service_not_running":
-            raise
-    if not start_host(Path(workspace).resolve()):
-        if configured_residency() is None:
-            raise LocalResearchClientError("local_web.host_resident_invalid")
-        raise LocalResearchClientError("local_client.service_not_running")
+    """Attach a Host-backed command, starting it if its root admits a new Host."""
     return LocalResearchClient(workspace, answering=True, **options)
 
 
@@ -251,6 +244,7 @@ class LocalResearchClient:
         goal: str | None = None,
         answering: bool = False,
         require_current_build: bool = False,
+        root: Path | None = None,
     ):
         """Bind a client to one served workspace, its HTTP wait limit and a named goal.
 
@@ -259,38 +253,16 @@ class LocalResearchClient:
         `require_current_build` to verify discovery without changing the serving Host."""
         self.workspace = workspace.resolve()
         if answering:
-            try:
-                serving = connect_current_host(self.workspace, timeout)
-            except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
-                raise LocalResearchClientError("local_client.connection_unreadable") from error
-            if serving is None:
-                raise LocalResearchClientError("local_client.service_not_running")
-            record, exchange = serving
-            exchange.close()
-            self.connection = LocalResearchConnection(
-                workspace=record["workspace"],
-                workspace_id=record["workspace_id"],
-                url=record["url"],
-                instance=record["instance"],
-                token=record["token"],
-                build_version=record.get("build_version"),
-                build_code=record.get("build_code"),
-                build_stamp=record.get("build_stamp"),
-                launch=record.get("launch"),
+            contact = connect_current_host(self.workspace, timeout, mode="start")
+            self.connection = LocalResearchConnection._contact_descriptor(contact)
+        elif require_current_build:
+            self.connection = LocalResearchConnection.read(
+                self.workspace, root=root, current_only=True
             )
+        elif root is not None:
+            self.connection = LocalResearchConnection.read(self.workspace, root=root)
         else:
-            self.connection = LocalResearchConnection.read(workspace)
-            if require_current_build:
-                try:
-                    current = matches_host_build(
-                        self.connection.build_version,
-                        self.connection.build_code,
-                        self.connection.build_stamp,
-                    )
-                except (KeyError, OSError, TypeError, ValueError) as error:
-                    raise LocalResearchClientError("local_client.connection_unreadable") from error
-                if not current:
-                    raise LocalResearchClientError("local_client.service_not_running")
+            self.connection = LocalResearchConnection.read(self.workspace)
         self.timeout = timeout
         named = {"goal_id": goal}
         whole_references(named, self.workspace)  # `--goal` as the compact view shows it
@@ -1463,7 +1435,7 @@ def _write_new(path: Path, payload: bytes, *, replace: bool = False) -> None:
 _SHOWN_REFERENCE = re.compile(r"(?<![/\\])" + WHOLE_REFERENCE.pattern + r"(?![/\\]|\.[A-Za-z])")
 """A whole hash or id outside a path: a path keeps its values whole, so it still opens."""
 _SHORT_REFERENCE = re.compile(
-    rf"{_BLAKE3_TAG}[0-9a-f]{{12}}|(?<!{_BLAKE3_TAG})[0-9a-f]{{12}}"
+    rf"{BLAKE3_TAG}[0-9a-f]{{12}}|(?<!{BLAKE3_TAG})[0-9a-f]{{12}}"
     r"|[0-9a-f]{8}-[0-9a-f]{3}"
 )
 """The first twelve characters of a digest or UUID, with the BLAKE3 tag retained."""
@@ -1525,7 +1497,7 @@ def short_references(value: Any, key: str | None = None) -> Any:
 
         def shorten(match: re.Match[str]) -> str:
             full = match.group(0)
-            return full[: 12 + (len(_BLAKE3_TAG) if full.startswith(_BLAKE3_TAG) else 0)]
+            return full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
 
         return _SHOWN_REFERENCE.sub(shorten, value)
     if isinstance(value, dict):
@@ -1770,6 +1742,7 @@ _IMPORTANT: Final = frozenset(
         "required_actions",
         "review",
         "review_status",
+        "remaining_bundles",
         "recommendation",
         "summary",
         "readout",
@@ -2745,11 +2718,7 @@ class _Chain:
 
     def bundles(self, current: dict[str, Any], root: Path) -> list[dict[str, Any]] | dict[str, Any]:
         """Validate and continue the prepared review's exact Analyst collection."""
-        requests = {
-            name: request
-            for name, request in offered_requests(current).items()
-            if name.startswith("analyst_bundle") and isinstance(request, dict)
-        }
+        requests = analyst_bundle_requests(current)
         units = {
             name: name.removeprefix("analyst_bundle").lstrip("_") or "book" for name in requests
         }
@@ -2811,8 +2780,8 @@ def _rerun(args: argparse.Namespace, *, continuation: dict[str, Any] | None = No
     line = list(verb.words)
     for flag, name in (*verb.fields, ("--max-wait", "max_wait"), ("--notify", "notify")):
         value = (continuation or {}).get(name, getattr(args, name, None))
-        if value is not None:
-            line += [flag, str(Path(value).resolve() if isinstance(value, Path) else value)]
+        for each in value if isinstance(value, list) else [] if value is None else [value]:
+            line += [flag, str(Path(each).resolve() if isinstance(each, Path) else each)]
     if args.output:
         line += ["--output", str(_next_output(args.output))]
     return line
@@ -2831,8 +2800,10 @@ def _next_output(output: str | Path) -> Path:
 
 def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Follow a book or date's Evidence offers to Analyst bundles, ending at the first stop."""
+    root = Path(args.bundle_root).resolve()
+    _bundle_output(root, {})
     chain = _chain(client, args, "book_review")
-    return _reviewed(chain, args, str(args.strategy_package_id), Path(args.bundle_root).resolve())
+    return _reviewed(chain, args, str(args.strategy_package_id), root)
 
 
 def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
@@ -2897,27 +2868,28 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
             join([*_entry_of(client), *_rerun(args, continuation=continuation)], shell()),
         )
     prepared = chain.send("evidence", prepare)
-    pending = outcome_of(prepared) == "PENDING"
+    pending_preparation = outcome_of(prepared) == "PENDING" and prepared.get("disposition") not in {
+        "NOTHING_NEW",
+        "NOTHING_FILED",
+    }
     if (ended := chain.followed("evidence", prepared)) is not None:
         return ended
-    if pending and chain.followed_answer is not None:
+    if pending_preparation and chain.followed_answer is not None:
         prepared = chain.followed_answer
     current = prepared
-    if not resuming and pending:
-        current = chain.send("evidence_prepared", prepare)
-        pending = outcome_of(current) == "PENDING"
-        if (ended := chain.followed("evidence_prepared", current)) is not None:
-            return ended
-        if pending:
-            prepared = chain.followed_answer or prepared
-    resuming = resuming or pending
-    if resuming:
-        # Read the followed Task's packets. Preparing again can admit a new run
-        # when the Task succeeded with some units still failed.
-        prepared, current, stopped = read_resumed(chain, prepared, prepare, preview_request, False)
+    if resuming or pending_preparation:
+        # A status read proves the Task ended. Read its current offers without admitting again.
+        current, stopped = read_resumed(chain, prepared, preview_request)
         if stopped is not None:
             return stopped
-        preview = current
+        if resuming:
+            preview = current
+        else:
+            current = {
+                "disposition": "REUSED_EXACT",
+                "evidence_as_of": prepared.get("evidence_as_of") or preview.get("evidence_as_of"),
+                "next_requests": current["next_requests"],
+            }
     return review_prepared(
         chain,
         root=root,
@@ -2956,6 +2928,7 @@ def _review_published(
     or its report) and, given ``--package``, the activation offer."""
     result: dict[str, Any] = {
         "status": "REVIEW_PUBLISHED",
+        "remaining_bundles": 0,
         "receipts": receipts,
         "evidence": {
             key: evidence.get(key)
@@ -3024,6 +2997,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
         if pending := reads.get("pending_analyst_reads"):
             return {
                 "status": "ANALYST_READS",
+                "remaining_bundles": pending["person_questions"][0]["analyst_reads_bundles"],
                 "next_action": "ASK_THE_PERSON_ONCE",
                 "detail": REVIEW_DETAIL["ASK_THE_PERSON_ONCE"],
                 "steps": chain.steps,
@@ -3088,37 +3062,40 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     evidence = chain.send("evidence", book)
     if roles == {"CRO"}:
         return _review_published(chain, args, evidence, receipts)
+    remaining = len(analyst_bundle_requests(evidence))
     dossier_request = chain.offered(evidence, "dossier")
     if dossier_request is None:
         collection = root.parent if folders == [root] else root
         if (collection / BUNDLE_WORKSPACE).is_file():
             bundles = chain.bundles(evidence, collection)
             if isinstance(bundles, dict):
-                return bundles
+                return {**bundles, "remaining_bundles": remaining}
             if bundles:
                 actions = analyst_bundle_actions(chain, bundles, collection)
                 if "next_action" not in actions:
-                    return actions
+                    return {**actions, "remaining_bundles": remaining}
                 return {
                     "status": "BOOK_REVIEW_READY",
+                    "remaining_bundles": remaining,
                     "receipts": receipts,
                     "analyst_bundles": bundles,
                     "steps": chain.steps,
                     **actions,
                 }
-        return chain.stop("evidence", evidence)
+        return chain.stop("evidence", {**evidence, "remaining_bundles": remaining})
     dossier = chain.send("dossier", dossier_request)
     cro_request = offered_requests(dossier).get("cro_bundle")
     if not isinstance(cro_request, dict):
-        return chain.stop("dossier", dossier)
+        return chain.stop("dossier", {**dossier, "remaining_bundles": remaining})
     if getattr(args, "cro_root", None) is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
     written = _cro_bundle(chain, cro_request, Path(args.cro_root).resolve())
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
-        return chain.stop("cro_bundle", written)
+        return chain.stop("cro_bundle", {**written, "remaining_bundles": remaining})
     return {
         "status": "CRO_BUNDLE_READY",
+        "remaining_bundles": remaining,
         "receipts": receipts,
         "dossier": {
             key: dossier.get(key)
@@ -3165,19 +3142,26 @@ _FIRST_USE_ROAD: Final = (
         "review",
         (
             *("strategy-book", "review", "--package", "<package>"),
-            *("--dir", "<out>/analysts", "--update", "<update-task>"),
+            *("--dir", "<workspace>/output/<session>/analysts", "--update", "<update-task>"),
         ),
         "Prepares Evidence on the date's published positions and writes each Analyst's bundle; "
         "start one Evidence Analyst per bundle.",
     ),
     (
         "cro",
-        ("review", "continue", "--dir", "<out>/analysts", "--cro-dir", "<out>/cro"),
+        (
+            "review",
+            "continue",
+            "--dir",
+            "<workspace>/output/<session>/analysts",
+            "--cro-dir",
+            "<workspace>/output/<session>/cro",
+        ),
         "Reads the Analysts' accepted answers and writes the CRO's bundle; start the CRO.",
     ),
     (
         "publish",
-        ("review", "continue", "--dir", "<out>/cro"),
+        ("review", "continue", "--dir", "<workspace>/output/<session>/cro"),
         "Publishes the review of the date's positions.",
     ),
     (
@@ -3189,7 +3173,13 @@ _FIRST_USE_ROAD: Final = (
     ),
     (
         "report",
-        ("request", "--from", "<out>/committee/floor.json", "--action", "report"),
+        (
+            "request",
+            "--from",
+            "<workspace>/output/<session>/committee/floor.json",
+            "--action",
+            "report",
+        ),
         "Exports the report from the closed floor (`committee show --output`): the date's "
         "positions, their review and the committee's record.",
     ),
@@ -3451,30 +3441,70 @@ def _booked(
     chain.followed_answer = None
     if (ended := chain.followed("update", run)) is not None:
         return ended
+    _bundle_output(root, {})
     return _reviewed(chain, args, package, root)
 
 
 _ROUNDS: Final = 4
 """The strategy controls read at most this often: training, the Alpha studies, the Risk study
-once its window is known, and the plan."""
+once its window is known, and the plan. Within the Alpha studies' round they are read again
+after each study, so the Risk study starts once a calibrated study names its window."""
 
 
 def _build_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """`strategy build`: the strategy's required studies on their defaults, then the strategy
     prepared and installed from them, in one call.
 
-    Each round reads the controls and takes every step offered, one Task at a time, each to its
-    end: missing training inputs, each component's Alpha study, then the Risk study once a
-    calibrated study names its window; then plan, preparation and installation. Finished steps
-    are reused; the first stop is the answer, with the studies started. An agent choosing a
+    Each round reads the controls and takes every step offered, each to its end: missing
+    training inputs, each component's Alpha study, then the Risk study once a calibrated study
+    names its window; then plan, preparation and installation. The Risk study starts as soon as
+    its window is named and runs beside the next Alpha study, as the Host admits; every other
+    step runs one Task at a time. Finished steps are reused; the first stop is the answer, with
+    the studies started and each ended one's outcome, once the studies running beside it have
+    ended. An agent choosing a
     model, a window or a parent sends the steps itself.
     """
     chain = _chain(client, args, "strategy_build")
+    carried = _carried(chain, getattr(args, "study_task_ids", None) or [])
     studies: list[dict[str, Any]] = []
     answer = _built(chain, studies)
+    if not _waking(answer):  # a wake's rerun answers, and reads its studies then
+        started = {study["task_id"] for study in studies}
+        studies += [study for study in carried if study["task_id"] not in started]
+        if unread := _read_outcomes(chain, studies):  # the result stands; the reads wait
+            held = answer.setdefault("next_requests", {})
+            held.update({f"outcome:{t}": {"operation": "STATUS", "task_id": t} for t in unread})
+            answer.get(chain.name, answer)["outcomes_unread"] = unread
+    studies.sort(key=_study_order)  # in the order they ran: Risk's beside the next component's
     if chain.name in answer:
         answer[chain.name]["studies"] = studies
     return answer
+
+
+def _carried(chain: _Chain, tasks: list[str]) -> list[dict[str, Any]]:
+    """The studies a wake's rerun carries (`--study`), which the build started before the wake,
+    each described by its own study's readback; a Task that is not a research experiment of this
+    workspace refuses the build."""
+    carried = []
+    for task in dict.fromkeys(tasks):
+        read = chain.send("carried_study", {"operation": "STATUS", "task_id": task})
+        if read.get("task_kind") != "research_experiment":
+            raise LocalResearchClientError("local_client.request_invalid")
+        study = chain.send(
+            "carried_readback", {"operation": "EXPERIMENT_READBACK", "task_id": task}
+        )
+        document = study.get("document") or {}  # a study that has not ended reads none
+        experiment = document.get("experiment") or {}
+        carried.append(
+            {
+                "kind": experiment.get("kind"),
+                "component_id": (document.get("alpha") or {}).get("component_recipe_id"),
+                "sessions": experiment.get("sessions"),
+                "model_lifecycle": study.get("model_lifecycle"),
+                "task_id": task,
+            }
+        )
+    return carried
 
 
 def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
@@ -3483,19 +3513,25 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
     controls: dict[str, Any] = {}
     for _round in range(_ROUNDS):
         controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
-        routes = [
-            request
-            for name, request in (controls.get("next_requests") or {}).items()
-            if name.startswith("component:") or (name == "risk" and controls.get("risk_windows"))
-        ]
+        routes = _routes(controls)
         if not routes:
             break
-        for route in routes:
+        beside: list[dict[str, Any]] = []  # a Risk study running beside the studies after it
+        while routes:
+            name, route = routes.pop(0)
             started = _started(chain, route, studies, controls.get("risk_windows") or [])
             if chain.name in started:
-                return started
-            if (ended := chain.followed("task", started)) is not None:
-                return ended
+                return _after(chain, beside, started, studies) or started
+            if name == "risk" and routes and outcome_of(started) == "PENDING":
+                beside.append(started)  # only a running Risk study has the next one beside it
+                continue
+            if (ended := _followed(chain, started, studies)) is not None:
+                return _after(chain, beside, ended, studies) or ended
+            if routes and not beside and all(name != "risk" for name, _ in routes):
+                controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
+                routes = [route for route in _routes(controls) if route[0] == "risk"] + routes
+        if (ended := _after(chain, beside, None, studies)) is not None:
+            return ended
     else:
         return chain.stop("controls", controls)
     plan_request = chain.offered(controls, "plan")
@@ -3545,6 +3581,82 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _routes(controls: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The studies the controls offer: the Risk study first once its window is named, so it runs
+    beside the next component's, then each component's in the order they list the missing ones
+    (a calibrated one first, as it names the Risk window). A resumed build whose calibrated study
+    has ended starts its Risk study the same way. The answer's requests reach a client in their
+    names' order, not the Host's."""
+    order = {
+        f"component:{component}": index
+        for index, component in enumerate(controls.get("missing_components") or [])
+    }
+    offered = [
+        (name, request)
+        for name, request in (controls.get("next_requests") or {}).items()
+        if name.startswith("component:") or (name == "risk" and controls.get("risk_windows"))
+    ]
+    order["risk"] = -1
+    return sorted(offered, key=lambda route: order.get(route[0], len(order)))
+
+
+def _waking(stop: dict[str, Any]) -> bool:
+    """Whether a stop is a Codex wake's: the Host holds it, and the verb's rerun goes on."""
+    return stop.get("status") == "WAKE_REGISTERED"
+
+
+def _followed(
+    chain: _Chain, started: dict[str, Any], studies: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """A started study followed to its end (`_Chain.followed`), its outcome recorded in
+    `studies`; one whose wake is registered is still running and records none."""
+    ended = chain.followed("task", started)
+    task = started.get("task_id") or started.get("publication_task_id")
+    for study in studies:
+        if study["task_id"] == task and not (ended is not None and _waking(ended)):
+            study["outcome"] = "OK" if ended is None else outcome_of(ended)
+    return ended
+
+
+def _after(
+    chain: _Chain,
+    beside: list[dict[str, Any]],
+    stop: dict[str, Any] | None,
+    studies: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """`stop`, once each study running beside has ended, its outcome recorded; the first of those
+    that stopped when `stop` is None. A Codex wake's stop is answered at once, and so is a study
+    beside whose own wake is registered: the verb's rerun follows them and answers the stop."""
+    if stop is not None and _waking(stop):
+        return stop
+    for started in beside:
+        ended = _followed(chain, started, studies)
+        if ended is not None and _waking(ended):
+            return ended
+        stop = stop or ended
+    return stop
+
+
+def _read_outcomes(chain: _Chain, studies: list[dict[str, Any]]) -> list[str]:
+    """Each study's outcome, read from its own Task, within the chain's allowance; the Tasks
+    whose read could not finish, for the next call to read."""
+    unread = []
+    for study in studies:
+        try:
+            read = chain.send("study_outcome", {"operation": "STATUS", "task_id": study["task_id"]})
+        except LocalResearchClientError:
+            unread.append(study["task_id"])
+            study.pop("outcome", None)  # the next call reads it from its Task
+            continue
+        study["outcome"] = outcome_of(read)
+    return unread
+
+
+def _study_order(study: dict[str, Any]) -> tuple[bool, str]:
+    """A build's studies as its answer lists them: each component's by its id, then Risk's."""
+    return study["component_id"] is None, study["component_id"] or ""
+
+
 def _started(
     chain: _Chain,
     route: dict[str, Any],
@@ -3580,6 +3692,8 @@ def _started(
         return chain.stop("study_plan", planned)
     started = chain.send("study", run)
     task = started.get("task_id") or started.get("publication_task_id")
+    if task is None:  # refused before any Task: the stop, and nothing to carry or read
+        return chain.stop("study", started)
     if any(study["task_id"] == task for study in studies):
         return started  # a study an earlier round started, reused
     studies.append(
@@ -3591,6 +3705,9 @@ def _started(
             "task_id": task,
         }
     )
+    carry = join(["--study", str(task)], shell())
+    if chain.wake is not None and carry not in chain.wake[1]:  # its wake's rerun reads it
+        chain.wake = (chain.wake[0], f"{chain.wake[1]} {carry}")
     return started
 
 
@@ -4005,7 +4122,8 @@ def run(
             args.request_timeout if error.transport_timeout is None else error.transport_timeout
         )
         failed = (code, failed_document, error.__cause__, actual_timeout, body is not None)
-        refusal, transport = failure_with_hosts(*failed, Path(args.workspace), LocalResearchClient)
+        refusal, transport = failure_with_hosts(*failed, Path(args.workspace))
+        holder: OccupiedHost = error.occupied_host or {}
         if body is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
@@ -4049,6 +4167,7 @@ def run(
                     next_requests=transport.pop("next_requests", None),
                     next_commands=error.next_commands,
                     context=_context(args.workspace, getattr(args, "goal", None)),
+                    **holder,
                     **{
                         field: getattr(error, field)
                         for field in ("document_location", "document_size", "short_reference")

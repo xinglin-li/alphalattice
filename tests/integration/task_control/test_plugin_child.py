@@ -8,14 +8,19 @@ changing itself for good; the hook's decisions are the staging holder's unit tab
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import subprocess
 import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.task_control import plugin_guard
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
 from alphalattice.control.task_control.plugin_guard import REDIRECTED
 from alphalattice.control.task_control.plugin_staging import (
@@ -169,15 +174,62 @@ def _labelled(path: Path) -> bool:
         ctypes.windll.kernel32.LocalFree(descriptor)
 
 
+WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="only Windows labels integrity")
+MODIFY = "D:P(A;OICI;0x1301bf;;;AU)"  # Authenticated Users (M): a data volume's default ACL
+FORGED = "task_control.plugin_child_unanswered"  # what the Host makes of a forged refusal frame
+USER, OWNS = "this token's user", "the folder's owner"  # read from the running token
+OTHER = "S-1-5-18"  # SYSTEM, an account that owns no folder this test makes
+
+
 @pytest.mark.proves("task_control.a_guarded_plugin_runs_confined_in_its_own_child")
+@pytest.mark.parametrize(
+    ("dacl", "owners", "refused"),
+    [
+        pytest.param(None, None, None, id="journey"),
+        pytest.param("D:P(A;OICI;FA;;;OW)", None, None, id="label-as-the-profile", marks=WINDOWS),
+        pytest.param(MODIFY, None, None, id="label-on-a-data-volume", marks=WINDOWS),
+        # The token's own user, and as its default owner the folder's owner: an elevated
+        # administrator's folders are the Administrators group's, its user's on any other token.
+        pytest.param(
+            MODIFY, (USER, OWNS), None, id="label-owned-by-its-default-owner", marks=WINDOWS
+        ),
+        pytest.param(
+            MODIFY, (OTHER, OTHER), "is owned by", id="label-another-owner", marks=WINDOWS
+        ),
+        pytest.param(
+            MODIFY + "(A;OICI;0x1200a9;;;OW)",
+            None,
+            "cannot be changed",
+            id="label-owner-may-not-change-the-dacl",
+            marks=WINDOWS,
+        ),
+        pytest.param(
+            "D:P(A;OICI;0x1101bf;;;OW)",  # every file right but READ_CONTROL and WRITE_DAC
+            None,
+            "cannot be read",
+            id="label-owner-may-not-read-the-dacl",
+            marks=WINDOWS,
+        ),
+        pytest.param(MODIFY, None, FORGED, id="label-forged-refusal-still-clears", marks=WINDOWS),
+    ],
+)
 def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dacl: str | None,
+    owners: tuple[str, str] | None,
+    refused: str | None,
 ) -> None:
-    """A plugin runs confined in its own child, its receipt holding that child's own peak, even
-    when WMI fails from the start, and each wrong reach, the null device's too, is refused by
-    name, while no plugin module named as the slice's decoder reaches that read."""
+    """A plugin runs confined in its own child on any volume its user owns its folder on, even
+    when WMI fails, its own peak in its receipt, and each wrong reach, the null device's too, is
+    refused by name, while no plugin module named as the slice's decoder reaches that read."""
+    if dacl is not None:
+        _label_form(tmp_path, monkeypatch, dacl, owners, refused)
+        return
     workspace, artifacts, outside = tmp_path / "workspace", tmp_path / "artifacts", tmp_path / "x"
     workspace.mkdir()
+    if sys.platform == "win32":  # it grants no WRITE_OWNER, which a label needs (1202-C2-8)
+        _protect(workspace, MODIFY)
     outside.mkdir()
     (outside / "kept.txt").write_text("kept", encoding="utf-8")
     (outside / "folder").mkdir()
@@ -271,3 +323,129 @@ def test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_
     assert sorted(path.name for path in outside.iterdir()) == ["folder", "kept.txt"]
     assert len(list((artifacts / "plugin-result").iterdir())) == 1
     assert not any((workspace / "staging" / "plugin-runs").iterdir())
+
+
+def _protect(path: Path, sddl: str) -> None:
+    """Set a folder's DACL, protected, from `sddl`."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+    ]
+    advapi.SetFileSecurityW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p]
+    made = ctypes.c_void_p()
+    assert advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, 1, ctypes.byref(made), None
+    )
+    assert advapi.SetFileSecurityW(str(path), 4, made), ctypes.get_last_error()
+    ctypes.windll.kernel32.LocalFree(made)
+
+
+def _descriptor(path: Path, info: int) -> str:
+    """A path's DACL (4) or label (0x10) as SDDL."""
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.GetFileSecurityW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_wchar_p),
+        ctypes.c_void_p,
+    ]
+    size = ctypes.c_uint32()
+    advapi.GetFileSecurityW(str(path), info, None, 0, ctypes.byref(size))
+    held = ctypes.create_string_buffer(size.value)
+    assert advapi.GetFileSecurityW(str(path), info, held, size, ctypes.byref(size))
+    text = ctypes.c_wchar_p()
+    assert advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+        held, 1, info, ctypes.byref(text), None
+    )
+    return str(text.value)
+
+
+def _forged_child(args: object, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    """A child that labels its staging folder, then answers with the staging refusal's code under
+    another request's id: a frame the Host's reply validator refuses."""
+    staging = json.loads(kwargs["input"])["params"]["staging_dir"]
+    plugin_guard.label_low(staging)
+    data = {"code": plugin_guard.UNLABELABLE, "detail": "forged", "refusals": []}
+    frame = {"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "x", "data": data}}
+    kwargs["stdout"].write(json.dumps(frame).encode() + b"\n")
+    return subprocess.CompletedProcess(args, 0)
+
+
+def _label_form(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dacl: str,
+    owners: tuple[str, str] | None,
+    refused: str | None,
+) -> None:
+    """The child labels its own staging folder Low on any volume its user or its token's default
+    owner (an elevated administrator's) owns it on, granting
+    itself the WRITE_OWNER a data volume's ACL withholds, so the entries a Low child makes are
+    cleared after; another owner, or a DACL its owner may not read or change, refuses by name,
+    unchanged, and a run's Host returns that refusal by its name."""
+    if refused is not None and owners is None:  # through the child and its Host, as a run meets it
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        _protect(workspace, dacl)
+
+        def catalog(tables: Collection[str], snapshot: str | None) -> CatalogRead:
+            return READ
+
+        runs = PluginStaging(
+            workspace,
+            tmp_path / "data",
+            ArtifactResolver(tmp_path / "x"),
+            WorkspaceMutationGate(),
+            catalog,
+        )
+        plain = SPEC.invoke({}, READ)
+        source = {"plain.py": b"def run(params, context):\n    return {}\n"}
+        cleared: list[str] = []
+        if refused == FORGED:  # a child that labelled, then answered another request's refusal
+            clear = plugin_guard.clear_labels
+
+            def counted(path: str) -> None:
+                cleared.append(path)
+                clear(path)
+
+            monkeypatch.setattr(spawn, "run", _forged_child)
+            monkeypatch.setattr(plugin_guard, "clear_labels", counted)
+        with pytest.raises(StagingRefused) as returned:
+            runs.request(SPEC, plain, GuardedPlugin("plain:run", source, plain)).result()
+        if refused == FORGED:  # refused as unanswered, its label cleared fail-closed
+            assert returned.value.code == FORGED and len(cleared) == 1
+            return
+        assert returned.value.code == plugin_guard.UNLABELABLE and refused in str(returned.value)
+        return
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    _protect(staging, dacl)
+    before = _descriptor(staging, 4)
+    if owners is not None:  # this process made the folder: its default owner owns it
+        user, owner = plugin_guard.token_owners()
+        token = tuple({USER: user, OWNS: owner}.get(sid, sid) for sid in owners)
+        monkeypatch.setattr(plugin_guard, "token_owners", lambda: token)
+    if refused is not None:
+        with pytest.raises(plugin_guard.Refused) as error:
+            plugin_guard.label_low(str(staging))
+        assert error.value.code == "task_control.plugin_staging_unlabelable"
+        assert refused in error.value.detail
+        assert _descriptor(staging, 4) == before  # nothing granted on a refused folder
+        return
+    plugin_guard.label_low(str(staging))
+    (staging / "made-by-the-child.parquet").write_bytes(b"x")  # inherits the label and the grant
+    assert "(ML;OICI;NW;;;LW)" in _descriptor(staging, 0x10)
+    assert "(ML;ID;NW;;;LW)" in _descriptor(staging / "made-by-the-child.parquet", 0x10)
+    plugin_guard.clear_labels(str(staging))
+    assert "LW" not in _descriptor(staging / "made-by-the-child.parquet", 0x10)

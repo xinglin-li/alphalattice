@@ -163,6 +163,9 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
     """requirement: a Host records its workspace once by its folder, its steps and facts as given,
     and closes its history with its process's last Host; a Host that cannot hold or open its log is
     refused by name, recording nothing and holding no lock."""
+    from alphalattice.control.product_host.composition import application_session
+    from alphalattice.kernel.resources import task_parallel_width, worker_width
+
     history.close_history()  # the process's own root, if a test before this one took it
     root = tmp_path / "o'brien" / "data"  # a quote in the path is text in DuckDB's ATTACH
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))  # the data root this process names
@@ -404,7 +407,9 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             session = application.enter_context(
                 WorkspaceApplicationSession.acquire(tmp_path / "results")
             )
-            session.task_control_registry.overlapping = lambda _task: True
+            session.task_control_registry.overlapping = lambda task: (
+                task.task_kind == "factor_research"
+            )
             write_queue_setting(
                 session.workspace / "runtime",
                 "2",
@@ -412,16 +417,21 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                 chosen_at=datetime(2026, 10, 9, tzinfo=UTC),
                 field="tasks_running",
             )
-            busy = iter((0.0, 3.0, 3.0))
+            # A six-processor Host gives the first Task two of its four polite cores.
+            # The training Task requests one under load, so the wider reader stays applied.
+            busy = iter((0.0, 5.0, 0.0))
             capacity = SimpleNamespace(
-                allowed_logical_processor_ids=(0, 1, 2, 3),
+                allowed_logical_processor_ids=(0, 1, 2, 3, 4, 5),
                 total_memory_bytes=4 * 1024**3,
                 available_memory_bytes=4 * 1024**3,
             )
             fixed.setattr(execution, "runtime_machine_capacity", lambda: capacity)
             fixed.setattr(execution, "busy_logical_processors", lambda **_kw: next(busy))
             wider, narrower = (
-                SimpleNamespace(task_id=uuid4(), task_kind="factor_research") for _ in range(2)
+                SimpleNamespace(
+                    task_id=uuid4(), task_kind="factor_research", input=SimpleNamespace(payload={})
+                )
+                for _ in range(2)
             )
 
             def clock():
@@ -435,6 +445,9 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                 with session.task_resources(narrower, clock) as warm:
                     assert execution.TASK_LEASES.current() == 1
                     assert warm is None
+                    grants = execution.CpuBudgetStore(session.workspace / "runtime")
+                    admitted = grants.task_execution(narrower.task_id)
+                    assert admitted is not None
                     assert reader_threads() == 2
                     assert len(arrow_resizes) == initial_resizes
                     assert port.lake.execute(settings).fetchone() == (4, 4)
@@ -445,14 +458,24 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             finally:
                 context.run(wide.close)
             session.task_control_registry.overlapping = lambda _task: False
-            with session.task_resources(wider, clock):
-                assert execution.TASK_LEASES.current() == 4
+            capacity.allowed_logical_processor_ids = (0, 1, 2, 3)
+            with session.task_resources(wider, clock):  # a quiet four-CPU Host reserves one
+                assert execution.TASK_LEASES.current() == 3
             fixed.setattr(execution, "busy_logical_processors", lambda **_kw: 3.0)
-            with session.task_resources(narrower, clock):
-                assert execution.TASK_LEASES.current() == 4
+            with session.task_resources(narrower, clock):  # and reads the machine's load
+                assert execution.TASK_LEASES.current() == 1
             narrower.task_kind = "workspace_preparation"
+            fixed.setattr(
+                application_session,
+                "current_allowed_logical_processors",
+                lambda: capacity.allowed_logical_processor_ids,
+            )
+            fixed.setattr(application_session, "busy_logical_processors", lambda *_a, **_kw: 0.0)
             with session.task_resources(narrower, clock):
                 assert execution.TASK_LEASES.current() == 1
+                live_workers = (worker_width(), task_parallel_width(3))
+            assert (admitted.machine.busy_processors, live_workers) == (0.0, (2, 2))
+            assert "4 after foreground headroom" in admitted.reason
             assert reader_threads() is None
             assert len(arrow_resizes) == initial_resizes
         port.lake.execute("BEGIN TRANSACTION").complete()

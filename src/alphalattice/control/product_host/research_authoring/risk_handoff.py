@@ -6,9 +6,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml  # type: ignore[import-untyped]
+from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
@@ -39,6 +40,8 @@ from alphalattice.control.product_host.storage.inventory import (
     require_storage_capacity,
 )
 from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
+from alphalattice.control.task_control.child import ChildInterrupted, ChildRefused, run_in_child
+from alphalattice.control.task_control.contracts import failure_code_from
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import PanelSourceExclusion
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -50,6 +53,9 @@ from alphalattice.investment.risk_research.estimators.catalog import (
 from alphalattice.investment.risk_research.estimators.domains import COVARIANCE_RECIPE_SCHEMA_ID
 from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
 from alphalattice.investment.risk_research.experiments.development import RiskDevelopmentCancelled
+from alphalattice.investment.risk_research.experiments.development_artifacts import (
+    admit_kept_covariance,
+)
 from alphalattice.investment.risk_research.experiments.formation_selection import (
     FormationSelectionPolicy,
     eligible_formation_sessions,
@@ -73,6 +79,14 @@ from alphalattice.protocols.research_authoring.contracts import (
     ResolvedResearchAuthority,
 )
 
+if TYPE_CHECKING:
+    from alphalattice.investment.risk_research.experiments.execution import (
+        RiskDevelopmentExecution,
+    )
+    from alphalattice.investment.risk_research.experiments.observation import (
+        NumericalCallCounter,
+    )
+
 ROOT = resolve_playpen_root(Path(__file__))
 
 _CANCEL_PROBE_EVERY = 32
@@ -85,12 +99,9 @@ of the estimation build; a return surface published in between is kept.
 """
 
 
-def _capacity(session: WorkspaceApplicationSession, additional: int) -> None:
+def _capacity(workspace: Path, additional: int) -> None:
     try:
-        require_storage_capacity(
-            session.workspace,
-            additional_bytes=additional,
-        )
+        require_storage_capacity(workspace, additional_bytes=additional)
     except StorageInventoryError as error:
         raise AuthoringError(error.failure_code) from error
 
@@ -156,7 +167,7 @@ class _ReturnInputs:
         )
         if not surfaces:
             _capacity(
-                self.session,
+                self.session.workspace,
                 len(listing_ids) * len(required_sessions) * 256,
             )
 
@@ -471,7 +482,7 @@ def risk_workflow(
         sector_by_listing_id=sector_labels,
         freshness_probe=freshness,
         estimators=catalog,
-        reserve_output=lambda size: _capacity(session, size),
+        develop=_developed_in_child(session.workspace, artifact_root),
     )
     if cancelled is not None:
         executor.set_cancellation_check(cancelled)
@@ -506,3 +517,66 @@ def risk_workflow(
         ],
     }
     return workflow, authority, preview, normalized
+
+
+def _developed_in_child(
+    workspace: Path, artifact_root: Path
+) -> Callable[..., RiskDevelopmentExecution]:
+    """Run each development build in the Task's own process (`develop_risk_in_child`).
+
+    Its estimates and evaluations hold the numerical libraries at one thread, a limit that is the
+    process's: in the Host it would narrow a study running beside it. The child is the Task's
+    worker, which the Task's cancel and end stop; the reader and the storage check are rebuilt
+    there from the workspace, and the build's evidence is written to the study's output folder
+    as here.
+    """
+
+    def develop(
+        *,
+        return_reader: CausalRiskReturnReader,
+        counter: NumericalCallCounter,
+        cancel_requested: Callable[[], bool] | None,
+        reserve_output: Callable[[int], None] | None,
+        **arguments: Any,
+    ) -> RiskDevelopmentExecution:
+        del return_reader, counter, reserve_output  # the child's own: one reader, one count
+        try:
+            answer: RiskDevelopmentExecution = run_in_child(
+                f"{__name__}:develop_risk_in_child",
+                {**arguments, "workspace": workspace, "artifact_root": artifact_root},
+                cancelled=cancel_requested,
+            )
+        except (ChildRefused, ChildInterrupted) as failure:
+            if failure.type_name == RiskDevelopmentCancelled.__name__:
+                raise RiskDevelopmentCancelled(str(failure)) from None
+            raise
+        # The child holds no history, so it kept its chunks; it has answered, so it writes no
+        # more. A stopped or refused build's chunks stay kept, for its resume or the upgrade.
+        admit_kept_covariance(arguments["output_workspace"])
+        return answer
+
+    return develop
+
+
+def develop_risk_in_child(
+    *,
+    workspace: Path,
+    artifact_root: Path,
+    cancelled: Callable[[], bool],
+    **arguments: Any,
+) -> RiskDevelopmentExecution:
+    """The child's side: one development build; a refusal crosses as its code, which the study's
+    stage records."""
+    from alphalattice.investment.risk_research.experiments.execution import (  # lazy: a Risk run
+        RiskDevelopmentExecutor,
+    )
+
+    try:
+        return RiskDevelopmentExecutor().execute(
+            **arguments,
+            return_reader=CausalRiskReturnReader(artifact_root),
+            cancel_requested=cancelled,
+            reserve_output=lambda size: _capacity(workspace, size),
+        )
+    except ValidationError as error:  # a contract's report: its first message is its code
+        raise AuthoringError(failure_code_from(error)) from None

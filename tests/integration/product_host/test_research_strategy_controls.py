@@ -21,6 +21,9 @@ from alphalattice.control.product_host.data_preparation.research_strategy import
     ResearchStrategyPreparation,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
+    FROZEN_RESEARCH_BOOK_RECIPES,
+)
 
 RISK = {
     "lifecycle": "SUCCEEDED",
@@ -52,22 +55,30 @@ def _alpha(component: str, **fields: object) -> dict[str, object]:
 
 def test_strategy_controls_offer_each_missing_components_first_step(tmp_path: Path) -> None:
     """regression (a fresh workspace found no way to its components): each missing component
-    offers its first step, the input left to choose; a component a study holds is not missing."""
+    offers its first step, the input left to choose, a calibrated one listed first; a component a
+    study holds is not missing."""
     studies: list[dict[str, Any]] = []
     owner = _owner(tmp_path, studies)
     controls = owner.controls()
     required = controls["required_components"]
-    assert required and controls["missing_components"] == required
+    missing = controls["missing_components"]
+    calibrated = {
+        v.component_id
+        for recipe in FROZEN_RESEARCH_BOOK_RECIPES
+        for v in recipe.components
+        if v.weight_rule == "mu.iv0"
+    }
+    assert sorted(missing) == required and missing[0] in calibrated
     for component in required:
         assert controls["next_requests"][f"component:{component}"] == {
             "operation": "MODEL_TRAINING_INPUT_PLAN",
             "research_input_id": None,
             "component_id": component,
         }
-    studies.append(_alpha(required[0]))
+    studies.append(_alpha(missing[0]))
     again = owner.controls()
-    assert again["missing_components"] == required[1:]
-    assert f"component:{required[0]}" not in again["next_requests"]
+    assert again["missing_components"] == missing[1:]
+    assert f"component:{missing[0]}" not in again["next_requests"]
     assert again["next_requests"]["plan"]["operation"] == "RESEARCH_STRATEGY_PLAN"
     assert again["risk_windows"] == []
     assert again["next_requests"]["risk"] == {

@@ -36,7 +36,7 @@ from alphalattice.capabilities.domain_contracts.environment import (
     thread_share,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import identity_blake3
 from alphalattice.kernel.resources import (
     cpu_width,
     current_resource_lease,
@@ -112,10 +112,11 @@ def _identity_batch(values: Any) -> Any:
     """Apply the hashing owner's tagged identity to DuckDB's UTF-8 values."""
     import pyarrow as pa  # lazy: only an active digest batch needs Arrow.
 
-    return pa.array(
-        [tagged_blake3(identity_blake3(value.encode("utf-8"))) for value in values.to_pylist()],
-        type=pa.string(),
+    from alphalattice.capabilities.domain_contracts.arrow_identity import (  # lazy: in the UDF.
+        utf8_value_hashes,
     )
+
+    return pa.array(utf8_value_hashes(values), type=pa.string())
 
 
 def _register_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:

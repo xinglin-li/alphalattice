@@ -294,7 +294,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_weight,
 )
 from alphalattice.kernel.door import DoorPort, DoorRefusal, question_key
-from alphalattice.kernel.execution import EVENTS, TIMERS, EventDeadline, Timers
+from alphalattice.kernel.execution import EVENTS, TIMERS, EventDeadline, Timers, execution_port
 from alphalattice.kernel.identity import is_blake3
 from alphalattice.kernel.resources import open_file_limit
 from alphalattice.protocols.actor_execution.answers import (
@@ -738,6 +738,13 @@ class PortfolioResearchOperations:
     def review(self, owner: EvidenceReviewApplication | None) -> None:
         self._review, self.review_factory = owner, None
 
+    def release_idle_review(self) -> None:
+        """Release a composed review while preserving its first-use factory."""
+        with self._owner_lock:
+            if self.review_factory is not None and self._review is not None:
+                self._review.close_source()
+                self._review = None
+
     def _configure_review(self, review: EvidenceReviewApplication) -> None:
         review.read_experiment = lambda task_id, session: self.experiments.readback(
             task_id, session
@@ -783,6 +790,7 @@ class PortfolioResearchOperations:
                     update.cycle_owner = lambda cycle_id: self._decision_advancement()._cycle_owner(
                         cycle_id
                     )
+                    update.stage_plan = self._audit_stopped_stage_plan
                 self._data_update = update
             return self._data_update
 
@@ -878,8 +886,11 @@ class PortfolioResearchOperations:
                         clock=self.dispatcher.clock,
                     )
                     if self.has_data_update:
-                        self._scoring.additional_publications = lambda: (
-                            self._decision_advancement()._completed_scores()
+                        self._scoring.legacy_daily_publication = lambda task: (
+                            self._decision_advancement()._legacy_daily_publication(task)
+                        )
+                        self._scoring.additional_publications = lambda publications, opened: (
+                            self._decision_advancement()._completed_scores(publications, opened)
                         )
         return self._scoring
 
@@ -931,6 +942,16 @@ class PortfolioResearchOperations:
                     )
         return self._updates
 
+    def _audit_stopped_stage_plan(self, task: TaskRecord) -> WorkspaceDataUpdatePlan | None:
+        """A research update's sealed data plan, read by its owner, once its data stage stopped
+        for a full-history audit: the stopped change the data update records the audit onto."""
+        if (
+            task.input.input_schema_id != DECISION_ADVANCEMENT_SCHEMA
+            or task.failure_code != "data.full_history_audit_approval_required"
+        ):
+            return None
+        return self._decision_advancement()._plan_of(task, current=False).data_plan
+
     def _portfolio_obligations(self) -> dict[str, tuple[str, tuple[str, ...]]]:
         updates = self.updates
         assert updates is not None
@@ -952,12 +973,17 @@ class PortfolioResearchOperations:
                     updates = self.updates
                     assert updates is not None
 
+                    from .daily_portfolio_sizing import (  # lazy: first decision advancement.
+                        DailyPortfolioSizing,
+                    )
                     from .decision_advancement import (  # lazy: the owner loads with its first use.
                         DecisionAdvancementApplication,
                     )
 
                     self._research_updates = DecisionAdvancementApplication(
-                        updates, self.data_update
+                        updates,
+                        self.data_update,
+                        selected_sizing=DailyPortfolioSizing(updates.session.workspace),
                     )
         return self._research_updates
 
@@ -1585,7 +1611,9 @@ class PortfolioResearchOperations:
             unbound(error)
             return
         if self.read_native_usage is not None:
-            threading.Thread(target=self.read_native_usage, daemon=True).start()
+            execution_port().process_threads("native-usage", workers=1).submit_latest(
+                workspace, self.read_native_usage
+            )
 
     def _name_goal(self, provenance: RequestProvenance | None, goal: Goal | None) -> None:
         """File, once, the goal a bound Session holds, so its Sessions row reads it.
@@ -5884,8 +5912,7 @@ class PortfolioResearchOperations:
             else str(explicit_strategy)
         )
         package = self._package(strategy_package_id)
-        for fixed in package.controls.frozen:
-            request.setdefault(fixed.control_id, fixed.frozen_display)
+        request = package.request_controls(request)
         default_mode = (
             self.workspace_manifest.default_score_source_mode
             if explicit_strategy is None
@@ -5897,6 +5924,7 @@ class PortfolioResearchOperations:
             request,
             default_strategy_package_id=package.strategy_id,
             default_score_source_mode=default_mode,
+            tranche_controls=package.uses_tranche_controls,
         )
 
     def _package(self, strategy_package_id: str | None) -> FrozenStrategyPackage:

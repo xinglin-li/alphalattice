@@ -9,8 +9,8 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, nullcontext
+from concurrent.futures import wait
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -23,9 +23,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.observation_runtime.telemetry.process_metrics import (
-    current_allowed_logical_processors,
-)
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -41,6 +38,7 @@ from alphalattice.control.task_control.scratch import own_task_scratch, task_scr
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
+from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
@@ -73,7 +71,6 @@ from alphalattice.foundation.data_layer.backup import (
     verify_data_root,
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
-from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
@@ -111,8 +108,9 @@ from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
     is_blake3,
+    record_sealed,
 )
-from alphalattice.kernel.resources import worker_width
+from alphalattice.kernel.resources import current_allowed_logical_processors
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResearchExperimentEnvelope,
@@ -230,23 +228,48 @@ def _read_file_proofs(paths: tuple[Path, ...]) -> dict[Path, _FileProof | None]:
             ) from error
         with stream as handle:
             stamp = FileDigestTrust.stamp(path, handle=handle)
-            if stamp[:4] != identities[path] or (
-                os.name != "nt" and stamp[4] != initial[path].st_ctime_ns
-            ):
+            if stamp[:4] != identities[path]:
                 return None
             answer = verified_file_digest(path, handle=handle)
-            return (answer, stamp) if FileDigestTrust.stamp(path, handle=handle) == stamp else None
+            after = FileDigestTrust.stamp(path, handle=handle)
+        if after == stamp:
+            return answer, stamp
+        return _same_bytes(path, (answer, stamp)) if after[:4] == stamp[:4] else None
 
     distinct = tuple(dict.fromkeys(first_of.values()))
     if len(distinct) <= 1:
         digests = {path: digest(path) for path in distinct}
     else:
-        with execution_port().register_pool(
-            ThreadPoolExecutor(max_workers=worker_width(min(_DIGEST_WORKERS, len(distinct)))),
-            name="factor-inputs",
-        ) as pool:
-            digests = dict(zip(distinct, pool.map(digest, distinct), strict=True))
+        pool = execution_port().held_threads("factor-inputs", workers=_DIGEST_WORKERS)
+        pending = {}
+        try:
+            for path in distinct:
+                pending[path] = pool.submit(digest, path)
+        finally:
+            wait(pending.values())
+        digests = {path: future.result(timeout=0) for path, future in pending.items()}
     return {path: digests[first_of[path]] for path in paths}
+
+
+def _same_bytes(path: Path, proof: _FileProof) -> _FileProof | None:
+    """The proof again when only the file's change time moved, else None.
+
+    Making, removing or renaming a hard link moves the change time of every name of the file and
+    never its bytes, and the Host's own views, doors and staging link the very files a plan
+    proves, on other threads too. So a moved change time alone is settled by the bytes: one fresh
+    read of the same file whose digest is the proof's keeps it, with the stamp it has now. A
+    rewrite, even one that restores the modification time, reads other bytes and is refused."""
+    try:
+        with path.open("rb") as handle:
+            stamp = FileDigestTrust.stamp(path, handle=handle)
+            answer = FileDigestTrust.fresh_digest(path, handle=handle)
+            after = FileDigestTrust.stamp(path, handle=handle)
+    except FileNotFoundError as error:
+        raise AuthoringError(
+            "research_experiment.input_file_removed_during_verification"
+        ) from error
+    held = stamp[:4] == after[:4] == proof[1][:4]
+    return (answer, after) if held and answer == proof[0] else None
 
 
 def _file_proofs_match_paths(proofs: Mapping[Path, _FileProof | None]) -> bool:
@@ -260,9 +283,12 @@ def _file_proofs_match_paths(proofs: Mapping[Path, _FileProof | None]) -> bool:
                 proof is not None
                 and _stat_identity(current) == proof[1][:4]
                 and (
-                    FileDigestTrust.stamp(path) == proof[1]
-                    if os.name == "nt"
-                    else current.st_ctime_ns == proof[1][4]
+                    (
+                        FileDigestTrust.stamp(path) == proof[1]
+                        if os.name == "nt"
+                        else current.st_ctime_ns == proof[1][4]
+                    )
+                    or _same_bytes(path, proof) is not None
                 )
             )
         except FileNotFoundError as error:
@@ -333,7 +359,7 @@ class FactorInputBundle(BaseModel):  # type: ignore[misc]
     # A version 3 binding's sealed index, by what it holds (`market_snapshots.content_hash`): the
     # rows a reader of it reads, Feature values among them, without the engine file's padding.
     market_index_hash: str | None = Field(
-        default=None, pattern=r"^blake3:[0-9a-f]{64}$", exclude_if=lambda v: v is None
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
     outcomes: tuple[tuple[str, str], ...] | None = Field(
         default=None, exclude_if=lambda v: v is None
@@ -554,15 +580,11 @@ def carried_binding_check(binding_hash: str, members: Mapping[str, Path]) -> Non
         held = None if full_proof() else file_fact(index, market_snapshots.CONTENT_FACT)
         if held is None:
             observed = os.stat(index)  # the version the read proves; a replaced file keeps nothing
-            alias = f"carried_{uuid.uuid4().hex}"
-            with storage.memory() as cursor:
-                cursor.execute(f"ATTACH '{sql_path(index)}' AS {alias} (READ_ONLY)")
-                try:
-                    held = market_snapshots.content_hash(
-                        cursor, alias, scratch=task_scratch_directory()
-                    )
-                finally:
-                    cursor.execute(f"DETACH {alias}")
+            with closing(open_workspace_database(index, read_only=True)) as reader:
+                (database,) = storage.first(reader.execute("SELECT current_database()"))
+                held = market_snapshots.content_hash(
+                    reader, database, scratch=task_scratch_directory()
+                )
             if held == bundle.market_index_hash:
                 record_file_fact(index, market_snapshots.CONTENT_FACT, held, stat=observed)
         if held != bundle.market_index_hash:
@@ -957,13 +979,10 @@ def _bind_factor_inputs(
     )
     paths.extend(panel_chunks)
     store = reader.artifacts
-    outcome_refs = []
-    for chunk in outcome.development_chunks:
-        if store.read_chunk(chunk, columns=["listing_id"]).num_rows != chunk.row_count:
-            raise AuthoringError("research_experiment.outcome_body_incomplete")
-        outcome_refs.append(
-            (history.execution_outcome_artifact_id(chunk.content_hash), chunk.content_hash)
-        )
+    outcome_refs = tuple(
+        (store.verify_chunk_extent(chunk), chunk.content_hash)
+        for chunk in outcome.development_chunks
+    )
     paths.extend(
         (
             store._json_path("manifests", outcome.snapshot_hash),
@@ -1051,14 +1070,15 @@ def _seal_factor_inputs(
             prior_source = factor_input_paths(workspace, prior.binding_hash)[0]
     index = sources["market-data.duckdb"]
     index_stat = index.stat() if index_hash is not None else None
-    source_proofs = None
-    if os.name == "nt":
-        ordered = tuple(dict.fromkeys(sources.values()))
-        with storage.outside(*ordered):
-            source_proofs = _read_file_proofs(ordered)
-        source_digests = _proved_digests(source_proofs)
-    else:
-        source_digests = file_digests(sources.values())
+    # Only the database is confirmed by its path now: its digest is recorded below. Every other
+    # source is confirmed once, after its proof is used: by the final pass when staged, or by
+    # this proof when the binding is kept.
+    ordered = tuple(dict.fromkeys(sources.values()))
+    with storage.outside(*ordered):
+        source_proofs = _read_file_proofs(ordered)
+        if not _file_proofs_match_paths({index: source_proofs[index]}):
+            raise AuthoringError("research_experiment.input_file_replaced_during_verification")
+    source_digests = _proved_digests(source_proofs)
     files = tuple(sorted((name, source_digests[path]) for name, path in sources.items()))
     database_hash = source_digests[index]
     if index_hash is not None:
@@ -1121,25 +1141,22 @@ def _seal_factor_inputs(
     kept = history.research_input_kept(bundle.binding_hash, workspace)
     needs_logical = include_alpha_handoff and not has_logical_files
     if kept and not needs_logical:
-        if source_proofs is not None:
-            with storage.outside(*source_proofs):
-                if not _file_proofs_match_paths(source_proofs):
-                    raise AuthoringError("research_experiment.source_changed_during_binding")
         read_factor_bundle(workspace, bundle.binding_hash)
+        deferred = {path: proof for path, proof in source_proofs.items() if path != index}
+        with storage.outside(*deferred):
+            if not _file_proofs_match_paths(deferred):
+                raise AuthoringError("research_experiment.input_file_replaced_during_verification")
     else:
         MarketDataRepository(source).load_universe_manifest_revision(universe)
         links_available = False
-        if os.name != "nt":
-            with staging_directory(parent) as probe:
-                first = Path(probe) / "first"
-                first.write_bytes(b"")
-                try:
-                    os.link(first, Path(probe) / "second")
-                    links_available = True
-                except OSError:
-                    pass
-        # A Windows hard link can change live ChangeTime before the final proof.
-        stage_input = _copy_input_bytes if os.name == "nt" else _copy_input
+        with staging_directory(parent) as probe:
+            first = Path(probe) / "first"
+            first.write_bytes(b"")
+            try:
+                os.link(first, Path(probe) / "second")
+                links_available = True
+            except OSError:
+                pass
         required = sum(
             0
             if links_available and item.suffix == ".parquet" and item.is_relative_to(workspace)
@@ -1154,7 +1171,7 @@ def _seal_factor_inputs(
                 src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                stage_input(workspace, src, target)
+                _copy_input(workspace, src, target)
                 if include_alpha_handoff and src in panel_chunks:
                     pending_chunks[target] = expected
                 elif file_digest(target) != expected:
@@ -1170,6 +1187,7 @@ def _seal_factor_inputs(
                 owner.publish_snapshot(
                     ArtifactResolver.feature_panel_manifest_uri(panel_snapshot_hash),
                     on_chunk_digest=check_chunk,
+                    reuse_source=logical_panel_owner(source) if not has_logical_files else None,
                 )
                 # An existing logical marker may be reused without reading its bodies.
                 for path, expected in pending_chunks.items():
@@ -1216,22 +1234,16 @@ def _seal_factor_inputs(
                 )
             if (source / "market-data.duckdb.wal").exists():
                 raise AuthoringError("research_experiment.source_changed_during_binding")
-            if source_proofs is not None:
-                # One named Windows stamp per input, after staging, against the
-                # version the worker observed on both sides of the digest.
-                with storage.outside(*source_proofs):
-                    sources_match = _file_proofs_match_paths(source_proofs)
-            else:
-                # The private selection index's copied bytes already proved their digest.
-                live_sources = tuple(
-                    (sources[name], expected)
-                    for name, expected in files
-                    if snapshot is None or name != "market-data.duckdb"
-                )
-                final_digests = file_digests(path for path, _ in live_sources)
-                sources_match = all(
-                    final_digests[path] == expected for path, expected in live_sources
-                )
+            # Each live source against the digest proved before staging, read through the
+            # verification center: a link's new change time costs a fresh read, never a copy.
+            # The private selection index's copied bytes already proved their digest.
+            live_sources = tuple(
+                (sources[name], expected)
+                for name, expected in files
+                if snapshot is None or name != "market-data.duckdb"
+            )
+            final_digests = file_digests(path for path, _ in live_sources)
+            sources_match = all(final_digests[path] == expected for path, expected in live_sources)
             if not sources_match:
                 raise AuthoringError("research_experiment.source_changed_during_binding")
             require_storage_capacity(workspace, additional_bytes=0)
@@ -1490,6 +1502,7 @@ def _record_input_publication(
             staged_receipt = Path(temporary) / "receipt.json"
             staged_receipt.write_text(payload, encoding="utf-8")
             staged_receipt.rename(target)
+            record_sealed(target, identity)
     if claim is not None:
         claim(updated)
 

@@ -1,0 +1,132 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:c83b4a63cb567129507955a814a9d1d3434f308ae916dcbccb283b8725e4e045",
+   "successor": "blake3:01aec0a198bc8cd7de1db15968e8c1495b9628808d96c511c7d7d2fc8c972470",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:196712014114b40b0795d009c741125c2c77e55201bafebfaf5f96f8e26c0adb",
+   "successor": "blake3:0a5b7e881eb97b8bb8b25d05602654789abacc174182b825ddf583ec910ee63e",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:54a64407458f41b2f5cd324cbde3ecd166488675f7f581a886807e848f08b609",
+   "successor": "blake3:5d5039fb769282ecaad7ae77b9b526675eee77aad309359cdeaf4e29c6c9fefc",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ab456e7fb0b58ec34aacdf55d1557fdf6259e65d43a11a62ce403a46a8bd591e",
+   "successor": "blake3:bc88366a7b97e2034797526b5697e1b905077ed9809bdb88baeeedfa3c09444f",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:7b8aa7f5579e2810cca442a6bb9837c192bbf0af879249b03d6129c0af2f7500",
+   "successor": "blake3:57bdc8ac72ad1ce282d4bde712925914a2475112707e625dd7669290e3f478d0",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9d42cfbf2ecc03d72760c39c6c9cc2976b350135401839252f4301c5b4db67fe",
+   "successor": "blake3:0d9ca6e794c25a3932ba0c503c112ca648fe820d6b6979280ca3c7fab1a8f45d",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:407ce121de28bd7d9e02d30ed45fec5839339618d221fd80d72e224ef65b9058",
+   "successor": "blake3:42fbffa4b5a258a0aaf7454d00bbda6ad0189495f9d9951be67de3a6e8160989",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:88e6da5299a915588665179382e43fcbc660dc666fcd384503fdc393e8e62d30",
+   "successor": "blake3:525cbc56c8721fc7b7209d8169298dcdac4356a4a475e8897c699fd3979e9036",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a24609bde3080b22d62227f678e5488c19c7d25f24e7b7e21e7b9fd79363eb9b",
+   "successor": "blake3:a9074c8e0f4d37f7f902d6098f11f3688a80b85648f17bc2d0c647cff691e424",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:b3b1ae640e70e229aa441f5fcc74156fe20ef87e8d11fd8bb04d694ee26600b5",
+   "successor": "blake3:be67696b0ef23ed94a2038caf0dd8b0fd2eb951f5b06078e272dd96ec2455e8c",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:481f02e9434734d1466947504f0db5408a49397f275af169400c757bca3311fc",
+   "successor": "blake3:7ad637fe50a083b598905eeeb3a18cb34d7312524ccae510fde99977c2ae7133",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:02a54b495d0a949251fa13cfd8c3fae71cddc28b73973dd5887cc58d3a311aec",
+   "successor": "blake3:0ef543c224d09ddcc7be4bf0b139af79474d91c359b12aa70824094fc8febcfa",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:32f7fec45b292e213283706068131e56d72ad931c50196ea8ae3002de7ece587",
+   "successor": "blake3:968616c50d033688f29f8a78dfcffafb846c03af3a4b8b78797d544cc653d578",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:32f7fec45b292e213283706068131e56d72ad931c50196ea8ae3002de7ece587",
+   "successor": "blake3:968616c50d033688f29f8a78dfcffafb846c03af3a4b8b78797d544cc653d578",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:be8fa177231bb0c4ec0d8d2a02ea28b2c55491ee06f0884b061f1db98f89dd98",
+   "successor": "blake3:e3dedc921e4c6ff1d3b36e3481931dd730e82af0e356e4a2d291d9c8b2326161",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:7a41cab28c279392dd0218992221e409c9ef74d8dfb3f26ae8960d62aca0eec5",
+   "successor": "blake3:e2549245e7d1309c37f0ae7b43db55f0cbd67376cf366364f056f2e940045d1e",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:aeacbe0658b0b5c55247b5a81d23452c15f23d901331611e44dac5e8fbeb1377",
+   "successor": "blake3:71be5ce7ff3437f20a7be4564718c885e1c8cd0533143d0d5175d03e6548fe67",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:722943fab121ab87f43366bf378075122c73420ba07a1968be9b68fbba90ae2d",
+   "successor": "blake3:2ee4ebcfa60d18ef5b6e8e29e5c013c94df46d381beb053dbb0dd6750b6c0f9d",
+   "change": "Research input publication avoids redundant full-table copies",
+   "reason": "Equal values: the exact-head development replay matches 47,371 records in 11 listing families with first use and next day succeeding, and the three paired publications match the Panel and Outcome commitments, ordered parts, schedule and temporal identity; only source fingerprints moved, their successors recorded"
+  }
+ ]
+}

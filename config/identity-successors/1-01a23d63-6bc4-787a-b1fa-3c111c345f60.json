@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:aa6a9720ba2684793d6c016e213b334b6776ca38bede303ab346b7127765e772",
+   "successor": "blake3:b844bbc6e3a32adeb8fef70a11c0e8ef775a755660d355117bfb40d3db285eb8",
+   "change": "A fresh workspace starts ready after its first strategy build",
+   "reason": "The Host now admits the Risk study chunks a strategy build's child process kept, so a freshly built workspace starts ready with no upgrade owed; the three roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:991e6886316a16b18118ceb3b19e8a756b33fc8249779f293e92f6340561908e",
+   "successor": "blake3:d07d916cd34fc130e6631e4256896ec4fa6f3de653ef8c4b4df8c17b6c6e6011",
+   "change": "A fresh workspace starts ready after its first strategy build",
+   "reason": "The Host now admits the Risk study chunks a strategy build's child process kept, so a freshly built workspace starts ready with no upgrade owed; the three roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:954b47f0a94502204666c5196d7dd16dd5d6c5956248e2e2ab3ad67b8b246654",
+   "successor": "blake3:b1eb481bfe911887101451ed90151d1c52499bc2c0d5d60cf829e37ba00f37cb",
+   "change": "A fresh workspace starts ready after its first strategy build",
+   "reason": "The Host now admits the Risk study chunks a strategy build's child process kept, so a freshly built workspace starts ready with no upgrade owed; the three roles move only through their source fingerprints, and a development replay of first use and the next day matched all 47,372 records"
+  }
+ ]
+}

@@ -53,6 +53,7 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import create_data_root, reading
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.kernel.config import Config, using
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from alphalattice.kernel.execution import (
     CANCELLED,
@@ -501,18 +502,16 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
         _check_invoke_refusal(tmp_path, monkeypatch, case, code, name)
         return
     if case == "live-width":
-        from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
         from alphalattice.kernel.resources import task_resource_lifetime
 
         width = 1
-        leases = TaskCpuLeases()
+        grant = ResourceLease(uuid4(), ResourceAmounts(cpu=1, workers=3))
         with (
-            leases.lease(uuid4(), 1, 3, workers=3),
+            use_resource_lease(grant),
             task_resource_lifetime(strict=True, parallel_width=lambda: width),
             child.warm_child_workers(0, modules=()),
             child_calls(f"{HERE}:sized", workers=3) as calls,
         ):
-            assert leases.current() == 1
             for value in range(4):
                 if value == 2:
                     width = 2
@@ -548,7 +547,6 @@ def test_calls_spread_over_kept_workers_answer_in_order_and_bring_back_large_ans
 
 
 def _check_falling_child_width(monkeypatch) -> None:
-    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
     from alphalattice.kernel.resources import task_resource_lifetime
 
     width = 1
@@ -587,10 +585,10 @@ def _check_falling_child_width(monkeypatch) -> None:
         def shutdown(self, *, wait, cancel_futures):
             pass
 
-    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
-    leases = TaskCpuLeases()
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
+    grant = ResourceLease(uuid4(), ResourceAmounts(cpu=1, workers=3))
     with (
-        leases.lease(uuid4(), 1, 3, workers=3),
+        use_resource_lease(grant),
         task_resource_lifetime(strict=True, parallel_width=lambda: width),
         child.warm_child_workers(0, modules=()),
         child_calls(f"{HERE}:sized", workers=3) as calls,
@@ -1202,9 +1200,10 @@ def test_a_fit_log_records_the_numerical_thread_counts(tmp_path: Path) -> None:
     probe = """import importlib
 import numpy
 import threadpoolctl
-from alphalattice.capabilities.domain_contracts import environment
+from alphalattice.kernel.resources import numerical as environment
+from alphalattice.kernel.resources import numerical_thread_limit
 # Fit loads its numerical libraries before reading their thread pools.
-with environment.numerical_thread_limit(1):
+with numerical_thread_limit(1):
     pass
 original = threadpoolctl.ThreadpoolController
 for kind, expected in (("transient", 2), ("persistent", 16), ("other", 1)):
@@ -1240,9 +1239,9 @@ class Controller:
         return self
     def restore_original_limits(self): pass
 threadpoolctl.ThreadpoolController = Controller
-snapshots = iter([(101,), (101, 202), (101, 202), (101, 202), (101, 202)])
+snapshots = iter([(101,)] + [(101, 202)] * 5)  # the close reads it once
 environment._loaded_module_handles = lambda: next(snapshots)
-with environment.numerical_thread_limit(1):
+with numerical_thread_limit(1):
     assert environment.numerical_thread_counts() == (("fixture", 2),)
 assert limited == [(2, 1)] and len(built) == 2
 
@@ -1256,7 +1255,7 @@ for caller in ("limit", "counts"):
     try:
         if caller == "counts": environment.numerical_thread_counts()
         else:
-            with environment.numerical_thread_limit(1):
+            with numerical_thread_limit(1):
                 raise AssertionError("unproved controller was applied")
     except RuntimeError as error:
         assert "module" in str(error).lower()
@@ -1304,9 +1303,54 @@ threadpoolctl.ThreadpoolController = original
     assert kept.numerical_threads == counts
 
 
-def test_a_spread_worker_loads_its_numerical_libraries_on_one_thread(monkeypatch) -> None:
-    """A spread worker loads its numerical libraries on one thread."""
+_PUBLISHED = """
+import sys
+from contextlib import suppress
+from pathlib import Path
+from alphalattice.control.product_host.composition import entry, web_launcher
+def published(_workspace):
+    print(*(m for m in ("numpy", "pyarrow", "duckdb") if m in sys.modules), flush=True)
+    raise SystemExit
+web_launcher.prepare_native_threads = published
+with suppress(SystemExit):
+    entry.serve(["--workspace", sys.argv[1]])
+with suppress(SystemExit):
+    entry.sandbox(Path(sys.argv[1]), "m", study=None, keep=False)
+"""
 
+
+@pytest.mark.proves("task_control.native_threads_are_held_and_polite")
+def test_the_host_publishes_its_ceiling_first_and_its_workers_stay_polite(monkeypatch, tmp_path):
+    """The Host and the sandbox publish their ceiling before numpy loads; a worker takes the
+    grant up to it and runs below normal; a spread worker loads its libraries on one thread."""
+    published = spawn.run(
+        [sys.executable, "-c", _PUBLISHED, str(tmp_path)],
+        capture_output=True,
+        encoding="utf-8",
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert published.stdout.splitlines() == ["", ""], published.stdout + published.stderr
+    grant = ResourceLease("task", ResourceAmounts(cpu=6, workers=1))
+    for ceiling, threads, width in ((None, None, 6), (4, None, 4), (4, 1, 1)):
+        monkeypatch.setattr(child, "native_thread_ceiling", lambda held=ceiling: held)
+        with using(Config({})), use_resource_lease(grant):  # no operator share narrows it
+            assert child._native_width(threads) == width
+    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
+    from alphalattice.kernel.resources import cpu_budget
+
+    sixteen, published = tuple(range(16)), []
+    monkeypatch.setattr(cpu_budget, "current_allowed_logical_processors", lambda: sixteen)
+    monkeypatch.setattr(web_launcher, "bound_native_threads", published.append)
+    store = CpuBudgetStore(tmp_path / "runtime")
+    assert cpu_budget.workspace_cpu_ceiling(store.read().cpu_budget) == 16
+    for budget, allowed in (("auto", 16), (32, 16), (8, 8), (2, 2)):
+        store.write(budget, chosen_by="HUMAN", chosen_at=datetime.now(UTC))
+        assert cpu_budget.workspace_cpu_ceiling(store.read().cpu_budget) == allowed
+        web_launcher.prepare_native_threads(tmp_path)
+    assert published == [4, 4, 4, 2]
     for name in NATIVE_THREAD_VARIABLES:
         monkeypatch.setenv(name, "2")
     parent = {name: os.environ.get(name) for name in NATIVE_THREAD_VARIABLES}
@@ -1318,6 +1362,9 @@ def test_a_spread_worker_loads_its_numerical_libraries_on_one_thread(monkeypatch
             for _ in range(2):
                 calls.make({})
             assert all(set(calls.answer().values()) == {"1"} for _ in range(2))
+    priority = run_in_child(f"{HERE}:sized", {"value": 0, "size": 0})["priority"]  # a serial one
+    lowered = {getattr(psutil, f"{name}_PRIORITY_CLASS", None) for name in ("IDLE", "BELOW_NORMAL")}
+    assert priority in lowered if sys.platform == "win32" else priority >= 5
 
 
 def test_spread_numerical_calls_hold_one_thread_and_leave_normal_calls_unchanged() -> None:
@@ -1450,11 +1497,12 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             order.append("joined")
             self._processes.clear()
 
-    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
     monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: None)
     idle = 0.0 if case in {"idle", "retiring"} else 180
     monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", idle)
     meter = child._MEMORY_METER.get("short")
+    child.install_memory_check(lambda: False)  # never the machine's own meter another test bound
 
     def task(number, during=None):
         execution = UUID(int=number)
@@ -1545,9 +1593,6 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             assert not child._RETIRING and all(pool.joined for pool in first)
         elif case == "started":
             assert task(2, unwarmed) == [pools[2]]
-        elif case == "priority":  # workers that lower their priority adopt no spare that did not
-            monkeypatch.setattr(child, "task_has_parallel_policy", lambda: True)
-            assert task(2) == [pools[2], pools[3]] and all(pool.joined for pool in first)
         elif case == "cap":
             assert task(2, narrower) == [first[0]]
             assert list(child._SPARES) == [first[0]] and first[1].joined
@@ -1676,7 +1721,6 @@ def _check_bounded_host_calls(case: str) -> None:
         "spare-stop-fails",
         "spare-short",
         "spare-started",
-        "spare-priority",
         "spare-cap",
         "spare-host-stop",
     ],
@@ -1743,7 +1787,7 @@ def test_an_idle_kept_worker_retires_and_the_next_call_starts_it_again(tmp_path,
             self.joined = wait
             self._processes.clear()
 
-    monkeypatch.setattr(child, "ProcessPoolExecutor", Pool)
+    monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
     monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: pool.terminate())
     execution = UUID(int=3)
     lease = ResourceLease(execution, ResourceAmounts(cpu=4, workers=3))

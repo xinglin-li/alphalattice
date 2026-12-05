@@ -382,7 +382,6 @@ class FeatureClosureLedger:
             raise ValueError("feature_closure.head_compare_and_swap_failed")
         if receipt.transition_hash != transition.transition_hash:
             raise ValueError("feature_closure.store_readback_mismatch")
-        self.publish_model("feature-ledger/transitions/receipts", receipt.receipt_hash, receipt)
         next_head = _identified(
             FeatureBaseClosureHead,
             {
@@ -395,7 +394,6 @@ class FeatureClosureLedger:
             },
             "head_hash",
         )
-        self.publish_model("feature-ledger/heads", next_head.head_hash, next_head)
         marker = _identified(
             FeatureBaseClosureTransitionMarker,
             {
@@ -405,7 +403,13 @@ class FeatureClosureLedger:
             },
             "marker_hash",
         )
-        self.publish_model("feature-ledger/transitions/markers", marker.marker_hash, marker)
+        self._publish_models(
+            (
+                ("feature-ledger/transitions/receipts", receipt.receipt_hash, receipt),
+                ("feature-ledger/heads", next_head.head_hash, next_head),
+                ("feature-ledger/transitions/markers", marker.marker_hash, marker),
+            )
+        )
         self._cas_head(
             catalog_hash=current.catalog_hash,
             expected=current.head_hash,
@@ -496,16 +500,22 @@ class FeatureClosureLedger:
 
     def publish_model(self, category: str, content_hash: str, model: BaseModel) -> None:
         """Publish and read back a content-addressed closure model."""
-        self._store.publish_json(
-            category=category,
-            content_hash=content_hash,
-            payload=durable_payload(model),
+        self._publish_models(((category, content_hash, model),))
+
+    def _publish_models(self, models: tuple[tuple[str, str, BaseModel], ...]) -> None:
+        """Admit the immutable records of one ledger step in one catalog commit."""
+        self._store.publish_proofs(
+            [
+                (category, content_hash, durable_payload(model))
+                for category, content_hash, model in models
+            ]
         )
-        loaded = self._store.load_model(
-            category=category, content_hash=content_hash, model=type(model)
-        )
-        if loaded != model:
-            raise ValueError("feature_closure.closure_readback_failed")
+        for category, content_hash, model in models:
+            loaded = self._store.load_model(
+                category=category, content_hash=content_hash, model=type(model)
+            )
+            if loaded != model:
+                raise ValueError("feature_closure.closure_readback_failed")
 
     def _cas_head(
         self,

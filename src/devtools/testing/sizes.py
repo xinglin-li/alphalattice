@@ -87,7 +87,7 @@ def validate_policy(value: Any) -> dict[str, Any]:
     _whole_tree_guards(value)
     _structural_fence(value)
     _limits(value)
-    _quarantine(value)
+    quarantine(value)
     _framework_fixtures(value)
     _unit_backends(value)
     _data_files(value)
@@ -364,7 +364,7 @@ def _classed(row: dict[str, Any]) -> bool:
     )
 
 
-def _quarantine(policy: dict[str, Any]) -> None:
+def quarantine(policy: dict[str, Any]) -> None:
     """Refuse a quarantined node without an owner, a reason or an until date; a classed row also
     names its class and, when given, the day it was first seen red, no later than its until, and
     the distinct hosts it was seen red on, so a red anywhere else is not taken for it."""

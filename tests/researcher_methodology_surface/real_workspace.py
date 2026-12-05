@@ -107,6 +107,7 @@ from devtools.architecture.structural import (
 )
 from devtools.evaluation.golden_workspaces import remove_tree
 from tests._support import development_universe, sufficient_universe
+from tests._support.surfaces_0210 import keep_risk_return, surface_history
 from tests.researcher_methodology_surface.golden_variants import (
     DEVELOPMENT_SYMBOLS,
     FACTOR_SCALE,
@@ -1225,7 +1226,9 @@ def _materialize_golden(
             return
         clear()
         building.mkdir()
-        with _checked_build_sources():
+        from tests.pytest_environment import owning  # the build's own root, as a golden's
+
+        with _checked_build_sources(), owning(building):
             record = _build_workspace(
                 building / "workspace", catalog, kernels, symbols, sector_size, standard
             )
@@ -1536,15 +1539,19 @@ def _build_workspace(
         runtime.close()
 
     resolver = ArtifactResolver(artifact_root)
-    surface, _descriptor = CausalRiskReturnSurfacePublisher(
-        store=store,
-        resolver=resolver,
-        artifact_root=artifact_root,
-        mutation_gate=WorkspaceMutationGate(),
-    ).publish(
-        panel_manifest_ref=panel_manifest_ref,
-        market_profile_id=MARKET_PROFILE_ID,
-    )
+    # Kept as a 0.2.10 workspace keeps its return chunks, so any test's data root reads them.
+    with surface_history(workspace):
+        surface, _descriptor = CausalRiskReturnSurfacePublisher(
+            store=store,
+            resolver=resolver,
+            artifact_root=artifact_root,
+            mutation_gate=WorkspaceMutationGate(),
+        ).publish(
+            panel_manifest_ref=panel_manifest_ref,
+            market_profile_id=MARKET_PROFILE_ID,
+        )
+        for chunk in surface.chunks:
+            keep_risk_return(artifact_root, chunk)
     return RealRiskWorkspace(
         workspace=workspace,
         artifact_root=artifact_root,

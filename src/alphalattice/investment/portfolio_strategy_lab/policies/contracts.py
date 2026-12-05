@@ -413,7 +413,11 @@ class PortfolioPolicyRecipe(Protocol):
     """Structural view of one frozen policy specification."""
 
     top_k: int
-    maximum_weight: float
+
+    @property
+    def maximum_weight(self) -> float:
+        """The largest portfolio weight the frozen construction admits for a name."""
+        ...
 
     @property
     def policy_id(self) -> str:
@@ -423,6 +427,15 @@ class PortfolioPolicyRecipe(Protocol):
             Explicit installed policy identity.
         """
         ...
+
+
+def policy_recipe_hash(policy: PortfolioPolicyRecipe) -> str:
+    """Read the sealed identity or digest the policy's exact declaration."""
+    existing = getattr(policy, "recipe_hash", None)
+    if isinstance(existing, str):
+        return existing
+    dump = cast(Any, policy).model_dump(mode="json")
+    return str(canonical_hash(dump))
 
 
 @dataclass(frozen=True, slots=True)

@@ -37,24 +37,19 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
-# Only when run as a script, before the NumPy-bearing imports below: a test importing this
-# module keeps its own threads and network (W11).
-if __name__ == "__main__":
-    for _name in (
-        "OMP_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-    ):
-        os.environ[_name] = "1"
-    os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
-    sys.dont_write_bytecode = True
-
 SCRIPTS_ROOT = Path(__file__).resolve().parent
 PLAYPEN_ROOT = SCRIPTS_ROOT.parent
 for _entry in (str(PLAYPEN_ROOT / "src"), str(SCRIPTS_ROOT)):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
+
+# The standalone command sets its numerical width before NumPy loads.
+if __name__ == "__main__":
+    os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
+    sys.dont_write_bytecode = True
+    from alphalattice.kernel.resources import initialize_script_numerical_threads
+
+    initialize_script_numerical_threads(preserve_inherited=False)
 
 import numpy as np  # noqa: E402
 

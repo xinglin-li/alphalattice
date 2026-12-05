@@ -97,6 +97,7 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRecord
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.factor_research.publication.artifacts import (
@@ -116,7 +117,10 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
     CurrentUniverseOnboardingStatus,
 )
 from alphalattice.foundation.market_data_ops.sources.local_file import LocalFileMarketDataProvider
-from alphalattice.foundation.market_data_ops.sources.manifest import read_market_profile
+from alphalattice.foundation.market_data_ops.sources.manifest import (
+    UniverseManifest,
+    read_market_profile,
+)
 from alphalattice.foundation.market_data_ops.sources.membership import MembershipEvent
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
@@ -215,6 +219,111 @@ class PreparationInputAfterDate(ValueError):
         super().__init__(self.failure_code)
 
 
+def owner_answer(owner: TaskRecord) -> dict[str, object]:
+    """The named-owner answer for the Task a refusal waits on: its id, its read and a wait."""
+    task = str(owner.task_id)
+    return {
+        "blocking_task_id": task,
+        "next_requests": {
+            "read": {"operation": "STATUS", "task_id": task},
+            "wait": {"operation": "STATUS", "task_id": task, "wait_seconds": 20},
+        },
+    }
+
+
+def score_source_identity(status: WorkspaceInputStatus) -> str:
+    """Identity of a verified input-status value, including captured Task readback."""
+    if status.readiness_status != "RESEARCH_READY":
+        raise ValueError("strategy_score.workspace_inputs_not_ready")
+    return str(
+        canonical_hash(
+            {
+                "manifest": status.manifest_revision,
+                "data": status.data_revision_hash,
+                "panel": status.panel_hash,
+            }
+        )
+    )
+
+
+@dataclass(frozen=True)
+class InputStatus:
+    """A verified input status that a stage or request carries: read whole and hashed once
+    (`read_input_status`), then rechecked by its recorded revisions (`recheck`), never read whole
+    again while they hold. Every writer that can change what the status says moves one of them:
+    the readiness record (status, active manifest, source checks), the data revision over the
+    manifest's listings, the active Panel, or what the readiness status reads beside them
+    (`_readiness_inputs`: the SPY reference, the Feature input gateway and its incidents)."""
+
+    root: Path
+    binding: WorkspaceDataUpdateBinding
+    status: WorkspaceInputStatus
+    allow_transition: bool
+    readiness: WorkspaceReadinessRecord
+    manifest: UniverseManifest
+    listing_ids: tuple[str, ...]
+    readiness_inputs: tuple[object, ...]
+    source_hash: str | None
+    """The status's score source identity, hashed once as it was read; None where the source
+    owner refuses one (inputs not ready)."""
+
+    @property
+    def source_identity(self) -> str:
+        """The status's score source identity as it was hashed at the read, or the source
+        owner's refusal for a status it gives none."""
+        if self.source_hash is not None:
+            return self.source_hash
+        return score_source_identity(self.status)
+
+    def recheck(self) -> InputStatus:
+        """This status while the readiness record, the data revision, the active Panel and what
+        the readiness status reads beside them read as recorded; otherwise the status read whole,
+        which answers and refuses as any whole read."""
+        market = MarketDataRepository(self.root)
+        profile = self.binding.market_profile_id
+        with market.database.retain(read_only=True, proves_bytes=False):
+            panels = PanelStateRepository(market.database, market_data=market)
+            panel = panels.feature_panel_snapshot_for_active(profile)
+            readiness = market.readiness.load(profile)
+            if (
+                readiness is not None
+                and readiness == self.readiness
+                and panel is not None
+                and panel["snapshot_hash"] == self.status.panel_hash
+                and _readiness_inputs(market, panels, readiness, self.status.manifest_revision)
+                == self.readiness_inputs
+                and market.maintenance_revision_fingerprint(
+                    self.manifest, listing_ids=self.listing_ids
+                )
+                == self.status.data_revision_hash
+            ):
+                return self
+        return read_input_status(self.root, self.binding, allow_transition=self.allow_transition)
+
+
+def _readiness_inputs(
+    market: MarketDataRepository,
+    panels: PanelStateRepository,
+    readiness: WorkspaceReadinessRecord,
+    revision: str,
+) -> tuple[object, ...]:
+    """What the readiness status reads beside the readiness record and the active Panel: the SPY
+    reference's revision and covered range (the readiness gate's check), and, as the status reads
+    them, the Feature input gateway and its unresolved incidents. A SPY refresh writes the
+    reference before the Panel is rebuilt, and an incident moves no other revision."""
+    reference = FeatureStateRepository(market.database, market_data=market).market_reference("SPY")
+    return (
+        None if reference is None else str(reference["revision_hash"]),
+        market.market_reference_raw_range("SPY"),
+        panels.feature_input_quality_disclosure(result_manifest_revision=revision).get(
+            "gateway_qualified"
+        )
+        if readiness.status == "RESEARCH_READY"
+        else None,
+        panels.has_unresolved_feature_input(revision),
+    )
+
+
 def read_workspace_inputs(
     root: Path,
     binding: WorkspaceDataUpdateBinding,
@@ -222,7 +331,21 @@ def read_workspace_inputs(
     allow_transition: bool = False,
     through: date | None = None,
 ) -> WorkspaceInputStatus:
-    """Local metadata/immutable-manifest read; never instantiate maintenance."""
+    """Local metadata/immutable-manifest read; never instantiate maintenance. A stage or request
+    that reads the status again carries `read_input_status`'s handle and rechecks it instead."""
+    return read_input_status(
+        root, binding, allow_transition=allow_transition, through=through
+    ).status
+
+
+def read_input_status(
+    root: Path,
+    binding: WorkspaceDataUpdateBinding,
+    *,
+    allow_transition: bool = False,
+    through: date | None = None,
+) -> InputStatus:
+    """The input status read whole once, as the handle a stage or request carries."""
     root = _confined_workspace(root)
     if binding != installed_data_update_binding(root):
         raise ValueError("workspace_data_update.installed_binding_mismatch")
@@ -242,9 +365,9 @@ def read_workspace_inputs(
                 )
             if not physical or physical[0] is None:
                 raise ValueError("workspace_preparation.qualified_local_inputs_required")
-            latest = max(physical[0], state.panel_through)
+            latest = max(physical[0], state.status.panel_through)
             if latest > through:
-                raise PreparationInputAfterDate(latest, state)
+                raise PreparationInputAfterDate(latest, state.status)
         return state
 
 
@@ -267,7 +390,7 @@ def read_archived_workspace_inputs(
         state = _read_workspace_inputs(
             root, binding, market, allow_transition=False, archived_panel_hash=panel_hash
         )
-    return binding, state
+    return binding, state.status
 
 
 def _read_workspace_inputs(
@@ -277,7 +400,7 @@ def _read_workspace_inputs(
     *,
     allow_transition: bool,
     archived_panel_hash: str | None = None,
-) -> WorkspaceInputStatus:
+) -> InputStatus:
 
     from ..research_authoring.feature_activations import feature_catalog_for  # lazy: not at start
 
@@ -377,10 +500,11 @@ def _read_workspace_inputs(
     source_failed = source_verification_failed(
         readiness.last_checked_at, readiness.source_check_failed_at
     )
-    return WorkspaceInputStatus.seal(
+    listing_ids = tuple(market.research_listing_sources(manifest))
+    status = WorkspaceInputStatus.seal(
         manifest_revision=revision,
         data_revision_hash=market.maintenance_revision_fingerprint(
-            manifest, listing_ids=tuple(market.research_listing_sources(manifest))
+            manifest, listing_ids=listing_ids
         ),
         data_through=market.manifest_raw_through(manifest),
         adjusted_through=market.manifest_provider_adjusted_through(manifest),
@@ -398,6 +522,25 @@ def _read_workspace_inputs(
         else None,
         listing_set_hash=panel_as_of_listing_identity(panel)[0],
     )
+    return InputStatus(
+        root,
+        binding,
+        status,
+        allow_transition,
+        readiness,
+        manifest,
+        listing_ids,
+        _readiness_inputs(market, panels, readiness, revision),
+        _score_source(status),
+    )
+
+
+def _score_source(status: WorkspaceInputStatus) -> str | None:
+    """The status's score source identity, or None where it refuses one."""
+    try:
+        return score_source_identity(status)
+    except ValueError:
+        return None
 
 
 def inspect_existing_data_workspace(root: Path) -> dict[str, object]:
@@ -576,6 +719,9 @@ class WorkspaceDataUpdateApplication:
     recorded_data_confirmation: Callable[[DataRemediationExecutionReceipt], bool] | None = None
     data_rule: Callable[[UUID], Any] | None = None
     cycle_owner: Callable[[str], str | None] | None = None
+    stage_plan: Callable[[TaskRecord], WorkspaceDataUpdatePlan | None] | None = None
+    """A research update's sealed data plan once its data stage stopped for a full-history audit,
+    read by its own owner (the Host's operations wire it), else None."""
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -836,11 +982,13 @@ class WorkspaceDataUpdateApplication:
         )
         if state.readiness_status == "ONBOARDING_IN_PROGRESS":
             self.last_plan = None
+            owner = self.transition_owner()
             return {
                 "status": "BLOCKED",
                 "inputs": state.model_dump(mode="json"),
                 "failure_code": "workspace_data_update.existing_owner_action_required",
                 "next_action": "RESOLVE_EXISTING_WORKSPACE_TRANSITION",
+                **({} if owner is None else owner_answer(owner)),
             }
         obligations = self._obligations()
         grants = self.changes.active_grants(self._approved_plans(), obligations)
@@ -980,22 +1128,48 @@ class WorkspaceDataUpdateApplication:
             raise ValueError("workspace_data_update.execution_binding_invalid")
         return True
 
-    def _waiting(self) -> TaskRecord | None:
-        """The data update that has not ended, if one has not."""
+    def transition_owner(self) -> TaskRecord | None:
+        """The unfinished update that owns the approved membership transition whose onboarding
+        has not ended, as one a stop or kill left owed a recovery: its plan's change names the
+        transition the store records onboarding. Its recovery runs at start; a plan made
+        meanwhile names it to wait on. Reads the Task list alone where no update changes the
+        membership."""
+        changes = [
+            (task, plan.change.transition_id)
+            for task in self._unfinished()
+            if (plan := self._plan_of(task, require_current=False)).change is not None
+            and plan.change.action == "UNIVERSE"
+        ]
+        market = MarketDataRepository(self.session.workspace) if changes else None
         return next(
             (
                 task
-                for task in reversed(self.session.task_control_registry.tasks())
-                if task.task_kind == self.task_kind
-                and task.lifecycle
-                in (
-                    TaskLifecycle.QUEUED,
-                    TaskLifecycle.RUNNING,
-                    TaskLifecycle.RECOVERY_REQUIRED,
-                    TaskLifecycle.DEFERRED,
-                )
+                for task, transition in changes
+                if market is not None
+                and market.manifest_transition(str(transition)).lifecycle
+                == "ONBOARDING_IN_PROGRESS"
             ),
             None,
+        )
+
+    def _waiting(self) -> TaskRecord | None:
+        """The data update that has not ended, if one has not."""
+        return next(self._unfinished(), None)
+
+    def _unfinished(self) -> Iterator[TaskRecord]:
+        """The data updates that have not ended, newest first: queued, running, owed a
+        recovery or deferred (`TaskLifecycle.DEFERRED`), whose run resumes it once due."""
+        return (
+            task
+            for task in reversed(self.session.task_control_registry.tasks())
+            if task.task_kind == self.task_kind
+            and task.lifecycle
+            in (
+                TaskLifecycle.QUEUED,
+                TaskLifecycle.RUNNING,
+                TaskLifecycle.RECOVERY_REQUIRED,
+                TaskLifecycle.DEFERRED,
+            )
         )
 
     def _plan_answer(
@@ -1989,10 +2163,18 @@ class WorkspaceDataUpdateApplication:
     ) -> Iterator[tuple[TaskRecord, WorkspaceDataUpdatePlan]]:
         """Each stopped membership change among these Tasks that still owes its Panel."""
         for task in tasks:
-            if task.task_kind == self.task_kind and task.lifecycle is TaskLifecycle.BLOCKED:
-                plan = self._plan_of(task, require_current=False)
-                if self._partial_transition(task, plan, state):
+            if task.lifecycle is TaskLifecycle.BLOCKED:
+                plan = self._stage_plan(task)
+                if plan is not None and self._partial_transition(task, plan, state):
                     yield task, plan
+
+    def _stage_plan(self, task: TaskRecord) -> WorkspaceDataUpdatePlan | None:
+        """The data plan a Task ran: this update's own, or the one a research update sealed for
+        its data stage once that stage stopped for a full-history audit, so the audit confirmed
+        here is recorded onto that stage's cycle and the stopped research update resumes."""
+        if task.task_kind == self.task_kind:
+            return self._plan_of(task, require_current=False)
+        return None if self.stage_plan is None else self.stage_plan(task)
 
     def _supplemented(
         self, audit: WorkspaceDataUpdatePlan

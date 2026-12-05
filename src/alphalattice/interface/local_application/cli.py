@@ -98,6 +98,8 @@ from alphalattice.interface.local_application.cli_profile import (
 )
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError,
+    OccupiedHost,
+    host_contact_error,
     owner_failure_code,
     public_failure,
     safe_failure_code,
@@ -107,6 +109,7 @@ from alphalattice.interface.local_application.read_views import summary_display
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
     DeliveryLost,
+    HostContact,
 )
 
 if TYPE_CHECKING:
@@ -572,6 +575,15 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         )
         for field in ("evidence_as_of", "preparation_binding_hash"):
             child.add_argument(flag(field), dest=field, help=command_table()["descriptions"][field])
+    elif (noun, verb) == ("strategy", "build"):
+        child.add_argument(
+            "--study",
+            dest="study_task_ids",
+            action="append",
+            metavar="TASK",
+            help="The continuation's, written by the build's own wake rerun, not a choice to "
+            "make: a study Task the build started before the wake, whose outcome the rerun reads.",
+        )
     elif (noun, verb) == ("review", "continue"):
         child.add_argument(
             "--dir",
@@ -2046,6 +2058,9 @@ def _refused(
     code = str(error)
     refusal = client_refusal(code)
     context = getattr(error, "binding_context", None)
+    holder: OccupiedHost = (
+        error.occupied_host or {} if isinstance(error, LocalResearchClientError) else {}
+    )
     detail = str(worded(refusal.detail))
     if workspace is not None and refusal.outcome == "NO_HOST":
         detail = host_checked(detail, workspace)
@@ -2054,7 +2069,7 @@ def _refused(
 
             note_loaded(client.__name__)
 
-            detail += serving_workspace_notice(cli_invocation.cwd(), client.LocalResearchClient)
+            detail += serving_workspace_notice(cli_invocation.cwd())
     if line and code == "local_client.workspace_unbound":
         again = join([*command_prefix(), "--workspace", "<dir>", *line], shell())
         detail += " " + str(worded("This line with its workspace named: {subject}.")).replace(
@@ -2079,6 +2094,7 @@ def _refused(
                 detail=detail,
                 next_action=refusal.next_action,
                 next_commands=getattr(error, "next_commands", None),
+                **holder,
                 **(
                     {"binding_context": context}
                     if context and isinstance(error, LocalResearchClientError)
@@ -2088,6 +2104,15 @@ def _refused(
         )
     )
     return EXIT_CODES[refusal.outcome]
+
+
+def refuse_host_contact(arguments: list[str], contact: HostContact) -> int:
+    """Use the CLI refusal wording for a refusal before thin dispatch."""
+    language = ANSWER_LANGUAGE.set(_line_context(arguments))
+    try:
+        return _refused(host_contact_error(contact), time.perf_counter(), line=arguments)
+    finally:
+        ANSWER_LANGUAGE.reset(language)
 
 
 def delivery_lost(arguments: list[str], error: DeliveryLost) -> int:
@@ -2138,6 +2163,8 @@ def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRef
             body["detail"] = detail.format(
                 root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
             )
+        if error.offered_data_root is not None:
+            body["offered_data_root"] = error.offered_data_root
         print(json.dumps(body))
         return 2
     finally:
@@ -2302,7 +2329,7 @@ def _bind(args: argparse.Namespace, started: float) -> int:
     try:
         transport = client.attached(Path(args.workspace), timeout=args.request_timeout)
     except LocalResearchClientError as error:
-        return _refused(str(error), started, workspace=Path(args.workspace))
+        return _refused(error, started, workspace=Path(args.workspace))
     session = agent_session(cli_invocation.environment())
     if session is None:
         return _refused("local_client.session_unnamed", started)

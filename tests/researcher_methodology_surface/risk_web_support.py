@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import threading
 from copy import deepcopy
 from pathlib import Path
+from types import ModuleType
 from urllib.parse import urlencode
 
 import pytest
@@ -171,6 +174,49 @@ def exercise_risk_report(workspace: Path, portfolio_task_id: str) -> dict[str, o
     }
 
 
+_WORKER = threading.local()
+"""Set on the thread making a worker's call here (`_in_the_worker`)."""
+
+
+class _WorkerHistory:
+    """`history` as the Risk store reads it: in a worker's call, as the Task's worker holds it,
+    recording nothing, so the store keeps each chunk's packed file for the Host to admit once the
+    call has answered (`risk_handoff`'s `develop`); elsewhere, the Host's own."""
+
+    def __init__(self, history: ModuleType) -> None:
+        self._history = history
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._history, name)
+
+    def recording(self) -> bool:
+        return not getattr(_WORKER, "inside", False) and self._history.recording()
+
+
+def _in_the_worker(
+    target: str, arguments: dict[str, object], *, cancelled: object = None
+) -> object:
+    """`run_in_child`'s call, made in this process as the Task's worker makes it: its chunks kept
+    as files (`_WorkerHistory`), and a failure crossing as the worker's does, a ValueError as
+    ChildRefused and any other as ChildInterrupted."""
+    from alphalattice.control.task_control.child import ChildInterrupted, ChildRefused
+
+    module, _, name = target.partition(":")
+    function = getattr(importlib.import_module(module), name)
+    _WORKER.inside = True
+    try:
+        return function(**arguments, cancelled=cancelled or (lambda: False))
+    except ValueError as error:
+        raise ChildRefused(str(error), type_name=type(error).__name__) from None
+    except Exception as error:
+        failure_class = getattr(error, "failure_class", None)
+        raise ChildInterrupted(
+            str(error), type_name=type(error).__name__, failure_class=failure_class
+        ) from None
+    finally:
+        _WORKER.inside = False
+
+
 def exercise_risk_retry(workspace: Path, portfolio_task_id: str) -> dict[str, object]:
     """requirement: a Risk Task BLOCKED on a corrupt checkpoint has an explicit retry.
 
@@ -190,13 +236,21 @@ def exercise_risk_retry(workspace: Path, portfolio_task_id: str) -> dict[str, ob
     from unittest.mock import patch
     from uuid import UUID
 
+    from alphalattice.control.product_host.research_authoring import risk_handoff
+    from alphalattice.investment.risk_research.surfaces import artifacts
     from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
 
     def chunk_files() -> int:
         pattern = str(workspace / "research-experiments/*/risk-research/covariance/chunks/*.bin")
         return len(glob.glob(pattern))
 
-    with LocalPortfolioWebSession.from_workspace(workspace) as live:
+    # The worker's call runs here, as the worker runs it, so the lost process below reaches its
+    # publication: the worker is a separate process this test's patch cannot enter.
+    with (
+        patch.object(risk_handoff, "run_in_child", _in_the_worker),
+        patch.object(artifacts, "history", _WorkerHistory(artifacts.history)),
+        LocalPortfolioWebSession.from_workspace(workspace) as live,
+    ):
         rows = _json(live, "/api/experiments")["experiments"]
         parent = next(r for r in rows if r["task_id"] == portfolio_task_id)
         portfolio = _json(live, "/api/experiments/readback?task_id=" + portfolio_task_id)

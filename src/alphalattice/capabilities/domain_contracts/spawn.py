@@ -37,6 +37,7 @@ REAP_TIMEOUT = child_process.REAP_TIMEOUT
 TreeNotStopped = child_process.TreeNotStopped
 TreeMemoryLimit = child_process.TreeMemoryLimit
 held_memory = child_process.held_memory
+reserve_host_tree_memory = child_process.reserve_host_tree_memory
 _worker_host: int | None = None
 _warnings_log: Path | None = None
 """Where this Host's library warnings go (`route_warnings`); its pool workers are told it."""
@@ -179,6 +180,8 @@ def _own_process_pool(pool: ProcessPoolExecutor, name: str) -> None:
     native._initializer = _start_pool_worker
     if sys.platform != "win32":
         child_process.own_pool_trees(pool, psutil, tree_memory(kind))
+    else:
+        child_process.label_windows_pool_workers(pool, kind)
     admission = Lock()
     submit, shutdown = pool.submit, pool.shutdown
 

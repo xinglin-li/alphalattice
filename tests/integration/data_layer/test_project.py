@@ -25,7 +25,8 @@ from alphalattice.foundation.data_layer.project import (
 )
 from alphalattice.foundation.data_layer.reading import reading_session
 from alphalattice.foundation.data_layer.root import seed_rows
-from alphalattice.foundation.data_layer.store import StorePort, feature_table
+from alphalattice.foundation.data_layer.store import feature_table
+from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/project.py"
 T0 = 1_794_700_000_000_000  # 2026-11-14, UTC
@@ -303,7 +304,7 @@ def _cached(root, log, key):
             "INSERT INTO cache_entry VALUES (?, 'feature_set', '2024', 'rows', 1, 8, 1, ?, ?, NULL)"
         )
         con.execute(entry, (key, T0, T0))
-    port = StorePort.open(root, log)
+    port = open_store_fixture(root, log)
     try:
         table = f"lake.derived.{feature_table(_identity(log, 'feature_set', 'momentum_set'))}"
         columns = "recipe_key VARCHAR, input_digest VARCHAR, session_date DATE, mom_12_1 DOUBLE"

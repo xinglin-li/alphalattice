@@ -75,7 +75,9 @@ def _publish(store, prepared, reuse=None, **rebased):
     )
 
 
-def _capture(workspace, through, features=(), history=None, observed_at=OBSERVED_AT):
+def _capture(
+    workspace, through, features=(), history=None, observed_at=OBSERVED_AT, prepared_backings=None
+):
     return prepare_workspace_component_inputs(
         workspace,
         through=through,
@@ -83,6 +85,7 @@ def _capture(workspace, through, features=(), history=None, observed_at=OBSERVED
         expected_source_hash=workspace_score_source_identity(workspace),
         ordered_feature_ids=features,
         history=history,
+        prepared_backings=prepared_backings,
     )
 
 
@@ -164,11 +167,18 @@ def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observati
         appended = _capture(daily_workspace, LAST, features, history)
     except ValueError as refused:  # the catalog the workspace binds, read as another one
         pytest.fail(f"the kept history was refused: {refused}")
-    full = _capture(daily_workspace, LAST, features)
+    prepared_backings = {}
+    full = _capture(daily_workspace, LAST, features, prepared_backings=prepared_backings)
     assert appended.reused_history_hash == previous.head_hash
     _same_preparation(full, appended)
     if catalog == "activated":
         return
+    same = _capture(daily_workspace, LAST, features, prepared_backings=prepared_backings)
+    assert same.raw_simple is full.raw_simple
+    assert same.ohlcv["open"] is full.ohlcv["open"]
+    earlier = _capture(daily_workspace, FIRST, features, prepared_backings=prepared_backings)
+    assert earlier.formation_sessions == full.formation_sessions[: len(earlier.formation_sessions)]
+    assert earlier.raw_simple is not full.raw_simple
     for day in (FIRST, LAST):
         request = dict(
             formation=day,
@@ -177,7 +187,10 @@ def test_a_fresh_owner_appends_the_same_history_and_publishes_the_same_observati
             ordered_feature_ids=features,
         )
         ordinary = build_workspace_score_inputs(daily_workspace, **request)
-        reused = build_workspace_score_inputs(daily_workspace, **request, prepared=appended)
+        reused = build_workspace_score_inputs(
+            daily_workspace, **request, prepared=appended, borrow_prepared=True
+        )
+        assert np.shares_memory(reused.open, appended.ohlcv["open"])
         for name in (
             "open",
             "high",
@@ -581,11 +594,16 @@ def split_history(tmp_path_factory):
     )
 
 
-def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_stored(split_history):
+def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_stored(
+    split_history, monkeypatch
+):
     """Three acquisitions reach advancing frozen readers as cold captures do; qualification and
     sealed ten-year chunk readback make this composition control take over ten seconds.
     """
+    from contextlib import nullcontext
+
     from alphalattice.control.data_platform.data_decision_rule import DataDecisionRule
+    from alphalattice.control.product_host.composition import strategy_scoring as scoring
     from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
         CurrentUniverseMaintenance,
         CurrentUniverseMaintenanceStatus,
@@ -661,7 +679,9 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
                 ordered_feature_ids=WIDE,
             )
             cold = build_workspace_score_inputs(daily_workspace, **request)
-            kept = build_workspace_score_inputs(daily_workspace, **request, prepared=prepared)
+            kept = build_workspace_score_inputs(
+                daily_workspace, **request, prepared=prepared, borrow_prepared=True
+            )
             snapshot = store.publish_frozen_observations(kept, disposition="RECORDED_INPUT_QA")
             read = store.load_frozen_observations(snapshot.snapshot_hash)
             for name in ("open", "high", "low", "close", "volume"):
@@ -672,3 +692,58 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
                 np.testing.assert_allclose(read.formula_values[name], values, rtol=1e-6, atol=1e-12)
     column = first.ordered_listing_ids.index(listing)
     assert read.close[0, column] == (first.ohlcv["close"][0, column] * (1 / 3)) * 2
+
+    def features(source, formation):
+        assert formation == through and source.source_binding_hash == snapshot.snapshot_hash
+        lanes = [
+            (getattr(kept, name), getattr(read, name), getattr(source, name))
+            for name in ("open", "high", "low", "close", "volume")
+        ]
+        lanes.extend(
+            (values, read.formula_values[name], source.formula_values[name])
+            for name, values in kept.formula_values.items()
+        )
+        changed = 0
+        for prepared_lane, stored_lane, inference_lane in lanes:
+            np.testing.assert_array_equal(
+                inference_lane.view(np.uint64), stored_lane.view(np.uint64)
+            )
+            if np.array_equal(prepared_lane.view(np.uint64), stored_lane.view(np.uint64)):
+                assert np.shares_memory(inference_lane, prepared_lane), (
+                    "inference recopied equal history"
+                )
+            else:
+                changed += 1
+            assert not inference_lane.flags.writeable
+        assert changed, "the split fixture must exercise a changed published lane"
+        return ()
+
+    authority = SimpleNamespace(
+        authority=SimpleNamespace(
+            supports=lambda _: True,
+            authority_hash=fixture_digest("split inference authority"),
+            model_set=SimpleNamespace(ordered_feature_ids=WIDE),
+        ),
+        features=features,
+    )
+    monkeypatch.setattr(scoring, "build_workspace_score_inputs", lambda *_a, **_k: kept)
+    monkeypatch.setattr(
+        store,
+        "publish_frozen_feature_preparation",
+        lambda **_: SimpleNamespace(preparation_hash=snapshot.snapshot_hash),
+    )
+    owner = SimpleNamespace(
+        _require_plan=lambda _: None,
+        authority_for_formation=lambda *_: authority,
+        store=store,
+        session=SimpleNamespace(workspace=daily_workspace, reads=lambda **_: nullcontext()),
+        _evidence=lambda *_: (),
+    )
+    plan = SimpleNamespace(
+        binding=SimpleNamespace(source_kind="WORKSPACE_DATA_FEATURE"),
+        formation_session=through,
+        source_identity_hash=request["expected_source_hash"],
+    )
+    scoring.StrategyScoringApplication.execute_step(
+        owner, plan, scoring.STAGES[1], lambda _: "", prepared_inputs=prepared
+    )

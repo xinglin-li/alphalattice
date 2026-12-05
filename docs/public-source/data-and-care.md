@@ -1,5 +1,5 @@
 # Maintain data and the workspace
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 Updates preserve the exact inputs bound by earlier studies. Local Web shows the proposed change, progress and receipt; reusing an exact completed update can return its receipt without another Task. Source terms belong to the [third-party data guide](third-party-and-data.md). The [CLI guide](cli.md) describes commands and continuations. The [research-agent guide](../../AGENTS.md#what-only-a-person-decides) lists choices that need you.
 
@@ -21,7 +21,7 @@ The Host periodically rechecks the file digests it keeps for the workspace. The 
 
 ## Backup and restore
 
-Restore backups created in the new format on 0.2.10. An earlier generation is
+Restore backups created in the new format of 0.2.10 and later. An earlier generation is
 refused with `workspace_backup.generation_before_blake3`, including when selected
 by its full saved generation hash. Restore it with its original release.
 
@@ -88,7 +88,7 @@ refused by name; choose an intact generation and a fresh destination.
 Markets have stable local identifiers. Their MICs are dated names, so changing a
 market code preserves the identities of its listings and sessions.
 
-AlphaLattice 0.2.10 uses a new format for data roots and research workspaces.
+Since 0.2.10, AlphaLattice uses a new format for data roots and research workspaces.
 Opening an earlier root or workspace returns a terminal refusal before the Host starts.
 The code is `data_layer.schema_mismatch` for an incompatible data root or
 `research_workspace.manifest_before_blake3` for an earlier workspace manifest.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -10,7 +9,8 @@ from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import canonical_hash as hash_canonical_json
 
 _DATA_OPERATIONS_REQUEST_NAMESPACE = UUID("1c881a8f-9961-423b-9982-bf7ad17ac37d")
 _PANEL_MANIFEST_REF_PATTERN = "^playpen://feature-panel/manifests/" + BLAKE3_PATTERN[1:]
@@ -20,10 +20,7 @@ def canonical_hash(value: object) -> str:
     """Hash a JSON-mode model or JSON-shaped value without implementation state."""
     if isinstance(value, BaseModel):
         value = value.model_dump(mode="json")
-    payload = json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
-    )
-    return tagged_blake3(identity_blake3(payload.encode("utf-8")))
+    return hash_canonical_json(value, ensure_ascii=False)
 
 
 class RemediationAction(StrEnum):

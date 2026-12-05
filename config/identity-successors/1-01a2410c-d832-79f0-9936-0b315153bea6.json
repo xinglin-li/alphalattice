@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:59ecd33793c9185a1440e357535e39a0e5f61acdde3e1d065225a4b2323b2d20",
+   "successor": "blake3:aaf8f1d2d820cdace76c4395a4a87b2d9addd5b12a6e950543f961a90205283f",
+   "change": "Resume a Task its Host stopped and wait on an unfinished data update",
+   "reason": "Source-only implementation successor: a Daily meeting an unfinished data update that owns a membership onboarding now names that update and waits, ahead of any other read; the development replay is ALL EQUAL over 47,372 records in 11 listing families, and an ordinary Daily adds one task-list read of about one millisecond. (carried across composition on 63a5f62d74d3f19e843810ba27c49494a217225d)"
+  }
+ ]
+}

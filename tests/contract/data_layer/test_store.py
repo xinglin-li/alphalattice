@@ -5,7 +5,7 @@ from functools import partial
 
 import pytest
 
-from alphalattice.foundation.data_layer.store import StorePort
+from tests._support.history_fixtures import open_store_fixture
 from tests._support.market_research_laws import (
     RESEARCH_CASES,
     assert_provider_research_laws,
@@ -14,7 +14,7 @@ from tests._support.market_research_laws import (
 )
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store.py"
-STORES = {"ducklake": StorePort.open}
+STORES = {"ducklake": open_store_fixture}
 
 
 @pytest.fixture(params=STORES, scope="module")

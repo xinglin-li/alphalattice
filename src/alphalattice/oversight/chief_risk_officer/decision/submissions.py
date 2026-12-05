@@ -15,12 +15,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from alphalattice.capabilities.domain_contracts.domain.serialization import canonical_json_bytes
+from alphalattice.capabilities.domain_contracts.domain.serialization import normalize_json
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.sealing import seal_payload_digest
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
 from alphalattice.evidence.alternative_evidence.contracts import seal_contract
-from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import BLAKE3_PATTERN, canonical_json
 from alphalattice.protocols.actor_execution import (
     ActorKind,
     AgentExecutionBinding,
@@ -411,7 +411,11 @@ def seal_portfolio_review(
         raise CRODecisionAuthorityError("chief_risk_officer.host_policy_unauthorized")
     dossier = PortfolioReviewDossier.model_validate(dossier)
     answer = PortfolioReviewAnswer.model_validate(answer)
-    size = len(canonical_json_bytes(answer.model_dump(mode="json")))
+    size = len(
+        canonical_json(normalize_json(answer.model_dump(mode="json")), ensure_ascii=False).encode(
+            "utf-8"
+        )
+    )
     if size > MAXIMUM_REVIEW_SUBMISSION_BYTES:
         raise CRODecisionAuthorityError(
             f"chief_risk_officer.submission_bytes_exceeded:{size}>{MAXIMUM_REVIEW_SUBMISSION_BYTES}"

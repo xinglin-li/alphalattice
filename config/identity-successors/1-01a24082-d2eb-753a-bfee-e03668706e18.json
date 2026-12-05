@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8a5458d4c7f1979d14a215dc80c4b5adddfc13778b7eafa64287f001760b7f1a",
+   "successor": "blake3:4fca71686d3a488b3e7dd5f47df03e5c6f056015a69ebb04ea113520c4a20e6a",
+   "change": "The daily update reads its inputs once per step instead of per request",
+   "reason": "Source-only implementation successors after the FIX r1 repair: each stage reads the workspace input status once and rechecks its recorded revisions; score_source_identity moves unchanged into the input-status owner; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families, and every refusal code is unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:e47f318b3eb3ae6b90e7f7f85f301762bfc952f55fd390921d170009367bce33",
+   "successor": "blake3:0f0b0a8a53506f3d3b9cf85e2350ba2f1125363c4a9c906734c96b06344e5e7f",
+   "change": "The daily update reads its inputs once per step instead of per request",
+   "reason": "Source-only implementation successors after the FIX r1 repair: each stage reads the workspace input status once and rechecks its recorded revisions; score_source_identity moves unchanged into the input-status owner; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families, and every refusal code is unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:0ae6ca4de892c67f1384f12a5daca5a5a40cf0e909ba9024bf1d6e5d0defbaeb",
+   "successor": "blake3:39e00d486d0bd3af6af7b6a09930a4285b6707f929f92fdda74640595d547920",
+   "change": "The daily update reads its inputs once per step instead of per request",
+   "reason": "Source-only implementation successors after the FIX r1 repair: each stage reads the workspace input status once and rechecks its recorded revisions; score_source_identity moves unchanged into the input-status owner; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families, and every refusal code is unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5699e6cdc2dfbe827de29595ddc1a379653d1530192065e828278f7d65270c1c",
+   "successor": "blake3:9f73619adb114a6c73e5bd36c81797930fa3175233991033e281bbdbad2c06ed",
+   "change": "The daily update reads its inputs once per step instead of per request",
+   "reason": "Source-only implementation successors after the FIX r1 repair: each stage reads the workspace input status once and rechecks its recorded revisions; score_source_identity moves unchanged into the input-status owner; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families, and every refusal code is unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9e0042b0bf42caf2db9d3efa5a2776749af3829dce74256ed45c5870d53de80b",
+   "successor": "blake3:7f0b26663f0f03999d9c34a85ab60e9856c37a887c12887607a8c73af151d8c7",
+   "change": "The daily update reads its inputs once per step instead of per request",
+   "reason": "Source-only implementation successors after the FIX r1 repair: each stage reads the workspace input status once and rechecks its recorded revisions; score_source_identity moves unchanged into the input-status owner; the clean development replay is ALL EQUAL over 47,372 records in 11 listing families, and every refusal code is unchanged."
+  }
+ ]
+}

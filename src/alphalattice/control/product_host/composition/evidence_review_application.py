@@ -257,9 +257,8 @@ EVIDENCE_REFRESH_COMMAND = "alternative_evidence.scoped_refresh"
 CRO_REVIEW_COMMAND = "chief_risk_officer.portfolio_review"
 
 
-_CONSENT_TO_GIVE = frozenset(
-    {"evidence_review.explicit_sec_network_consent_required", "evidence_review.network_disabled"}
-)
+_SEC_CONSENT_REQUIRED = "evidence_review.explicit_sec_network_consent_required"
+_CONSENT_TO_GIVE = frozenset({_SEC_CONSENT_REQUIRED, "evidence_review.network_disabled"})
 """Admission refusals the source ways already state: the consent to give, the network to open."""
 
 
@@ -1221,6 +1220,10 @@ class EvidenceReviewApplication:
         refusal = None if admission is None else admission.refusal_code
         return None if refusal in _CONSENT_TO_GIVE else refusal
 
+    def _awaiting_sec_consent(self) -> bool:
+        admission = self._source_admission
+        return admission is not None and admission.refusal_code == _SEC_CONSENT_REQUIRED
+
     def adopt(self, installed: EvidenceReviewApplication) -> None:
         """Take a package just installed in place, so every holder of this review reads it.
 
@@ -2061,6 +2064,10 @@ class EvidenceReviewApplication:
         }
         ways: dict[str, object] = {}
         if short:
+            awaiting_consent = self._awaiting_sec_consent()
+            if awaiting_consent:
+                source_ready = False
+                next_requests["network"] = {"operation": "NETWORK_ACCESS"}
             ways = {
                 # Said before any run, not learnt from a failed coverage.
                 "source_limit": (
@@ -2085,7 +2092,9 @@ class EvidenceReviewApplication:
             if not source_ready:
                 # The book cannot be reviewed under these sources: said, with its ways on.
                 ways |= {
-                    "failure_code": "alternative_evidence.book_sources_short",
+                    "failure_code": _SEC_CONSENT_REQUIRED
+                    if awaiting_consent
+                    else "alternative_evidence.book_sources_short",
                     "next_action": short_source_action(ways),
                 }
         network_refusal = self._source_acquisition_refusal(
@@ -2474,6 +2483,12 @@ class EvidenceReviewApplication:
         )
         if network_refusal is not None:
             return network_refusal
+        if (
+            coverage.prepare_only
+            and self._awaiting_sec_consent()
+            and (consent_refusal := self._recorded_sources_refusal(run, selector, preview, caller))
+        ):
+            return consent_refusal
         adapter.admit_run(run)
         command = AlternativeEvidenceRefreshCommand(
             application=self,
@@ -2491,6 +2506,40 @@ class EvidenceReviewApplication:
             assert held is not None
             return self._joined(task, held)
         return replace(_submitted(submission), evidence_as_of=run.evidence_as_of)
+
+    def _recorded_sources_refusal(
+        self,
+        run: AlternativeEvidenceCoverageRun,
+        selector: BookSelector,
+        preview: dict[str, str],
+        caller: str,
+    ) -> ReviewOutcome | None:
+        """Refuse an unconsented preparation when its recorded sources cannot cover a unit."""
+        adapter = self.evidence_task_adapter
+        assert adapter is not None
+        mode = self.evidence_policy.mode
+        inventory = adapter.source_inventory(
+            run, adapter.resources.recorded_documents, mode=mode, ciks=self._issuer_ciks()
+        )
+        if not units_short_of_sources(
+            inventory, mode, floor=adapter.resources.minimum_entity_coverage
+        ):
+            return None
+        ways = source_ways(
+            self.workspace,
+            entities=run.units[0].ordered_entity_ids if len(run.units) == 1 else None,
+            book=selector,
+            delegation=self.network_delegation(caller),
+            now=self.clock(),
+        )
+        return ReviewOutcome(
+            disposition="REFUSED_SOURCE_CONSENT_REQUIRED",
+            detail=str(cast(dict[str, object], ways["official"])["before"]),
+            failure_code=_SEC_CONSENT_REQUIRED,
+            evidence_as_of=run.evidence_as_of,
+            source_ways=ways,
+            next_requests={"preview": preview},
+        )
 
     def continue_evidence(
         self,

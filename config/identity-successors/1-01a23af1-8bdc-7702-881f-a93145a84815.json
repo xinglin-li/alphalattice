@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:01aec0a198bc8cd7de1db15968e8c1495b9628808d96c511c7d7d2fc8c972470",
+   "successor": "blake3:03e4e3fd46831e806305873a6eb23030cc6d329736e311290a4a9475281f537d",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:0a5b7e881eb97b8bb8b25d05602654789abacc174182b825ddf583ec910ee63e",
+   "successor": "blake3:8179337ffe02fd4f465025694ffdbc402045b1f728961cb52f2f12edbb1c3496",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:5d5039fb769282ecaad7ae77b9b526675eee77aad309359cdeaf4e29c6c9fefc",
+   "successor": "blake3:437e8a2a0feaf213ec07c78cb0c47515d4897df64e5c3d4100165e974cf4cfab",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:cd4df9139a2f893043a58f5a818ce04291a7ad01519c488eb3ce0cd45f042b43",
+   "successor": "blake3:5812363f83fff1c561fcd91283acc3eb0394d3be1f3a04f313fdc9d348b2d0ab",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:57bdc8ac72ad1ce282d4bde712925914a2475112707e625dd7669290e3f478d0",
+   "successor": "blake3:c2d6fbe43b02fad07da4f2c17bda32064e31a922519433f437f1c5384bd9beaf",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:0d9ca6e794c25a3932ba0c503c112ca648fe820d6b6979280ca3c7fab1a8f45d",
+   "successor": "blake3:1f2ca713d5794c9daff34f06bce158077e2c926a8e2c96b0ab5f0934d76bf8eb",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:58eb7d5435389e90b8896dcbfc52cbf9bfd99ac2252a0b06da111ef3da9a8ecc",
+   "successor": "blake3:c2c25ef0e3a2ee34a9344e6acdc4046d5be2216fbc46a238f3fbd04083f3ce12",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:431d567207b8f1c2dc94c57355926ccd7a6f4a7ad802b75883333279340dc921",
+   "successor": "blake3:1622734670816e1e3a63f746d1ed7b054d6d224bc3e54be719108aef54f4cae5",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:7d8e1d49b2b033d864ce4a67eee42ed153312a0ccc049fc7d02c18f4b9c7c404",
+   "successor": "blake3:e3222fcf3e81768c622c1c8ec7b7e8aacb25617dd2c09ff5f3920e8a72e88f47",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:525cbc56c8721fc7b7209d8169298dcdac4356a4a475e8897c699fd3979e9036",
+   "successor": "blake3:a59aeae38ebf6adf7194981af1aa578adb7612e4cbf83ab3063c251d7a09a4a9",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a9074c8e0f4d37f7f902d6098f11f3688a80b85648f17bc2d0c647cff691e424",
+   "successor": "blake3:f2a8d072bddc5866c12d76f1919ba9c82058a85458b5a3b71722164c40357bc0",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:be67696b0ef23ed94a2038caf0dd8b0fd2eb951f5b06078e272dd96ec2455e8c",
+   "successor": "blake3:458289d69bff25e1f26278a8941d410ebad4723ee3401e2f84a79e07a9cb075d",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:032f1066930634784775a9c217a1f71a6d266e63ac8425f77855f381eac53f9c",
+   "successor": "blake3:c58db3e3377cc284d591d51cae4bc49920cfd434e133973c3dc6f1aca05eced1",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:39c18c2f9d2131fb6a57bf85cd77ba61ac628644100161ddd578d67335f8b795",
+   "successor": "blake3:714ac4d3370f272b53833baef7f8cdd005767f287c99fdb6da51c481cd8b8aaa",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:968616c50d033688f29f8a78dfcffafb846c03af3a4b8b78797d544cc653d578",
+   "successor": "blake3:0264c4cb4270ad379ebf797793ff04dd780afe288f5f15a3b627247397bc99ed",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:968616c50d033688f29f8a78dfcffafb846c03af3a4b8b78797d544cc653d578",
+   "successor": "blake3:0264c4cb4270ad379ebf797793ff04dd780afe288f5f15a3b627247397bc99ed",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:e3dedc921e4c6ff1d3b36e3481931dd730e82af0e356e4a2d291d9c8b2326161",
+   "successor": "blake3:40db14b3bd43e28cf7ffe825f15471c6bac21f1be4e26526f71079ddd698f0df",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:e2549245e7d1309c37f0ae7b43db55f0cbd67376cf366364f056f2e940045d1e",
+   "successor": "blake3:d7785ad8846ea457e52985fa6e55866e19e37607f8eba134d3cf66a45553636e",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:71be5ce7ff3437f20a7be4564718c885e1c8cd0533143d0d5175d03e6548fe67",
+   "successor": "blake3:6f5f4274ada48070ebf4ce17d725ea4be5527ac411b0b4dfb0d86c887eabfe6e",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:0ab8197c581be13fabdcf0263eae4f0fb953773e76530e3180630818e1477140",
+   "successor": "blake3:dff1ee5ff06f5f92986099cbfe5ff52e377f04d02c58478a5e355c93fd526f22",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:2ee4ebcfa60d18ef5b6e8e29e5c013c94df46d381beb053dbb0dd6750b6c0f9d",
+   "successor": "blake3:daf456b544b35ec2fa61297682412bcbb8ad6b5b11007a24d0ffd5499a0fab5c",
+   "change": "Share canonical JSON hashing and preserve saved identities",
+   "reason": "Canonical JSON and its hashes now go through the verification center with the same bytes; stored results are unchanged, a clean replay matching all 47,371 records across 11 listing families and the reader verifying all 80 installed roles against their landed values (carried across composition on 95efaac8504f1a7552a8ff1ac9c5b447ace0e8b3)"
+  }
+ ]
+}

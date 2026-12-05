@@ -76,7 +76,7 @@ from alphalattice.control.task_control.registry import (
     TaskNotFoundError,
     task_is_unrecoverable,
 )
-from alphalattice.control.task_control.runner import TaskHeartbeatReadout
+from alphalattice.control.task_control.runner import TaskHeartbeatReadout, task_last_seen
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
     FAILURE_DETAIL_WITHHELD,
@@ -86,12 +86,6 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN
-
-STALE_HEARTBEAT_SECONDS = 30.0
-"""The runner's own stale-execution threshold (`TaskControlRunner.stale_active_tasks`), reused,
-not re-decided. Liveness is read the way that owner reads it: the later of the durable Task
-Control timestamp (a stage boundary) and the runner's operational heartbeat for the same
-execution, the latter through the read-only `TaskHeartbeatReader` over the runner's sidecar."""
 
 _TERMINAL = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED})
 CANCELLATION_REPLAN = (
@@ -823,8 +817,8 @@ def _liveness(
     readout: TaskHeartbeatReadout,
     observed_at: datetime,
 ) -> LivenessFact:
-    """The runner's own rule (`stale_active_tasks`): the later of the durable timestamp and
-    the operational signal, the signal counted only when bound to this execution's identity.
+    """The fact Task Control (`task_last_seen`) reads from the durable timestamp and the
+    operational signal, the signal counted only when bound to this execution's identity.
     Availability and the source of the reported age are two facts: a bound signal older
     than the durable timestamp is available, reported at its own age, and not the source."""
 
@@ -843,17 +837,10 @@ def _liveness(
     )
     operational_at = signal.observed_at if signal is not None else None
     sequence = signal.sequence if signal is not None else None
-    operational_age = (
-        None if operational_at is None else max(0.0, (observed_at - operational_at).total_seconds())
-    )
-    last_seen: datetime | None = None
-    last_source: Literal["OPERATIONAL_SIGNAL", "DURABLE_TIMESTAMP"] | None = None
-    if durable is not None:
-        if operational_at is not None and operational_at >= durable:
-            last_seen, last_source = operational_at, "OPERATIONAL_SIGNAL"
-        else:
-            last_seen, last_source = durable, "DURABLE_TIMESTAMP"
-    age = None if last_seen is None else max(0.0, (observed_at - last_seen).total_seconds())
+    seen = task_last_seen(durable, operational_at, observed_at)
+    operational_age = seen.operational_age_seconds if seen is not None else None
+    last_seen = seen.at if seen is not None else None
+    last_source = seen.source if seen is not None else None
     source = (
         f"the runner's heartbeat #{sequence}"
         if last_source == "OPERATIONAL_SIGNAL"
@@ -881,12 +868,12 @@ def _liveness(
             operational_age_seconds=operational_age,
             signal_sequence=sequence,
             durable_at=durable,
-            age_seconds=age,
+            age_seconds=seen.age_seconds if seen is not None else None,
             note=(
                 "The Task is not executing; its lifecycle, not a heartbeat, says where it stands."
             ),
         )
-    if age is None:
+    if seen is None:
         return LivenessFact(
             status="NOT_OBSERVED",
             telemetry=telemetry,
@@ -898,7 +885,8 @@ def _liveness(
                 "is running is unknown to this view; nothing is inferred from time alone."
             ),
         )
-    if age > STALE_HEARTBEAT_SECONDS:
+    age = seen.age_seconds
+    if seen.is_stale:
         return LivenessFact(
             status="NOT_RECENT",
             telemetry=telemetry,
@@ -1345,7 +1333,6 @@ RecoverableKinds = Callable[[], frozenset[str]]
 __all__ = [
     "CANCELLATION_PENDING",
     "CANCELLATION_REPLAN",
-    "STALE_HEARTBEAT_SECONDS",
     "LivenessFact",
     "PermittedAction",
     "PreservedStage",

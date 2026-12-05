@@ -45,7 +45,9 @@ def test_an_installed_strategy_is_served_by_the_running_host_without_a_restart(
     # runs whole Alpha and Risk studies.
     for module in (research_strategy, research_workspace):
         monkeypatch.setattr(
-            module, "install_frozen_strategies", lambda artifacts, research_strategies=None: shipped
+            module,
+            "install_frozen_strategies",
+            lambda artifacts, research_strategies=None, workspace=None: shipped,
         )
     live = LocalPortfolioWebSession.from_workspace(tmp_path / "workspace")
     package_id = shipped[0].package.strategy_id

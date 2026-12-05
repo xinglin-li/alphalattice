@@ -535,7 +535,6 @@ def test_every_documented_command_line_parses(
             "input",
             "input-id",
             "model",
-            "out",
             "package",
             "plan-hash",
             "prepared-task",
@@ -555,7 +554,7 @@ def test_every_documented_command_line_parses(
     values.update(
         {
             name: "documentation-path"
-            for name in ("dir", "out", "existing-workspace-path", "explicit-workspace")
+            for name in ("dir", "workspace", "existing-workspace-path", "explicit-workspace")
         }
     )
     values.update(
@@ -574,6 +573,7 @@ def test_every_documented_command_line_parses(
             "tickers": "AAPL",
             "unit": "u01",
             "cro-folder": "cro",
+            "session": "2026-12-03-documentation",
         }
     )
     variables = {

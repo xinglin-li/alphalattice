@@ -20,8 +20,7 @@ import struct
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from threading import Lock
 from typing import IO, Any
@@ -31,7 +30,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
 from alphalattice.foundation.data_layer import sql_read
 from alphalattice.foundation.data_layer.chain import canonical, digest
-from alphalattice.foundation.data_layer.log import attach
+from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
     attach_catalog,
     catalog_matches,
@@ -43,8 +42,7 @@ from alphalattice.foundation.data_layer.root import (
     world_table_ids,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.execution import child_process, execution_port, interruptible
-from alphalattice.kernel.resources import worker_width
+from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
 
 READING_DEFERRED = "reading views: deferred (DuckDB's sqlite extension absent)"
 READ_SECONDS = 60
@@ -95,7 +93,7 @@ def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) 
     if lake and log:
         table_ids = world_table_ids(connection, attached=True)
     elif lake:
-        with closing(attach(root)) as con:
+        with read_committed_log(root) as con:
             table_ids = world_table_ids(con)
     if shared:
         # The read-only views and writer macros have their own in-memory namespaces.
@@ -148,7 +146,7 @@ class CatalogReader:
 class LogReader:
     """The reading views of the data root's log, read in a process of their own (`serve`) that
     alone opens the log in DuckDB: started ahead by the Host, restarted when it has ended, and
-    ended by `close`. A read takes `experience` or `goal_notes` by name with their filters and
+    released by `close`. A read takes `experience` or `goal_notes` by name with their filters and
     returns their rows as those functions do. The history serializes its calls under the log's
     guard."""
 
@@ -157,11 +155,7 @@ class LogReader:
         self.root = root
         self._child: subprocess.Popen[bytes] | None = None
         self._used = False
-        self._answers = execution_port().register_pool(
-            ThreadPoolExecutor(max_workers=worker_width(1), thread_name_prefix="log-reader"),
-            name="log-reader",
-            host_lifetime=True,
-        )
+        self._answers: ThreadWork | None = None
 
     def start_ahead(self) -> None:
         """Launch once ahead of the first read, without waiting for the child to import."""
@@ -180,21 +174,33 @@ class LogReader:
         self._used = True
         child = self._child
         if child is None or child.poll() is not None:
-            child = self._child = self._launch()
+            try:
+                child = self._child = self._launch()
+            except (OSError, MemoryError) as error:
+                raise DataError(
+                    f"the reading views at {self.root} did not open ({error})",
+                    code="data_layer.history_unavailable",
+                ) from error
+        if self._answers is None:
+            self._answers = execution_port().open_threads(
+                "log-reader", workers=1, host_lifetime=True
+            )
         return _ask(child, (name, filters), self._answers, self.root)
 
     def close(self) -> None:
-        """End the reader's process: its input closed, it returns; one that has not within ten
-        seconds is ended."""
+        """End the reader's process and answer pool. The next read can open both again."""
         child, self._child = self._child, None
-        if child is not None:
-            _end(child, kill=not self._used)
-        self._answers.shutdown(wait=False)
+        used, self._used = self._used, False
+        answers, self._answers = self._answers, None
+        try:
+            if child is not None:
+                _end(child, kill=not used)
+        finally:
+            if answers is not None:
+                answers.close(cancel_pending=False)
 
 
-def _ask(
-    child: subprocess.Popen[bytes], request: Any, answers: ThreadPoolExecutor, root: Path
-) -> Any:
+def _ask(child: subprocess.Popen[bytes], request: Any, answers: ThreadWork, root: Path) -> Any:
     """One read's exchange with the reader's process `child`, its answer awaited on `answers`:
     a read's own refusal raised again by its code; refused as `data_layer.history_unavailable`
     when the process cannot answer, or has not within READ_SECONDS, when it is ended and reaped,

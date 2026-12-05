@@ -1,5 +1,5 @@
 # Change and extend the workspace
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
@@ -28,13 +28,13 @@ An eligible factor's activation on **Features** adds a daily catalog entry. The 
 Create an editable model declaration with the scaffold command:
 
 ```powershell
-alphalattice model scaffold --save-declaration "<out>/model.yaml"
+alphalattice model scaffold --save-declaration "<workspace>/output/<session>/model.yaml"
 ```
 
 Edit the declaration for your model, then create its adapter and contract test:
 
 ```powershell
-alphalattice model scaffold --file "<out>/model.yaml"
+alphalattice model scaffold --file "<workspace>/output/<session>/model.yaml"
 ```
 
 Read the model's contract and sandbox through `model list`. `model check <model-id>` checks protocol, axes, routing and deterministic behavior, including a row predicted alone. A dependency outside the lock needs the project dependency decision described in the guide.

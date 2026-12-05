@@ -435,7 +435,7 @@ def test_a_captured_preparation_is_reused_after_time_moves_on(
                 return client.request(document, timeout=timeout)
 
         monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: ReviewClient())
-        for _ in range(2):
+        for rerun in range(2):
             assert (
                 main(
                     [
@@ -448,7 +448,7 @@ def test_a_captured_preparation_is_reused_after_time_moves_on(
                         "--package",
                         "book",
                         "--dir",
-                        str(tmp_path / "rerun-bundles"),
+                        str(tmp_path / f"rerun-bundles-{rerun}"),
                         "--update",
                         "published",
                     ],

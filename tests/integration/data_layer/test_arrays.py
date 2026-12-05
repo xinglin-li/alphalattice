@@ -14,8 +14,8 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import arrays, history
-from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
+from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/arrays.py"
@@ -38,13 +38,27 @@ def test_a_digest_kept_again_with_another_dtype_is_refused_by_name() -> None:
 
 
 @pytest.mark.proves("data_layer.array_door_holds_one_body_per_machine")
-@pytest.mark.parametrize("case", ["two-holders", "body-removed", "deletion-still-queued"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "two-holders",
+        "body-removed",
+        "deletion-still-queued",
+        "earlier-Snappy-body-removed",
+        "earlier-format-matching-neither-encoding",
+    ],
+)
 def test_two_workspaces_citing_one_lane_hold_one_body(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """Each live reference holds the same body across repeat keeps and collection."""
+    if case == "earlier-format-matching-neither-encoding":
+        _check_a_size_matching_neither_encoding_is_refused(monkeypatch)
+        return
     if case != "two-holders":
-        _check_collected_array_can_be_kept_again(monkeypatch, case == "deletion-still-queued")
+        _check_collected_array_can_be_kept_again(
+            monkeypatch, case == "deletion-still-queued", earlier=case.startswith("earlier")
+        )
         return
     log, root = history.held(), history.data_root()
     lane = {"value": np.arange(5.0)}
@@ -57,7 +71,7 @@ def test_two_workspaces_citing_one_lane_hold_one_body(
     workspaces = ("w1", "w2")
     for workspace in (*workspaces, *workspaces):
         digest = history.keep_alpha_part(
-            "a" * 64, "layout", b"body", upgrade_owner=(log, root, workspace)
+            "a" * 64, "layout", lambda: b"body", upgrade_owner=(log, root, workspace)
         )
     link = history._alpha_part_link(log.read, "a" * 64, "layout")
     assert link is not None and digest == link[2]
@@ -71,11 +85,22 @@ def test_two_workspaces_citing_one_lane_hold_one_body(
     assert len(list((root / "blobs").iterdir())) == 2
 
 
-def _check_collected_array_can_be_kept_again(monkeypatch: pytest.MonkeyPatch, queued: bool) -> None:
-    """Producing the same lane after collection places its original digest and body again."""
+def _check_collected_array_can_be_kept_again(
+    monkeypatch: pytest.MonkeyPatch, queued: bool, *, earlier: bool = False
+) -> None:
+    """Producing the same lane after collection places its original digest and body again, an
+    earlier Snappy body as Snappy, so the catalog's recorded size names the file it holds."""
     log, root = history.held(), history.data_root()
     lane = {"value": np.array([1.0, -0.0])}
-    digest = arrays.keep(root, log, lane, workspace=None)
+    with monkeypatch.context() as written:
+        if earlier:
+            encode = arrays.pq.write_table
+            written.setattr(
+                arrays.pq,
+                "write_table",
+                lambda *args, **kw: encode(*args, **{**kw, "compression": arrays.EARLIER_CODEC}),
+            )
+        digest = arrays.keep(root, log, lane, workspace=None)
     artifact = arrays.describe(lane).artifact_id
     path = root / "blobs" / artifact
     original = path.read_bytes()
@@ -86,7 +111,7 @@ def _check_collected_array_can_be_kept_again(monkeypatch: pytest.MonkeyPatch, qu
             raise PermissionError("the collected body is still held open")
         unlink(candidate, *args, **kwargs)
 
-    with closing(StorePort.open(root, log)) as port, monkeypatch.context() as elapsed:
+    with closing(open_store_fixture(root, log)) as port, monkeypatch.context() as elapsed:
         after_window = log.clock() + timedelta(days=40) // timedelta(microseconds=1)
         elapsed.setattr(log, "clock", lambda: after_window)
         if queued:
@@ -118,11 +143,43 @@ def _check_collected_array_can_be_kept_again(monkeypatch: pytest.MonkeyPatch, qu
     assert profile is not None
     assert (profile["artifact_id"], profile["body_state"]) == (artifact, "present")
     assert path.read_bytes() == original
+    size = "SELECT size_bytes FROM artifact WHERE artifact_id = ?"
+    assert log.read(size, (artifact,))[0][0] == len(original)
     assert history.read_array(digest, packed=True) == lane["value"].tobytes()
     assert [
         row[0]
         for row in log.read("SELECT root_id FROM live_ref WHERE artifact_id = ?", (artifact,))
     ] == [workspace]
+
+
+def _check_a_size_matching_neither_encoding_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A packed array an earlier writer kept with its min/max statistics, collected, matches
+    neither encoding this version writes: keeping it again is refused by name before anything is
+    staged or recorded, and the array stays collected for its owner to rebuild."""
+    log, root = history.held(), history.data_root()
+    payload = bytes(range(48))
+    with monkeypatch.context() as historical:
+        encode = arrays.pq.write_table
+        historical.setattr(
+            arrays.pq,
+            "write_table",
+            lambda *args, **kw: encode(
+                *args, **{**kw, "compression": arrays.EARLIER_CODEC, "write_statistics": True}
+            ),
+        )
+        arrays.keep_packed(root, log, payload, workspace=None)
+    artifact = arrays.describe_packed(payload).artifact_id
+    with closing(open_store_fixture(root, log)) as port, monkeypatch.context() as elapsed:
+        after_window = log.clock() + timedelta(days=40) // timedelta(microseconds=1)
+        elapsed.setattr(log, "clock", lambda: after_window)
+        assert port.collect_unheld() == [artifact]
+    with pytest.raises(DataError) as refused:
+        arrays.keep_packed(root, log, payload, workspace=_workspace(log, "rebuilds"))
+    assert refused.value.failure.code == "data_layer.array_restore_mismatch"
+    state = "SELECT body_state FROM artifact WHERE artifact_id = ?"
+    assert log.read(state, (artifact,))[0][0] == "collected"
+    assert not (root / "blobs" / artifact).exists() and not list((root / "blobs").glob(".*"))
+    assert log.lineage("event_type", "artifact.restored") is None
 
 
 def _check_a_workspace_copy_streams_a_large_parquet_body(
@@ -172,7 +229,7 @@ def test_a_workspace_copy_reads_the_lanes_it_carries_on_its_own_root(
     packed = arrays.keep_packed(root, log, b"legacy", workspace=held)
     alpha_content = fixture_digest("carried-alpha")
     alpha = history.keep_alpha_part(
-        alpha_content, "alpha-layout", b"alpha body", upgrade_owner=(log, root, held)
+        alpha_content, "alpha-layout", lambda: b"alpha body", upgrade_owner=(log, root, held)
     )
     for name, data in (("dir/b", b"B"), ("dir/a", b"A"), ("dir/c", b"C")):
         history.keep_workspace_file(held, name, data)
@@ -234,13 +291,6 @@ def _first_rename_refused(
         fsync(descriptor)
         synced.append(os.fstat(descriptor))
 
-    with monkeypatch.context() as observed:
-        observed.setattr(os, "fsync", record_sync)
-        for lane in lanes:
-            arrays.keep(root, log, lane, workspace=None, durable=False)
-        staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
-        assert len(staged) == len(lanes)
-        assert all(any(os.path.samestat(path.stat(), found) for found in synced) for path in staged)
     first, rename = arrays.describe(lanes[0]).artifact_id, os.replace
 
     def refuse_first(source: Any, target: Any) -> None:
@@ -248,9 +298,25 @@ def _first_rename_refused(
             raise PermissionError(f"held: {target}")
         rename(source, target)
 
-    monkeypatch.setattr(os, "replace", refuse_first)
+    def staged_then_flushed() -> None:
+        # One unit holds the batch open: its commit timer (BATCH_SECONDS) waits on the log's
+        # guard, so a slow keep never commits the first lane before the second is staged; the
+        # flush inside it commits, with the first rename refused, when the unit ends.
+        with log.unit():
+            with monkeypatch.context() as observed:
+                observed.setattr(os, "fsync", record_sync)
+                for lane in lanes:
+                    arrays.keep(root, log, lane, workspace=None, durable=False)
+                staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
+                assert len(staged) == len(lanes)
+                assert all(
+                    any(os.path.samestat(path.stat(), found) for found in synced) for path in staged
+                )
+            monkeypatch.setattr(os, "replace", refuse_first)
+            log.flush()
+
     with pytest.raises(PermissionError):
-        log.flush()
+        staged_then_flushed()
     monkeypatch.setattr(os, "replace", rename)
 
 
@@ -282,7 +348,7 @@ def test_a_staged_body_left_in_this_process_is_settled_at_its_next_start(
             arrays.settle(root, log.read, lambda _: False)
         assert not (staged.parent / first).exists() and staged.is_file()
         return
-    port = StorePort.open(root, log)
+    port = open_store_fixture(root, log)
     port.close()
     assert port.started["placed"] == ([f"blobs/{first}"] if placed else [])
     assert len(port.started["collected"]) == int(not placed)

@@ -10,7 +10,13 @@ from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename, is_blake3
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    blake3_from_filename,
+    is_blake3,
+    read_sealed,
+    record_sealed,
+)
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.storage.contracts import StorageEvictionPlan
@@ -20,8 +26,9 @@ def require_available_input(workspace: Path, relative: str) -> None:
     """Distinguish authorised eviction from an unexplained missing input."""
     root = workspace / "artifacts/storage-governance"
     for path in (root / "input-cleanup-started").glob("*.json"):
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if canonical_hash(payload) != blake3_from_filename(path.stem):
+        named = blake3_from_filename(path.stem)
+        payload = None if named is None else _sealed_plan(path, named)
+        if payload is None:
             raise StorageRetentionError(
                 "storage.retention_root_mismatch", "Invalid cleanup admission."
             )
@@ -44,6 +51,14 @@ def file_content_hash(path: Path) -> str:
     return digest
 
 
+def _sealed_plan(path: Path, plan_hash: str) -> Any:
+    """A governance record named by its payload's canonical hash, read through its seal; None
+    when the file holds another payload."""
+    return read_sealed(
+        path, plan_hash, json.loads, lambda value: canonical_hash(value) == plan_hash
+    )
+
+
 def input_cleanup_state(
     workspace: Path, *, panel_retirement: str | None = None
 ) -> tuple[tuple[str, ...], bool]:
@@ -52,9 +67,9 @@ def input_cleanup_state(
     pending = []
     settled = False
     for path in sorted((root / "input-cleanup-started").glob("*.json")):
-        payload = json.loads(path.read_text(encoding="utf-8"))
         identity = blake3_from_filename(path.stem)
-        if identity is None or canonical_hash(payload) != identity:
+        payload = None if identity is None else _sealed_plan(path, identity)
+        if identity is None or payload is None:
             raise StorageRetentionError(
                 "storage.retention_root_mismatch", "Cleanup intent changed."
             )
@@ -140,8 +155,8 @@ class BoundedStorageRetentionOwner:
         if not is_blake3(plan_hash):
             raise StorageRetentionError("storage.plan_invalid", "Invalid plan identity.")
         path = self.governance_root / "input-plans" / f"{blake3_filename(plan_hash)}.json"
-        payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        if canonical_hash(payload) != plan_hash:
+        payload: dict[str, Any] | None = _sealed_plan(path, plan_hash)
+        if payload is None:
             raise StorageRetentionError("storage.plan_invalid", "Plan bytes changed.")
         return payload
 
@@ -180,9 +195,9 @@ class BoundedStorageRetentionOwner:
             raise StorageRetentionError("storage.plan_invalid", "Invalid plan identity.")
         name = f"{blake3_filename(plan_hash)}.json"
         path = self.governance_root / "input-plans" / name
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = _sealed_plan(path, plan_hash)
         started = self.governance_root / "input-cleanup-started" / name
-        if canonical_hash(payload) != plan_hash or (
+        if payload is None or (
             payload["references_hash"] != references_hash and not started.is_file()
         ):
             raise StorageRetentionError(
@@ -299,6 +314,7 @@ class BoundedStorageRetentionOwner:
         if not target.exists():
             staged.write_bytes(content)
             os.replace(staged, target)
+            record_sealed(target, identity)
         staged.unlink(missing_ok=True)
 
 

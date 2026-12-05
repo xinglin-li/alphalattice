@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:8683f033e160c70861173ebfb0a1c964566a8c191e29fa8e702a0c44a09a549d",
+   "successor": "blake3:02a54b495d0a949251fa13cfd8c3fae71cddc28b73973dd5887cc58d3a311aec",
+   "change": "A failed save now reports its own cause instead of a rollback error",
+   "reason": "Lawful source change only: twelve statements in five functions now run inside storage.transaction with the same statements, order and rollback on error, and Task liveness reads one rule with its answers unchanged for every form; no read or write form changed, so values are unchanged"
+  }
+ ]
+}

@@ -541,7 +541,11 @@ class AlphaDevelopmentArtifactStore:
             category.removeprefix("current/")
         ):
             history.keep_alpha_part(
-                content_hash, category, payload, capacity=self._packed_capacity, durable=durable
+                content_hash,
+                category,
+                lambda: payload,
+                capacity=self._packed_capacity,
+                durable=durable,
             )
             return content_hash
         target = self._path(category, content_hash, "bin")
@@ -600,9 +604,11 @@ class AlphaDevelopmentArtifactStore:
 
     def _publish_lane(self, *, category: str, columns: Mapping[str, npt.NDArray[Any]]) -> str:
         described = arrays.describe(columns)
-        payload = described.body()
         history.keep_alpha_part(
-            described.content_digest, category + "/parquet", payload, capacity=self._packed_capacity
+            described.content_digest,
+            category + "/parquet",
+            described.body,
+            capacity=self._packed_capacity,
         )
         return cast(str, described.content_digest)
 
@@ -611,9 +617,13 @@ class AlphaDevelopmentArtifactStore:
         self._lanes.require_hash(content_hash)
         try:
             layout = category + "/parquet"
-            if history.alpha_part_body_digest(content_hash, layout) is None:
+            kept = history.kept_alpha_part(content_hash, layout)
+            if kept is None:
                 layout = category + "/bin"  # contract: pre-Parquet lanes retire at row U
-            payload = cast(memoryview, history.read_alpha_part(content_hash, layout))
+            payload = cast(
+                memoryview,
+                kept[1] if kept is not None else history.read_alpha_part(content_hash, layout),
+            )
             if layout.endswith("/parquet"):
                 table = pq.ParquetFile(pa.BufferReader(payload)).read()
                 lanes = [
@@ -1246,12 +1256,9 @@ class AlphaDevelopmentArtifactStore:
                 "prediction": pa.array(values, type=pa.float64()),
             }
         )
-        output = pa.BufferOutputStream()
-        pq.write_table(table, output, compression="zstd")
+
         history.keep_alpha_part(
-            artifact_hash,
-            "development/campaign/prediction-surfaces",
-            output.getvalue().to_pybytes(),
+            artifact_hash, "development/campaign/prediction-surfaces", history.parquet_body(table)
         )
         self.load_campaign_prediction_surface(evidence=evidence)
         return self.uri("development/campaign/prediction-surfaces", artifact_hash)
@@ -2715,10 +2722,10 @@ class AlphaDevelopmentArtifactStore:
             b"alphalattice.metadata_hash": metadata_hash.encode(),
         }
         if category in {"development-score-chunks", "numerical-development-score-chunks"}:
-            output = pa.BufferOutputStream()
-            pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
             history.keep_alpha_part(
-                content_hash, "current/" + category, output.getvalue().to_pybytes()
+                content_hash,
+                "current/" + category,
+                history.parquet_body(table.replace_schema_metadata(metadata)),
             )
         else:
             target = self._path(f"current/{category}", content_hash, "parquet")
@@ -3071,7 +3078,7 @@ def alpha_array_upgrade_family(holder: Callable[[Path], str | None]) -> Family:
                 history.keep_alpha_part(
                     _artifact_file_identity(path),
                     layout,
-                    path.read_bytes(),
+                    path.read_bytes,
                     upgrade_owner=(runner.log, runner.root, held),
                 )
             runner.log.flush()

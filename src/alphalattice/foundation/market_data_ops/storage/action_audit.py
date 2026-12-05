@@ -13,7 +13,6 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -22,7 +21,7 @@ import pyarrow as pa
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     FeatureAdmissionBlocked,
-    adjusted_ratio_columns,
+    adjusted_ratio_from_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -111,6 +110,7 @@ def receipt_payload(
     active: tuple[CorporateActionEvent, ...],
     sessions: np.ndarray,
     closes: np.ndarray,
+    adjusted: AdjustedHistory,
     mapping_revision: str,
     raw_digest: str,
     action_evidence: str,
@@ -120,9 +120,7 @@ def receipt_payload(
     """One observation's receipt payload over bars that cover its adjusted closes exactly,
     given as columns: their distinct sessions (``datetime64[D]``) and closes."""
     try:
-        _previous, compared, _provider, _internal, difference_bps = adjusted_ratio_columns(
-            item.listing_id,
-            item.provider,
+        _previous, compared, _provider, _internal, difference_bps = adjusted_ratio_from_columns(
             sessions,
             closes,
             tuple(
@@ -130,7 +128,8 @@ def receipt_payload(
                 for event in active
                 if item.history_start <= event.effective_date <= item.history_end
             ),
-            item.adjusted_closes,
+            adjusted.sessions,
+            adjusted.closes,
             daily_price_basis=manifest.profile.daily_price_basis,
         )
     except FeatureAdmissionBlocked as error:
@@ -161,12 +160,51 @@ def receipt_payload(
     }
 
 
+@dataclass(frozen=True)
+class AdjustedHistory:
+    """One listing's unique, ordered sessions and their aligned binary64 closes."""
+
+    sessions: np.ndarray
+    closes: np.ndarray
+
+    def __len__(self) -> int:
+        """Return the number of aligned sessions."""
+        return len(self.sessions)
+
+    def take(self, rows: slice | np.ndarray) -> AdjustedHistory:
+        """Select sessions and their aligned closes with the same index."""
+        return AdjustedHistory(self.sessions[rows], self.closes[rows])
+
+    def overlay(self, observed: AdjustedHistory) -> AdjustedHistory:
+        """Overlay refreshed closes and retain unreplaced sessions in order."""
+        sessions = np.union1d(self.sessions, observed.sessions)
+        closes = np.empty(len(sessions), dtype=np.float64)
+        closes[np.searchsorted(sessions, self.sessions)] = self.closes
+        closes[np.searchsorted(sessions, observed.sessions)] = observed.closes
+        return AdjustedHistory(sessions, closes)
+
+    @classmethod
+    def from_mapping(cls, values: Mapping[date, float]) -> AdjustedHistory:
+        """Adapt existing mapping callers to ordered, typed columns."""
+        ordered = sorted(values)
+        return cls(
+            np.asarray(ordered, dtype="datetime64[D]"),
+            np.fromiter((values[session] for session in ordered), np.float64, len(ordered)),
+        )
+
+
+def _log_returns(closes: np.ndarray) -> np.ndarray:
+    # Use the recorded scalar logarithm at the decision threshold.
+    ratios = closes[1:] / closes[:-1]
+    return np.fromiter(map(math.log, ratios), dtype=np.float64, count=len(ratios))
+
+
 def adjusted_return_changes(
-    prior: Mapping[date, float],
-    current: Mapping[date, float],
+    prior: AdjustedHistory | Mapping[date, float],
+    current: AdjustedHistory | Mapping[date, float],
     tolerance: float = 0.0,
     *,
-    refreshed_from: date | None = None,
+    refreshed_from: date | np.datetime64 | None = None,
 ) -> tuple[date, ...]:
     """The sessions whose log return differs between two adjusted series past `tolerance`.
 
@@ -177,60 +215,32 @@ def adjusted_return_changes(
     kept as it was: a return can then change only from the kept session before it, so the
     earlier returns, which read the same two closes on both sides, are not compared.
     """
+    if not isinstance(prior, AdjustedHistory):
+        prior = AdjustedHistory.from_mapping(prior)
+    if not isinstance(current, AdjustedHistory):
+        current = AdjustedHistory.from_mapping(current)
     if refreshed_from is not None:
-        since = max((session for session in prior if session < refreshed_from), default=None)
-        if since is not None:
-            prior = {session: close for session, close in prior.items() if session >= since}
-            current = {session: close for session, close in current.items() if session >= since}
-
-    def returns(values: Mapping[date, float]) -> dict[date, float]:
-        sessions = sorted(values)
-        return {
-            session: math.log(float(values[session]) / float(values[previous]))
-            for previous, session in pairwise(sessions)
-        }
-
-    old_returns = returns(prior)
-    new_returns = returns(current)
-    return tuple(
-        session
-        for session in sorted(set(old_returns) | set(new_returns))
-        if session not in old_returns
-        or session not in new_returns
-        or abs(new_returns[session] - old_returns[session]) > max(1e-12, tolerance)
-    )
-
-
-def _within_precision(
-    prior: Mapping[date, float], observed: Mapping[date, float], tolerance: float
-) -> float | None:
-    """The largest relative difference of stored closes observed again, when inside `tolerance`.
-
-    None when nothing differs, when nothing is shared, or when any difference passes it.
-    """
-    shared = observed.keys() & prior.keys()
-    if tolerance <= 0.0 or not shared:
-        return None
-    largest = max(abs(observed[session] - prior[session]) / prior[session] for session in shared)
-    return largest if 0.0 < largest <= tolerance else None
-
-
-def _split(sessions: Sequence[date], starts: set[date]) -> list[list[date]]:
-    """Ordered sessions in runs, a new one at each of `starts`."""
-    runs: list[list[date]] = []
-    for session in sessions:
-        if not runs or session in starts:
-            runs.append([])
-        runs[-1].append(session)
-    return runs
+        start = np.searchsorted(prior.sessions, np.datetime64(refreshed_from, "D"))
+        if start:
+            since = prior.sessions[start - 1]
+            prior = prior.take(slice(start - 1, None))
+            current = current.take(slice(np.searchsorted(current.sessions, since), None))
+    earlier = prior.sessions[1:]
+    later = current.sessions[1:]
+    shared, old_at, new_at = np.intersect1d(earlier, later, assume_unique=True, return_indices=True)
+    difference = np.abs(_log_returns(current.closes)[new_at] - _log_returns(prior.closes)[old_at])
+    present_on_one_side = np.setxor1d(earlier, later, assume_unique=True)
+    changed = np.union1d(present_on_one_side, shared[difference > max(1e-12, tolerance)])
+    return tuple(changed.tolist())
 
 
 def _adjustment(
-    prior: Mapping[date, float],
-    observed: Mapping[date, float],
+    common: np.ndarray,
+    prior: np.ndarray,
+    observed: np.ndarray,
     tolerance: float,
     actions: set[date],
-) -> tuple[dict[date, float], list[list[Any]], float] | None:
+) -> tuple[AdjustedHistory, list[list[Any]], float] | None:
     """A back-adjustment in the adjustment-factor form, when the refresh is one.
 
     Its returns agree with the stored ones within `tolerance` except at the action's sessions,
@@ -238,47 +248,41 @@ def _adjustment(
     the closes it writes are those products, so the stored returns are kept as they were. An
     action after the last stored session (the day's new one) breaks the series there.
     """
-    common = sorted(prior.keys() & observed.keys())
-    if tolerance <= 0.0 or not common:
+    if tolerance <= 0.0 or not len(common):
         return None
-    changed = {
-        session
-        for previous, session in pairwise(common)
-        if abs(
-            math.log(observed[session] / observed[previous])
-            - math.log(prior[session] / prior[previous])
-        )
-        > tolerance
-    }
-    after = any(action > common[-1] for action in actions)
-    if not changed <= actions or not (changed or after):
+    cuts = np.flatnonzero(np.abs(_log_returns(observed) - _log_returns(prior)) > tolerance) + 1
+    action_days = np.array(sorted(actions), dtype="datetime64[D]")
+    after = bool(np.any(action_days > common[-1]))
+    if not np.all(np.isin(common[cuts], action_days)) or not (len(cuts) or after):
         return None
-    segments = _split(common, changed)
-    written: dict[date, float] = {}
+    ratios = observed / prior
+    ends = np.r_[cuts, len(common)]
+    factors = ratios[ends - 1]
+    if not after:
+        factors[-1] = 1.0
+    sizes = np.diff(ends, prepend=0)
+    row_factors = np.repeat(factors, sizes)
+    differences = np.abs(ratios / row_factors - 1.0)
+    if np.any(differences > tolerance):
+        return None
+    rescaled = row_factors != 1.0
+    if not np.any(rescaled):
+        return None
+    written = AdjustedHistory(common[rescaled], prior[rescaled] * row_factors[rescaled])
     disclosed: list[list[Any]] = []
-    largest = 0.0
-    for index, segment in enumerate(segments):
-        ratios = [observed[session] / prior[session] for session in segment]
-        # A segment before an action is scaled by the ratio beside it; the last one stands.
-        factor = ratios[-1] if after or index < len(segments) - 1 else 1.0
-        if any(abs(ratio / factor - 1.0) > tolerance for ratio in ratios):
-            return None
-        if factor != 1.0:
-            written.update({session: prior[session] * factor for session in segment})
-        disclosed.append([segment[0].isoformat(), segment[-1].isoformat(), factor])
-        largest = max(largest, *(abs(ratio / factor - 1.0) for ratio in ratios))
-    return (written, disclosed, largest) if written else None
+    for first, end, factor in zip(ends - sizes, ends, factors, strict=True):
+        disclosed.append([str(common[first]), str(common[end - 1]), float(factor)])
+    return written, disclosed, float(differences.max())
 
 
 def standing(
-    prior: Mapping[date, float],
-    observed: dict[date, float],
-    added: set[date],
+    prior: AdjustedHistory,
+    observed: AdjustedHistory,
     tolerance: float,
     *,
     replaces: bool,
     actions: Iterable[date] = (),
-) -> tuple[dict[date, float], dict[date, float], dict[str, Any]]:
+) -> tuple[AdjustedHistory, AdjustedHistory, dict[str, Any]]:
     """The closes a refresh writes, the series it leaves, and what it discloses.
 
     A stored close observed again within the data rule's precision stands: a later observation
@@ -288,39 +292,43 @@ def standing(
     Otherwise a full refresh (`replaces`) leaves its own series and a rolling one the stored one
     updated. The disclosure carries `PRECISION_KEPT` and any `ADJUSTMENT_SEGMENTS`.
     """
-    new = {item: observed[item] for item in added}
-    kept = _within_precision(prior, observed, tolerance)
-    if kept is not None:
-        return new, {**prior, **new}, {PRECISION_KEPT: kept}
-    form = _adjustment(prior, observed, tolerance, set(actions))
+    common, old_at, new_at = np.intersect1d(
+        prior.sessions, observed.sessions, assume_unique=True, return_indices=True
+    )
+    old_closes, new_closes = prior.closes[old_at], observed.closes[new_at]
+    new = observed.take(~np.isin(observed.sessions, common, assume_unique=True))
+    if tolerance > 0.0 and len(common):
+        largest = float(np.max(np.abs(new_closes - old_closes) / old_closes))
+        if 0.0 < largest <= tolerance:
+            return new, prior.overlay(new), {PRECISION_KEPT: largest}
+    form = _adjustment(common, old_closes, new_closes, tolerance, set(actions))
     if form is not None and not replaces:
         raise ActionAuditScopeInsufficient("a back-adjustment reaches before the rolling scope")
     if form is not None:
-        written = {**form[0], **new}
+        written = form[0].overlay(new)
         return (
             written,
-            {**prior, **written},
+            prior.overlay(written),
             {PRECISION_KEPT: form[2], ADJUSTMENT_SEGMENTS: form[1]},
         )
-    return observed, (dict(observed) if replaces else {**prior, **observed}), {}
+    return observed, (observed if replaces else prior.overlay(observed)), {}
 
 
 def adjusted_stage(
     listing_id: str,
     provider: str,
-    closes: Mapping[date, float],
+    history: AdjustedHistory,
     observed_at: datetime,
 ) -> pa.Table:
     """These adjusted closes of the listing as columns to write, in session order; each row's
-    payload hash is the engine's (``adjusted_close_hash_sql``)."""
-    sessions = sorted(closes)
+    payload hash is the engine's (``adjusted_close_observation_sql``)."""
     return pa.table(
         {
-            "listing_id": pa.array([listing_id] * len(sessions), pa.string()),
-            "provider": pa.array([provider] * len(sessions), pa.string()),
-            "session_date": pa.array(sessions, pa.date32()),
-            "adjusted_close": pa.array([closes[day] for day in sessions], pa.float64()),
-            "updated_at": pa.array([observed_at] * len(sessions), pa.timestamp("us")),
+            "listing_id": pa.repeat(listing_id, len(history)),
+            "provider": pa.repeat(provider, len(history)),
+            "session_date": pa.array(history.sessions, pa.date32()),
+            "adjusted_close": pa.array(history.closes, pa.float64()),
+            "updated_at": pa.repeat(pa.scalar(observed_at, pa.timestamp("us")), len(history)),
         }
     )
 

@@ -35,7 +35,7 @@ from alphalattice.capabilities.domain_contracts.recipe_identity import (
     recipe_identity,
     recipe_seal_holds,
 )
-from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_hex
 
 _SEAL: Final = frozenset({"recipe_hash"})
 
@@ -43,8 +43,8 @@ PRODUCT_RECIPE_ID: Final = "IW184_IMPLIED_PLUS_WITHIN_FIXED1260_QUARTERLY_SEED3_
 """Stable domain name. It states the axis and the four identity-bearing choices."""
 
 PRODUCT_FEATURE_AXIS_ID: Final = "IW184_IMPLIED_PLUS_WITHIN"
-PRODUCT_FEATURE_AXIS_HASH: Final = (
-    "blake3:9e62897cc818e4ce66cced6f372dd990973b787219a060d9a0bcdbd44a022809"
+PRODUCT_FEATURE_AXIS_HASH: Final = blake3_from_hex(
+    "9e62897cc818e4ce66cced6f372dd990973b787219a060d9a0bcdbd44a022809"
 )
 PRODUCT_FEATURE_COUNT: Final = 184
 

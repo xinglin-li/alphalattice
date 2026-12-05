@@ -5,27 +5,46 @@ from __future__ import annotations
 import logging
 import sys
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
+from collections.abc import Callable, Hashable, Iterable, Iterator
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    wait,
+)
 from contextlib import closing, contextmanager
 from contextvars import Context
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from threading import Condition, Lock, Thread, local
+from multiprocessing.context import BaseContext
+from threading import Condition, Lock, RLock, Thread, local
 from time import monotonic
+from types import FrameType
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 from weakref import WeakKeyDictionary
 
 from alphalattice.kernel.clock import wall_time
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.resources import TaskResource, carry_resource_lease, register_task_resource
+from alphalattice.kernel.resources import (
+    ResourceLease,
+    ResourceLeftOpen,
+    TaskResource,
+    active_task_resources,
+    carry_resource_lease,
+    current_resource_lease,
+    register_task_resource,
+    worker_width,
+)
 
 from .cancel import (
     ExecutionStopped,
     cancel_execution,
+    carry_cancellation,
     execution_cancellation,
+    execution_settlement_condition,
     interrupt_on_execution_stop,
     stop_deadline,
     stop_reason,
@@ -37,8 +56,9 @@ from .port import (
     KeptWorkerAdmission,
     LokyCall,
     PublicationCheck,
+    ThreadWork,
 )
-from .spawn import REAP_TIMEOUT, TreeNotStopped
+from .spawn import REAP_TIMEOUT, TreeNotStopped, open_kept_process
 from .timers import TIMERS
 
 _DEFAULT_EXECUTION_TIMEOUT_SECONDS = 24 * 60 * 60
@@ -78,6 +98,160 @@ def install_kept_worker_admission(owner: Callable[[], KeptWorkerAdmission | None
     _kept_worker_admission = owner
 
 
+class _ThreadWork:
+    """A single owner for submission, queue cancellation and joined thread shutdown."""
+
+    def __init__(self, name: str, width: int, forget: Callable[[_ThreadWork], None]) -> None:
+        self._name = name
+        self._executor = ThreadPoolExecutor(max_workers=width, thread_name_prefix=name)
+        self._forget = forget
+        self._lock = RLock()
+        self._closed = False
+        self._pending: set[Future[Any]] = set()
+        self.resource: TaskResource | None = None
+        self._latest: dict[Hashable, Callable[[], object] | None] = {}
+        with _POOL_LOCK:
+            _POOLS[self._executor] = name
+
+    def submit[T](self, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
+        with self._lock:
+            self._check_open()
+            work: Callable[[], T] = partial(call, *args, **kwargs)
+            return self._submit(self._task_context(work))
+
+    def _submit[T](self, work: Callable[[], T]) -> Future[T]:
+        future = self._executor.submit(work)
+        self._pending.add(future)
+        future.add_done_callback(self._settled)
+        return future
+
+    def _settled(self, future: Future[Any]) -> None:
+        with self._lock:
+            self._pending.discard(future)
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise ResourceLeftOpen(f"host.resource_left_open: closed pool {self._name}")
+        if self.resource is not None:
+            self.resource.check_owner()
+
+    def _task_context[T](self, work: Callable[[], T]) -> Callable[[], T]:
+        return carry_resource_lease(carry_cancellation(work)) if self.resource is not None else work
+
+    def submit_latest(self, key: Hashable, call: Callable[[], object]) -> None:
+        """One active call per key, followed by the newest request that arrived meanwhile."""
+        with self._lock:
+            self._check_open()
+            if key not in self._latest:
+                self._submit(partial(self._drain_latest, key))
+            self._latest[key] = self._task_context(call)
+
+    def _take_latest(self, key: Hashable) -> Callable[[], object] | None:
+        with self._lock:
+            pending = self._latest.pop(key, None)
+            if pending is not None:
+                self._latest[key] = None
+            return pending
+
+    def _drain_latest(self, key: Hashable) -> None:
+        while (pending := self._take_latest(key)) is not None:
+            try:
+                pending()
+            except Exception as error:
+                _LOG.warning("background %s failed: %s", self._name, type(error).__name__)
+
+    def wait_next[T](self, futures: Iterable[Future[T]]) -> set[Future[T]]:
+        pending = tuple(futures)
+        wake: Future[None] = Future()
+
+        def interrupted() -> None:
+            if not wake.done():
+                wake.set_result(None)
+
+        release = interrupt_on_execution_stop(interrupted)
+        try:
+            if reason := stop_reason():
+                raise ExecutionStopped(reason)
+            observed: tuple[Future[Any], ...] = (*pending, wake)
+            wait(observed, return_when=FIRST_COMPLETED)
+            if reason := stop_reason():
+                raise ExecutionStopped(reason)
+            return {future for future in pending if future.done()}
+        finally:
+            release()
+
+    def cancel_batch(self, futures: Iterable[Future[Any]]) -> None:
+        pending = tuple(futures)
+        if not pending:
+            return
+        if self.resource is not None:
+            self.close()
+            return
+        # A standalone operation borrows this process pool alongside other callers.
+        deadline = stop_deadline() or monotonic() + REAP_TIMEOUT
+        running = [future for future in pending if not future.cancel()]
+        if wait(running, timeout=max(0.0, deadline - monotonic())).not_done:
+            raise TreeNotStopped(f"spawn.tree_not_stopped: {self._name} batch still running")
+
+    def close(self, *, deadline: float | None = None, cancel_pending: bool = True) -> None:
+        with self._lock:
+            self._closed = True
+            pending = tuple(self._pending) if cancel_pending else ()
+            if cancel_pending:
+                self._latest.clear()
+        # Leave cancelled work on the native queue so the worker also notifies Future waiters.
+        for future in pending:
+            future.cancel()
+        self._executor.shutdown(wait=False)
+        if deadline is None:
+            deadline = monotonic() + REAP_TIMEOUT
+        workers = tuple(worker for worker in self._executor._threads if worker.is_alive())
+        if workers and not _settle_threads(workers, deadline):
+            raise TreeNotStopped(f"spawn.tree_not_stopped: {self._name} pool worker still running")
+        self._forget(self)
+        with self._lock:
+            resource, self.resource = self.resource, None
+            self._latest.clear()
+        if resource is not None:
+            resource.release()
+        with _POOL_LOCK:
+            _POOLS.pop(self._executor, None)
+
+
+def _join_threads(workers: tuple[Thread, ...], deadline: float) -> bool:
+    for worker in workers:
+        worker.join(max(0.0, deadline - monotonic()))
+        if worker.is_alive():
+            return False
+    return True
+
+
+def _settle_threads(workers: tuple[Thread, ...], deadline: float) -> bool:
+    condition = execution_settlement_condition()
+    stopped = stop_deadline()
+    if condition is None or stopped is not None:
+        return _join_threads(workers, deadline if stopped is None else min(deadline, stopped))
+
+    joined: bool | None = None
+
+    def reap() -> None:
+        nonlocal joined
+        result = _join_threads(workers, deadline)
+        with condition:
+            joined = result
+            condition.notify_all()
+
+    # Native join cannot be interrupted. The owner waits for its result or the Task's stop.
+    Thread(target=reap, name="pool-reap", daemon=True).start()
+    with condition:
+        while joined is None:
+            remaining = min(deadline, stop_deadline() or deadline) - monotonic()
+            if remaining <= 0:
+                return all(not worker.is_alive() for worker in workers)
+            condition.wait(remaining)
+        return joined
+
+
 class ExecutionPool:
     """Own the admission lanes for a Host's Task dispatch workers."""
 
@@ -90,10 +264,11 @@ class ExecutionPool:
         """Create a scheduler that starts its workers on demand."""
         if width < 1:
             raise ValueError("the execution width must be positive")
-        self._pool = self.register_pool(
+        self._pool = self._register_pool(
             ThreadPoolExecutor(max_workers=sys.maxsize, thread_name_prefix="task-dispatch"),
             name="task-dispatch",
             host_lifetime=True,  # the scheduler admits at most its configured running width
+            opener=sys._getframe(),
         )
         self._width = width
         self._condition = Condition()
@@ -104,20 +279,103 @@ class ExecutionPool:
         self._running = 0
         self._closing = False
         self._local = local()
+        self._thread_lock = RLock()
+        self._thread_pools: dict[
+            tuple[ResourceLease | None, str, int, object | None], _ThreadWork
+        ] = {}
         self._loky_lock = Lock()
         self._loky_borrowed = False
         self._idle_loky: _IdleLoky | None = None
         self._loky_timer = TIMERS.job("idle-panel-folds", _wall_time, self._queue_loky_expiry)
 
-    def register_pool[T](self, pool: T, *, name: str, host_lifetime: bool = False) -> T:
-        """Record the pool and enroll task-owned executors in their Task."""
+    def task_pool(self, name: str, *, workers: int | None = None) -> ThreadWork:
+        """Return a lazy, held pool for the current Task and admitted width."""
+        lease = current_resource_lease()
+        if lease is None or not active_task_resources():
+            raise ResourceLeftOpen(f"host.resource_left_open: no Task for pool {name}")
+        return self._threads(name, workers, lease)
+
+    def held_threads(self, name: str, *, workers: int | None = None) -> ThreadWork:
+        """Use the existing owner of this call's lifetime."""
+        return self._threads(
+            name, workers, current_resource_lease() if active_task_resources() else None
+        )
+
+    def process_threads(self, name: str, *, workers: int | None = None) -> ThreadWork:
+        """Hold one lazy process pool for this purpose and admitted width."""
+        return self._threads(name, workers, None)
+
+    def open_threads(self, name: str, *, workers: int, host_lifetime: bool = False) -> ThreadWork:
+        """Give this caller a separate handle to close at the end of its own work."""
+        lease = current_resource_lease() if not host_lifetime and active_task_resources() else None
+        return self._threads(name, workers, lease, identity=object())
+
+    def _threads(
+        self,
+        name: str,
+        workers: int | None,
+        lease: ResourceLease | None,
+        *,
+        identity: object | None = None,
+    ) -> ThreadWork:
+        width = worker_width(workers)
+        key = lease, name, width, identity
+        with self._thread_lock:
+            if pool := self._thread_pools.get(key):
+                if pool.resource is not None:
+                    pool.resource.check_owner()
+                return pool
+
+            def forget(closed: _ThreadWork) -> None:
+                with self._thread_lock:
+                    if self._thread_pools.get(key) is closed:
+                        self._thread_pools.pop(key)
+
+            pool = _ThreadWork(name, width, forget)
+            if lease is not None:
+                caller = sys._getframe(2)
+                pool.resource = register_task_resource(
+                    f"executor:{name}",
+                    pool.close,
+                    opener=(caller.f_code.co_filename, caller.f_lineno),
+                    settle_on_success=pool.close,
+                )
+            self._thread_pools[key] = pool
+            return pool
+
+    def close_work_pools(self, *, deadline: float) -> None:
+        """Settle Task work first so its process-held dependencies remain live during drain."""
+        with self._thread_lock:
+            ordered = sorted(self._thread_pools.items(), key=lambda item: item[0][0] is None)
+        for (lease, _name, _width, _identity), pool in ordered:
+            try:
+                pool.close(deadline=deadline, cancel_pending=lease is not None)
+            except TreeNotStopped as error:
+                _LOG.warning("%s", error)
+                raise
+
+    def open_kept_worker(
+        self,
+        context: BaseContext,
+        *,
+        initialize: Callable[..., None],
+        arguments: tuple[Any, ...],
+        host_lifetime: bool,
+    ) -> ProcessPoolExecutor:
+        """Open and observe the child owner's kept worker under its granted lifetime."""
+        native = open_kept_process(context, initialize=initialize, arguments=arguments)
+        return self._register_pool(
+            native, name="task-child", host_lifetime=host_lifetime, opener=sys._getframe(1)
+        )
+
+    def _register_pool[T](self, pool: T, *, name: str, host_lifetime: bool, opener: FrameType) -> T:
+        """Record a native executor made inside the execution or spawn owner."""
         if isinstance(pool, ProcessPoolExecutor) and _process_pool_owner is not None:
             _process_pool_owner(pool, name)
         with _POOL_LOCK:
             _POOLS[pool] = name
         if not host_lifetime and isinstance(pool, (ThreadPoolExecutor, ProcessPoolExecutor)):
-            caller = sys._getframe(1)
-            _own_task_executor(pool, name, (caller.f_code.co_filename, caller.f_lineno))
+            _own_task_executor(pool, name, (opener.f_code.co_filename, opener.f_lineno))
         return pool
 
     def hand_back_pool(self, pool: Any) -> bool:
@@ -130,8 +388,7 @@ class ExecutionPool:
         return True
 
     def adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None:
-        """Enroll a running executor the Host holds in the current Task, as `register_pool`
-        enrolls a new one."""
+        """Return a kept process from the Host's spares to the current Task."""
         caller = sys._getframe(1)
         _own_task_executor(pool, name, (caller.f_code.co_filename, caller.f_lineno))
 
@@ -294,7 +551,7 @@ class ExecutionPool:
                             temp_folder_resolver=manager.resolve_temp_folder_name,
                             **(self.backend_kwargs | settings),
                         )
-                        workers = owner.register_pool(
+                        workers = owner._register_pool(
                             LokyExecutor(
                                 max_workers=n_jobs,
                                 timeout=_LOKY_IDLE_SECONDS,
@@ -303,6 +560,8 @@ class ExecutionPool:
                                 result_reducers=result,
                             ),
                             name=name,
+                            host_lifetime=True,
+                            opener=sys._getframe(),
                         )
                         # Parallel's feeder selects its memmap directory during reduction.
                         workers._temp_folder_manager = manager

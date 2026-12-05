@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Self
 from uuid import uuid4
@@ -7,7 +8,11 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+from alphalattice.capabilities.domain_contracts import bounded_memo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    stage_canonical_digest,
+    stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
@@ -63,7 +68,7 @@ def _task_identity() -> dict[str, object]:
 
 
 @pytest.mark.proves("domain_contracts.a_record_is_sealed_once")
-def test_a_sealed_record_is_encoded_once_and_checked_again_when_read():
+def test_a_sealed_record_is_encoded_once_and_checked_again_when_read(monkeypatch):
     """requirement: a sealed record is hashed once in a stage; its validator and a read back
     compare the exact payload, so a record whose constructed payload differs is refused."""
     HASHED.clear()
@@ -80,6 +85,41 @@ def test_a_sealed_record_is_encoded_once_and_checked_again_when_read():
         assert len(HASHED) == 2
         with pytest.raises(ValidationError, match="record_invalid"):
             _Record(values=(2.0,), content_hash=record.content_hash)
+    calls = []
+
+    ascii_axis = ["listing-A"]
+    unicode_axis = ["listing-é"]
+    unicode_digests = tuple(
+        canonical_hash(unicode_axis, ensure_ascii=ascii_only) for ascii_only in (True, False)
+    )
+    encodings = []
+    encode = json.JSONEncoder.encode
+
+    def counted_hash(payload, **options):
+        calls.append(payload)
+        return canonical_hash(payload, **options)
+
+    def counted_encoding(encoder, payload):
+        if payload is unicode_axis:
+            encodings.append(encoder.ensure_ascii)
+        return encode(encoder, payload)
+
+    monkeypatch.setattr(bounded_memo, "canonical_hash", counted_hash)
+    monkeypatch.setattr(json.JSONEncoder, "encode", counted_encoding)
+    with stage_digests():
+        ascii_digest = stage_canonical_digest(ascii_axis)
+        assert stage_canonical_digest(ascii_axis, ensure_ascii=False) == ascii_digest
+        assert (
+            stage_canonical_digest(unicode_axis),
+            stage_canonical_digest(unicode_axis, ensure_ascii=False),
+        ) == unicode_digests
+        assert encodings == [True, False]
+        assert unicode_digests[0] != unicode_digests[1]
+        assert stage_canonical_digest(ascii_axis, verified="different") == ascii_digest
+        assert stage_canonical_digest([-0.0]) != stage_canonical_digest([0.0])
+    with stage_digests():
+        assert stage_canonical_digest(ascii_axis) == ascii_digest
+    assert len(calls) == 6
     # A record sealed from a mapping its model fills in (a defaulted field) is refused.
     with stage_digests(), pytest.raises(ValidationError, match="task record hash is invalid"):
         TaskRecord.from_identity(**_task_identity())

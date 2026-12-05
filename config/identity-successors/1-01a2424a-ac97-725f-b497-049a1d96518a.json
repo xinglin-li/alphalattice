@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:cc00db570354e62fd66dbb28054977b0cf932696b140a79a110a8269c03b805e",
+   "successor": "blake3:b9437ac21510dd1622dc315bcd6a3fb31eb0496a0bf010417c6ef52a4267f362",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:d8cf3afe4199c18fa2d4b67128dc9382aa6320cab50c51b83aa2b5ee017615f2",
+   "successor": "blake3:98e1c5a4bae5002cf555dd67714bf13196f6c997cf360dc509d1ab57374ea827",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:666bbc7e44767748b808f5410a3eb65d57677e1bc97d1ccdc8a4739d47ae0184",
+   "successor": "blake3:03ecfabcdce491749b08031458a7950bfc73809b38836145489b840043b7826b",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:43395ef584076d58b1410179f66863f3e73737748db4b312bdbb309d13aa870b",
+   "successor": "blake3:5788ecb521f4ea4442288c3451bb0e5695dda4b391cd83819276e0d33011087e",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:f9fd612d1e636f3496b6bf18e5896f6850d15805fe68ebe670946168ff69b789",
+   "successor": "blake3:43a35c4272bcb6f3d01eda61ccb119aab6f5395c039f61dc1f612c2e7058c46c",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d27954e3144b3e56343059e146d3bea8a91ae6d01f8b92dbb7262ab3c90d0090",
+   "successor": "blake3:5aa803a582c1ee0e1188979828162310e438851a5c2d9ceb953ec628df7ff216",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:5048f13098c795a7d20604ca199539e0e435900b8ce553ae85eb507cdc2596a6",
+   "successor": "blake3:0c83cabefe32eb830d94bda558bc0a04a3a75c98c1f571bf5b36642b0626ca9a",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:43bf821569e582faded0c12aacfe7f6d0cb6e2ef598b3bd8739c10e3fdd116db",
+   "successor": "blake3:05bb1ddc1de26faca23df7b05d3528234217e5adf52f1aef869f601e7d2cf007",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:dec076180c770434adb263b391df0f56d95b161c7309b5ce040637aaddb4314e",
+   "successor": "blake3:65e422cc3f54b1e2986c59a1e9ccf439a3e3ea8148326a7ae974d1ef1fb7728b",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:e32983453273ff40289855cd9831d180cb178c3be6126770da3f74391b0d122c",
+   "successor": "blake3:d05a04b9f9f84cd1eef22b5d3017344af6171376ea6e735a43a9f4f8a7fac5ec",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:881c1fddb320b1bb47143efd84c1cca2d45094e0374ef2522cd2565d7d615ee9",
+   "successor": "blake3:173d95c30a6d9a5a6fbd3281e59ed43ade9d0fe12de5958a2c6ac4358c6384c9",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8b9afe8e8967a9c384042b1c9710919b4b8d098c5b42c1c27464accc7785a170",
+   "successor": "blake3:28be74d64052db71aeaf24cea62307d1feea00b5ec767c4e16edd934001b9ccd",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:0fd56fcd9ceacdb5be0311da87a2d5b869b062e0c4afef454780dace36738267",
+   "successor": "blake3:a0db9cff3d1295319e6da927ba50f4b3c585781cea9d740bd5f108ce898e406f",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:9ccd9429967246fbf5a06cf971689db4c7b647c4fd89536a2720a089582948ab",
+   "successor": "blake3:50890b43a0957f962f2f6da3cf4bd5e7b4c12f559a19a5f93db8f5c1e9cac32e",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:0e80c5134af061d42c0a79f0220c12b74a1fd701e6b977691f74b56dd59dfa10",
+   "successor": "blake3:74cff06882e4520304406f06137fae36ee5eb1863ff8ab7c24077cedce6393cc",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:0e80c5134af061d42c0a79f0220c12b74a1fd701e6b977691f74b56dd59dfa10",
+   "successor": "blake3:74cff06882e4520304406f06137fae36ee5eb1863ff8ab7c24077cedce6393cc",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:732317f5a07d429267c89534dfc5ea2e9d28be9f3ca4276bce59b989054673a2",
+   "successor": "blake3:e73bb429a8d8e528abc22233e5c47bddde762acad487364449a62b7cc1c0ed89",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:257f2bee0bf6364a39eae1bc4dbd4eb592c4c00d14fa558b9ddf3470d88dcc87",
+   "successor": "blake3:322606a0f334c101bc92b99d467304dbb7d8e5eae65ecb70642f60d72827db9d",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:1392f8cff986cb1bb501a42eec74537c5c0d62d47149ee39daa00371060336fc",
+   "successor": "blake3:ccb9bc528623463f51e27e06ff9f72ebca8163dab5d0a737780551384e6a8874",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:0c1e78b8aaf940e4b5b0a2d5734a71d2a09ae28bcd61570abfbc2ca9ffb20d9f",
+   "successor": "blake3:6fda90b96a40765c23f80da50ff0544cd881809dece3d7d324a10eed60a28815",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:c7d8fcce3831cf6be817336e5e87b9de037a567bab023f8fcc87f581f6fc5628",
+   "successor": "blake3:70ed0fa7f3ec777da254b24a65da104eb6c55b654f02087c3ad1b6dec43a84c9",
+   "change": "Saved results are fingerprinted as written, never read back to check",
+   "reason": "Equal value: the same 21 source-fingerprint roles; the ejection repair composes the reviewed writer change with develop's merged cards and writes no different byte, digest or identity value; the development replay reads ALL EQUAL over 47,373 records in 11 families, and records written before the change read as before (carried across composition on 7665f53d101d2b2fe5eb10c5f42313230a664fe0)"
+  }
+ ]
+}

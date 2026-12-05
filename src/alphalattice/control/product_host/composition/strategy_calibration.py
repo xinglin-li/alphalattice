@@ -31,7 +31,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
-    workspace_score_source_identity,
+    workspace_input_status,
 )
 from alphalattice.control.product_host.composition.strategy_scoring import (
     StrategyScoringApplication,
@@ -39,6 +39,7 @@ from alphalattice.control.product_host.composition.strategy_scoring import (
 from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_CALIBRATION_TASK_KIND,
 )
+from alphalattice.control.product_host.maintenance.data_update import InputStatus
 from alphalattice.control.product_host.storage.plan_previews import (
     PLAN_PREVIEWS_DIRECTORY,
     PreviewRegistry,
@@ -268,9 +269,6 @@ class StrategyCalibrationApplication:
         """The workspace manifest scoring reads, the one holder the Host refreshes."""
         return self.scoring.manifest
 
-    def _published_scores(self) -> tuple[FrozenComponentScoreSnapshot, ...]:
-        return self.scoring.published_scores()
-
     def _binding(self, package_id: str) -> ResearchWorkspaceCalibrationInput:
         self._require_local_store()
         if manifest_fields_hash(
@@ -291,12 +289,16 @@ class StrategyCalibrationApplication:
         if not self.store.root.resolve().is_relative_to(self.session.workspace.resolve()):
             raise ValueError("portfolio_calibration.artifact_root_outside_workspace")
 
-    def _source(self, binding: ResearchWorkspaceCalibrationInput) -> str:
-        return (
-            workspace_score_source_identity(self.session.workspace)
-            if binding.source_kind == "WORKSPACE_DATA_FEATURE"
-            else binding.seed_hash
-        )
+    def _source(
+        self, binding: ResearchWorkspaceCalibrationInput, inputs: InputStatus | None = None
+    ) -> str:
+        """The calibration's source: a seed's own, or the workspace's score source, read whole
+        unless the caller carries its input status."""
+        if binding.source_kind != "WORKSPACE_DATA_FEATURE":
+            return binding.seed_hash
+        if inputs is None:
+            inputs = workspace_input_status(self.session.workspace)
+        return inputs.source_identity
 
     def plan(self, package_id: str, score_hash: str) -> dict[str, object]:
         """Require exact published scores and causal support before sealing calibration.
@@ -315,10 +317,10 @@ class StrategyCalibrationApplication:
         """
         binding = self._binding(package_id)
         seed, _, _, _ = load_observations(self.store, binding.seed_hash)
-        scores = {v.snapshot_hash: v for v in self._published_scores()}
-        if score_hash not in scores:
+        matched = self.scoring.published_scores_by_snapshot((score_hash,))
+        if not matched:
             raise ValueError("portfolio_calibration.published_score_required")
-        score = scores[score_hash]
+        score = matched[-1]
         if score.strategy_package_hash != binding.strategy_package_hash or not recipe_hashes_match(
             score.component_recipe_hash, seed.component_recipe_hash
         ):
@@ -326,7 +328,9 @@ class StrategyCalibrationApplication:
         history = select_calibration_scores(
             tuple(
                 v
-                for v in scores.values()
+                for v in self.scoring.published_scores(
+                    score.strategy_package_hash, (score.component_recipe_hash,)
+                )
                 if v.formation_session > seed.formation_sessions[-1] or v == score
             ),
             package_hash=score.strategy_package_hash,
@@ -456,7 +460,12 @@ class StrategyCalibrationApplication:
         seed, _, _, _ = load_observations(self.store, plan.binding.seed_hash)
         if seed.strategy_package_hash != plan.binding.strategy_package_hash:
             raise ValueError("portfolio_calibration.seed_package_mismatch")
-        published = {v.snapshot_hash for v in self._published_scores()}
+        published = {
+            v.snapshot_hash
+            for v in self.scoring.published_scores_by_snapshot(
+                (*plan.history_score_hashes, plan.score_snapshot_hash)
+            )
+        }
         if (
             not set(plan.history_score_hashes) <= published
             or plan.score_snapshot_hash not in published
@@ -659,7 +668,13 @@ class StrategyCalibrationApplication:
         plan: CalibrationPlan,
         captured: LocalQAMarketSnapshot | PreparedLocalQASnapshotRows | None = None,
     ) -> CalibrationObservations:
-        if captured is None and self._source(plan.binding) != plan.source_hash:
+        # The source before the reads, read whole once, and after them by its recorded revisions.
+        inputs = (
+            workspace_input_status(self.session.workspace)
+            if captured is None and plan.binding.source_kind == "WORKSPACE_DATA_FEATURE"
+            else None
+        )
+        if captured is None and self._source(plan.binding, inputs) != plan.source_hash:
             raise ValueError("portfolio_calibration.stale_plan")
         seed, values, returns, eligible = load_observations(self.store, plan.binding.seed_hash)
         current = self.scoring.store.load_frozen_component_score(plan.score_snapshot_hash)
@@ -758,7 +773,10 @@ class StrategyCalibrationApplication:
                 )
                 live[row] &= member & qualified[row]
             source_hashes += (canonical_hash(table["row_hash"].to_pylist()),)
-        if captured is None and self._source(plan.binding) != plan.source_hash:
+        if captured is None and (
+            self._source(plan.binding, None if inputs is None else inputs.recheck())
+            != plan.source_hash
+        ):
             raise ValueError("portfolio_calibration.source_changed_during_read")
         return publish_consumed_observations(
             self.store,

@@ -1,0 +1,40 @@
+{
+ "results": [
+  {
+   "order": 9,
+   "table": "risk_return",
+   "key": [
+    "artifact_id",
+    "formation_session",
+    "listing_id"
+   ]
+  },
+  {
+   "order": 10,
+   "table": "tradability_decision",
+   "key": [
+    "artifact_id",
+    "formation_session",
+    "listing_id"
+   ]
+  },
+  {
+   "order": 11,
+   "table": "tradability_execution",
+   "key": [
+    "artifact_id",
+    "formation_session",
+    "listing_id"
+   ]
+  },
+  {
+   "order": 12,
+   "table": "session_mark",
+   "key": [
+    "artifact_id",
+    "session_date",
+    "listing_id"
+   ]
+  }
+ ]
+}

@@ -14,14 +14,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
-from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 from typing import Any, Literal, Self, cast
 
 import numpy as np
 import numpy.typing as npt
-import pyarrow as pa
 from pydantic import Field, model_validator
 
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_chronological import (
@@ -50,6 +48,8 @@ from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, sto
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
+    iter_immutable_npz_arrays,
+    npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_proof,
@@ -174,12 +174,9 @@ def verified_lifecycle_admissions() -> Iterator[None]:
 
 
 def _array_file(store: AlphaDevelopmentArtifactStore, **arrays: npt.NDArray[np.generic]) -> str:
-    stream = BytesIO()
     with span("serialize", "lifecycle_npz"):
-        np.savez(stream, **arrays)
-    return str(
-        store._publish_packed_bytes(category="current/lifecycle-arrays", payload=stream.getvalue())
-    )
+        payload = npz_bytes(arrays)
+    return str(store._publish_packed_bytes(category="current/lifecycle-arrays", payload=payload))
 
 
 def _arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> dict[str, FloatArray]:
@@ -214,9 +211,8 @@ def _verify_arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> None:
         payload, file_identity = store._frozen_payload_with_identity("lifecycle-arrays", identity)
 
         def decode() -> None:
-            with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
-                for name in archive.files:
-                    _ = archive[name]  # Decode every member, including CRC and no-pickle checks.
+            for _, value in iter_immutable_npz_arrays(payload):
+                del value  # Complete each member's proof before decoding the next.
 
         verified_request_proof(
             ("lifecycle-npz-proof-v1", str(store.root), identity, *file_identity), decode

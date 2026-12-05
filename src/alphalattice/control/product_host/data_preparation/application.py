@@ -2011,7 +2011,6 @@ class WorkspacePreparationApplication:
             # The onboarding this preparation runs, which its preview reads, never a later one
             # sharing its candidate manifest (a maintenance retry of its failed candidates).
             self._save(task, ONBOARDING, {"onboarding_id": onboarding.runner.onboarding_id})
-            onboarding.runner.hydration_workers = 4
             retained = onboarding.runner.retained_progress()
             activity = self._bound_listing_observer(task, execution, stage, retained)
             onboarding.runner.listing_observer = activity.observe
@@ -2023,25 +2022,33 @@ class WorkspacePreparationApplication:
             minimum_target_listings = FeatureInputPolicy().minimum_sector_size
             deferred: StageExecutionResult | None = None
             outcome = None
-            # This execution's hydration rate, in the stage's per-chunk progress record: the
-            # listings it loaded over the seconds it has run, measured on the monotonic clock.
-            # Telemetry, never authority.
             began, loaded_before = time.monotonic(), retained.raw_ready
+
+            def publish_progress(progress: CurrentUniverseOnboardingOutcome) -> None:
+                activity.flush(progress)
+                seconds = round(time.monotonic() - began, 3)
+                loaded = progress.raw_ready - loaded_before
+                rate = round(loaded / seconds, 3) if seconds > 0 else None
+                hydration = {"seconds": seconds, "listings": loaded, "listings_per_second": rate}
+                values = {**self._progress_values(stage, progress), "hydration": hydration}
+                self._listings_progress(task, values)
+
+            def checkpoint() -> bool:
+                publish_progress(onboarding.runner.retained_progress())
+                if cancelled():
+                    return False
+                self._capacity(task)
+                return True
+
             while outcome is None or outcome.status is CurrentUniverseOnboardingStatus.RUNNING:
                 if cancelled():
                     return StageExecutionResult(StageDisposition.CANCELLED)
                 self._capacity(task)
-                # One run advances one hydration chunk: its listings are
-                # fetched by the runner's workers and applied on one retained
-                # instance, so the capacity walk, the cancel check and the
-                # progress file are paid per chunk, not per listing. A cancel
-                # is honoured at the next chunk boundary; every listing still
-                # commits on its own and a restart resumes from those units.
                 try:
                     outcome = onboarding.runner.run(
                         observed_at=self.clock(),
-                        work_budget=onboarding.runner.hydration_chunk_size,
                         minimum_target_listings=minimum_target_listings,
+                        checkpoint=checkpoint,
                     )
                 except DataTargetSessionLag as error:
                     outcome = onboarding.runner.retained_progress()
@@ -2050,13 +2057,7 @@ class WorkspacePreparationApplication:
                         failure_code=error.failure_code,
                         failure_cause=StageFailureCause.from_facts(error.cause),
                     )
-                activity.flush(outcome)
-                seconds = round(time.monotonic() - began, 3)
-                loaded = outcome.raw_ready - loaded_before
-                rate = round(loaded / seconds, 3) if seconds > 0 else None
-                hydration = {"seconds": seconds, "listings": loaded, "listings_per_second": rate}
-                values = {**self._progress_values(stage, outcome), "hydration": hydration}
-                self._listings_progress(task, values)
+                publish_progress(outcome)
                 if deferred is not None:
                     return deferred
             if outcome.status is not CurrentUniverseOnboardingStatus.COMPLETED:

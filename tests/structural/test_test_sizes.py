@@ -631,8 +631,9 @@ def _memory_checks_read_no_host():
         assert event["failure"]["message"] in path.read_text("utf-8")
         assert not (tmp_path / "unexpected-test-run").exists()
         return
-    if case == "size-live-large-merge":
-        assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
+    if case == "size-live-large-merge":  # an edited Large family is the nightly's, never commit's
+        assert result.returncode == 5 and "1 deselected" in output, output
+        assert "NIGHTLY_EXECUTED" not in output
         return
     if case == "size-live-large-nightly":
         assert result.returncode == 0 and "NIGHTLY_EXECUTED" in output, output
@@ -651,7 +652,7 @@ def _memory_checks_read_no_host():
                 "size-live-time-over",
             }
             else "test_size.admission_unmeasured"
-            if case == "size-live-skip"
+            if case in {"size-live-skip", "size-live-skip-other"}
             else "testing.layer_contract"
         )
         assert result.returncode == 1 and expected in output, output
@@ -666,6 +667,11 @@ def _memory_checks_read_no_host():
             assert "10000001" in output and "medium" in output
     else:
         assert result.returncode == 0, output
+    if case == "size-live-skip-os":  # named in the receipt as unmeasured on this host's OS
+        events = receipt.read_test_events(tmp_path / "test-events.jsonl")
+        assert [(e["status"], e.get("size_unmeasured")) for e in events] == [
+            ("SKIPPED", f"{sys.platform}: an OS no stage host runs")
+        ], events
     if case in {
         "size-live-over",
         "size-live-factory",

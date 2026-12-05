@@ -1,5 +1,5 @@
 # Downloads, data sources and terms
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
 
@@ -48,7 +48,7 @@ Records keep the URL, retrieval time, response hash and membership evidence. Wik
 
 Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_tickers.json`, `https://data.sec.gov/submissions/CIK<10-digit-CIK>.json` and selected bodies under `https://www.sec.gov/Archives/edgar/data/`. Explicit XBRL requests use `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`; Local Web's live policy requests filings.
 
-Requests name the product by its own contact, `AlphaLattice alphalattice.project@gmail.com`, an address the project maintains; an operator who must use another sets `SEC_USER_AGENT` to a contact containing `@`. Each client starts at most 2 requests per second, at least 0.5 seconds apart, well below the SEC's fair-access limit. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply. This limit applies per client.
+Requests use the [project's declared SEC contact](../../src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Each client starts at most five requests per second, with at least 0.2 seconds between starts. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply. This limit applies per client.
 
 Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused local filings imply no fresh acquisition. User-supplied official documents carry declared access rights for local research; AlphaLattice grants no license.
 

@@ -30,6 +30,7 @@ from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import
     identified,
 )
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
+    feature_float_row_hashes,
     feature_materialization_coverage,
     feature_materialization_receipt_hash,
     feature_row_content_hash_from_canonical,
@@ -55,6 +56,9 @@ _Candidate = tuple[date, str, str, str, int, int]
 """One row of a transition: its session and listing (its key), its serialized cutoffs, its row
 hash, and where its cells are -- its write's position in the batch and its position in that
 write's frame."""
+
+_ARROW_IDENTITY_MIN_ROWS = 128
+"""Keep the scalar encoder for short writes where Arrow setup costs more than encoding."""
 
 
 class FeatureBaseClosureCoordinator:
@@ -880,38 +884,58 @@ def feature_row_identities(
     same ~2,500 sets: `cutoff_sets` keeps each serialized set's answer, a function of the
     string and factor axis, so a batch -- or a kept worker -- derives each once while held.
     """
-    listing_ids = rows["listing_id"].tolist()
-    cutoff_strings = rows["input_cutoffs_json"].tolist()
-    # Column by column, as the frame holds them: a float column's cells are Python
-    # floats (NaN kept), any other column's cells are its own objects.
-    columns = [rows[factor_id].tolist() for factor_id in factor_ids]
-    identities: list[FeatureRowIdentity] = []
-    for raw_session, listing_id, raw_cutoff, *values in zip(
-        rows["session_date"].tolist(), listing_ids, cutoff_strings, *columns, strict=True
-    ):
-        session = _session(raw_session)
-        cutoff_string = str(raw_cutoff)
+    listing_ids = tuple(map(str, rows["listing_id"]))
+    sessions = tuple(map(_session, rows["session_date"]))
+    cutoffs: list[str] = []
+    cutoff_hashes: list[str] = []
+    for cutoff_string in map(str, rows["input_cutoffs_json"]):
         key = (factor_ids, cutoff_string)
         derived = cutoff_sets.get(key)
         if derived is None:
             derived = cutoff_sets[key] = _canonical_cutoffs(cutoff_string, factor_ids)
         canonical_cutoffs, cutoff_set = derived
-        identities.append(
-            FeatureRowIdentity(
-                session_date=session,
-                canonical_cutoffs=canonical_cutoffs,
-                cutoff_set_hash=cutoff_set,
-                row_hash=feature_row_content_hash_from_canonical(
-                    listing_id=str(listing_id),
-                    session_date=session,
-                    catalog_hash=catalog_hash,
-                    canonical_cutoffs=canonical_cutoffs,
-                    factor_ids=factor_ids,
-                    values=values,
-                ),
-            )
+        cutoffs.append(canonical_cutoffs)
+        cutoff_hashes.append(cutoff_set)
+    if (
+        len(rows) >= _ARROW_IDENTITY_MIN_ROWS
+        and factor_ids
+        and len(factor_ids) == len(set(factor_ids))
+        and all(rows[name].dtype == np.dtype("float64") for name in factor_ids)
+    ):
+        row_hashes = feature_float_row_hashes(
+            listing_ids=listing_ids,
+            sessions=sessions,
+            catalog_hash=catalog_hash,
+            canonical_cutoffs=cutoffs,
+            factor_ids=factor_ids,
+            values=rows.loc[:, list(factor_ids)].to_numpy(copy=False),
         )
-    return tuple(identities)
+    else:
+        columns = [rows[factor_id].tolist() for factor_id in factor_ids]
+        row_hashes = [
+            feature_row_content_hash_from_canonical(
+                listing_id=listing_id,
+                session_date=session,
+                catalog_hash=catalog_hash,
+                canonical_cutoffs=cutoff,
+                factor_ids=factor_ids,
+                values=values,
+            )
+            for listing_id, session, cutoff, *values in zip(
+                listing_ids, sessions, cutoffs, *columns, strict=True
+            )
+        ]
+    return tuple(
+        FeatureRowIdentity(
+            session_date=session,
+            canonical_cutoffs=cutoff,
+            cutoff_set_hash=cutoff_hash,
+            row_hash=row_hash,
+        )
+        for session, cutoff, cutoff_hash, row_hash in zip(
+            sessions, cutoffs, cutoff_hashes, row_hashes, strict=True
+        )
+    )
 
 
 def _canonical_cutoffs(cutoff_string: str, factor_ids: tuple[str, ...]) -> tuple[str, str]:

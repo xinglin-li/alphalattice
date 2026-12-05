@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -16,7 +17,7 @@ from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 from unittest import mock
 from uuid import uuid4
 
@@ -31,6 +32,12 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
+)
+from alphalattice.control.product_host.composition.research_experiments import (
+    lifecycle_study_answer,
+)
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceModelTrainingInput,
 )
 from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -322,8 +329,9 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
     discovery = iter(records.values())
     contacted = []
 
-    def read(_cls, _workspace):
-        return next(discovery)
+    def read(_path):
+        record = next(discovery)
+        return json.loads(record.to_json())
 
     def answer(replacement, document, **_options):
         contacted.append(replacement.connection.url)
@@ -331,7 +339,7 @@ def _assert_ordinary_wait_through_host_restart(monkeypatch) -> None:
         return ended
 
     monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(client_module.LocalResearchConnection, "read", classmethod(read))
+    monkeypatch.setattr(thin_cli, "read_host_endpoint", read)
     monkeypatch.setattr(client_module.LocalResearchClient, "request", answer)
     admitted = {"status": "TASK_ADMITTED", "task_id": task_id, "lifecycle": "QUEUED"}
     final = client_module._follow(stub, admitted, None)  # type: ignore[arg-type]
@@ -1259,6 +1267,9 @@ class _ScriptedHost:
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg", "lookback": 20}
                 return {"status": "ADMITTED", "disposition": "ADMITTED", "task_id": "t-book"}
+            case "STATUS" if document.get("task_id") == "t-evidence" and self.second_pending:
+                self.second_pending = False
+                return {**document, "status": "RUNNING", "lifecycle": "RUNNING"}
             case "STATUS":
                 return {
                     "status": "SUCCEEDED",
@@ -1324,7 +1335,7 @@ class _ScriptedHost:
                             "bundle_directory": None,
                             **book,
                         }
-                        for unit in ("u1", "u2")
+                        for unit in (() if self.empty else ("u1", "u2"))
                     }
                 return {
                     "status": "EVIDENCE_PREPARATION_READY",
@@ -1356,14 +1367,10 @@ class _ScriptedHost:
             case "EVIDENCE_PREPARE" if not self.prepares:
                 self.prepares += 1
                 self.prepared_request = document
-                return {"status": "ADMITTED", "task_id": "t-evidence", "lifecycle": "QUEUED"}
-            case "EVIDENCE_PREPARE" if self.second_pending and self.prepares == 1:
-                assert document == self.prepared_request
-                self.second_pending = False
                 return {
-                    "status": "JOINED",
+                    "status": "ADMITTED",
                     "task_id": "t-evidence",
-                    "lifecycle": "RUNNING",
+                    "lifecycle": "QUEUED",
                     "next_requests": {"resume": {"operation": "STATUS", "task_id": "t-evidence"}},
                 }
             case "EVIDENCE_PREPARE" | "EVIDENCE_CRO":
@@ -1417,7 +1424,19 @@ def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
 
 @pytest.mark.parametrize(
     "preparation",
-    ["ready", "pending-again", "pending-at-cap", "closed-output", "oversized", "no-bundles"],
+    [
+        "ready",
+        "pending-again",
+        "pending-at-cap",
+        "closed-output",
+        "oversized",
+        "no-bundles",
+        "occupied",
+        "stale-folder",
+        "consent-absent",
+        "superseded",
+        "carry-forward",
+    ],
 )
 def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preparation: str
@@ -1426,15 +1445,84 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     answers offer, in their order, following each Task to its end, and returns every Analyst
     bundle written with its answer path and submit command; each step stays a command."""
     host = _ScriptedHost(tmp_path / "workspace")
-    (tmp_path / "analysts").mkdir()
-    marker = tmp_path / "analysts" / "kept"
-    marker.write_bytes(b"kept")
-    with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
-        client_module._review_steps(host, _review_args(marker.parent))  # type: ignore[arg-type]
-    assert marker.read_bytes() == b"kept"
-    assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
-    marker.unlink()
-    host = _ScriptedHost(tmp_path / "workspace")
+    review_client = cast(client_module.LocalResearchClient, host)
+    root = tmp_path / "analysts"
+    root.mkdir()
+    args = _review_args(root, "t-update" if preparation == "carry-forward" else None)
+    if preparation in {"occupied", "stale-folder"}:
+        marker = root / "kept"
+        if preparation == "stale-folder":
+            (root / "workspace.json").write_text(
+                json.dumps({"workspace": str(host.workspace.resolve())}) + "\n",
+                encoding="utf-8",
+            )
+            marker = root / "analyst-u1" / "README.md"
+            marker.parent.mkdir()
+        marker.write_bytes(b"kept")
+        with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
+            client_module._review_steps(review_client, args)
+        assert marker.read_bytes() == b"kept"
+        assert host.sent == []
+        return
+    if preparation in {"consent-absent", "superseded", "carry-forward"}:
+        consent = "evidence_review.explicit_sec_network_consent_required"
+        superseded = "alternative_evidence.preparation_superseded"
+        request = host.request
+
+        def boundary(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+            operation = document["operation"]
+            if preparation == "carry-forward" and operation == "EVIDENCE_PREPARE":
+                host.sent.append(document)
+                return {
+                    "disposition": "NOTHING_NEW",
+                    "task_id": "t-carry",
+                    "lifecycle": "QUEUED",
+                }
+            body = request(document, timeout=timeout)
+            if preparation == "consent-absent" and operation == "EVIDENCE_PREVIEW":
+                return {
+                    "status": "EVIDENCE_PREREQUISITES_MISSING",
+                    "failure_code": consent,
+                    "source_ways": {"official": {"command": "evidence-consent set --per-issuer 3"}},
+                }
+            if preparation == "superseded" and host.prepared_request is not None:
+                if operation == "EVIDENCE_PREVIEW":
+                    body["resumable_preparation"]["task_id"] = "replacement-task"
+                if operation == "EVIDENCE_PREPARE" and body["status"] == "REUSED_EXACT":
+                    body["task_id"] = "replacement-task"
+            return body
+
+        monkeypatch.setattr(host, "request", boundary)
+        if preparation == "consent-absent":
+            args.evidence_as_of = "2026-10-12T12:01:00+00:00"
+            args.preparation_binding_hash = "c" * 64
+        answer = client_module._review_steps(review_client, args)
+        if preparation == "carry-forward":
+            assert answer["status"] == "EVIDENCE_PREPARED", answer
+            assert answer["evidence"]["status"] == "NOTHING_NEW"
+            assert answer["analyst_bundles"] == []
+            assert answer["next_requests"]["review"] == {
+                "operation": "EVIDENCE_CRO",
+                "update_task_id": "t-update",
+                **PUBLICATION,
+            }
+            assert any(
+                doc["operation"] == "STATUS" and doc["task_id"] == "t-carry" for doc in host.sent
+            )
+            assert host.previews == 1
+        else:
+            assert answer.get("failure_code") == (
+                consent if preparation == "consent-absent" else superseded
+            )
+        if preparation == "consent-absent":
+            assert (
+                answer["source_ways"]["official"]["command"]
+                == "evidence-consent set --per-issuer 3"
+            )
+            assert host.prepares == 0
+        assert not list(root.iterdir())
+        assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
+        return
     host.second_pending = preparation.startswith("pending-")
     if preparation == "oversized":
         host.bundle_text = "x" * 196_608
@@ -1449,7 +1537,12 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
             body = request(document, timeout=timeout)
             if document.get("task_id") == "t-evidence" and not host.second_pending:
                 tick = client_module.WAIT_CEILING
-                return {**body, "status": "RUNNING", "lifecycle": "RUNNING", "next_requests": {}}
+                return {
+                    **body,
+                    "status": "RUNNING",
+                    "lifecycle": "RUNNING",
+                    "next_requests": {"resume": {"operation": "STATUS", "task_id": "t-evidence"}},
+                }
             return body
 
         monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: tick))
@@ -1478,7 +1571,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
                 pipe = ClosingPipe()
                 output.setattr(client_module.sys, "stdout", pipe)
                 output.setattr(client_module.sys, "stderr", pipe)
-            answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+            answer = client_module._review_steps(review_client, args)
     except BrokenPipeError:
         pytest.fail("A closed output pipe interrupted Analyst bundle writing.")
     if preparation == "pending-at-cap":
@@ -1490,7 +1583,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         assert answer["next_requests"] == {
             "resume": {"operation": "STATUS", "task_id": "t-evidence"}
         }
-        assert answer["book_review"]["stopped_at"] == "evidence_prepared"
+        assert answer["book_review"]["stopped_at"] == "evidence"
         assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
         return
     if preparation == "no-bundles":
@@ -1511,7 +1604,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     assert answer["evidence"].get("failed_units") == [host.failure]
     if preparation == "pending-again":
         assert answer["evidence"]["evidence_as_of"] == "2026-10-12T12:01:00+00:00"
-        assert answer["evidence"]["coverage"] is None
+        assert answer["evidence"]["coverage"] == {"unit_count": 2}
 
     # regression (a daily asked in its own words): two bundles ask the coded question first.
     assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
@@ -1533,18 +1626,13 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "evidence",
         "evidence_task",
         "evidence_prepared",
-        *(
-            ["evidence_prepared_task", "evidence_prepared"]
-            if preparation == "pending-again"
-            else []
-        ),
         "analyst_bundle",
         "analyst_bundle",
         "analyst_reads",
     ]
-    # The second pending Task is read by its exact offers, without preparing a third time.
-    assert host.previews == (2 if preparation == "pending-again" else 1)
-    assert sum(d["operation"] == "EVIDENCE_PREPARE" for d in host.sent) == 2
+    # The Task is followed to completion and its exact offers are read without another prepare.
+    assert host.previews == 2
+    assert sum(d["operation"] == "EVIDENCE_PREPARE" for d in host.sent) == 1
     assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u1", "u2"]
     for bundle in answer["analyst_bundles"]:
         folder = Path(bundle["bundle_directory"])
@@ -1562,14 +1650,14 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "review": {"operation": "EVIDENCE_CRO", "result_hash": "b" * 64}
     }
     set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None)
-    for _ in range(2):  # the person's answer stands for later reviews within its count
-        repeated = client_module._review_steps(host, _review_args(tmp_path / "analysts"))
+    for index in range(2):  # the person's answer stands for later reviews within its count
+        repeated = client_module._review_steps(host, _review_args(tmp_path / f"repeat-{index}"))
         assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
         assert repeated["next_action"] == "DISPATCH_ANALYSTS"
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
-    here = client_module._review_steps(host, _review_args(tmp_path / "analysts"))
+    here = client_module._review_steps(host, _review_args(tmp_path / "in-session"))
     assert here["detail"] == REVIEW_DETAIL[here["next_action"]]
     assert here["next_action"] == "READ_EACH_BUNDLE_HERE"
     request, seen = host.request, []
@@ -1583,7 +1671,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         return result
 
     host.request = moved
-    changed = client_module._review_steps(host, _review_args(tmp_path / "analysts"))
+    changed = client_module._review_steps(host, _review_args(tmp_path / "moved"))
     assert changed["book_review"]["stopped_at"] == "evidence_prepared" and host.prepares == 1
     host.request = request
     assert {d["task_id"] for d in host.sent if d["operation"] == "STATUS"} == {
@@ -1591,15 +1679,19 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "t-evidence",
     }
     (folder / "answer.json").write_bytes(b"{}\n")
-    resume = _review_args(tmp_path / "analysts")
+    resume = _review_args(tmp_path / "resumed")
     resume.evidence_as_of = host.prepared_request["evidence_as_of"]
     resume.preparation_binding_hash = host.prepared_request["preparation_binding_hash"]
     host.prerequisites = False
-    stopped = client_module._review_steps(host, _review_args(folder.parent))
+    stopped = client_module._review_steps(host, _review_args(tmp_path / "prerequisite-missing"))
     assert stopped["book_review"]["stopped_at"] == "evidence_preview"
     host.prerequisites = True
     before_resume = len(host.sent)
-    assert client_module._review_steps(host, resume)["analyst_bundles"] == answer["analyst_bundles"]
+    resumed = client_module._review_steps(host, resume)
+    assert resumed["evidence"]["prepared_task_id"] == answer["evidence"]["prepared_task_id"]
+    assert [bundle["files"] for bundle in resumed["analyst_bundles"]] == [
+        bundle["files"] for bundle in answer["analyst_bundles"]
+    ]
     assert not any(d["operation"] == "EVIDENCE_PREPARE" for d in host.sent[before_resume:])
     assert (folder / "answer.json").read_bytes() == b"{}\n"
     empty = _ScriptedHost(tmp_path / "workspace")
@@ -1842,6 +1934,8 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
 
     if partial:
         assert (root / "analyst-u2" / "README.md").is_file()
+        assert answer.get("remaining_bundles") == 1
+        assert client_module.compact_display(answer)["data"].get("remaining_bundles") == 1
         assert (answer["status"], answer["next_action"]) == (
             "BOOK_REVIEW_READY",
             "READ_EACH_BUNDLE_HERE",
@@ -1857,6 +1951,8 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
         return
 
     assert answer["status"] == "CRO_BUNDLE_READY" and answer["next_action"] == "DISPATCH_CRO"
+    assert answer.get("remaining_bundles") == 0
+    assert client_module.compact_display(answer)["data"].get("remaining_bundles") == 0
     # The second answer met a full queue: the first publication was followed, then it was sent.
     assert sum(d["operation"] == "AGENT_ANSWER_SUBMIT" for d in host.sent) == 3
     assert [receipt["task_id"] for receipt in answer["receipts"]] == [
@@ -2245,7 +2341,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         {"flow": "RUN_FORWARD", "strategy_package_id": "pkg-2", "status": "NO_BOOK_YET"},
     ]
     woken = _first_use(
-        host, bundle_root=tmp_path / "analysts", strategy_package_id="pkg", update_task_id="u"
+        host, bundle_root=tmp_path / "woken-analysts", strategy_package_id="pkg", update_task_id="u"
     )
     assert woken["status"] == "BOOK_REVIEW_READY", woken
     again = {d["operation"] for d in host.sent[sent_before:]}
@@ -2422,6 +2518,44 @@ WINDOW = {"start": "2022-07-01", "end": "2026-09-03", "formation_history": {"sta
 """The window a calibrated study names, with the history a Risk study needs before it."""
 LAST = {"start": "2026-08-07", "end": "2026-09-04"}
 """A Risk template's default: the last formations only."""
+RAN = {"start": "2021-06-30", "end": "2026-09-04"}
+"""The sessions a Risk study ran over: the named window from its formation history."""
+
+
+def _lifecycle_study(component: str) -> dict[str, object]:
+    """A published lifecycle study's own readback fields, from the Host's readback function: a
+    light rule, as a study prepared by default binds it."""
+    from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
+        AlphaLifecycleResearchReceipt,
+    )
+    from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    )
+    from alphalattice.investment.alpha_research.scores.product_lifecycle import (
+        AlphaModelLifecycleRecipe,
+    )
+
+    geometry = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component("G6_R0_FAST_REBOUND")
+    hashes = dict.fromkeys(("content_hash", "program_hash", "authority_hash"), "blake3:0")
+    receipt = AlphaLifecycleResearchReceipt.model_construct(
+        **hashes,
+        method_binding_hash="blake3:0",
+        component_recipe_hash=geometry.recipe_hash,
+        implementation_hash="blake3:0",
+        lifecycle=AlphaModelLifecycleRecipe.named(geometry, "LIGHT"),
+        model_sets=(),
+        projections=(),
+        projection_files=(),
+        formation_sessions=(),
+    )
+    source = ResearchWorkspaceModelTrainingInput.model_construct(
+        component_id=component,
+        input_binding_hash="blake3:0",
+        source_identity_hash="blake3:0",
+        authority_relative_path=f"artifacts/{component}",
+        authority_hash="blake3:0",
+    )
+    return lifecycle_study_answer(source, receipt)
 
 
 class _BuildHost:
@@ -2431,21 +2565,47 @@ class _BuildHost:
 
     timeout = client_module.DEFAULT_HTTP_WAIT_SECONDS
 
-    def __init__(self, workspace: Path, *, risk_template: bool = True, covers: bool = True):
+    def __init__(
+        self,
+        workspace: Path,
+        *,
+        risk_template: bool = True,
+        covers: bool = True,
+        missing: tuple[str, ...] = ("G2", "G6"),
+        done: frozenset[str] = frozenset(),
+        failing: frozenset[str] = frozenset(),
+        refused: frozenset[str] = frozenset(),
+    ):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
-        self.covers = covers
-        self.done: set[str] = set()
+        self.covers, self.missing, self.failing = covers, missing, failing
+        self.refused = refused  # a study whose run is refused before any Task
+        self.done: set[str] = set(done)
         self.unfinished: set[str] = set()
+        self.admitted: list[tuple[str, frozenset[str]]] = []
+        self.wake_read = ""
 
     def controls(self) -> dict[str, Any]:
-        trained = {"t-train-G2", "t-train-G6"} <= self.done
-        alphas = {"t-alpha-G2", "t-alpha-G6"} <= self.done
-        covered = "t-risk" in self.done and self.covers
+        held = self.done - self.failing  # a failed study holds nothing
+        trained = {"t-train-G2", "t-train-G6"} <= held
+        alphas = {"t-alpha-G2", "t-alpha-G6"} <= held
+        covered = "t-risk" in held and self.covers
         step = "EXPERIMENT_CONTROLS" if trained else "MODEL_TRAINING_INPUT_PLAN"
         routes = {} if alphas else {f"component:{c}": c for c in ("G2", "G6")}
+        routes = {name: c for name, c in routes.items() if f"t-alpha-{c}" not in held}
         plan = {"alpha_task_ids": ["t-alpha-G2", "t-alpha-G6"], "risk_task_id": "t-risk"}
-        return {
-            "risk_windows": [WINDOW] if alphas else [],
+        return {  # the calibrated G6's study names the Risk window
+            "alpha_tasks": [  # each completed study, as the Host's experiment rows carry it
+                {"task_id": f"t-alpha-{c}", "component_recipe_id": c, "model_lifecycle": "LIGHT"}
+                for c in ("G2", "G6")
+                if f"t-alpha-{c}" in held
+            ],
+            "risk_tasks": [  # an earlier, unrelated Risk study among them once it completed
+                {"task_id": task, "sessions": RAN}
+                for task in ("t-old-risk", "t-risk")
+                if task in held
+            ],
+            "missing_components": [c for c in self.missing if f"t-alpha-{c}" not in held],
+            "risk_windows": [WINDOW] if "t-alpha-G6" in held else [],
             "next_requests": {
                 **{name: {"operation": step, "component_id": c} for name, c in routes.items()},
                 **({} if covered else {"risk": {"operation": "EXPERIMENT_CONTROLS"}}),
@@ -2457,10 +2617,15 @@ class _BuildHost:
         }
 
     def admit(self, task: str, *, exclusive: bool) -> dict[str, Any]:
+        if task in self.refused:
+            return {"status": "REFUSED", "failure_code": "research_experiments.replan_required"}
+        if task in self.failing and task in self.done:  # a failed study, reused
+            return {"status": "BLOCKED", "lifecycle": "BLOCKED", "task_id": task}
         if task in self.done:
             return {"status": "REUSED_EXACT", "task_id": None, "publication_task_id": task}
         if exclusive and self.unfinished:
             return {"status": "REFUSED", "failure_code": "finish_or_recover_existing_task"}
+        self.admitted.append((task, frozenset(self.unfinished)))
         self.unfinished.add(task)
         return {"status": "ADMITTED", "task_id": task}
 
@@ -2498,7 +2663,24 @@ class _BuildHost:
             case "STATUS":
                 self.unfinished.discard(document["task_id"])
                 self.done.add(document["task_id"])
-                return {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", **document}
+                ended = "BLOCKED" if document["task_id"] in self.failing else "SUCCEEDED"
+                kind = "research_experiment" if "-train-" not in document["task_id"] else "model"
+                return {"status": ended, "lifecycle": ended, "task_kind": kind, **document}
+            case "EXPERIMENT_READBACK" if document["task_id"] in self.done - self.failing:
+                task = document["task_id"]
+                component = task.removeprefix("t-alpha-") if task.startswith("t-alpha-") else None
+                experiment = {"kind": component or "risk", "sessions": LAST if component else RAN}
+                alpha = {"alpha": {"component_recipe_id": component}} if component else {}
+                return {
+                    "status": "EXPERIMENT_PUBLISHED",
+                    "document": {"experiment": experiment, **alpha},
+                    **(_lifecycle_study(component) if component else {}),
+                }
+            case "EXPERIMENT_READBACK":
+                return {"status": "REFUSED", "failure_code": "research_experiment.not_published"}
+            case "WAKE_REGISTER":
+                self.wake_read = document["wake_read"]
+                return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "RESEARCH_STRATEGY_PREPARE":
                 read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": "t-strategy"}
                 return {
@@ -2519,59 +2701,177 @@ class _BuildHost:
         raise AssertionError(document)
 
 
-def _build(host: _BuildHost) -> dict[str, Any]:
-    args = SimpleNamespace(max_wait=None, notify=None, output=None)
+def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]:
+    args = SimpleNamespace(max_wait=None, notify=None, output=None, study_task_ids=studies)
     return client_module._build_steps(host, args)  # type: ignore[arg-type]
 
 
 @pytest.mark.proves("local_application.strategy_build_bounds_flow_requests")
 @pytest.mark.parametrize(
-    "case", ["complete", "flow-deadline", "receipt-deadline", "notify-deadline"]
+    "case",
+    [
+        "complete",
+        "risk-beside",
+        "resumed",
+        "flow-deadline",
+        "receipt-deadline",
+        "notify-deadline",
+        "terminal-deadline",
+        "all-carried",
+    ],
 )
 def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_installs(
     tmp_path: Path,
     monkeypatch,
     case,
 ) -> None:
-    """requirement (fewer agent steps): one call trains, runs the Alpha and then the Risk study,
-    each admitted beside no unfinished Task as training's owner requires, then plans from the
-    filled declaration, prepares and installs, naming the book review next."""
-    if case != "complete":
+    """requirement (fewer agent steps): one call trains, runs the Alpha studies and the Risk study
+    (beside the next Alpha study once a calibrated one names its window), then plans, prepares and
+    installs, naming the book review next."""
+    if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
+        done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
+        host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), done=frozenset(done))
+        walk = mock.Mock(side_effect=AssertionError("a readback walked an admission"))
+        for owner in (  # the Host's readback reads its receipt's rule, never an admission
+            "composition.research_workspace.resolve_workspace_model_lifecycle",
+            "research_authoring.lifecycle_handoff.resolve_workspace_model_lifecycle",
+        ):
+            monkeypatch.setattr(f"alphalattice.control.product_host.{owner}", walk)
+        answer = _build(host, ["t-alpha-G6", "t-risk", "t-alpha-G2"])
+        assert answer["status"] == "STRATEGY_INSTALLED"
+        assert [
+            (*(s[k] for k in ("task_id", "component_id", "kind", "sessions")), s["model_lifecycle"])
+            for s in answer["studies"]
+        ] == [
+            ("t-alpha-G2", "G2", "G2", LAST, _lifecycle_study("G2")["model_lifecycle"]),
+            ("t-alpha-G6", "G6", "G6", LAST, _lifecycle_study("G6")["model_lifecycle"]),
+            ("t-risk", None, "risk", RAN, None),
+        ]
+        assert answer["studies"][0]["model_lifecycle"]["configuration"] == "LIGHT"
+        assert not walk.called
+        assert {s["outcome"] for s in answer["studies"]} == {"OK"}
+        return
+    if case not in ("complete", "risk-beside", "resumed"):
         _check_strategy_flow_deadline(tmp_path, monkeypatch, case)
         return
-    answer = _build(_BuildHost(tmp_path / "workspace"))
+    # The controls list the calibrated G6 first in the risk-beside case; their requests stay in
+    # name order. A resumed build's G6 has ended, so the controls offer its Risk window at once.
+    missing = ("G2", "G6") if case == "complete" else ("G6", "G2")
+    done = frozenset({"t-train-G2", "t-train-G6", "t-alpha-G6"}) if case == "resumed" else None
+    host = _BuildHost(tmp_path / "workspace", missing=missing, done=done or frozenset())
+    answer = _build(host)
 
     assert answer["status"] == "STRATEGY_INSTALLED"
     assert answer["book_weight_rules"] == {"BAL": "ew", "G6": "mu.iv0"}
     assert "frozen book" in answer["detail"]
-    assert [s["task_id"] for s in answer["studies"]] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
+    # The answer lists the studies this build started as before, whatever order they ran in, each
+    # with its outcome read from its Task; a resumed build's G6, an earlier call's, is not one.
+    studies = ["t-alpha-G2", "t-alpha-G6", "t-risk"]
+    if done:
+        studies.remove("t-alpha-G6")
+    assert [(s["task_id"], s["outcome"]) for s in answer["studies"]] == [(t, "OK") for t in studies]
+    beside = {} if case == "complete" else {"t-alpha-G2": {"t-risk"}}
+    assert {task: set(running) for task, running in host.admitted if running} == beside
     assert answer["studies"][0]["model_lifecycle"] == "LIGHT"
     # The Risk study covers the named window from its formation history, not the default.
-    assert answer["studies"][2]["sessions"] == {"start": "2021-06-30", "end": "2026-09-04"}
+    risk = next(s for s in answer["studies"] if s["task_id"] == "t-risk")
+    assert risk["sessions"] == {"start": "2021-06-30", "end": "2026-09-04"}
     # Each installed package's book run is offered; the agent chooses.
     assert answer["next_action"] == "RUN_THE_BOOK"
     assert {"book:BAL", "book:G6"} <= set(answer["next_requests"])
 
 
 @pytest.mark.parametrize(
-    ("risk_template", "covers", "stopped_at", "risk"),
-    [(False, True, "study_controls", []), (True, False, "controls", [("t-risk", None)])],
+    ("case", "stopped_at", "risk"),
+    [
+        pytest.param("no-risk-template", "study_controls", [], id="no-risk-template"),
+        pytest.param("uncovered", "controls", [("t-risk", None, "OK")], id="uncovered"),
+        pytest.param("fails-beside-risk", "task", [("t-risk", None, "OK")], id="fails-beside-risk"),
+        pytest.param("fails-beside-risk-wake", "task", [], id="fails-beside-risk-wake"),
+        pytest.param("risk-blocked", "task", [], id="risk-blocked-starts-nothing-beside"),
+        pytest.param("refused-beside-risk-wake", "study", [], id="refused-beside-risk-wake"),
+    ],
 )
 def test_a_stopped_strategy_build_names_each_study_it_started_once(
-    tmp_path: Path, risk_template: bool, covers: bool, stopped_at: str, risk: list[Any]
+    tmp_path: Path, case: str, stopped_at: str, risk: list[Any]
 ) -> None:
-    """requirement (the guide's model disclosure): where a build stops, its answer keeps each
-    study it started once, with its model lifecycle, for the agent to tell the person."""
-    host = _BuildHost(tmp_path / "workspace", risk_template=risk_template, covers=covers)
+    """requirement (the guide's model disclosure): where a build stops, once the studies beside
+    it have ended, its answer keeps each study it started once, with its lifecycle and outcome."""
+    if case == "refused-beside-risk-wake":  # G2's run refused before any Task while Risk runs
+        host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), refused={"t-alpha-G2"})
+        host.done |= {"t-train-G2", "t-train-G6", "t-alpha-G6"}
+        wake = ("thread", "rerun --study t-alpha-G6")
+        chain = client_module._Chain(
+            host, "strategy_build", float("inf"), wake=wake, receipt=lambda *_: None
+        )
+        assert client_module._built(chain, [])["status"] == "WAKE_REGISTERED"
+        carried = re.findall(r"--study (\S+)", host.wake_read)  # only Tasks the build admitted
+        assert carried == ["t-alpha-G6", "t-risk"]
+        host.request({"operation": "STATUS", "task_id": "t-risk"})  # Risk ends after the turn
+        rerun = _build(host, carried)  # G2's refusal comes again, through the stop
+        assert rerun["strategy_build"]["stopped_at"] == stopped_at
+        assert rerun["failure_code"] == "research_experiments.replan_required"
+        assert [(s["task_id"], s["outcome"]) for s in rerun["strategy_build"]["studies"]] == [
+            ("t-alpha-G6", "OK"),
+            ("t-risk", "OK"),
+        ]
+        return
+    fails, blocked = case.startswith("fails"), case == "risk-blocked"
+    host = _BuildHost(
+        tmp_path / "workspace",
+        risk_template=case != "no-risk-template",
+        covers=case != "uncovered",
+        missing=("G6", "G2") if fails or blocked else ("G2", "G6"),
+        failing=frozenset({"t-alpha-G2"} if fails else {"t-risk"} if blocked else ()),
+    )
+    if blocked:  # the Risk study's request returns its blocked Task: nothing starts beside it
+        host.done |= {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk"}
+        answer = _build(host)
+        assert answer["strategy_build"]["stopped_at"] == "task"
+        assert [(s["task_id"], s["outcome"]) for s in answer["strategy_build"]["studies"]] == [
+            ("t-risk", "REFUSED"),
+        ]
+        assert all(task != "t-alpha-G2" for task, _ in host.admitted)
+        return
+    if case.endswith("wake"):  # G6 ran in an earlier turn, whose wake carried it; G2 failed
+        host.done |= {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-alpha-G2", "t-old-risk"}
+        wake = ("thread", "rerun --study t-alpha-G6")
+        chain = client_module._Chain(
+            host, "strategy_build", float("inf"), wake=wake, receipt=lambda *_: None
+        )
+        studies: list[dict[str, Any]] = []
+        answer = {**client_module._built(chain, studies), "studies": studies}
+        assert answer["status"] == "WAKE_REGISTERED" and answer["task_id"] == "t-risk"
+        assert [(s["task_id"], s.get("outcome")) for s in studies] == [
+            ("t-risk", None),
+            ("t-alpha-G2", "REFUSED"),
+        ]
+        carried = re.findall(r"--study (\S+)", host.wake_read)  # the rerun the wake holds
+        assert carried == ["t-alpha-G6", "t-risk", "t-alpha-G2"]
+        host.request({"operation": "STATUS", "task_id": "t-risk"})  # Risk ends after the turn
+        rerun = _build(host, carried)  # no Risk offer is left; the older Risk study stays out
+        assert rerun["strategy_build"]["stopped_at"] == "task"
+        assert [(s["task_id"], s["outcome"]) for s in rerun["strategy_build"]["studies"]] == [
+            ("t-alpha-G2", "REFUSED"),
+            ("t-alpha-G6", "OK"),
+            ("t-risk", "OK"),
+        ]
+        with pytest.raises(client_module.LocalResearchClientError, match="request_invalid"):
+            _build(host, [*carried, "t-train-G2"])  # not a research experiment: fails closed
+        return
     answer = _build(host)
 
     assert answer["strategy_build"]["stopped_at"] == stopped_at
     studies = answer["strategy_build"]["studies"]
-    assert [(s["task_id"], s["model_lifecycle"]) for s in studies] == [
-        ("t-alpha-G2", "LIGHT"),
-        ("t-alpha-G6", "LIGHT"),
+    assert [(s["task_id"], s["model_lifecycle"], s.get("outcome")) for s in studies] == [
+        ("t-alpha-G2", "LIGHT", "REFUSED" if fails else "OK"),
+        ("t-alpha-G6", "LIGHT", "OK"),
         *risk,
     ]
+    if fails:  # G2 ran beside the Risk study, which ended before the build stopped
+        assert {task: set(running) for task, running in host.admitted if running} == {
+            "t-alpha-G2": {"t-risk"}
+        }
 
 
 def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
@@ -2599,6 +2899,26 @@ def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
         with pytest.raises(client_module.LocalResearchClientError, match="codex_queue_unavailable"):
             client_module._build_steps(host, args)
         assert waits == [0.75]
+        return
+    if case == "terminal-deadline":  # the install answers; the allowance ends before the reads
+
+        def installing(document, *, timeout=None):
+            nonlocal tick
+            answered = timed(document, timeout=timeout)
+            if document["operation"] == "RESEARCH_STRATEGY_INSTALL":
+                tick = 20.0
+            return answered
+
+        monkeypatch.setattr(host, "request", installing)
+        args = SimpleNamespace(max_wait=0.75, notify=None, output=None)
+        answer = client_module._build_steps(host, args)
+        assert answer["status"] == "STRATEGY_INSTALLED" and answer["next_action"] == "RUN_THE_BOOK"
+        assert answer["outcomes_unread"] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
+        assert answer["next_requests"]["outcome:t-risk"] == {
+            "operation": "STATUS",
+            "task_id": "t-risk",
+        }
+        assert not any("outcome" in study for study in answer["studies"])
         return
 
     def receipt(*_):

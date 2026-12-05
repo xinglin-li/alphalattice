@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -15,10 +14,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.data_layer.panel_storage import publish_panel_retention_receipt
 from alphalattice.foundation.feature_engine.contracts import PANEL_ROW_IDENTITY_BY_CROSS_SECTION
 from alphalattice.foundation.feature_engine.panels.artifacts import manifest_partition_origins
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
+from alphalattice.kernel.identity import (
+    BLAKE3_PATTERN,
+    blake3_filename,
+    blake3_from_filename,
+    read_sealed,
+)
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -81,6 +86,16 @@ def _table_exists(connection: duckdb.DuckDBPyConnection, name: str) -> bool:
         )
     )
     return bool(row and int(row[0]))
+
+
+def _index(digest: str) -> Callable[[object], bool]:
+    """Whether an availability index is the one its file's name digests: its index_hash is that
+    digest, the canonical hash of the rest of the index."""
+    return lambda body: (
+        isinstance(body, dict)
+        and body.get("index_hash") == digest
+        and canonical_hash({k: v for k, v in body.items() if k != "index_hash"}) == digest
+    )
 
 
 class PanelRetentionResidueOwner:
@@ -307,13 +322,8 @@ class PanelRetentionResidueOwner:
         """Project approved file eviction without changing logical lifecycle or deleting rows."""
         with open_workspace_database(self.database_path, read_only=False) as connection:
             self._ensure_physical_state_columns(connection)
-            connection.begin()
-            try:
+            with storage.transaction(connection):
                 self._reconcile_snapshot_states(connection)
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
         self._publish_snapshot_projection(self._snapshot_projection())
 
     def _publish_snapshot_projection(self, snapshots: tuple[dict[str, object], ...]) -> str:
@@ -413,7 +423,10 @@ class PanelRetentionResidueOwner:
         values: dict[Path, str] = {}
         root = self.artifact_root / "storage-governance" / "availability"
         for path in sorted(root.glob("*.json")) if root.is_dir() else ():
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            named = blake3_from_filename(path.stem)
+            payload = None if named is None else read_sealed(path, named, json.loads, _index(named))
+            if payload is None:  # an availability index its name does not prove claims nothing
+                continue
             plan_hash = str(payload.get("eviction_plan_hash", ""))
             for entry in cast(list[dict[str, object]], payload.get("entries", [])):
                 if entry.get("availability") != "EVICTED_BY_RETENTION":
@@ -432,14 +445,9 @@ class PanelRetentionResidueOwner:
         serialized = json.dumps(
             receipt.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        if target.exists() and target.read_bytes() != serialized:
-            raise ValueError("storage.eviction_readback_failed")
-        if not target.exists():
-            staged.write_bytes(serialized)
-            os.replace(staged, target)
-        staged.unlink(missing_ok=True)
+        publish_panel_retention_receipt(
+            target, serialized, workspace=self.workspace, content_hash=receipt.receipt_hash
+        )
 
 
 __all__ = [

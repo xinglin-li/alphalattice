@@ -8,7 +8,6 @@ from datetime import date
 from types import MappingProxyType
 from typing import Any, Literal
 
-from alphalattice.capabilities.domain_contracts.environment import numerical_thread_limit
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.investment.alpha_research.experiments.panel_methodology_authoring import (
     PanelResearchMethodologyRequest,
@@ -30,6 +29,11 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     PanelFeatureSourceArrays,
 )
 from alphalattice.kernel.config import Change, declare
+from alphalattice.kernel.resources import (
+    SINGLE_THREAD_NUMERICAL_WIDTH,
+    bound_native_fold_threads,
+    numerical_thread_limit,
+)
 
 
 class PanelAlphaFoldExecutionError(ValueError):
@@ -129,21 +133,25 @@ class PanelFeatureSourcePayload:
 
 @dataclass(frozen=True, slots=True)
 class PanelAlphaFoldWorkerRequest:
+    """The data and numerical policy admitted for one independent fold."""
+
     program_hash: str
     expected_feature_preflight_hash: str
     source: PanelFeatureSourcePayload
     fold: PanelAlphaFold
     methodology: PanelResearchMethodologyRequest
     maximum_aggregation_span: int
-    numerical_thread_count: int = 1
+    numerical_thread_count: int = SINGLE_THREAD_NUMERICAL_WIDTH
 
 
 @dataclass(frozen=True, slots=True)
 class PanelAlphaFoldWorkerResult:
+    """The fold's result and the numerical policy under which it ran."""
+
     fold: PanelModelFoldResult
     scale_receipts: tuple[FoldScaleReceipt, ...]
     feature_preflight_hash: str
-    numerical_thread_count: int = 1
+    numerical_thread_count: int = SINGLE_THREAD_NUMERICAL_WIDTH
     covariance_open_count: int = 0
     optimizer_call_count: int = 0
     solver_call_count: int = 0
@@ -161,18 +169,11 @@ def split_panel_inner_sessions(
     return training_sessions[:split], training_sessions[split + purge_sessions :]
 
 
-def _pin_worker_process() -> None:
+def _pin_worker_process(width: int) -> None:
     """Pin the environment of a process that runs folds and nothing else."""
 
-    thread_variables = (
-        "OMP_NUM_THREADS",
-        "MKL_NUM_THREADS",
-        "OPENBLAS_NUM_THREADS",
-        "BLIS_NUM_THREADS",
-        "NUMEXPR_NUM_THREADS",
-    )
-    values = dict.fromkeys(thread_variables, "1") | {"ALPHALATTICE_NETWORK_DISABLED": "1"}
-    declare(Change("panel-alpha-fold-worker", values), native=True)
+    bound_native_fold_threads(width)
+    declare(Change("panel-alpha-fold-worker", {"ALPHALATTICE_NETWORK_DISABLED": "1"}), native=True)
 
 
 def execute_panel_alpha_fold_worker(
@@ -190,10 +191,10 @@ def execute_panel_alpha_fold_worker(
     turn the Host's network off and move every binding that reads it.
     """
 
-    if request.numerical_thread_count != 1:
+    if request.numerical_thread_count != SINGLE_THREAD_NUMERICAL_WIDTH:
         raise PanelAlphaFoldExecutionError("alpha_research.worker_thread_plan_invalid")
     if owns_process:
-        _pin_worker_process()
+        _pin_worker_process(request.numerical_thread_count)
     with numerical_thread_limit(request.numerical_thread_count):
         return _compute_fold(request)
 

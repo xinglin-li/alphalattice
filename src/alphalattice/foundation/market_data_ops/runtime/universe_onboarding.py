@@ -7,16 +7,16 @@ research manifest, and leaves user-selected research as a later task.
 
 from __future__ import annotations
 
-import json
 import time
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from concurrent.futures import Future
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 import pyarrow as pa
@@ -68,9 +68,11 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.kernel.clock import observation_time
-from alphalattice.kernel.execution import execution_port
-from alphalattice.kernel.identity import identity_blake3, is_blake3, tagged_blake3
+from alphalattice.kernel.execution import ExecutionStopped, execution_port, stop_reason
+from alphalattice.kernel.identity import canonical_hash, identity_blake3, is_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
+
+DEFAULT_HYDRATION_WORKERS: Final = 6
 
 
 class CurrentUniverseOnboardingStatus(StrEnum):
@@ -513,7 +515,7 @@ class CurrentUniverseOnboarding:
     retry_budget: int = 2
     retained_listing_ids: tuple[str, ...] = ()
     hydration_chunk_size: int = 25
-    hydration_workers: int = 2
+    hydration_workers: int = DEFAULT_HYDRATION_WORKERS
     timing_sink: Callable[[str, float, Mapping[str, object]], None] | None = None
     # Optional: told each unit transition after the store recorded it. Observation only;
     # it must not raise, and the runner neither waits for nor depends on what it does.
@@ -576,8 +578,8 @@ class CurrentUniverseOnboarding:
         """Admit the candidate units and bind available retained receipts."""
         # Admission is idempotent durable state: the onboarding row, its listing
         # units and any retained receipts do not change between the bounded
-        # ``run`` calls of one runner. The Host drives a full universe one
-        # listing per call, so re-running the schema bootstrap and the staged
+        # ``run`` calls of one runner. A caller may advance bounded subsets,
+        # so re-running the schema bootstrap and the staged
         # listing upsert every call cost about 0.13s each on a 518-name build
         # (measured 2026-09-11) for no new information. A fresh runner, which
         # is what a restart constructs, still re-admits from the store.
@@ -683,8 +685,12 @@ class CurrentUniverseOnboarding:
         observed_at: datetime | None = None,
         work_budget: int | None = None,
         minimum_target_listings: int | None = None,
+        checkpoint: Callable[[], bool] | None = None,
     ) -> CurrentUniverseOnboardingOutcome:
-        """Advance at most ``work_budget`` complete listing units, then return safely."""
+        """Advance bounded listing work, checking for permission to continue between batches.
+
+        A false checkpoint cancels queued downloads and settles the running ones before return.
+        """
         now = observed_at or observation_time()
         if now.tzinfo is None:
             raise ValueError("onboarding observed_at must be timezone-aware")
@@ -694,30 +700,25 @@ class CurrentUniverseOnboarding:
             raise ValueError("onboarding work_budget must be positive")
         if minimum_target_listings is not None and minimum_target_listings < 1:
             raise ValueError("onboarding minimum_target_listings must be positive")
+        began = time.perf_counter()
         with self._retained():
             opened = self._open_run(now, work_budget=work_budget)
         if not isinstance(opened, tuple):
             return opened
         candidates, effective_workers = opened
-        for chunk_start in range(0, len(candidates), self.hydration_chunk_size):
-            chunk = candidates[chunk_start : chunk_start + self.hydration_chunk_size]
-            provider_wide_failures = self._advance_chunk(
-                chunk,
-                observed_at=now,
-                workers=effective_workers,
-            )
-            if provider_wide_failures:
-                with self._retained():
-                    deferred = self._defer_hydration(
-                        provider_wide_failures,
-                        observed_at=now,
-                        workers=effective_workers,
-                    )
-                    return self._outcome(
-                        CurrentUniverseOnboardingStatus.DEFERRED,
-                        failure_code=deferred.failure_code,
-                        deferred=deferred,
-                    )
+        failures, workers = self._advance_listings(
+            candidates, observed_at=now, workers=effective_workers, checkpoint=checkpoint
+        )
+        if failures:
+            # Move the observation clock to settlement without changing its time domain.
+            settled_at = now + timedelta(seconds=time.perf_counter() - began)
+            with self._retained():
+                deferred = self._defer_hydration(failures, settled_at=settled_at, workers=workers)
+                return self._outcome(
+                    CurrentUniverseOnboardingStatus.DEFERRED,
+                    failure_code=deferred.failure_code,
+                    deferred=deferred,
+                )
         with self._retained():
             return self._close_run(now, minimum_target_listings=minimum_target_listings)
 
@@ -787,7 +788,7 @@ class CurrentUniverseOnboarding:
             resolved = self.store.resolve_hydration_deferred(
                 existing_deferred.deferred_retry_id, observed_at=now
             )
-            effective_workers = resolved.next_workers
+            effective_workers = min(self.hydration_workers, resolved.next_workers)
         self.store.set_current_universe_onboarding_lifecycle(
             self.onboarding_id, lifecycle="RUNNING", observed_at=now
         )
@@ -884,99 +885,173 @@ class CurrentUniverseOnboarding:
             research_manifest=research_manifest,
         )
 
-    def _advance_chunk(
+    def _advance_listings(
         self,
         items: Sequence[CurrentUniverseOnboardingListing],
         *,
         observed_at: datetime,
         workers: int,
-    ) -> tuple[tuple[CurrentUniverseOnboardingListing, ProviderFetchError], ...]:
-        pending = tuple(item for item in items if item.state == "PENDING")
-        retained_ids = set(self.retained_listing_ids)
-        retained_pending = tuple(item for item in pending if item.listing_id in retained_ids)
-        addition_pending = tuple(item for item in pending if item.listing_id not in retained_ids)
-        resumed = tuple(item for item in items if item.state != "PENDING")
-        provider_wide: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]] = []
-        if addition_pending and isinstance(self.provider, HistoricalHydrationProvider):
-            width = worker_width(min(workers, len(addition_pending)))
-            with execution_port().register_pool(
-                ThreadPoolExecutor(max_workers=width), name="universe-onboarding"
-            ) as executor:
-                futures: dict[
-                    Future[tuple[HydrationEvidence, float]], CurrentUniverseOnboardingListing
-                ] = {
-                    executor.submit(self._fetch_hydration_timed, item): item
-                    for item in addition_pending
-                }
-                # One retained instance serves every hydration that is back and
-                # ready to apply; it is taken on a completion, never before one,
-                # and released again whenever the next completion is still in
-                # flight, so nothing is held while the Provider is awaited.
-                pending = set(futures)
-                hydrated: list[_Acquired] = []
-                try:
-                    for future in as_completed(futures):
-                        pending.discard(future)
-                        self._hold.take()
-                        item = futures[future]
-                        try:
-                            evidence, network_elapsed = future.result()
-                        except ProviderFetchError as exc:
-                            if exc.code in DEFERRED_PROVIDER_CODES:
-                                provider_wide.append((item, exc))
-                            else:
-                                self._record_listing_failure(
-                                    item,
-                                    code=exc.code,
-                                    observed_at=observed_at,
-                                    state="RAW_FAILED",
-                                )
-                        else:
-                            self._record_elapsed(
-                                "raw_network",
-                                network_elapsed,
-                                {"listing_count": 1, "provider_calls": 1},
-                            )
-                            batch = self._sanitize_hydrated(item, evidence, observed_at=observed_at)
-                            if batch is not None:
-                                hydrated.append((item, batch, evidence))
-                        if pending and not any(f.done() for f in pending):
-                            self._hold.release()
-                finally:
+        checkpoint: Callable[[], bool] | None,
+    ) -> tuple[list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]], int]:
+        """Stream new histories, then process retained and resumed work in bounded batches."""
+        retained = set(self.retained_listing_ids)
+        remaining, additions = [], []
+        can_hydrate = isinstance(self.provider, HistoricalHydrationProvider)
+        for item in items:
+            if can_hydrate and item.state == "PENDING" and item.listing_id not in retained:
+                additions.append(item)
+            else:
+                remaining.append(item)
+        failures = []
+        if additions:
+            workers = worker_width(workers)
+            failures, stopped = self._stream_hydrations(
+                additions, observed_at=observed_at, width=workers, checkpoint=checkpoint
+            )
+            if failures or stopped:
+                return failures, workers
+        for start in range(0, len(remaining), self.hydration_chunk_size):
+            if (additions or start) and checkpoint is not None and not checkpoint():
+                break
+            failures.extend(
+                self._advance_remaining(
+                    remaining[start : start + self.hydration_chunk_size],
+                    retained=retained,
+                    observed_at=observed_at,
+                )
+            )
+            if failures:
+                break
+        return failures, workers
+
+    def _stream_hydrations(
+        self,
+        items: Sequence[CurrentUniverseOnboardingListing],
+        *,
+        observed_at: datetime,
+        width: int,
+        checkpoint: Callable[[], bool] | None,
+    ) -> tuple[list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]], bool]:
+        """Refill from the whole run and publish bounded batches as they arrive."""
+        queued = deque(items)
+        failures: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]] = []
+        pending: dict[
+            Future[tuple[HydrationEvidence, float]], CurrentUniverseOnboardingListing
+        ] = {}
+        ready: list[_Acquired] = []
+        completed = 0
+        stopped = False
+        pool = execution_port().held_threads("universe-onboarding", workers=width)
+        try:
+            while queued or pending:
+                if not (failures or stopped):
+                    while queued and len(pending) < width:
+                        item = queued.popleft()
+                        pending[pool.submit(self._fetch_hydration_timed, item)] = item
+                if pending and (failures or stopped):
                     self._hold.release()
-            if hydrated:
-                # A hydrated unit's audit falls back to the Provider by its own fetch; a
-                # provider-wide refusal there defers the run with the unit staged.
+                    settling, pending = pending, {}
+                    pool.cancel_batch(settling)
+                    pending = {
+                        future: item for future, item in settling.items() if not future.cancelled()
+                    }
+                if not pending:
+                    break
+                if not any(future.done() for future in pending):
+                    self._hold.release()
+                done = pool.wait_next(pending)
+                self._hold.take()
+                for future in sorted(done, key=lambda value: pending[value].listing_id):
+                    item = pending.pop(future)
+                    self._accept_download(item, future, ready, failures, observed_at=observed_at)
+                    if len(ready) == self.hydration_chunk_size:
+                        # This completion frees a slot for the caller's audit fallback.
+                        # Refill only after the batch is applied.
+                        failures.extend(
+                            self._advance_acquired(ready, observed_at=observed_at, timed=True)
+                        )
+                        ready.clear()
+                completed += len(done)
+                if completed >= self.hydration_chunk_size:
+                    completed = 0
+                    if queued and not (failures or stopped) and checkpoint is not None:
+                        self._hold.release()
+                        stopped = not checkpoint()
+            if ready:
                 with self._retained():
-                    provider_wide.extend(
-                        self._advance_acquired(hydrated, observed_at=observed_at, timed=True)
+                    failures.extend(
+                        self._advance_acquired(ready, observed_at=observed_at, timed=True)
                     )
-        elif addition_pending:
-            resumed = (*resumed, *addition_pending)
-        resumed = (*resumed, *retained_pending)
+        finally:
+            self._hold.release()
+            pool.cancel_batch(pending)
+        return failures, stopped
+
+    def _accept_download(
+        self,
+        item: CurrentUniverseOnboardingListing,
+        future: Future[tuple[HydrationEvidence, float]],
+        ready: list[_Acquired],
+        failures: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]],
+        *,
+        observed_at: datetime,
+    ) -> None:
+        """Settle a download using the existing per-listing admission and refusal rules."""
+        try:
+            evidence, network_elapsed = future.result(timeout=0)
+        except ProviderFetchError as error:
+            if error.code in DEFERRED_PROVIDER_CODES:
+                failures.append((item, error))
+            else:
+                self._record_listing_failure(
+                    item, code=error.code, observed_at=observed_at, state="RAW_FAILED"
+                )
+        else:
+            self._record_elapsed(
+                "raw_network", network_elapsed, {"listing_count": 1, "provider_calls": 1}
+            )
+            batch = self._sanitize_hydrated(item, evidence, observed_at=observed_at)
+            if batch is not None:
+                ready.append((item, batch, evidence))
+
+    def _advance_remaining(
+        self,
+        items: Sequence[CurrentUniverseOnboardingListing],
+        *,
+        retained: set[str],
+        observed_at: datetime,
+    ) -> list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]]:
+        """Advance a batch that uses retained history or the ordinary serial provider path."""
+        failures = []
         acquired: list[_Acquired] = []
-        for item in resumed:
-            if item.state == "PENDING" and item.listing_id not in retained_ids:
+        ordered = (
+            *(item for item in items if item.state != "PENDING"),
+            *(
+                item
+                for item in items
+                if item.state == "PENDING" and item.listing_id not in retained
+            ),
+            *(item for item in items if item.state == "PENDING" and item.listing_id in retained),
+        )
+        for item in ordered:
+            if item.state == "PENDING" and item.listing_id not in retained:
                 refreshed = self._refresh_raw(item, observed_at=observed_at)
                 if isinstance(refreshed, ProviderFetchError):
-                    provider_wide.append((item, refreshed))
+                    failures.append((item, refreshed))
                 elif refreshed is not None:
                     acquired.append((item, refreshed, None))
                 continue
-            # A unit that already holds its raw history only reads and writes
-            # the store; a pending one reaches the Provider first and is not
-            # retained across that fetch.
             if item.state == "PENDING":
                 result = self._advance_listing_without_evidence(item, observed_at=observed_at)
             else:
                 with self._retained():
                     result = self._advance_listing_without_evidence(item, observed_at=observed_at)
             if isinstance(result, ProviderFetchError):
-                provider_wide.append((item, result))
+                failures.append((item, result))
         if acquired:
             with self._retained():
-                provider_wide.extend(self._advance_acquired(acquired, observed_at=observed_at))
-        return tuple(provider_wide)
+                failures.extend(self._advance_acquired(acquired, observed_at=observed_at))
+        return failures
 
     def _fetch_hydration_with_retry(
         self, item: CurrentUniverseOnboardingListing
@@ -985,6 +1060,8 @@ class CurrentUniverseOnboarding:
             raise TypeError("provider does not implement historical hydration")
         listing = self._listing(item.listing_id)
         for attempt in range(1, self.retry_budget + 1):
+            if reason := stop_reason():
+                raise ExecutionStopped(reason)
             try:
                 return self.provider.fetch_hydration(
                     listing_id=listing.listing_id,
@@ -1344,7 +1421,7 @@ class CurrentUniverseOnboarding:
         self,
         failures: Sequence[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]],
         *,
-        observed_at: datetime,
+        settled_at: datetime,
         workers: int,
     ) -> HydrationDeferred:
         codes = {exc.code for _item, exc in failures}
@@ -1374,14 +1451,12 @@ class CurrentUniverseOnboarding:
             "maximum_jitter_seconds": 30,
             "degradation": "halve_to_one",
         }
-        policy_hash = tagged_blake3(
-            identity_blake3(json.dumps(policy, sort_keys=True, separators=(",", ":")).encode())
-        )
-        retry_after = observed_at + timedelta(seconds=backoff_seconds + jitter_seconds)
+        policy_hash = canonical_hash(policy)
+        retry_after = settled_at + timedelta(seconds=backoff_seconds + jitter_seconds)
         retry_parts = (
             self.onboarding_id,
             failure_code,
-            observed_at.isoformat(),
+            settled_at.isoformat(),
             str(workers),
             affected_hash,
             policy_hash,
@@ -1396,7 +1471,7 @@ class CurrentUniverseOnboarding:
             next_workers=max(1, workers // 2),
             affected_listing_set_hash=affected_hash,
             transport_policy_hash=policy_hash,
-            created_at=observed_at,
+            created_at=settled_at,
         )
         self.store.record_hydration_deferred(deferred)
         return deferred
@@ -1996,17 +2071,14 @@ class CurrentUniverseOnboarding:
             }
             for admission in self.store.current_universe_quality_admissions(self.onboarding_id)
         ]
-        encoded = json.dumps(
+        return canonical_hash(
             {
                 "listing_outcomes": listing_outcomes,
                 "quality_admissions": quality_admissions,
                 "retained_listing_ids_revalidated": sorted(self.retained_listing_ids),
             },
             ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
         )
-        return tagged_blake3(identity_blake3(encoded.encode("utf-8")))
 
     def _outcome(
         self,

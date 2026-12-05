@@ -4865,7 +4865,7 @@
       "consumers": [
         "cli:strategy activate"
       ],
-      "description": "Runs a reviewed book's installed research strategy forward: the daily update scores, calibrates and gives its next positions; a person's.",
+      "description": "Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
       ],
@@ -5503,7 +5503,6 @@
         "kernel_resources",
         "knowledge",
         "local_application",
-        "observation_runtime",
         "product_host",
         "task_control",
         "workspace_runtime"
@@ -5595,9 +5594,11 @@
           "submit(self, action: Callable[[], T], *, lane: ExecutionLane='background') -> Future[T]",
           "running(self, execution_id: UUID, timeout: float | None, heartbeat: ExecutionHeartbeat, *, publication_check: PublicationCheck | None=None) -> AbstractContextManager[None]",
           "cancel(self, execution_id: UUID | None) -> None",
-          "register_pool(self, pool: T, *, name: str, host_lifetime: bool=False) -> T",
-          "hand_back_pool(self, pool: Any) -> bool",
-          "adopt_pool(self, pool: ProcessPoolExecutor, *, name: str) -> None",
+          "task_pool(self, name: str, *, workers: int | None=None) -> ThreadWork",
+          "held_threads(self, name: str, *, workers: int | None=None) -> ThreadWork",
+          "process_threads(self, name: str, *, workers: int | None=None) -> ThreadWork",
+          "open_threads(self, name: str, *, workers: int, host_lifetime: bool=False) -> ThreadWork",
+          "close_work_pools(self, *, deadline: float) -> None",
           "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
           "kept_worker_admission(self) -> KeptWorkerAdmission | None",
           "close_idle_loky(self, *, deadline: float | None=None) -> None"
@@ -5608,6 +5609,13 @@
         "KeptCalls": [
           "make(self, arguments: Mapping[str, Any], *, shared: Mapping[str, tuple[str, Any]] | None=None) -> None",
           "answer(self) -> Any"
+        ],
+        "ThreadWork": [
+          "submit(self, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]",
+          "submit_latest(self, key: Hashable, call: Callable[[], object]) -> None",
+          "wait_next(self, futures: Iterable[Future[T]]) -> set[Future[T]]",
+          "cancel_batch(self, futures: Iterable[Future[Any]]) -> None",
+          "close(self, *, deadline: float | None=None, cancel_pending: bool=True) -> None"
         ]
       },
       "stability": "internal"
@@ -5662,6 +5670,7 @@
     "port:kernel_resources": {
       "conformance_suite": [],
       "consumers": [
+        "alpha_research",
         "alternative_evidence",
         "causal_outcomes",
         "data_layer",
@@ -5669,10 +5678,13 @@
         "domain_contracts",
         "execution",
         "feature_engine",
+        "live_evidence",
         "local_application",
         "market_data_ops",
         "observation_runtime",
         "product_host",
+        "risk_research",
+        "sector_research",
         "storage",
         "task_control",
         "workspace_runtime"
@@ -5755,6 +5767,7 @@
         "data_layer",
         "data_platform",
         "feature_engine",
+        "local_application",
         "market_data_ops",
         "portfolio_inputs",
         "product_host",
@@ -5780,7 +5793,10 @@
           "connect": "(target: 'str', *, read_only: 'bool' = False, config: 'Mapping[str, object] | None' = None, owner_lifetime: 'bool' = False) -> 'Any'",
           "cursor": "(owner: 'Any', *, owner_lifetime: 'bool' = False) -> 'Any'",
           "first": "(result: 'Any') -> 'Any'",
+          "host_lease_held": "(root: 'Path') -> 'bool'",
+          "host_lease_path": "(root: 'Path') -> 'Path'",
           "install_driver": "(driver: 'Driver | None') -> 'Driver | None'",
+          "lock_byte": "(handle: 'IO[bytes]') -> 'None'",
           "memory": "(config: 'Mapping[str, object] | None' = None) -> 'Iterator[Any]'",
           "on_outside": "(callback: 'Callable[[tuple[PathLike[str], ...], bool], Callable[[], None]]') -> 'None'",
           "on_teardown": "(callback: 'Callable[[], None]') -> 'None'",
@@ -5795,7 +5811,13 @@
     },
     "port:telemetry": {
       "conformance_suite": [],
-      "consumers": [],
+      "consumers": [
+        "alternative_evidence",
+        "execution",
+        "observation_runtime",
+        "product_host",
+        "task_control"
+      ],
       "description": "Instrumentation and exporter boundary through the kernel telemetry port.",
       "implementations": [
         "alphalattice.kernel.telemetry"

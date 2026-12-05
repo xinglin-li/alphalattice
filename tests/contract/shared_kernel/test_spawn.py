@@ -6,12 +6,13 @@ import json
 import logging
 import multiprocessing
 import os
+import pickle
 import subprocess
 import sys
 import threading
 import time
 import weakref
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext, suppress
 from functools import partial
@@ -28,11 +29,14 @@ from alphalattice.kernel.execution import (
     ExecutionStopped,
     cancel_execution,
     execution_cancellation,
-    execution_port,
     linux_scope,
     process_execution,
+    stop_deadline,
+    stop_reason,
 )
+from alphalattice.kernel.execution import pool as execution_pool
 from alphalattice.kernel.execution import spawn as execution_spawn
+from alphalattice.kernel.execution.pool import ExecutionPool
 from alphalattice.kernel.resources import (
     ResourceAmounts,
     ResourceLease,
@@ -47,14 +51,126 @@ from tests._support.module_view import module_view
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/spawn.py"
 
 
+def _check_provider_unwind(owner: ExecutionPool) -> None:
+    """A failed transport unwinds a full Daily fetch chunk under the accepted Task stop."""
+    execution_id = uuid4()
+    task = ResourceLease(execution_id, ResourceAmounts(workers=4))
+    occupied = threading.Barrier(5)
+    release_running = threading.Event()
+    started: list[int] = []
+
+    def fetch_listing(listing: int) -> str | None:
+        started.append(listing)
+        if listing >= 4:
+            return "queued fetch started"
+        occupied.wait(timeout=5)
+        if listing == 0:
+            raise ConnectionError("fixture provider failure")
+        assert release_running.wait(timeout=5)
+        return stop_reason()
+
+    with (
+        use_resource_lease(task),
+        task_resource_lifetime(strict=True),
+        execution_cancellation(execution_id),
+    ):
+        workers = owner.task_pool("universe-refresh-failure", workers=4)
+        futures = [workers.submit(fetch_listing, listing) for listing in range(25)]
+        running, queued = futures[:4], futures[4:]
+
+        # The failing Future can report its error while its worker is occupied at completion.
+        # Release all four workers as soon as the owner has cancelled every queued fetch.
+        running[0].add_done_callback(lambda _: release_running.wait(timeout=5))
+
+        def settled(_future: object) -> None:
+            if all(future.cancelled() for future in queued):
+                release_running.set()
+
+        for future in queued:
+            future.add_done_callback(settled)
+        try:
+            occupied.wait(timeout=5)
+            with pytest.raises(ConnectionError, match="fixture provider failure"):
+                running[0].result(timeout=5)
+            cancel_execution(execution_id)
+            deadline = stop_deadline()
+            assert deadline is not None
+            workers.cancel_batch(futures)
+            assert time.monotonic() <= deadline
+            assert sorted(started) == [0, 1, 2, 3]
+            assert all(future.cancelled() for future in queued)
+            assert [future.result(timeout=1) for future in running[1:]] == [CANCELLED] * 3
+            assert "universe-refresh-failure" not in owner.registered_pool_names()
+            finish_task_resources()
+        finally:
+            release_running.set()
+            workers.close()
+
+
+def _check_stop_while_joining(owner: ExecutionPool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Stop during a failed provider's unwind shortens the pending download's join."""
+    execution_id = uuid4()
+    lease = ResourceLease(execution_id, ResourceAmounts(workers=2))
+    entered, release = threading.Event(), threading.Event()
+
+    def observe_deadline() -> float | None:
+        deadline = stop_deadline()
+        if deadline is not None:
+            release.set()
+        return deadline
+
+    def fetch() -> str | None:
+        worker = threading.current_thread()
+        join = worker.join
+
+        def stop_during_join(timeout: float | None = None) -> None:
+            cancel_execution(execution_id)
+            join(timeout)
+
+        monkeypatch.setattr(worker, "join", stop_during_join)
+        entered.set()
+        release.wait(timeout=2)
+        return stop_reason()
+
+    def fail() -> None:
+        raise ConnectionError("deferred provider error")
+
+    with (
+        use_resource_lease(lease),
+        task_resource_lifetime(strict=True),
+        execution_cancellation(execution_id),
+    ):
+        monkeypatch.setattr(execution_pool, "stop_deadline", observe_deadline)
+        workers = owner.task_pool("stop-during-unwind", workers=2)
+        running, failed = workers.submit(fetch), workers.submit(fail)
+        try:
+            assert entered.wait(timeout=3)
+            with pytest.raises(ConnectionError, match="deferred provider error"):
+                failed.result(timeout=3)
+            assert stop_deadline() is None
+            workers.cancel_batch((running, failed))
+            deadline = stop_deadline()
+            assert deadline is not None and time.monotonic() <= deadline
+            assert running.result(timeout=0) == CANCELLED
+            assert "stop-during-unwind" not in owner.registered_pool_names()
+            finish_task_resources()
+        finally:
+            release.set()
+            workers.close()
+
+
 @pytest.mark.proves("execution.registered_pools_keep_their_workers")
-def test_registered_pools_keep_their_workers() -> None:
+def test_registered_pools_keep_their_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Register both pools and close the first without stopping the second's worker; a Task's
     pool, once ended or handed back, is kept by nothing the execution owner holds."""
     owner = process_execution()
+    _check_provider_unwind(owner)
+    with monkeypatch.context() as patch:
+        _check_stop_while_joining(owner, patch)
+    register = partial(owner._register_pool, host_lifetime=False, opener=sys._getframe())
     with (
-        owner.register_pool(ThreadPoolExecutor(1), name="first-test-pool") as first,
-        owner.register_pool(ThreadPoolExecutor(1), name="second-test-pool") as second,
+        register(ThreadPoolExecutor(1), name="first-test-pool") as first,
+        register(ThreadPoolExecutor(1), name="second-test-pool") as second,
     ):
         assert first is not second
         assert {"first-test-pool", "second-test-pool"} <= set(owner.registered_pool_names())
@@ -63,12 +179,12 @@ def test_registered_pools_keep_their_workers() -> None:
 
     task = ResourceLease(uuid4(), ResourceAmounts(workers=1))
     with use_resource_lease(task), task_resource_lifetime(strict=True):
-        with owner.register_pool(ThreadPoolExecutor(1), name="returned") as returned:
+        with register(ThreadPoolExecutor(1), name="returned") as returned:
             assert returned.submit(lambda: 2).result(timeout=1) == 2
             assert returned.submit(current_resource_lease).result(timeout=1) is task
-        handed = owner.register_pool(ThreadPoolExecutor(1), name="handed")
+        handed = register(ThreadPoolExecutor(1), name="handed")
         assert owner.hand_back_pool(handed) and not owner.hand_back_pool(handed)
-        leaked = owner.register_pool(ThreadPoolExecutor(1), name="scope-proof")
+        leaked = register(ThreadPoolExecutor(1), name="scope-proof")
         with pytest.raises(ResourceLeftOpen, match=r"executor:scope-proof at .*test_spawn\.py:"):
             finish_task_resources()
     other = ResourceLease(uuid4(), task.amounts)
@@ -83,6 +199,94 @@ def test_registered_pools_keep_their_workers() -> None:
     del returned, handed
     gc.collect()
     assert [pool() for pool in dropped] == [None, None]
+
+    token = uuid4()
+    with (
+        use_resource_lease(task),
+        task_resource_lifetime(strict=True),
+        execution_cancellation(token),
+    ):
+        task_pool = getattr(owner, "task_pool", None)
+        assert task_pool is not None, "the execution owner must open the Task's pool"
+        workers = task_pool("teardown-proof", workers=8)
+        assert task_pool("teardown-proof", workers=8) is workers
+        started, settle = threading.Event(), threading.Event()
+
+        def work() -> str | None:
+            assert current_resource_lease() is task
+            started.set()
+            assert settle.wait(3)
+            return stop_reason()
+
+        running = workers.submit(work)
+        try:
+            assert started.wait(3)
+            queued = workers.submit(lambda: 7)
+            queued.add_done_callback(lambda _done: settle.set())
+            cancel_execution(token)
+            with pytest.raises(ExecutionStopped, match=CANCELLED):
+                workers.wait_next((running, queued))
+            workers.cancel_batch((running, queued))
+            finish_task_resources()
+        finally:
+            settle.set()
+        assert queued.cancelled()
+        assert wait((queued,), timeout=1).done == {queued}
+        assert running.result(timeout=3) == CANCELLED
+        with pytest.raises(ResourceLeftOpen, match="teardown-proof"):
+            workers.submit(lambda: 0)
+
+    host = ExecutionPool()
+    process_threads = getattr(host, "process_threads", None)
+    assert process_threads is not None, "the execution owner must hold process pools"
+    process_workers = process_threads("host-proof", workers=1)
+    assert process_threads("host-proof", workers=1) is process_workers
+    entered, release = threading.Event(), threading.Event()
+
+    def unfinished() -> None:
+        entered.set()
+        assert release.wait(3)
+
+    with use_resource_lease(task), task_resource_lifetime(strict=True):
+        task_workers = host.task_pool("host-task-proof", workers=1)
+        running = task_workers.submit(unfinished)
+        try:
+            assert entered.wait(3)
+            with pytest.raises(execution_spawn.TreeNotStopped, match="host-task-proof"):
+                host.close_work_pools(deadline=time.monotonic())
+            with pytest.raises(ResourceLeftOpen, match="host-task-proof"):
+                task_workers.submit(lambda: 0)
+            assert process_workers.submit(lambda: 9).result(timeout=3) == 9
+        finally:
+            release.set()
+        running.result(timeout=3)
+        host.close_work_pools(deadline=time.monotonic() + 3)
+        with pytest.raises(ResourceLeftOpen, match="host-proof"):
+            process_workers.submit(lambda: 0)
+    assert "host-task-proof" not in host.registered_pool_names()
+    assert "host-proof" not in host.registered_pool_names()
+
+    background = host.process_threads("latest-proof", workers=1)
+    submit_latest = getattr(background, "submit_latest", None)
+    assert submit_latest is not None, "the pool owner must coalesce background requests"
+    begun, resume = threading.Event(), threading.Event()
+    rendered: list[int] = []
+
+    def first_pass() -> None:
+        rendered.append(1)
+        begun.set()
+        assert resume.wait(3)
+
+    submit_latest("same-scope", first_pass)
+    try:
+        assert begun.wait(3)
+        submit_latest("same-scope", lambda: rendered.append(2))
+        submit_latest("same-scope", lambda: rendered.append(3))
+        submit_latest("another-scope", lambda: rendered.append(4))
+    finally:
+        resume.set()
+    host.close_work_pools(deadline=time.monotonic() + 3)
+    assert rendered == [1, 3, 4]
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -286,9 +490,11 @@ def _assert_pool_retains_escaped_child(ready):
 
     execution_id = uuid4()
     with execution_cancellation(execution_id):
-        pool = execution_port().register_pool(
+        pool = process_execution()._register_pool(
             ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")),
             name="causal-derivation",
+            host_lifetime=False,
+            opener=sys._getframe(),
         )
         descendant = None
         try:
@@ -335,6 +541,15 @@ def _assert_pool_retains_escaped_child(ready):
             marks=pytest.mark.skipif(sys.platform != "linux", reason="Linux Host cgroup observer"),
         ),
         pytest.param(
+            100,
+            "windows-live-admission",
+            (90, 70),
+            False,
+            False,
+            "",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting"),
+        ),
+        pytest.param(
             None,
             "cancel-retired-pool",
             (),
@@ -358,6 +573,7 @@ def _assert_pool_retains_escaped_child(ready):
         "darwin-aggregate",
         "linux-aggregate",
         "host-observer-observe",
+        "windows-live-admission",
         "cancel-retired-pool",
     ),
 )
@@ -365,6 +581,9 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
     budget, mode, members, limit_event, stops, report, caplog, tmp_path, monkeypatch
 ):
     """A tree charge includes all members, and an OS limit event can deny an allocation."""
+    if mode == "windows-live-admission":
+        _assert_windows_live_admission(budget, members, monkeypatch)
+        return
     if mode == "cancel":
         _assert_cancelled_tree_exits()
         if sys.platform in {"win32", "darwin"}:
@@ -375,8 +594,11 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
 
         execution_id = uuid4()
         with execution_cancellation(execution_id):
-            pool = execution_port().register_pool(
-                ProcessPoolExecutor(max_workers=1), name="causal-derivation"
+            pool = process_execution()._register_pool(
+                ProcessPoolExecutor(max_workers=1),
+                name="causal-derivation",
+                host_lifetime=False,
+                opener=sys._getframe(),
             )
             try:
                 cancel_execution(execution_id)
@@ -395,15 +617,14 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
                 is_running=lambda: True,
                 status=lambda: psutil.STATUS_RUNNING,
                 children=lambda *, recursive: (),
-                memory_info=lambda amount=amount: SimpleNamespace(rss=amount + 200),
-                memory_full_info=lambda amount=amount: SimpleNamespace(uss=amount),
             )
-            for pid, amount in members_by_pid.items()
+            for pid in members_by_pid
         ]
+        # Each member is charged its private bytes, read by the one meter.
+        monkeypatch.setattr(execution_spawn, "private_bytes", members_by_pid.__getitem__)
         ancestry = SimpleNamespace(
             remember=lambda _members: None,
             members=lambda _candidates: (False, processes),
-            physical_footprint=members_by_pid.__getitem__,
         )
         watch = object.__new__(execution_spawn._PosixMemoryWatch)
         watch._lock = threading.RLock()
@@ -416,6 +637,13 @@ def test_spawn_judges_one_budget_for_the_whole_tree(
             processes[1].children = lambda **_: pytest.fail("repeated the recursive tree scan")
         observed = watch._sample()
         assert observed == sum(members), f"{observed} == {sum(members)}"
+        # A live member whose private bytes cannot be read fails the watch; an exited one drops out.
+        monkeypatch.setattr(execution_spawn, "private_bytes", lambda pid: None)
+        with pytest.raises(OSError, match=r"spawn\.tree_memory_unreadable: pid 1"):
+            watch._sample()
+        for process in processes:
+            process.is_running = lambda: False
+        assert watch._sample_owned() == 0
         return
     if mode == "cancel-retired-pool":
         if sys.platform == "linux":
@@ -490,7 +718,13 @@ def test_a_linux_host_enforces_only_a_proved_admission(form, mode, reason, monke
     observer.is_alive.side_effect = [True, False] if form == "observer late" else None
     observer.is_alive.return_value = False
     observer.exitcode = 1 if form == "observer dead" else 0
-    context = SimpleNamespace(Pipe=lambda: (owner, MagicMock()), Process=lambda **_: observer)
+    crossed = []  # the Host's memory as spawn pickles it for its observer process
+
+    def process(**spawned):
+        crossed.append(pickle.loads(pickle.dumps(spawned["args"][1])))
+        return observer
+
+    context = SimpleNamespace(Pipe=lambda: (owner, MagicMock()), Process=process)
     monkeypatch.setattr(
         execution_spawn, "linux_scope_available", lambda: form != "cgroup unavailable"
     )
@@ -528,6 +762,9 @@ def test_a_linux_host_enforces_only_a_proved_admission(form, mode, reason, monke
         }
     assert memory.unproved == (reason and f"spawn.cgroup_admission_unproved: {reason}")
     assert observer.kill.called is (form == "observer late")
+    assert [(sent.budget_bytes, sent.read_bytes) for sent in crossed] == (
+        [] if form == "cgroup unavailable" else [(100, None)]
+    )
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -652,66 +889,73 @@ def test_a_child_gets_closed_input_utf8_and_no_inherited_data_root(monkeypatch, 
         spawn.run([sys.executable, "-c", "pass"], timeout=5, encoding="cp1252")
 
 
+def _recorded_descendant(identity_file):
+    pid, created = json.loads(identity_file.read_text(encoding="utf-8"))
+    with suppress(psutil.NoSuchProcess):
+        process = psutil.Process(pid)
+        if process.create_time() == created:
+            return process
+    return None
+
+
+def _descendant_running(process):
+    # is_running checks the birth identity again. A POSIX zombie has exited.
+    with suppress(psutil.NoSuchProcess):
+        return (
+            process is not None
+            and process.is_running()
+            and process.status() != psutil.STATUS_ZOMBIE
+        )
+    return False
+
+
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 @pytest.mark.parametrize("parent", ["live", "exited", "returned"])
 def test_a_timed_out_child_and_its_descendant_are_stopped(parent, tmp_path):
-    """A real timed-out process cannot leave its child behind."""
+    """Both timeout and ordinary return stop the descendant that the test launched."""
     from alphalattice.capabilities.domain_contracts import spawn
 
-    if parent in {"exited", "returned"}:
-        pid_file = tmp_path / "descendant.pid"
-        script = (
-            "import pathlib,subprocess,sys; "
-            "p=subprocess.Popen([sys.executable,'-c','import threading; "
-            "threading.Event().wait(20)'],stdin=subprocess.DEVNULL, "
-            + (
-                "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL, "
-                if parent == "returned"
-                else ""
-            )
-            + "creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)); "
-            "pathlib.Path(sys.argv[1]).write_text(str(p.pid))"
-        )
-        try:
-            began = time.monotonic()
-            if parent == "exited":
-                with pytest.raises(subprocess.TimeoutExpired):
-                    spawn.run(
-                        [sys.executable, "-c", script, str(pid_file)],
-                        timeout=2,
-                        capture_output=True,
-                        text=True,
-                    )
-            else:
-                assert (
-                    spawn.run(
-                        [sys.executable, "-c", script, str(pid_file)],
-                        timeout=2,
-                        capture_output=True,
-                        text=True,
-                    ).returncode
-                    == 0
-                )
-            assert time.monotonic() - began < 3.5
-            assert pid_file.exists() and not psutil.pid_exists(int(pid_file.read_text()))
-        finally:
-            if pid_file.exists() and psutil.pid_exists(pid := int(pid_file.read_text())):
-                survivor = psutil.Process(pid)
-                survivor.kill()
-                survivor.wait(timeout=5)
-        return
-
+    identity_file = tmp_path / "descendant.json"
+    streams = "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL, " if parent != "exited" else ""
+    linger = "print(identity,flush=True); threading.Event().wait(20)" if parent == "live" else ""
     script = (
-        "import subprocess,sys,threading; "
+        "import json,pathlib,subprocess,sys,threading; import psutil; "
         "p=subprocess.Popen([sys.executable,'-c','import threading; threading.Event().wait(20)'], "
-        "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL, "
+        f"stdin=subprocess.DEVNULL,{streams}"
         "creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)); "
-        "print(p.pid,flush=True); threading.Event().wait(20)"
+        "identity=json.dumps([p.pid,psutil.Process(p.pid).create_time()]); "
+        "pathlib.Path(sys.argv[1]).write_text(identity,encoding='utf-8'); " + linger
     )
-    with pytest.raises(subprocess.TimeoutExpired) as error:
-        spawn.run([sys.executable, "-c", script], timeout=3, capture_output=True, text=True)
-    assert error.value.output
-    assert not psutil.pid_exists(int(error.value.output.strip()))
+    command = [sys.executable, "-c", script, str(identity_file)]
+    try:
+        began = time.monotonic()
+        if parent == "returned":
+            assert spawn.run(command, timeout=2, capture_output=True, text=True).returncode == 0
+        else:
+            with pytest.raises(subprocess.TimeoutExpired) as error:
+                spawn.run(
+                    command, timeout=3 if parent == "live" else 2, capture_output=True, text=True
+                )
+            if parent == "live":
+                assert error.value.output
+        if parent != "live":
+            assert time.monotonic() - began < 3.5
+        assert identity_file.is_file()
+        descendant = _recorded_descendant(identity_file)
+        if _descendant_running(descendant):
+            try:
+                descendant.wait(timeout=3)
+            except psutil.TimeoutExpired:
+                assert not _descendant_running(descendant), (
+                    "the recorded descendant was still running after 3 seconds"
+                )
+    finally:
+        if identity_file.is_file():
+            survivor = _recorded_descendant(identity_file)
+            if _descendant_running(survivor):
+                with suppress(psutil.NoSuchProcess):
+                    survivor.kill()
+                    survivor.wait(timeout=5)
 
 
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
@@ -915,6 +1159,49 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
     assert events == ["kill", "reap", "close pipe", "close process"]
 
 
+def _assert_windows_live_admission(budget, members, monkeypatch):
+    """A Windows Host can admit a buffer after its Job has released memory."""
+    peak, released = members
+    live = peak
+    readable = True
+
+    def query(_handle, kind, output, size, _returned):
+        if kind == 9:
+            output._obj.PeakJobMemoryUsed = peak
+            return True
+        assert (kind, size) == (28, 16)
+        output._obj.JobMemory = live
+        output._obj.PeakJobMemoryUsed = peak
+        return readable
+
+    job = object.__new__(execution_spawn.ChildJob)
+    job.handle = 1
+    job.kernel = SimpleNamespace(QueryInformationJobObject=query)
+    job.assign = lambda _process: None
+    job.finish_memory = lambda: None
+    monkeypatch.setattr(execution_spawn, "ChildJob", lambda **_kwargs: job)
+
+    returned = []
+    memory = execution_spawn.TreeMemory("host", budget, "observe")
+    lease = ResourceLease(uuid4(), ResourceAmounts(workers=1))
+    with (
+        execution_spawn.current_tree(psutil, memory),
+        use_resource_lease(lease),
+        task_resource_lifetime(strict=True),
+    ):
+        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+        live = released
+        assert job._job_peak() == peak
+        reservation = execution_spawn.reserve_host_tree_memory(
+            24, on_close=lambda: returned.append(True)
+        )
+        assert reservation is not None
+        reservation.close()
+        readable = False
+        assert execution_spawn.reserve_host_tree_memory(24, on_close=lambda: None) is None
+    assert returned == [True]
+
+
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job accounting")
 def test_a_job_stop_is_proved_when_a_member_joined_and_exited_after_its_capture():
@@ -1092,6 +1379,7 @@ def test_a_failed_pool_shutdown_still_closes_its_trees(monkeypatch):
     trees = [SimpleNamespace(_stopped=False, close=partial(closed.append, name)) for name in names]
     pool._owned_process_trees = trees
     monkeypatch.setattr(execution_spawn, "own_pool_trees", lambda *a: None)
+    monkeypatch.setattr(execution_spawn, "label_windows_pool_workers", lambda *a: None)
     monkeypatch.setattr(
         spawn, "interrupt_on_execution_stop", lambda _: lambda: closed.append("stop")
     )
