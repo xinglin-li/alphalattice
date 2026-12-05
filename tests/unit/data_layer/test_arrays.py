@@ -522,3 +522,48 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
             center.settle(path)
     assert len(counted) == proofs
     assert marks == [("verify", "file_stamp_unsettled")] * FORCED.get(form, 0)
+
+
+@pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
+def test_published_array_keeps_its_writer_proof_until_the_body_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer's scoped proof covers a fresh readback only while its exact stamp holds."""
+    (tmp_path / "blobs").mkdir()
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    monkeypatch.setattr(facts, "wall_time_ns", lambda: 0)
+    payload = b"daily packed"
+    other = arrays.describe_packed(b"other packed").body().tobytes()
+
+    class Log:
+        row: tuple[str, str, str] | None = None
+
+        def read(self, sql: str, _args: tuple[Any, ...]) -> list[Any]:
+            if "FROM definition_current" in sql:
+                return [(1,)]
+            return [] if self.row is None else [self.row]
+
+        def record(self, _event, subject, attrs, *, workspace, committed) -> None:
+            assert workspace is None
+            self.row = (subject[1], "present", json.dumps(attrs["shape"]))
+            committed(True)
+
+    log = Log()
+    counted = _counted_proofs(monkeypatch)
+    with facts.verified_file_scope():
+        digest = arrays.keep_packed(
+            tmp_path, cast(Any, log), payload, workspace=None, durable=False
+        )
+        assert arrays.read_packed(tmp_path, log.read, digest) == payload
+        assert len(counted) == 1
+        with facts.full_content_proof():
+            assert arrays.read_packed(tmp_path, log.read, digest) == payload
+        assert len(counted) == 2
+        assert log.row is not None
+        path = tmp_path / "blobs" / log.row[0]
+        _rewritten(path, other)
+        with pytest.raises(DataError) as refused:
+            arrays.read_packed(tmp_path, log.read, digest)
+        assert refused.value.failure.code == "data_layer.array_tampered"
+        assert len(counted) == 3

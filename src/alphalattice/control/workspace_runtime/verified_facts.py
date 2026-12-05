@@ -343,10 +343,7 @@ _DIGEST_TRUST = FileDigestTrust(
 
 
 def _seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
-    """What a reader learns of `handle`, the file at `path`, before it reads: its settled stamp,
-    and whether the record holds the sealed `digest` under it. Neither inside full proof (LAWS.md
-    EV2), nor for a stamp not settled; for that stamp, whether the record held `digest` under it
-    and refused it only for its racy tick."""
+    """Read the file seal through its owner unless LAWS.md EV2 requires full byte proof."""
     if full_proof():
         return False, None, False
     return _DIGEST_TRUST.seal_read(path, digest, handle)
@@ -796,12 +793,12 @@ def sealed_file_holds(path: Path, digest: str) -> bool:
         return False
 
 
-def record_sealed_file(path: Path, sealed: Sealed, *, published: bool = False) -> str:
-    """Record, as its writer after the durable rename, that `path` now holds the bytes it wrote
-    into its private file (``SealingOutput``, ``seal_bytes``), so no read hashes them again while
-    the file's stamp holds; the digest, with no read. A `published` body, placed by its owner's
-    publish path, is also named for the scope (``published_body``)."""
-    return _DIGEST_TRUST.written(path, sealed, published=published)
+def record_sealed_file(
+    path: Path, sealed: Sealed, *, published: bool = False, whole_file: bool = True
+) -> str:
+    """Record what the writer sealed on its private file once it has been durably renamed.
+    In the publication scope, a format seal must match the exact stamp of the open descriptor."""
+    return _DIGEST_TRUST.written(path, sealed, published=published, whole_file=whole_file)
 
 
 def published_body(path: Path) -> None:

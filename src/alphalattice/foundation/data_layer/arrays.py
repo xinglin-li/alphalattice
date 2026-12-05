@@ -30,9 +30,10 @@ artifact_id: recomputed over the profile, the digest the read asks for and the b
 must equal the profile's. A wrong dtype or shape, a changed body, or a profile that names another
 array's body under the asked digest is refused by name. The proof is taken once: a body its writer
 placed and sealed (`record_sealed`) is trusted while the trust record holds that seal for its
-file, the file's stamp settled before the read and unchanged after it (`seal_read`). A changed
-stamp, no record, a body still staged, or a full proof (LAWS.md EV2) proves it again, and `verify`
-always does. A read that proves a body under such a stamp records the seal, so a body its writer
+file, the file's stamp unchanged across the read (`seal_read`). The publishing scope can use the
+writer's exact stamp before it settles. A changed stamp, no record, a body still staged, or a
+full proof (LAWS.md EV2) proves it again, and `verify` always does. A read that proves a body under
+such a stamp records the seal, so a body its writer
 did not seal is proved once, then trusted in every process. The seal is a form no earlier release
 recorded (`SEAL_FORM`): a body a start placed from staging is never sealed unproved, and an older
 release's entry, which such a placement may have written, is not taken. A lane file read in
@@ -66,6 +67,7 @@ from alphalattice.capabilities.domain_contracts.environment import recorded_envi
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
+    file_read_stamp,
     record_file_fact,
     verified_file_digest,
 )
@@ -81,6 +83,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
     FileDigestTrust,
+    Sealed,
     Stamp,
     blake3_filename,
     blake3_from_filename,
@@ -585,9 +588,8 @@ def _keep(
                 _restore(log, target, known, array, workspace, capacity)
             elif known["body_state"] == "present":
                 if target not in _unplaced and not target.is_file():
-                    staged, _size = _write_staged(target, array, capacity)
-                    publish_body(staged, target, synced=True)
-                    record_sealed(target, _artifact_seal(artifact))
+                    staged, _size, sealed = _write_staged(target, array, capacity)
+                    publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
                 _hold(log, artifact, workspace)
             else:
                 raise DataError(
@@ -595,7 +597,7 @@ def _keep(
                     code="data_layer.array_collected",
                 )
         else:
-            staged, size = _write_staged(target, array, capacity)
+            staged, size, sealed = _write_staged(target, array, capacity)
             _unplaced[target] = staged
             current = log.read(
                 "SELECT version FROM definition_current"
@@ -619,9 +621,7 @@ def _keep(
                     ("artifact", artifact),
                     attrs,
                     workspace=workspace,
-                    committed=lambda done: _settled(
-                        target, staged, seal=_artifact_seal(artifact), committed=done
-                    ),
+                    committed=lambda done: _settled(target, staged, seal=sealed, committed=done),
                 )
             except BaseException:
                 del _unplaced[target]  # refused: its staged body goes at the next start
@@ -651,11 +651,11 @@ def _restore(
                 recorded = log.read(
                     "SELECT size_bytes FROM artifact WHERE artifact_id = ?", (artifact,)
                 )
-                staged, _ = _write_staged(target, array, capacity, recorded[0][0])
+                staged, _, sealed = _write_staged(target, array, capacity, recorded[0][0])
                 _unplaced[target] = staged
 
                 def publish(done: bool) -> None:
-                    _settled(target, staged, seal=_artifact_seal(artifact), committed=done)
+                    _settled(target, staged, seal=sealed, committed=done)
 
                 settle_body = publish
             if log.lineage("event_type", event) is None:
@@ -706,7 +706,7 @@ def _write_staged(
     array: Described,
     capacity: Callable[[int], None] | None,
     recorded: int | None = None,
-) -> tuple[Path, int]:
+) -> tuple[Path, int, Sealed]:
     """Write and sync a body beside its place, encoded once. `capacity` admits its exact size
     before a byte is written, so a refusal stages nothing and charges no disk: the body is then
     encoded in memory, admitted, and written as it is. A restored body (`recorded`, its catalog
@@ -735,20 +735,25 @@ def _write_staged(
             staged.write_bytes(body)
             size = len(body)
         sync_body(staged)
+        with staged.open("rb") as written:
+            sealed = Sealed(_artifact_seal(array.artifact_id), file_read_stamp(written))
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
-    return staged, size
+    return staged, size, sealed
 
 
-def _settled(target: Path, staged: Path, *, seal: str, committed: bool) -> None:
+def _settled(target: Path, staged: Path, *, seal: str | Sealed, committed: bool) -> None:
     """A body into place once its profile has committed. A body whose event rolled back, or whose
     rename failed, is this process's no longer: it stays staged for start's `settle`, which
     collects it without a profile and places it with one, and a later keep places it too."""
     try:
         if committed:
-            publish_body(staged, target, synced=True)
-            record_sealed(target, seal)
+            if isinstance(seal, Sealed):
+                publish_body(staged, target, sealed=seal, whole_file=False, synced=True)
+            else:
+                publish_body(staged, target, synced=True)
+                record_sealed(target, seal)
     finally:
         del _unplaced[target]
 
@@ -984,7 +989,7 @@ def _body(
 ) -> Iterator[tuple[dict[str, Any], Any, _Prove]]:
     """The profile the digest names, the body's table, and its proof, taken while the file the
     table was read from is still open. The bytes are proved unless the trust record holds the
-    array's seal for the settled stamp observed before the read and the stamp stays unchanged.
+    array's seal for the stamp observed before the read and the stamp stays unchanged.
     A proof of bytes read under such an unchanged stamp records the seal, so the next read
     trusts it. A staged body is always proved and records nothing."""
     known = profile(read, content_digest)

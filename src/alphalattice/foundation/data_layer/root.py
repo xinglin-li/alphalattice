@@ -246,6 +246,7 @@ def publish_body(
     target: Path,
     *,
     sealed: Sealed | None = None,
+    whole_file: bool = True,
     manifest: str | None = None,
     synced: bool = False,
 ) -> None:
@@ -262,7 +263,7 @@ def publish_body(
         os.rename(staged, target)
     fsync_directory(target.parent)
     if sealed is not None:
-        record_sealed_file(target, sealed, published=True)
+        record_sealed_file(target, sealed, published=True, whole_file=whole_file)
     elif manifest is None:
         published_body(target)
 

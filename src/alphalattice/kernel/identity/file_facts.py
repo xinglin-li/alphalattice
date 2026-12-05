@@ -232,9 +232,8 @@ def _file_handle(path: Path) -> tuple[object, ...] | None:
 
 type SealRead = tuple[bool, Stamp | None, bool]
 """What a reader learns of the file it holds open, before it reads (`seal_read`): whether the
-record holds the seal it asks for, and the settled stamp under which that answer holds, or None;
-and whether the record held that seal under the handle's stamp but refused it only for its racy
-tick (RACY_SECONDS), the one proof the reader runs that the record would otherwise have spared.
+record holds the seal it asks for, and the observed stamp under which that answer holds, or None.
+Its third value says the record held the seal under the stamp but refused it only for its racy tick.
 The reader takes the answer, or records a proof, only while the handle keeps that stamp."""
 
 _SEALED: list[Callable[..., None]] = []
@@ -274,8 +273,8 @@ def record_sealed(
 def seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
     """The port a reader below the trust record asks before it reads, the read twin of
     `record_sealed`: the stamp of `handle` (the file the reader reads its bytes from, kept open)
-    if it is settled and no full proof is open, and whether the record holds `digest` for the
-    file at `path` under it. The reader compares the handle's stamp after its read: unchanged,
+    if it is settled or has a scoped writer's seal, and whether the record holds `digest` for the
+    file at `path` under it. Full proof excludes both. The reader compares the stamp after its read:
     it takes the answer, or records a proof of the bytes with that stamp. Until a composer binds
     it the reader proves the bytes and records nothing."""
     return next((reads(path, digest, handle) for reads in _READS), (False, None, False))
@@ -611,9 +610,9 @@ class FileDigestTrust:
 
     def seal_read(self, path: Path, digest: str, handle: BinaryIO) -> SealRead:
         """`seal_read`'s answer from one stamp of `handle` and one settlement decision: settled,
-        whether the record holds `digest` under it, and the stamp; inside its racy tick, no stamp,
-        and whether the record held `digest` under it, so a seal that crosses the tick during the
-        read is never answered both ways."""
+        whether the record holds `digest` under it, and the stamp. An exact scoped writer seal
+        also holds before settlement. Otherwise, inside the racy tick, there is no stamp and the
+        final value identifies what the record would have trusted once it settled."""
         if not self._trusting():
             return False, None, False
         try:
@@ -622,6 +621,9 @@ class FileDigestTrust:
             return False, None, False
         if not stamp[1]:
             return False, None, False
+        published = self._published()
+        if published is not None and ("seal", stamp, digest) in published:
+            return True, stamp, False
         entry = self._entry(path, holding=digest.__eq__)
         sealed = entry is not None and entry.stamp == stamp
         if self._settled(stamp):
@@ -779,10 +781,11 @@ class FileDigestTrust:
         *,
         model_seal: tuple[str, str] | None = None,
         published: bool = False,
+        whole_file: bool = True,
     ) -> str:
-        """Record, as its writer after the durable rename, the digest it took of the bytes it
-        wrote (``SealingOutput``), and return it: no read. A `published` body is also named for
-        the scope (``published_body``).
+        """Record the writer's digest after the durable rename, with no read. A published raw
+        digest belongs to the file; a format seal belongs to the writer's exact stamp inside the
+        publication scope, even before the stamp settles.
 
         The writer's private file was stamped once closed. The name now holds those bytes while
         it is the same file (device and identity), with the same size and modification time: a
@@ -806,10 +809,13 @@ class FileDigestTrust:
             path,
             entries,
             key,
-            TrustEntry(stamp, sealed.digest, whole_file=True, model_seal=model_seal),
+            TrustEntry(stamp, sealed.digest, whole_file=whole_file, model_seal=model_seal),
         )
         if published:
-            self.published_body(path, sealed.digest, stamp=stamp)
+            if whole_file:
+                self.published_body(path, sealed.digest, stamp=stamp)
+            elif (proofs := self._published()) is not None:
+                proofs[("seal", stamp, sealed.digest)] = None
         return sealed.digest
 
     def published_body(
