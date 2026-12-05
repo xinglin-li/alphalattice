@@ -3605,6 +3605,13 @@
       "seconds": 5,
       "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
     },
+    "product_host.a_host_stop_leaves_a_held_history_reading": {
+      "description": "A Host's stop closes the process's work pools without closing the reader of a history another Host still holds, so that history reads again after it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The holder stops a composed Host over a real held history and its reader process."
+    },
     "product_host.a_hosts_own_process_hands_its_heap_to_its_exit": {
       "description": "An owned Host raises its POSIX soft open-file limit within its hard limit and OS cap before serving and freezes its heap at exit, while an embedded caller keeps both.",
       "owner": "alphalattice.control.product_host",

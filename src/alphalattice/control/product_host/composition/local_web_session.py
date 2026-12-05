@@ -1571,6 +1571,10 @@ class LocalPortfolioWebSession:
             quiet = self.web.stop(timeout=remaining()) and quiet
         if not quiet:
             return False
+        # The history may outlive this Host, held by another of the process: its reader's pool
+        # is the history's, released by its owner before the process's pools close, so the
+        # next Host's read opens it again rather than meeting a pool closed under it.
+        release_log_reader()
         try:
             owner = execution_port()
             owner.close_work_pools(deadline=deadline)

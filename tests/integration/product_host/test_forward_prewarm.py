@@ -217,6 +217,23 @@ def test_host_stop_spends_one_allowance_across_its_owners(
     assert spent == [allowance, allowance - 1.0]
 
 
+@pytest.mark.proves("product_host.a_host_stop_leaves_a_held_history_reading")
+def test_a_history_another_host_holds_reads_again_after_this_host_stops(
+    tmp_path, recording_history
+):
+    """A Host's stop closes the process's work pools; the history another Host holds keeps
+    reading: its reader's pool is released by the history's owner first and opens again at
+    the next read, never left closed under the reader."""
+    from alphalattice.foundation.data_layer import history_runtime
+
+    assert history_runtime.read_experience() is not None  # the reader and its pool open
+    session = LocalPortfolioWebSession(
+        workspace=tmp_path, workspace_manifest=SimpleNamespace(workspace_id="stop"), resolver=None
+    )
+    session.stop(timeout=5.0)
+    assert history_runtime.read_experience() is not None
+
+
 @pytest.mark.proves("product_host.host_stop_spends_one_allowance")
 @pytest.mark.untyped_failure  # The base misroutes this request to an untyped assertion.
 def test_host_stop_without_a_process_owner_is_a_named_refusal(read_only_live):
