@@ -2147,6 +2147,38 @@
       "reason": "The installed Sector campaign needs at least 252 development sessions and a 252-session sealed holdout, beyond the development set's 502 sessions.",
       "size_contract": "nightly_only",
       "admitted": "2026-11-19: 1.3 s in the merge gate's 02:15 reach; heavy data leaves the merge queue for the nightly."
+    },
+    {
+      "pattern": "tests/integration/market_data_ops/test_raw_rebase.py::test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Proves quarter locality against two real cold Panel materializations beside the kept workspace's first build and two incremental rebuilds (five builds over three workspaces); its body took 39.20 s solo alone on Windows, 33.08 s with its fixtures warm.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/market_data_ops/test_raw_rebase.py::test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Builds the kept Panel, crashes the rebase between its owed cells and the Panel's rebuild, then rebuilds and compares, all through real builds; its body took 33.18 s solo alone on Windows.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit*",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Each exclusion runs a confirmed real-Host data update with a new candidate and then rereads every member's raw bars and action audits; the bodies took 25.44 to 31.11 s solo alone on Windows, after 30.55 to 34.41 s of seed setup.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Runs two real-Host data updates, one after a second activation and one after the deactivation, on a seed that ran the first activation's update; the body took 38.30 s solo alone on Windows, after 30.58 s of seed setup.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
     }
   ],
   "budget_admissions": [
@@ -2279,6 +2311,26 @@
       "budget": "large:tests/integration/sector_research/test_sector_research_development.py::test_the_campaign_compares_calibrates_decides_and_replays*",
       "value": 900,
       "admitted": "2026-11-19: a heavy-data test moved to the nightly (the person, 11-19); as a Large test it is killed only as hung, at Bazel's large timeout of 900 s"
+    },
+    {
+      "budget": "large:tests/integration/market_data_ops/test_raw_rebase.py::test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/market_data_ops/test_raw_rebase.py::test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit*",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",
