@@ -386,6 +386,44 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
     assert located["allowed_fields"] == {"request": ["strategy_package_id", "task_id"]}
     assert "task_id" in str(located["message"]).partition("update_task_id")[2]
 
+    from alphalattice.control.product_host.composition.portfolio_research_operations import (
+        PortfolioResearchOperations,
+    )
+    from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE
+
+    malformed = Request(
+        operation="GOAL_ATTACH",
+        goal_hash=head["goal_hash"],
+        change_reason="The positions",
+        goal_reference={
+            **reference,
+            "request": {
+                "operation": "RESEARCH_UPDATE_READBACK",
+                "task_id": "~0000000-0000-0000-0000-000000000000",
+                "private_field": "private-value",
+                "committee_message": {"kind": "STANCE", "text": "Hold", "positions": [0]},
+            },
+        },
+    )
+    for language in ("en", "zh"):
+        token = ANSWER_LANGUAGE.set(language)
+        try:
+            body = PortfolioResearchOperations._execute_goal(
+                SimpleNamespace(goals=app), malformed, "EXTERNAL_AUTOMATION"
+            )
+        finally:
+            ANSWER_LANGUAGE.reset(token)
+        assert body["failure_code"] == "goal.document_invalid"
+        assert body["next_requests"]["schema"] == {"operation": "GOAL_SCHEMA"}
+        assert body["reasons"].get("request.task_id") == "uuid_parsing"
+        assert "committee_positions_shape" in body["reasons"].values()
+        info = body["error_info"]
+        paths = [field["field"] for field in info["field_violations"]]
+        assert ["request", "task_id"] in paths and ["request", "<unrecognized>"] in paths
+        encoded = json.dumps(body)
+        assert all(marker not in encoded for marker in ("private_field", "private-value", "~"))
+        assert any("\u4e00" <= char <= "\u9fff" for char in info["message"]) == (language == "zh")
+
 
 def test_goal_revision_reopen_narrative_no_work_and_tamper(goal_app, monkeypatch):
     app, opened, calls, body, _tasks = goal_app

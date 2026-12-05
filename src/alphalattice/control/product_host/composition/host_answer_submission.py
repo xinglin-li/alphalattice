@@ -45,6 +45,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 )
 from alphalattice.control.workspace_runtime.mutation_gate import GateBusy, current_deadline
 from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application.failure_codes import bind_request_failure
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
@@ -236,9 +237,12 @@ def _perform_answer(
             generic_body, bundle, accepted_receipt=accepted_receipt
         )
     else:
-        bound = validate_request_document(
-            {**bundle.submission, ANSWER_FIELDS[bundle.role]: answer}
-        ).to_operation_request()
+        submission = {**bundle.submission, ANSWER_FIELDS[bundle.role]: answer}
+        try:
+            bound = validate_request_document(submission).to_operation_request()
+        except ValidationError as error:
+            bind_request_failure(error, submission)
+            raise
         try:
             body = self._review_operation(
                 bound,

@@ -9378,6 +9378,10 @@
 "owner": "goal",
 "category": "INVALID_ARGUMENT"
 },
+"goal.document_invalid": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
 "goal.id_is_the_hosts": {
 "owner": "goal",
 "category": "INVALID_ARGUMENT"

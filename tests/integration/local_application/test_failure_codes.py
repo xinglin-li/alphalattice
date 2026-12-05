@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from types import SimpleNamespace
 from urllib.error import HTTPError
 
 import pytest
@@ -125,7 +127,118 @@ def test_an_install_missing_its_setup_offers_its_own_form() -> None:
     PortfolioResearchRequestDocument.model_validate(read)
 
 
-def test_a_contract_failure_answers_one_located_shape() -> None:
+@pytest.mark.parametrize(
+    ("seam", "operation", "invalid", "location", "status"),
+    [
+        pytest.param(None, None, None, None, None, id="formatter"),
+        pytest.param(
+            "live",
+            "ACTIVITY_LIST",
+            {"watch": ["private-value"]},
+            ["watch", 0],
+            200,
+            id="live-http",
+        ),
+        pytest.param(
+            "upgrade",
+            "UPGRADE_ACKNOWLEDGE",
+            {"upgrade_set_hash": []},
+            ["upgrade_set_hash"],
+            200,
+            id="restricted-http",
+        ),
+        pytest.param(
+            "answer",
+            "CRO_REVIEW_SUBMIT",
+            {
+                "review_dossier_hash": "private-value",
+                "task_id": "~0000000-0000-0000-0000-000000000000",
+            },
+            ["review_dossier_hash"],
+            400,
+            id="accepted-answer",
+        ),
+    ],
+)
+def test_a_contract_failure_answers_one_located_shape(
+    tmp_path, monkeypatch, seam, operation, invalid, location, status
+) -> None:
+    """Keep a safe, bilingual validation shape at the formatter, HTTP routes and bound answer."""
+    if seam is None:
+        _check_located_format()
+        return
+
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+    from alphalattice.control.product_host.composition.host_answer_submission import (
+        submit_agent_answer,
+    )
+    from alphalattice.control.product_host.composition.local_web_session import (
+        LocalPortfolioWebSession,
+        build_local_web_application,
+    )
+    from alphalattice.interface.local_application.web import AdmittedRequest, LocalWebApplication
+
+    document = {"operation": operation, **invalid, "private_field": "private-value"}
+    path = "/api/client/operations"
+    if seam == "live":
+        app = build_local_web_application(
+            operations=SimpleNamespace(
+                workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None)
+            )
+        )
+    elif seam == "upgrade":
+        app = LocalPortfolioWebSession._upgrade_web(
+            SimpleNamespace(workspace=tmp_path, host_instance=None), None
+        )
+    else:
+        app = LocalWebApplication()
+        bundle = SimpleNamespace(role="CRO", record_hash="fixture", submission=document)
+        monkeypatch.setattr(EvidenceReviewBundles, "agent_bundle", lambda *_: bundle)
+        request = SimpleNamespace(bundle_directory="bundle", agent_answer={}, committee_key=None)
+        host = SimpleNamespace(
+            review=SimpleNamespace(_answer_turn=lambda _: nullcontext()),
+            goals=SimpleNamespace(store=SimpleNamespace(committee=lambda _: None)),
+            _agent_run=lambda: None,
+        )
+        app.route("POST", path, traced=False)(
+            lambda *_: submit_agent_answer(host, request, "EXTERNAL_AUTOMATION")
+        )
+    route = app.routes["POST", path]
+    body = json.dumps(document).encode()
+    admitted = AdmittedRequest(route, None, {}, len(body), False)
+    for language in ("en", "zh"):
+        token = ANSWER_LANGUAGE.set(language)
+        try:
+            response = app.dispatch(admitted, body)
+        finally:
+            ANSWER_LANGUAGE.reset(token)
+
+        assert response.status == status
+        answer = json.loads(response.body)
+        assert answer["status"] == "REFUSED"
+        expected_code = (
+            "local_application.request_refused"
+            if seam == "answer"
+            else "local_client.request_invalid"
+        )
+        assert answer["failure_code"].partition(":")[0] == expected_code
+        assert (
+            "private_field" not in response.body.decode()
+            and "private-value" not in response.body.decode()
+        )
+        info = answer["error_info"]
+        fields = [item["field"] for item in info["field_violations"]]
+        assert location in fields and ["<unrecognized>"] in fields
+        assert [str(part) for part in location] in answer["fields"]
+        assert any("\u4e00" <= char <= "\u9fff" for char in info["message"]) == (language == "zh")
+        if seam == "answer":
+            assert "uuid_parsing" in answer["message"]
+            assert "~" not in response.body.decode()
+
+
+def _check_located_format() -> None:
     """Structured failures keep typed paths and bilingual words without private inputs."""
 
     class Document(BaseModel):
@@ -205,15 +318,16 @@ def test_a_contract_failure_answers_one_located_shape() -> None:
                 ],
             }
         )
-    safe = located_failure(
+    nested_refusal = located_failure(
         nested.value, "local_client.request_invalid", schema=NestedDocument.model_json_schema()
-    )["error_info"]
-    fields = safe["field_violations"]
+    )
+    fields = nested_refusal["error_info"]["field_violations"]
+    assert nested_refusal["fields"][2] == ["items", "0", "<unrecognized>", "number"]
     assert fields[0]["field"] == fields[2]["field"] == ["items", 0, "<unrecognized>", "number"]
     assert fields[1]["field"] == ["items", 0, "<unrecognized>", "<unrecognized>"]
     assert fields[1]["accepted_properties"] == ["number"]
     assert not any(
-        marker in json.dumps(safe)
+        marker in json.dumps(nested_refusal)
         for marker in ("private-map-key", "private-field", "private-value")
     )
     for notice in (

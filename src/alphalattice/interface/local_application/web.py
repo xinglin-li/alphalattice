@@ -81,6 +81,7 @@ from alphalattice.interface.local_application.cli_contract import (
     with_binding_notice,
 )
 from alphalattice.interface.local_application.failure_codes import (
+    bound_failure_details,
     owner_failure_code,
     public_failure,
 )
@@ -721,9 +722,9 @@ class LocalWebApplication:
                     door=error if isinstance(error, DoorRefusal) else None,
                 )
             if isinstance(error, (ValueError, KeyError)):
+                code = public_failure(error, "local_application.request_refused")
                 return self._refuse(
-                    HTTPStatus.BAD_REQUEST,
-                    public_failure(error, "local_application.request_refused"),
+                    HTTPStatus.BAD_REQUEST, code, fields=bound_failure_details(error, code)
                 )
             # Anything else still has to become a response. An unhandled
             # exception here closes the socket, and a dropped connection tells a
@@ -761,8 +762,9 @@ class LocalWebApplication:
         *,
         next_action: str | None = None,
         door: DoorRefusal | None = None,
+        fields: Mapping[str, object] | None = None,
     ) -> LocalWebResponse:
-        body = refusal_fields(reason)
+        body = {**refusal_fields(reason), **(fields or {})}
         if door is not None:
             body["operation"] = door.operation
             if door.module is not None:

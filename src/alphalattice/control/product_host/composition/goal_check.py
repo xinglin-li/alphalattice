@@ -16,7 +16,10 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalRefusal
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
-from alphalattice.interface.local_application.failure_codes import located_failure, within
+from alphalattice.interface.local_application.failure_codes import (
+    bind_request_failure,
+    located_failure,
+)
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     Goal,
@@ -334,7 +337,8 @@ def reference_request(document: dict[str, Any]) -> PortfolioResearchOperationReq
         read = validate_request_document(document)
         request: PortfolioResearchOperationRequest = read.to_operation_request()
     except ValidationError as error:
-        raise within(error, "request") from error
+        bind_request_failure(error, document, wrapper="request")
+        raise
     return request
 
 
