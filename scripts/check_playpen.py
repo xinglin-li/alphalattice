@@ -1066,12 +1066,60 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     diff = ("diff", since, "--name-status", "--no-renames")
     listing = _quiet_run(("git", *diff), cwd=ROOT, capture_output=True, text=True, check=True)
     named = {row.split("\t")[-1] for row in listing.stdout.splitlines()}
-    if not any(path.endswith(".py") for path in named):
+    has_python = any(path.endswith(".py") for path in named)
+    policy_path = "config/registries/test-sizes.json"
+    if not has_python and policy_path not in named:
         return True
     if loose := sorted(_git_lines("diff", "--name-only") & named) if staged else []:
         print(f"STRUCTURAL the scans read the working tree; stage or stash {loose}", flush=True)
         return False
-    policy = json.loads((ROOT / "config/registries/test-sizes.json").read_text("utf-8"))
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.git_inputs import read_blobs
+        from devtools.pipeline.stage import undeclared_tree_readers
+    finally:
+        sys.path.pop(0)
+
+    revision = "" if staged else "HEAD"
+    policy = json.loads(_git_text("show", f"{revision}:{policy_path}"))
+    candidates = set(named)
+    if policy_path in named:
+        before = json.loads(_git_text("show", f"{'HEAD' if staged else since}:{policy_path}"))
+        current = {row["pattern"]: row.get("inputs") for row in policy["reach"]}
+        candidates.update(
+            row["pattern"].partition("::")[0]
+            for row in before["reach"]
+            if row.get("inputs") != current.get(row["pattern"])
+        )
+    tests_to_read = sorted(
+        path
+        for path in candidates
+        if path.startswith("tests/")
+        and not path.startswith("tests/structural/")
+        and path.endswith(".py")
+    )
+    tracked: list[str] = []
+    if tests_to_read:
+        list_files = ("ls-files",) if staged else ("ls-tree", "-r", "--name-only", "HEAD")
+        tracked = _git_text(
+            "-c", "core.quotepath=off", *list_files, "--", *tests_to_read
+        ).splitlines()
+    specs = {f"{revision}:{path}": path for path in tracked}
+    readers = {
+        specs[spec]: text for spec, text in read_blobs(list(specs), ROOT, timeout=60).items()
+    }
+    if len(readers) != len(specs):
+        print("STRUCTURAL cannot read the staged tree readers", flush=True)
+        return False
+    if missing := undeclared_tree_readers(readers, policy):
+        for node in missing:
+            print(
+                f"test_size.reach_undeclared: {node}: declare reach in test-sizes.json",
+                flush=True,
+            )
+        return False
+    if not has_python:
+        return True
     tests = sorted({r["pattern"].split("::")[0] for r in policy["reach"] if r.get("per_file")})
     started = perf_counter()
     with tempfile.TemporaryDirectory() as folder:

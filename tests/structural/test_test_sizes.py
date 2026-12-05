@@ -1767,13 +1767,21 @@ def test_a_declared_reach_scopes_the_merge_and_fast_lanes(tmp_path, monkeypatch,
         "tests/structural/test_owner_source_shape.py::test_publication_refuses_to_return_before_the_index_resolves",
     ):
         assert included(node, "medium", "merge", registered, frozenset({"docs/x.md"})), node
-    # every registered reach: any one declared input still selects its guard, an unrelated change
-    # leaves it to the post-merge tier, which runs it whole ("+x": an added path)
+    # The merge lane scopes structural guards. Other readers use their declared inputs for
+    # stage selection and keep their existing lane admission ("+x": an added or deleted path).
     for row in (r for r in registered["reach"] if r.get("inputs") and not r.get("per_file")):
         node = row["pattern"].replace("*", "x")
+        unrelated = frozenset({"docs/x.md"})
+        if row["owner"] != "tests.structural" and not node.startswith("tests/structural/"):
+            assert included(node, "medium", "merge", registered, unrelated) == included(
+                node, "medium", "merge", registered
+            ), node
+            continue
         for seeded in (p.replace("*", "x") for p in row["inputs"]):
             assert included(node, "medium", "merge", registered, frozenset({seeded})), seeded
-        assert not included(node, "medium", "merge", registered, frozenset({"docs/x.md"})), node
+        assert included(node, "medium", "merge", registered, unrelated) is ("*" in row["inputs"]), (
+            node
+        )
     for row in registered["structural_fence"]:  # a fence law keeps its guard in every stage
         node = row["pattern"].replace("*", "x")
         assert included(node, "medium", "merge", registered, frozenset({"docs/x.md"})), node

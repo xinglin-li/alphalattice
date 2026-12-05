@@ -255,8 +255,8 @@ def validate_post_merge_scopes(policy: dict[str, Any], read: Callable[[str], str
 
 
 def _reach(policy: dict[str, Any]) -> None:
-    """Require structural standing, a reason and a declared source-reading scope."""
-    for row in policy.get("reach", []):  # a structural node's reach: per_file or declared inputs
+    """Require a test's registered owner, a reason and its source-reading scope."""
+    for row in policy.get("reach", []):
         pattern = row.get("pattern", "")
         structural = isinstance(pattern, str) and (
             pattern.startswith("tests/structural/")
@@ -266,7 +266,24 @@ def _reach(policy: dict[str, Any]) -> None:
                 and not _foreign_structural_override(pattern, policy)
             )
         )
-        if not (structural and row.get("reason")) or (
+        owner = row.get("owner")
+        default = (
+            _rule(pattern, policy.get("defaults", []))
+            if not structural
+            and owner != "tests.structural"
+            and isinstance(pattern, str)
+            and pattern.startswith("tests/")
+            and "::" in pattern
+            else None
+        )
+        declared = (
+            isinstance(owner, str)
+            and owner != "tests.structural"
+            and default is not None
+            and default.get("owner") == owner
+            and row.get("per_file") is not True
+        )
+        if not ((structural or declared) and row.get("reason")) or (
             row.get("per_file") is not True and not row.get("inputs")
         ):
             raise ValueError("test_size.reach_invalid:" + str(row.get("pattern")))
@@ -695,6 +712,16 @@ def speed_budget(policy: dict[str, Any], size: str) -> float | None:
     return float(row["seconds"]) if row else None
 
 
+def reach_paths(changes: Iterable[tuple[str, str]]) -> set[str]:
+    """A declared input can distinguish an addition or deletion from an edit."""
+    paths = set()
+    for status, path in changes:
+        paths.add(path)
+        if status in {"A", "D"}:
+            paths.add(f"+{path}")
+    return paths
+
+
 def changed_paths(*, floor: bool = False) -> frozenset[str] | None:
     """A scoped run's changed paths from its `git diff --name-status --no-renames` listing,
     an added or deleted one also as `+path`; None outside a scoped run."""
@@ -711,8 +738,7 @@ def changed_paths(*, floor: bool = False) -> frozenset[str] | None:
         )
     ):
         return None  # unmeasured floor: keep the whole run
-    found = {f"+{r[-1]}" for r in rows if r[0] in {"A", "D"}} | {r[-1] for r in rows if r[0]}
-    return frozenset(found) if named else None
+    return frozenset(reach_paths((r[0], r[-1]) for r in rows if r[0])) if named else None
 
 
 def reach(nodeid: str, policy: dict[str, Any]) -> dict[str, Any] | None:
@@ -766,7 +792,11 @@ def included(
     row = reach(nodeid, policy) if changed is not None else None
     if lane == "fast":
         return scoped(nodeid, policy, changed)
-    if lane == "merge" and row:
+    if (
+        lane == "merge"
+        and row
+        and (nodeid.startswith("tests/structural/") or row.get("owner") == "tests.structural")
+    ):
         if floor:
             return any(fnmatchcase(nodeid, p) for p in policy["mandatory"]) or size != "large"
         return row.get("per_file") is True or _triggered(nodeid, row, changed or frozenset())

@@ -2374,6 +2374,40 @@
   ],
   "reach": [
     {
+      "pattern": "tests/integration/alpha_research/test_array_surface.py::test_full_development_reader_is_not_an_active_api*",
+      "owner": "tests.alpha_research",
+      "inputs": [
+        "src/*.py",
+        "scripts/*.py"
+      ],
+      "reason": "It scans Python source and scripts for active calls to the retired reader.",
+      "escape_class": "a retired reader re-enters the active API",
+      "review_date": "2026-12-05"
+    },
+    {
+      "pattern": "tests/integration/chief_risk_officer/test_portfolio_review_decision.py::test_the_local_web_composition_reaches_the_review_seam_and_no_agent_adapter*",
+      "owner": "tests.alternative_evidence_desk",
+      "inputs": [
+        "src/*.py"
+      ],
+      "reason": "It rebuilds the product import closure from the source tree.",
+      "escape_class": "the local web composition imports an agent adapter",
+      "review_date": "2026-12-05"
+    },
+    {
+      "pattern": "tests/integration/local_application/test_wheel_runtime.py::test_the_console_entry_and_runtime_exceptions_are_explicit*",
+      "owner": "tests.release",
+      "inputs": [
+        "src/*.py",
+        "pyproject.toml",
+        "config/release/*",
+        "config/requirements-retrieval.lock"
+      ],
+      "reason": "It inventories runtime JSON named in source and inspects the runtime manifest and entry point.",
+      "escape_class": "runtime content missing from the installed wheel",
+      "review_date": "2026-12-05"
+    },
+    {
       "pattern": "tests/structural/test_registries.py::test_the_tree_adds_nothing_to_a_registry_without_registering_it*",
       "owner": "tests.structural",
       "inputs": [

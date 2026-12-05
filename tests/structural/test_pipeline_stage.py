@@ -122,6 +122,35 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             assert environments[1]["ALPHALATTICE_DATA_ROOT"] == "test"
     if case == "size-required":
         assert hasattr(stage, "derived_holders"), "the stage must select declared owner proofs"
+        reader_path = "tests/unit/test_tree_reader.py"
+        reader = f"{reader_path}::test_walk"
+        source = {reader_path: 'def test_walk():\n    for path in os.walk("src"):\n        pass\n'}
+        reach = {
+            "reach": [
+                {
+                    "pattern": reader + "*",
+                    "owner": "tests.other",
+                    "inputs": ["src/*", "tools/*.js"],
+                }
+            ]
+        }
+        assert stage.undeclared_tree_readers(source, {}) == (reader,)
+        assert stage.undeclared_tree_readers(source, reach) == ()
+        for input_ in ("tools/*.js", "src/*.py", "src/nested/*", "+src/*"):
+            partial = {"reach": [{**reach["reach"][0], "inputs": [input_]}]}
+            assert stage.undeclared_tree_readers(source, partial) == (reader,), input_
+        for path in ("src/nested/implementation.py", "tools/start.js"):
+            assert stage.declared_reach_holders({path}, source, reach) == (reader,)
+        assert stage.declared_reach_holders({"docs/guide.md"}, source, reach) == ()
+        wheel_path = "tests/integration/local_application/test_wheel_runtime.py"
+        wheel_node = f"{wheel_path}::test_the_console_entry_and_runtime_exceptions_are_explicit"
+        policy = json.loads(
+            (ROOT / "config/registries/test-sizes.json").read_text(encoding="utf-8")
+        )
+        wheel = {wheel_path: (ROOT / wheel_path).read_text(encoding="utf-8")}
+        assert stage.declared_reach_holders(
+            {"config/requirements-retrieval.lock"}, wheel, policy
+        ) == (wheel_node,)
         census_path = "scripts/fake_census.py"
         reader_node = "tests/test_registered.py::test_sentence"
         rows = stage.selection_readers(
@@ -360,6 +389,19 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         size_file = tmp_path / "config/registries/test-sizes.json"
         size_policy = json.loads(size_file.read_text(encoding="utf-8"))
         size_policy["selection_readers"] = rows | {host_holder: facet_rows[host_holder]}
+        size_policy["reach"].extend(
+            {
+                "pattern": f"tests/structural/test_whole_tree.py::test_{change}*",
+                "owner": "tests.structural",
+                "inputs": [f"+src/alphalattice/{path}.py"],
+                "reason": "Checks a change to the source tree's membership.",
+            }
+            for change, path in (
+                ("addition", "control/product_host/new_owner"),
+                ("deletion", "outside"),
+                ("modification", "control/product_host/maintenance/data_update"),
+            )
+        )
         size_policy["large"].append(
             {
                 "pattern": "tests/test_heavy.py::test_heavy*",
@@ -410,6 +452,9 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             " from alphalattice.control.product_host.maintenance import data_update as update\n"
             " root = Path(update.__file__).resolve().parents[2]\n"
             ' assert tuple((root / "product_host").rglob("*.py"))\n'
+            "def test_addition(): pass\n"
+            "def test_deletion(): pass\n"
+            "def test_modification(): pass\n"
             "def test_unrelated(): pass\n",
             encoding="utf-8",
         )
@@ -435,6 +480,7 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         skill.write_text("owner", encoding="utf-8")
         deadline = tmp_path / "src/alphalattice/control/product_host/new_owner.py"
         external.rename(deadline)
+        module.write_text("def update(): return 1\n", encoding="utf-8")
         heavy.write_text("def test_heavy(): return 1\ndef test_other(): pass\n", encoding="utf-8")
         moved = "tests/test_moved.py"
         moving.rename(tmp_path / moved)
@@ -477,9 +523,11 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
         edited_move = f"{moved}::test_moving"
         assert record is not None and record["owed_to_nightly"] == [edited_nightly]
         assert edited_nightly not in record["families"]
-        assert set(selected) == {
+        expected = {
             whole_tree,
             imported_tree,
+            "tests/structural/test_whole_tree.py::test_addition",
+            "tests/structural/test_whole_tree.py::test_deletion",
             edited_move,
             materializer,
             host_holder,
@@ -488,6 +536,7 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             "tests/test_host.py::test_script",
             reader_node,
         }
+        assert set(selected) == expected
         from scripts import check_alpha_verification_impact as impact_runner
 
         with monkeypatch.context() as own:
@@ -589,17 +638,7 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
                 imported_tree,
                 "tests/test_new.py::test_one",
             }
-            assert set(json.loads((out / "size-required").read_text("utf-8"))) == {
-                whole_tree,
-                imported_tree,
-                edited_move,
-                "tests/test_new.py::test_one",
-                "tests/test_host.py::test_host",
-                "tests/test_host.py::test_script",
-                reader_node,
-                materializer,
-                host_holder,
-            }
+            assert set(json.loads((out / "size-required").read_text("utf-8"))) == expected
             assert (
                 json.loads((out / "size-stage-selection.json").read_text("utf-8"))["seconds"] >= 0
             )
