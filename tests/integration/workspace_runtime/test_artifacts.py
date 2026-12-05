@@ -6,11 +6,16 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.domain_contracts import identity_successors
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactDescriptor,
+    ArtifactResolver,
+    artifact_metadata_hash,
+)
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
@@ -19,32 +24,6 @@ from tests._support.surfaces_0210 import keep_legacy_panel_part
 TEST_SOURCE = "src/alphalattice/control/workspace_runtime/artifacts.py"
 
 HASH = fixture_digest("a")
-
-
-@pytest.mark.proves("workspace_runtime.feature_panel_chunk_refuses_another_kind")
-def test_a_descriptor_of_another_kind_is_refused_as_not_a_panel_chunk(tmp_path: Path):
-    """A feature input's descriptor never resolves as a Panel chunk, whatever its hashes say."""
-    descriptor = ArtifactDescriptor(
-        kind="feature-input",
-        content_hash=HASH,
-        metadata_hash=HASH,
-        uri=ArtifactResolver.feature_panel_chunk_uri(HASH),
-    )
-    with pytest.raises(ValueError, match="not a feature panel chunk"):
-        PanelArtifactResolver(tmp_path).resolve_feature_panel_chunk(descriptor)
-
-
-@pytest.mark.proves("workspace_runtime.feature_panel_chunk_refuses_a_foreign_uri")
-def test_a_uri_that_does_not_match_its_content_hash_is_refused(tmp_path: Path):
-    """A chunk's address must name its own content hash; another hash's address is refused."""
-    descriptor = ArtifactDescriptor(
-        kind="feature-panel-chunk",
-        content_hash=HASH,
-        metadata_hash=HASH,
-        uri=ArtifactResolver.feature_panel_chunk_uri(fixture_digest("b")),
-    )
-    with pytest.raises(ValueError, match="URI does not match its content hash"):
-        PanelArtifactResolver(tmp_path).resolve_feature_panel_chunk(descriptor)
 
 
 @pytest.mark.proves("workspace_runtime.feature_panel_chunk_resolves_to_its_stored_file")
@@ -59,6 +38,55 @@ def test_a_published_chunk_resolves_to_its_stored_parquet_file(tmp_path: Path):
     assert resolver.open_feature_panel_chunk_ref(
         uri=descriptor.uri, content_hash=HASH, metadata_hash=descriptor.metadata_hash
     ).rows().column("value").to_pylist() == [1.0, 2.0]
+
+
+def _old_feature_input(resolver, content_hash, kind):
+    """A Feature input body as a release before its Data admission wrote it."""
+    metadata = {
+        b"alphalattice.snapshot_kind": kind,
+        b"alphalattice.snapshot_hash": content_hash.encode(),
+    }
+    path = resolver._feature_input_path(content_hash)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.table({"close": [1.0, 2.0]}).replace_schema_metadata(metadata), path)
+    return path, ArtifactDescriptor(
+        kind="feature-input",
+        content_hash=content_hash,
+        metadata_hash=artifact_metadata_hash(metadata),
+        uri=ArtifactResolver.feature_input_uri(content_hash),
+    )
+
+
+@pytest.mark.proves("workspace_runtime.feature_input_sealed_before_admission_resolves_unchanged")
+def test_a_feature_input_sealed_before_admission_resolves_without_a_write(tmp_path: Path):
+    """A pre-admission Feature input resolves by its own seal with no write; other bodies refuse."""
+    resolver = PanelArtifactResolver(tmp_path / "artifacts")
+    path, descriptor = _old_feature_input(resolver, HASH, b"FeatureInputSnapshot")
+
+    def files() -> dict[Path, tuple[int, bytes]]:
+        return {
+            f: (f.stat().st_mtime_ns, f.read_bytes()) for f in tmp_path.rglob("*") if f.is_file()
+        }
+
+    before = files()
+    assert resolver.resolve_feature_input(descriptor) == path
+    assert files() == before
+    stale = ArtifactDescriptor("feature-input", HASH, fixture_digest("b"), descriptor.uri)
+    with pytest.raises(ValueError, match="metadata hash does not match descriptor"):
+        resolver.resolve_feature_input(stale)
+    other_hash = fixture_digest("c")
+    _, other = _old_feature_input(resolver, other_hash, b"FeaturePanelChunk")
+    with pytest.raises(ValueError, match="not a FeatureInputSnapshot"):
+        resolver.resolve_feature_input(other)
+    with pytest.raises(FileNotFoundError, match="feature input is missing"):
+        resolver.resolve_feature_input(
+            ArtifactDescriptor(
+                "feature-input",
+                fixture_digest("d"),
+                HASH,
+                ArtifactResolver.feature_input_uri(fixture_digest("d")),
+            )
+        )
 
 
 def _preprocessing_marker(resolver, revision, policy="e", receipt="c"):

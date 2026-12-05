@@ -4844,18 +4844,23 @@
       "seconds": 2,
       "lower_layer": "The fact journal is keyed by the file's bytes and stamps on disk, which only a filesystem test can change."
     },
+    "workspace_runtime.feature_input_sealed_before_admission_resolves_unchanged": {
+      "description": "A Feature input sealed before its Data admission resolves by its own footer with no write, and a stale descriptor or another kind is refused.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "lower_layer": "Its resolver reads the Data catalog for the body's admission, which a unit test cannot hold.",
+      "layer": "integration",
+      "seconds": 1
+    },
     "workspace_runtime.feature_panel_chunk_refuses_a_foreign_uri": {
       "description": "A Panel chunk address that names another content hash is refused, so a descriptor can never resolve another chunk's bytes under its own identity.",
       "owner": "alphalattice.control.workspace_runtime",
-      "lower_layer": "Its resolver proves a file's bytes through the storage owner, which may hold a DuckDB instance of it.",
-      "layer": "integration",
+      "layer": "unit",
       "seconds": 1
     },
     "workspace_runtime.feature_panel_chunk_refuses_another_kind": {
       "description": "A descriptor of another artifact kind resolves as no feature panel chunk, so a feature input's file is never served as a Panel chunk.",
       "owner": "alphalattice.control.workspace_runtime",
-      "lower_layer": "Its resolver proves a file's bytes through the storage owner, which may hold a DuckDB instance of it.",
-      "layer": "integration",
+      "layer": "unit",
       "seconds": 1
     },
     "workspace_runtime.feature_panel_chunk_resolves_to_its_stored_file": {

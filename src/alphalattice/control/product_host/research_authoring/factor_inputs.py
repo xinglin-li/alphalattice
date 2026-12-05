@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Self, cast
 from uuid import UUID
 
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
@@ -841,9 +840,8 @@ def compatible_factor_inputs(
         bool(files)
         and files.keys() == artifacts.keys()
         and all(
-            (old := read_legacy(files[digest])).equals(
-                read_catalog(artifacts[digest]).cast(old.schema)
-            )
+            (old := read_legacy(files[digest])) is not None
+            and old.equals(read_catalog(artifacts[digest]).cast(old.schema))
             for digest in files
         )
     )
@@ -1167,7 +1165,8 @@ def _seal_factor_inputs(
     if candidate is not None and prior_source is not None:
 
         def legacy_rows(name: str) -> Any:
-            return pq.read_table(confined(prior_source, name))
+            digest = blake3_from_filename(Path(name).stem)
+            return history.read_legacy_execution_outcome(confined(prior_source, name), str(digest))
 
         def catalog_rows(artifact: str) -> Any:
             digests = dict(bundle.outcomes or candidate.outcomes or ())

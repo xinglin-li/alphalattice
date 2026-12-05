@@ -1277,10 +1277,6 @@
       "count": 1,
       "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
     },
-    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::_seal_factor_inputs.legacy_rows::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
-    },
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::prepare_portfolio_market_inputs::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1292,10 +1288,6 @@
     "src/alphalattice/control/task_control/upgrade.py::_stored_heartbeats::connect": {
       "count": 1,
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._validate_feature_input::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
       "count": 2,

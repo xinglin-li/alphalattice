@@ -43,6 +43,7 @@ from alphalattice.foundation.data_layer.history_execution_outcomes import (
     execution_outcome_artifact_id,
     execution_outcome_extent,
     read_execution_outcome,
+    read_legacy_execution_outcome,
     write_execution_outcome,
 )
 from alphalattice.foundation.data_layer.history_knowledge import carry_knowledge_snapshots
@@ -241,6 +242,7 @@ __all__ = [
     "read_experience_brief",
     "read_experience_class",
     "read_kept_file",
+    "read_legacy_execution_outcome",
     "read_portfolio_pair",
     "read_portfolio_result",
     "read_sector_result",

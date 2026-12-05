@@ -600,6 +600,61 @@ def _check_committed_compatibility_part(tmp_path, monkeypatch, *, case: str) -> 
         history.close_history()
 
 
+def _check_an_admitted_feature_input(tmp_path, monkeypatch) -> None:
+    """An admitted Feature input resolves by its admission while its bytes hold it."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from alphalattice.control.workspace_runtime.artifacts import (
+        ArtifactDescriptor,
+        artifact_metadata_hash,
+    )
+    from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.panel_catalog import FEATURE_INPUT_KIND, PanelFileSeal
+    from alphalattice.foundation.data_layer.panel_storage import admit_workspace_panel_files
+
+    root, workspace = tmp_path / "data", tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.setenv(history.DATA_ROOT_ENV, str(root))
+    history.open_history("panel", "Panel", workspace, root)
+    try:
+        resolver = PanelArtifactResolver(workspace / "artifacts")
+        digest = _hash("feature input")
+        attributes = {
+            b"alphalattice.snapshot_kind": b"FeatureInputSnapshot",
+            b"alphalattice.snapshot_hash": digest.encode(),
+        }
+        rows = pa.table({"close": [1.0]}).replace_schema_metadata(attributes)
+        path = resolver._feature_input_path(digest)
+        path.parent.mkdir(parents=True)
+        pq.write_table(rows, path)
+        admit_workspace_panel_files(
+            workspace,
+            lambda: [
+                PanelFileSeal(
+                    FEATURE_INPUT_KIND,
+                    digest,
+                    rows.schema.serialize().to_pybytes(),
+                    verified_file_digest(path),
+                    rows.num_rows,
+                )
+            ],
+        )
+        descriptor = ArtifactDescriptor(
+            "feature-input",
+            digest,
+            artifact_metadata_hash(attributes),
+            resolver.feature_input_uri(digest),
+        )
+        assert resolver.resolve_feature_input(descriptor) == path
+        pq.write_table(pa.table({"close": [2.0]}).replace_schema_metadata(attributes), path)
+        with pytest.raises(ValueError, match=r"^feature_panel\.chunk_commitment_conflict$"):
+            resolver.resolve_feature_input(descriptor)
+    finally:
+        history.close_history()
+
+
 def _check_daily_panel_admission(tmp_path, monkeypatch, *, catalog: bool) -> None:
     """Daily stops at Data's refusal before composing workspace readiness."""
     from types import SimpleNamespace
@@ -969,6 +1024,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         pytest.param(
             partial(_check_committed_compatibility_part, case="damaged"), id="changed-admitted-body"
         ),
+        pytest.param(_check_an_admitted_feature_input, id="changed-admitted-feature-input"),
         pytest.param(
             partial(_check_committed_compatibility_part, case="catalog-damaged"),
             id="publication-arrow-body-seal",

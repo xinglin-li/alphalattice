@@ -448,13 +448,34 @@ def test_bundle_pool_alias_is_verified_as_one_object_and_still_refuses_tamper(
             outcomes=((digest, digest),),
         )
     import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from alphalattice.foundation.data_layer import history
 
     rows = pa.table({"listing": ["one", "two"], "return": [None, 0.1]})
-    read_old = lambda _path: rows
+    stored = tmp_path / chunk
+    stored.parent.mkdir(parents=True)
+
+    def seal(chunk_hash: str) -> None:
+        """The old chunk file as a release before the outcome catalog wrote it."""
+        sealed = {
+            b"alphalattice.snapshot_kind": b"CausalExecutionOutcomeChunk",
+            b"alphalattice.chunk_hash": chunk_hash.encode(),
+        }
+        pq.write_table(rows.replace_schema_metadata(sealed), stored)
+
+    def read_old(name: str) -> object:
+        return history.read_legacy_execution_outcome(tmp_path / name, digest)
+
     read_new = lambda _artifact: rows
+    seal(digest)
     assert old.binding_hash != new.binding_hash
     assert not compatible_factor_inputs(old, new)  # No row proof is no compatibility.
     assert compatible_factor_inputs(old, new, read_legacy=read_old, read_catalog=read_new)
+    seal(fixture_digest("f"))  # a file that seals another chunk proves nothing
+    assert read_old(chunk) is None
+    assert not compatible_factor_inputs(old, new, read_legacy=read_old, read_catalog=read_new)
+    seal(digest)
     assert not compatible_factor_inputs(old, changed, read_legacy=read_old, read_catalog=read_new)
     assert not compatible_factor_inputs(new, different_artifact)
 

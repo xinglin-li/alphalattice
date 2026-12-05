@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-import pyarrow.parquet as pq
-
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.identity_successors import latest
@@ -321,18 +319,6 @@ class ArtifactResolver:
         if descriptor.kind != self._PLUGIN_RESULT_KIND:
             raise ValueError("unsupported artifact kind")
         return self._plugin_result_path(descriptor.content_hash)
-
-    def resolve_feature_input(self, descriptor: ArtifactDescriptor) -> Path:
-        """Return a physical path only to trusted Data Operations code."""
-        if descriptor.kind != self._FEATURE_INPUT_KIND:
-            raise ValueError("unsupported artifact kind")
-        if descriptor.uri != self.feature_input_uri(descriptor.content_hash):
-            raise ValueError("feature-input URI does not match its content hash")
-        path = self._feature_input_path(descriptor.content_hash)
-        metadata = self._validate_feature_input(path, descriptor.content_hash)
-        if artifact_metadata_hash(metadata) != descriptor.metadata_hash:
-            raise ValueError("feature-input metadata hash does not match descriptor")
-        return path
 
     def publish_feature_panel_semantic_index(
         self, *, payload: Mapping[str, object], index_hash: str
@@ -1046,17 +1032,6 @@ class ArtifactResolver:
             copy_mutable=True,
             _request_only=True,
         )
-
-    @staticmethod
-    def _validate_feature_input(path: Path, content_hash: str) -> Mapping[bytes, bytes]:
-        if not path.is_file():
-            raise FileNotFoundError("content-addressed feature input is missing")
-        metadata = pq.ParquetFile(path).schema_arrow.metadata or {}
-        if metadata.get(b"alphalattice.snapshot_kind", b"") != b"FeatureInputSnapshot":
-            raise ValueError("artifact is not a FeatureInputSnapshot")
-        if metadata.get(b"alphalattice.snapshot_hash", b"").decode("utf-8") != content_hash:
-            raise ValueError("artifact snapshot hash does not match requested URI")
-        return metadata
 
     @staticmethod
     def _require_hash(value: str) -> None:

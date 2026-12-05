@@ -414,13 +414,18 @@ def _feature_input_facts(path: Path, digest: str, *, placed: bool) -> tuple[pa.S
     with closing(pq.ParquetFile(path)) as body:
         schema, row_count = body.schema_arrow, body.metadata.num_rows
     metadata = schema.metadata or {}
-    if placed and metadata.get(b"alphalattice.snapshot_kind") != b"FeatureInputSnapshot":
-        raise ValueError("artifact is not a FeatureInputSnapshot")
-    if metadata.get(b"alphalattice.snapshot_hash", b"").decode("utf-8") != digest:
-        if not placed:
-            raise ValueError("staged feature snapshot hash does not match its metadata")
-        raise ValueError("artifact snapshot hash does not match requested URI")
+    if placed:
+        _require_feature_input_identity(metadata, digest)
+    elif metadata.get(b"alphalattice.snapshot_hash", b"").decode("utf-8") != digest:
+        raise ValueError("staged feature snapshot hash does not match its metadata")
     return schema, row_count
+
+
+def _require_feature_input_identity(metadata: Mapping[bytes, bytes], content_hash: str) -> None:
+    if metadata.get(b"alphalattice.snapshot_kind") != b"FeatureInputSnapshot":
+        raise ValueError("artifact is not a FeatureInputSnapshot")
+    if metadata.get(b"alphalattice.snapshot_hash", b"").decode("utf-8") != content_hash:
+        raise ValueError("artifact snapshot hash does not match requested URI")
 
 
 def place_feature_input_file(
@@ -454,6 +459,22 @@ def place_feature_input_file(
         ],
     )
     return schema.metadata or {}
+
+
+def feature_input_metadata(workspace: Path, path: Path, content_hash: str) -> Mapping[bytes, bytes]:
+    """A published Feature input's metadata map, from its admitted schema once its digest holds,
+    or from a pre-change body's own footer."""
+
+    admission = _compatibility_admission(workspace, content_hash, FEATURE_INPUT_KIND)
+    if admission is None:
+        schema, _ = _feature_input_facts(path, content_hash, placed=True)
+        return schema.metadata or {}
+    if not path.is_file():
+        raise FileNotFoundError("content-addressed feature input is missing")
+    _require_panel_digest(path, admission)
+    metadata = pa.ipc.read_schema(pa.py_buffer(admission.schema_wire)).metadata or {}
+    _require_feature_input_identity(metadata, content_hash)
+    return metadata
 
 
 def admit_panel_closure(
@@ -491,7 +512,9 @@ def admit_panel_proofs(workspace: Path, proofs: Sequence[tuple[str, bytes]], *, 
     )
 
 
-def _read_panel_file_seal(root: Path, artifact_id: str, content_hash: str) -> PanelFileSeal:
+def _read_panel_file_seal(
+    root: Path, artifact_id: str, content_hash: str, kind: str = PART_KIND
+) -> PanelFileSeal:
     """Read the one immutable compatibility seal named by a committed artifact."""
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
@@ -501,7 +524,7 @@ def _read_panel_file_seal(root: Path, artifact_id: str, content_hash: str) -> Pa
         " WHERE artifact_id = ? AND kind = ? AND content_hash = ? LIMIT 1"
     )
     with history_runtime.catalog_projection(
-        "panel_compatibility_seal", query, (artifact_id, PART_KIND, content_hash), root=root
+        "panel_compatibility_seal", query, (artifact_id, kind, content_hash), root=root
     ) as result:
         body = result.to_arrow_table() if result is not None else None
     if (
@@ -514,12 +537,14 @@ def _read_panel_file_seal(root: Path, artifact_id: str, content_hash: str) -> Pa
             "Panel part has no compatibility admission", code="data_layer.panel_incomplete"
         )
     return PanelFileSeal(
-        PART_KIND, content_hash, body[0][0].as_py(), body[1][0].as_py(), body[2][0].as_py()
+        kind, content_hash, body[0][0].as_py(), body[1][0].as_py(), body[2][0].as_py()
     )
 
 
-def _compatibility_admission(workspace: Path, content_hash: str) -> PanelFileSeal | None:
-    """Read the physical proof of a pre-change compatibility part."""
+def _compatibility_admission(
+    workspace: Path, content_hash: str, kind: str = PART_KIND
+) -> PanelFileSeal | None:
+    """Read the physical proof of a compatibility body of `kind`; none for a pre-change body."""
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
     with history_runtime._array_reader() as (root, read):
@@ -531,7 +556,7 @@ def _compatibility_admission(workspace: Path, content_hash: str) -> PanelFileSea
             " AND EXISTS (SELECT 1 FROM live_ref l WHERE l.artifact_id = a.artifact_id"
             " AND l.root_kind = 'workspace' AND l.root_id = target.workspace_id)"
             " AND json_extract(a.shape, '$.body_bytes') IS NULL",
-            (history_runtime.workspace_folder_key(workspace), PART_KIND, content_hash),
+            (history_runtime.workspace_folder_key(workspace), kind, content_hash),
         )
         if not rows:
             return None
@@ -539,8 +564,8 @@ def _compatibility_admission(workspace: Path, content_hash: str) -> PanelFileSea
             raise ValueError("feature_panel.chunk_unserved")
         artifact_id = rows[0][0]
     return verified_request_value(
-        ("panel-compatibility-seal", str(root), artifact_id, content_hash),
-        lambda: _read_panel_file_seal(root, artifact_id, content_hash),
+        ("panel-compatibility-seal", str(root), artifact_id, content_hash, kind),
+        lambda: _read_panel_file_seal(root, artifact_id, content_hash, kind),
         nbytes=lambda value: len(value.schema_wire),
     )
 
@@ -1400,6 +1425,23 @@ class PanelArtifactResolver(ArtifactResolver):
             metadata_hash=artifact_metadata_hash(metadata),
             uri=self.feature_input_uri(content_hash),
         )
+
+    def resolve_feature_input(self, descriptor: ArtifactDescriptor) -> Path:
+        """Return a Feature input body's path only to trusted Data Operations code.
+
+        An admitted body is held to its Data admission: its digest, and the metadata map of its
+        admitted schema. A body published before admission is read by its own footer, with no
+        rewrite or admission at read time.
+        """
+        if descriptor.kind != self._FEATURE_INPUT_KIND:
+            raise ValueError("unsupported artifact kind")
+        if descriptor.uri != self.feature_input_uri(descriptor.content_hash):
+            raise ValueError("feature-input URI does not match its content hash")
+        path = self._feature_input_path(descriptor.content_hash)
+        metadata = feature_input_metadata(self.root.parent, path, descriptor.content_hash)
+        if artifact_metadata_hash(metadata) != descriptor.metadata_hash:
+            raise ValueError("feature-input metadata hash does not match descriptor")
+        return path
 
     def publish_feature_panel_chunk(
         self,

@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:1a507ff9d4e2d1a95da7a957e22af2ffc2a6c5541922c58ea6281e6a9e6229f8",
+   "successor": "blake3:55e8b6a1f1e28976ba6d4b076256e48189e37c5be56ae6f553acd0c10c847cda",
+   "change": "Feature inputs and older outcome files are read through one data owner",
+   "reason": "The input materializer and workspace preparation read Feature inputs and older outcomes through the Data reader instead of their own file reads; their decisions are unchanged, and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3b6401517f18da799f76288628c45d4a1e8c910f47f7246f51304f9232c05c7f",
+   "successor": "blake3:0bb6b863295fe75489954c2ef53bb3674f327e86d1bda4cd0c83168a55a4ccbe",
+   "change": "Feature inputs and older outcome files are read through one data owner",
+   "reason": "The input materializer and workspace preparation read Feature inputs and older outcomes through the Data reader instead of their own file reads; their decisions are unchanged, and the development replay reads all records equal"
+  }
+ ]
+}

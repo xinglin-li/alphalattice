@@ -204,6 +204,21 @@ def execution_outcome_extent(content_hash: str) -> tuple[str, int]:
     return artifact, int(count)
 
 
+def read_legacy_execution_outcome(path: Path, content_hash: str) -> Any:
+    """Decode an outcome chunk written as its own file before the catalog held outcomes, without
+    rewriting or admitting it; none when the file does not seal the chunk `content_hash`."""
+    import pyarrow.parquet as pq  # lazy: the optional data extra, as DuckDB
+
+    with closing(pq.ParquetFile(path)) as body:
+        metadata = body.schema_arrow.metadata or {}
+        if (
+            metadata.get(b"alphalattice.snapshot_kind") != b"CausalExecutionOutcomeChunk"
+            or metadata.get(b"alphalattice.chunk_hash") != content_hash.encode()
+        ):
+            return None
+        return body.read()
+
+
 def _require_outcome_rows(count: int) -> None:
     if count == 0:
         raise DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
