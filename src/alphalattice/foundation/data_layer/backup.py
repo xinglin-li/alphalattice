@@ -14,6 +14,7 @@ import os
 import shutil
 import sqlite3
 import uuid
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
@@ -43,7 +44,7 @@ from alphalattice.foundation.data_layer.root import (
     sqlite_read_only_uri,
     sync_body,
 )
-from alphalattice.foundation.data_layer.store import StorePort
+from alphalattice.foundation.data_layer.store import StorePort, owed_events
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import FileDigestTrust, is_blake3
@@ -299,21 +300,120 @@ def _catalog_data_path(con: sqlite3.Connection, catalog: Path) -> PurePosixPath:
 
 
 def catalog_table_files(catalog: Path) -> dict[str, tuple[str, ...]]:
-    """Name retained data and delete files by table at the snapshot that registered the file."""
-    tables: dict[str, set[str]] = {}
+    """Name retained files by their registering table."""
     with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
-        base = _catalog_data_path(con, catalog)
-        for kind in ("data_file", "delete_file"):
-            rows = con.execute(
-                "SELECT s.schema_name,t.table_name," + _FILE_PARTS + _REFERENCED.format(table=kind)
+        return _catalog_table_files(con, catalog)
+
+
+def catalog_archive_sources(
+    catalog: Path, tables: tuple[str, ...]
+) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[str, ...]]] | None:
+    """Bind archive artifacts to the files of their committed admissions."""
+    with (
+        closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con,
+        storage.transaction(con, begin="BEGIN"),
+    ):
+        bindings = tuple(
+            con.execute(
+                "SELECT s.schema_id, t.table_id, t.begin_snapshot"
+                " FROM ducklake_table t JOIN ducklake_schema s USING (schema_id)"
+                " WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL"
+                " AND s.schema_name || '.' || t.table_name IN (SELECT value FROM json_each(?))"
+                " ORDER BY s.schema_name, t.table_name",
+                (json.dumps(tables),),
             )
-            for schema, table, *parts in rows:
-                found: set[str] = set()
-                if refused := catalog_files((tuple(parts),), base, catalog, found):
-                    raise _refuse(*refused)
-                (path,) = found
-                tables.setdefault(path, set()).add(f"{schema}.{table}")
+        )
+        if len(bindings) != len(tables) or any(
+            _catalog_file_rows(con, catalog, "delete_file", tables)
+        ):
+            return None
+        inlined = con.execute(
+            "SELECT DISTINCT table_name FROM ducklake_inlined_data_tables"
+            " WHERE table_id IN (SELECT value FROM json_each(?))",
+            (json.dumps([table_id for _, table_id, _ in bindings]),),
+        )
+        for (name,) in inlined:
+            if not isinstance(name, str) or not name or "\0" in name:
+                raise _refuse("backup_catalog_invalid", f"{catalog} has an invalid inline table")
+            quoted = name.replace('"', '""')
+            # A registration may name an empty table even when DuckLake inlining is disabled.
+            if con.execute(f'SELECT 1 FROM main."{quoted}" LIMIT 1').fetchmany(1):
+                return None
+        paths: dict[int, set[str]] = {}
+        counts: dict[int, Counter[str]] = {}
+        for name, snapshot, count, path in _catalog_file_rows(con, catalog, "data_file", tables):
+            paths.setdefault(snapshot, set()).add(path)
+            counts.setdefault(snapshot, Counter())[name.removeprefix("results.")] += count
+        rows = con.execute(
+            "SELECT snapshot_id, commit_extra_info FROM ducklake_snapshot_changes"
+            " WHERE commit_message = 'admission' AND commit_extra_info IS NOT NULL"
+            " AND snapshot_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(paths)),),
+        )
+        by_artifact: dict[str, set[str]] = {}
+        observed: set[int] = set()
+        for snapshot, info in rows:
+            admitted: Counter[str] = Counter()
+            for event in owed_events(info):
+                attrs = json.loads(event["attrs"])
+                written = attrs.get("tables", {})
+                if counts[snapshot].keys().isdisjoint(written):
+                    continue
+                # The archive writer admits both coordinate tables with the same artifact IDs.
+                if (
+                    event["type"] != "admission.committed"
+                    or written.keys() != counts[snapshot].keys()
+                ):
+                    return None
+                artifacts = attrs.get("artifact_ids")
+                if not artifacts:
+                    return None
+                admitted.update(written)
+                for artifact_id in artifacts:
+                    by_artifact.setdefault(artifact_id, set()).update(paths[snapshot])
+            if admitted != counts[snapshot] or len(admitted) != len(tables):
+                return None
+            observed.add(snapshot)
+        if observed != paths.keys():
+            return None
+    return bindings, {artifact: tuple(sorted(files)) for artifact, files in by_artifact.items()}
+
+
+def _catalog_table_files(
+    con: sqlite3.Connection, catalog: Path, active_tables: tuple[str, ...] = ()
+) -> dict[str, tuple[str, ...]]:
+    tables: dict[str, set[str]] = {}
+    for kind in ("data_file", "delete_file"):
+        for name, _, _, path in _catalog_file_rows(con, catalog, kind, active_tables):
+            tables.setdefault(path, set()).add(name)
     return {path: tuple(sorted(names)) for path, names in sorted(tables.items())}
+
+
+def _catalog_file_rows(
+    con: sqlite3.Connection, catalog: Path, kind: str, active_tables: tuple[str, ...]
+) -> Iterator[tuple[str, int, int, str]]:
+    """Read the catalog's physical file paths and the snapshots that admitted them."""
+    base = _catalog_data_path(con, catalog)
+    selected = (
+        " WHERE f.end_snapshot IS NULL AND s.schema_name || '.' || t.table_name IN"
+        " (SELECT value FROM json_each(?))"
+        if active_tables
+        else ""
+    )
+    count = "f.record_count" if kind == "data_file" else "f.delete_count"
+    rows = con.execute(
+        f"SELECT s.schema_name,t.table_name,f.begin_snapshot,{count},"
+        + _FILE_PARTS
+        + _REFERENCED.format(table=kind)
+        + selected,
+        (json.dumps(active_tables),) if active_tables else (),
+    )
+    for schema, table, snapshot, records, *parts in rows:
+        found: set[str] = set()
+        if refused := catalog_files((tuple(parts),), base, catalog, found):
+            raise _refuse(*refused)
+        (path,) = found
+        yield f"{schema}.{table}", snapshot, records, path
 
 
 def _catalog_paths(catalog: Path) -> set[str]:

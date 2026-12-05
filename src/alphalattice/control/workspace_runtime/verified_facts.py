@@ -1176,6 +1176,19 @@ def file_value_reuse_stamp(handle: BinaryIO) -> Stamp | None:
     return None if full_proof() else _DIGEST_TRUST.reuse_stamp(handle)
 
 
+def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
+    """Distinguish an absent source from a present source that cannot support a proof key.
+
+    Full proof still reads the bytes. Its caller may keep the completed check at a version
+    eligible on both sides of the read.
+    """
+    try:
+        with path.open("rb") as handle:
+            return True, _DIGEST_TRUST.reuse_stamp(handle)
+    except (FileNotFoundError, NotADirectoryError):
+        return False, None
+
+
 def verified_bytes(path: Path) -> tuple[bytes, str]:
     """A file's bytes and its BLAKE3 through the trust record, both off one open, so the digest
     answered is that of the bytes returned while the file's stamp holds. A miss, and full proof,

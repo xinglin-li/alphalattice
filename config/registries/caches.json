@@ -1024,15 +1024,15 @@
         "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_PROOF_SCOPE"
       ],
       "definition_line": 88,
-      "key": "caller proof identity tuple",
+      "key": "caller proof identity tuple, including the admitted files and native versions of a covariance chunk",
       "dependency_coverage": "Conditional: caller-supplied identity",
       "invalidation_rule": "scope exit",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "scope exit",
+      "size_bound": "4096 identities",
+      "bound_scope": "one verified-array read scope",
+      "eviction": "LRU at capacity; scope exit",
       "safe_to_drop": "Yes: full proof repeated",
       "location": {
-        "scope": "process",
+        "scope": "verified-array read scope",
         "path_expression": "In-memory _VERIFIED_PROOF_SCOPE in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
@@ -1056,7 +1056,7 @@
         "path_expression": "In-memory _VERIFIED_PROOF_CACHE in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches successful exact-identity proofs across requests, answering outside full proof and dropping the least recently used excess."
+      "description": "Keeps completed exact-version proof identities for ordinary reads across requests."
     },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._KEPT::held-workspace-file-fact-maps-kept": {
       "owner": "alphalattice.control.workspace_runtime",

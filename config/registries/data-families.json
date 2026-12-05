@@ -3946,6 +3946,7 @@
     "data_layer.backup:_consistent": "opens the copied log and attaches the copied catalog with mode=ro to verify snapshot references; SQLite refuses writes",
     "data_layer.backup:_catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",
     "data_layer.backup:catalog_table_files": "reads the catalog with mode=ro to attribute retained data files; SQLite refuses writes",
+    "data_layer.backup:catalog_archive_sources": "reads active archive bindings and file references in one mode=ro catalog transaction",
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
     "causal_outcomes.execution.artifacts:_local_qa_ipc": "serializes a table to an in-memory buffer (pa.BufferOutputStream)",

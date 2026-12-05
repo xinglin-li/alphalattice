@@ -123,8 +123,10 @@ from alphalattice.control.task_control.runner import (
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import (
+    completed_request_proofs,
     full_content_proof,
     full_proof,
+    remember_verified_request_proofs,
     replace_shared_file,
 )
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
@@ -4083,8 +4085,8 @@ class ResearchExperimentApplication:
         """
 
         plan, actor = self._of(task)
-        evidence = cast(
-            ResearchExecutionEvidence,
+        evidence, proofs = cast(
+            tuple[ResearchExecutionEvidence, tuple[tuple[object, ...], ...]],
             run_in_child(
                 f"{__name__}:verify_task_evidence",
                 {
@@ -4099,6 +4101,7 @@ class ResearchExperimentApplication:
             ),
         )
         _check_evidence_window(plan, evidence)
+        remember_verified_request_proofs(proofs)
         return evidence
 
     def verify_saved_study(self, task: TaskRecord) -> None:
@@ -4532,7 +4535,7 @@ def verify_task_evidence(
     actor: ActorSubmissionBinding,
     authority: ResolvedResearchAuthority | None,
     cancelled: Callable[[], bool],
-) -> ResearchExecutionEvidence:
+) -> tuple[ResearchExecutionEvidence, tuple[tuple[object, ...], ...]]:
     """The worker's side of a Task's check: its sealed evidence read back through its verifier.
 
     Every sealed byte is proved (full proof: a stage's check of what it wrote, and the scrub).
@@ -4548,7 +4551,7 @@ def verify_task_evidence(
         cancelled: Unused: a verification is not cancelled midway.
 
     Returns:
-        The verified evidence.
+        The verified evidence and the identities of its completed archive proofs.
     """
     from .research_authoring import build_research_program_workflow  # lazy: a program
 
@@ -4560,7 +4563,7 @@ def verify_task_evidence(
         verifier_kinds=(kind,),
     )
     with full_content_proof():
-        return workflow.readback_sealed(
+        evidence, _binding = workflow.readback_sealed(
             document,
             program_hash=program_hash,
             actor_kind=actor.actor_kind,
@@ -4569,7 +4572,8 @@ def verify_task_evidence(
             authority=authority,
             recorded_readback=False,
             stored_sink=[],
-        )[0]
+        )
+        return evidence, completed_request_proofs()
 
 
 def _portfolio_source(request: PortfolioResearchOperationRequest) -> dict[str, str | None]:

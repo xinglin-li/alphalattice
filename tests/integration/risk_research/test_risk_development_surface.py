@@ -11,19 +11,33 @@ every declared owner actually moves it.
 from __future__ import annotations
 
 import ast
+from datetime import timedelta
 from pathlib import Path
 
+import duckdb
+import numpy as np
 import pytest
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     number_deciding_closure,
     number_deciding_rule,
 )
 from alphalattice.control.product_host.research_authoring import risk_handoff
 from alphalattice.control.task_control.child import ChildStopDeadline
+from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.control.workspace_runtime.content_store import (
+    completed_request_proofs,
+    full_content_proof,
+    remember_verified_request_proofs,
+    verified_array_read_scope,
+)
+from alphalattice.foundation.data_layer.backup import catalog_table_files
+from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage import world
 from alphalattice.investment.risk_research.contracts import (
     CovarianceRecipe,
+    HistoricalCovarianceChunk,
     default_covariance_recipe,
     seal_contract,
 )
@@ -47,6 +61,9 @@ from alphalattice.investment.risk_research.experiments.contracts import (
     RISK_EXPERIMENT_KIND,
     RiskDevelopmentProgramBinding,
 )
+from alphalattice.investment.risk_research.experiments.development_artifacts import (
+    RiskDevelopmentCovarianceSurface,
+)
 from alphalattice.investment.risk_research.experiments.execution import (
     RiskDevelopmentExecution,
     RiskDevelopmentExecutor,
@@ -63,6 +80,7 @@ from alphalattice.investment.risk_research.experiments.window import (
     resolve_development_input_binding,
 )
 from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
+from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResearchExecutionEvidence,
@@ -171,10 +189,7 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     store = RiskArtifactStore(tmp_path / "child")
     surface = child.build.surface
     assert not list((tmp_path / "child").rglob("*.bin"))
-    assert all(
-        store.catalog_covariance(chunk, surface.chunk_listing_ids(chunk)) is not None
-        for chunk in surface.chunks
-    )
+    _check_scope_after_chunk_replacement(store, surface, monkeypatch)
     # A child still running at the stop's deadline has not settled: nothing it kept is admitted,
     # and the stop is the answer.
     admitted: list[object] = []
@@ -183,6 +198,65 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     with pytest.raises(ChildStopDeadline):
         develop(**arguments, output_workspace=tmp_path / "stopped")
     assert admitted == []
+
+
+def _check_scope_after_chunk_replacement(
+    store: RiskArtifactStore,
+    surface: RiskDevelopmentCovarianceSurface,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replace one file published by DuckLake while the other chunk's proof is held."""
+    root = data_root()
+    catalog = root / "machine" / "catalog.sqlite"
+    before = catalog_table_files(catalog)
+    first = surface.chunks[0]
+    listings = surface.chunk_listing_ids(first)
+    second = store.publish_covariance_chunk(
+        formation_sessions=(first.formation_sessions[-1] + timedelta(days=1),),
+        matrices=(np.eye(len(listings)),),
+        matrix_hashes=(first.matrix_hashes[0],),
+        ordered_listing_ids=listings,
+    )
+    after = catalog_table_files(catalog)
+    (name,) = [
+        path
+        for path in after.keys() - before.keys()
+        if after[path] == ("results.risk_covariance_cell",)
+    ]
+    changed = root / name
+    original = changed.read_bytes()
+    replacement = changed.with_suffix(".replacement")
+    # Change the footer length without moving the magic bytes or changing the file size.
+    replacement.write_bytes(original[:-8] + bytes([original[-8] ^ 1]) + original[-7:])
+    checked: list[HistoricalCovarianceChunk] = []
+    original_read = store.packed_covariance
+
+    def read(chunk, axis):
+        checked.append(chunk)
+        return original_read(chunk, axis)
+
+    stable_clock = wall_time_ns() + 60_000_000_000
+    with monkeypatch.context() as fixture:
+        fixture.setattr(verified_facts, "wall_time_ns", lambda: stable_clock)
+        fixture.setattr(store, "packed_covariance", read)
+        chunks = ((first, listings), (second, listings))
+        with full_content_proof():
+            store.verify_covariances(chunks)
+            proofs = completed_request_proofs()
+        assert checked == [first, second]
+        assert len(proofs) == 2
+        remember_verified_request_proofs(proofs)
+        with verified_array_read_scope():
+            store.verify_covariances(chunks)
+            assert checked == [first, second]
+            replace_with_retry(replacement, changed, delays=())
+            try:
+                with pytest.raises(duckdb.InvalidInputException, match="Parquet footer length"):
+                    store.verify_covariances(chunks)
+                assert checked == [first, second, second]
+            finally:
+                replacement.write_bytes(original)
+                replace_with_retry(replacement, changed, delays=())
 
 
 def _past_the_stop(*_args: object, **_kwargs: object) -> object:

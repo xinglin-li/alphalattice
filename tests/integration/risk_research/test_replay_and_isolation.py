@@ -14,6 +14,7 @@ belong to each other.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from dataclasses import replace
@@ -21,13 +22,24 @@ from pathlib import Path
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
+from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.control.workspace_runtime.content_store import (
+    completed_request_proofs,
+    full_content_proof,
+    remember_verified_request_proofs,
+    verified_array_read_scope,
+)
+from alphalattice.foundation.data_layer import risk_history
 from alphalattice.investment.risk_research.experiments.verification import (
     REQUIRED_CATEGORIES,
     RiskEvidenceVerifier,
 )
 from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.clock import wall_time_ns
+from alphalattice.kernel.identity import blake3_filename, file_facts
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResearchExecutionEvidence,
@@ -230,15 +242,83 @@ def test_replay_verification_fails_when_a_chunk_is_deleted(
         _verify(tampered_run)
 
 
+@pytest.mark.parametrize("version", ["settled", "racy", "no-identity"])
 def test_replay_verification_fails_when_a_chunk_is_tampered(
     tampered_run: RiskDevelopmentRun,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
 ) -> None:
     chunk = sorted((_store_root(tampered_run.output) / "covariance" / "chunks").glob("*.bin"))[0]
     original = chunk.read_bytes()
-    # Same length, different bytes: a size check alone would not notice.
-    chunk.write_bytes(bytes([original[0] ^ 0xFF]) + original[1:])
-    with pytest.raises(AuthoringError, match="evidence_artifact_unverifiable"):
+    changed = bytes([original[0] ^ 0xFF]) + original[1:]
+    if version != "settled":
+        observed = file_facts.file_stamp(chunk)
+        clock = max(observed[-2:]) + 1
+        if version == "no-identity":
+            observed = (observed[0], 0, *observed[2:])
+            clock += 10_000_000_000
+        native = file_facts.handle_stamp
+
+        def same_tick(handle):
+            return observed if Path(handle.name) == chunk else native(handle)
+
+        # Model a filesystem that reports the same stamp after a same-sized write.
+        monkeypatch.setattr(file_facts, "handle_stamp", same_tick)
+        monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: clock)
+        with full_content_proof():
+            _verify(tampered_run)
+            proofs = completed_request_proofs()
+        remember_verified_request_proofs(proofs)
+        with stage_digests(), verified_array_read_scope():
+            _verify(tampered_run)
+            chunk.write_bytes(changed)
+            assert file_facts.file_stamp(chunk) == observed
+            with pytest.raises(AuthoringError, match="evidence_artifact_unverifiable"):
+                _verify(tampered_run)
+        return
+
+    clock = wall_time_ns() + 10_000_000_000
+    monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: clock)
+    stamp = chunk.stat()
+    reads = []
+    read_packed = RiskArtifactStore.packed_covariance
+    root = tmp_path / "proof-root"
+    log = root / "machine" / "log.sqlite"
+    log.parent.mkdir(parents=True)
+    log.write_bytes(b"before")
+
+    def counted(store, declared, *args, **kwargs):
+        packed = read_packed(store, declared, *args, **kwargs)
+        reads.append(declared.content_hash)
+        if len(reads) == 1:
+            os.utime(chunk, ns=(stamp.st_atime_ns, stamp.st_mtime_ns - 1_000_000_000))
+        return packed
+
+    monkeypatch.setattr(RiskArtifactStore, "packed_covariance", counted)
+    monkeypatch.setattr(risk_history, "data_root", lambda: root)
+    with full_content_proof():
         _verify(tampered_run)
+        first = tuple(reads)
+        assert first
+        assert not any(key[0] == "risk-covariance" for key in completed_request_proofs())
+        _verify(tampered_run)
+        settled = (*first, *first)
+        assert tuple(reads) == settled
+        proofs = completed_request_proofs()
+    log.write_bytes(b"task completed")
+    remember_verified_request_proofs(proofs)
+    with stage_digests(), verified_array_read_scope():
+        _verify(tampered_run)
+        assert tuple(reads) == settled
+
+        stamp = chunk.stat()
+        replacement = chunk.with_suffix(".replacement")
+        replacement.write_bytes(changed)
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replace_with_retry(replacement, chunk, delays=())
+        with pytest.raises(AuthoringError, match="evidence_artifact_unverifiable"):
+            _verify(tampered_run)
 
 
 @pytest.mark.parametrize("category", [_INPUT_BINDINGS, _SURFACES, _DIAGNOSTICS])

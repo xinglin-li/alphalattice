@@ -116,7 +116,7 @@ _VERIFIED_ARRAY_PROCESS_CACHE_HITS = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_MISSES = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_EVICTIONS = 0
 _VERIFIED_PROOF_CACHE_LIMIT = 4096
-_VERIFIED_PROOF_SCOPE: ContextVar[set[tuple[object, ...]] | None] = ContextVar(
+_VERIFIED_PROOF_SCOPE: ContextVar[BoundedMemo[tuple[object, ...], None] | None] = ContextVar(
     "content_store_verified_proofs", default=None
 )
 _VERIFIED_PROOF_CACHE: OrderedDict[tuple[object, ...], None] = OrderedDict()
@@ -409,49 +409,81 @@ def verified_array_read_scope() -> Iterator[None]:
         return
     scope: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] = OrderedDict()
     token = _VERIFIED_ARRAY_SCOPE.set(scope)
-    proof_token = _VERIFIED_PROOF_SCOPE.set(set())
+    proofs: BoundedMemo[tuple[object, ...], None] = BoundedMemo(
+        capacity=_VERIFIED_PROOF_CACHE_LIMIT
+    )
+    proof_token = _VERIFIED_PROOF_SCOPE.set(proofs)
     try:
         yield
     finally:
         with _VERIFIED_ARRAY_CACHE_LOCK:
             scope.clear()
         _VERIFIED_PROOF_SCOPE.reset(proof_token)
+        proofs.close()
         _VERIFIED_ARRAY_SCOPE.reset(token)
 
 
-def verified_request_proof(identity: tuple[object, ...], check: Callable[[], None]) -> None:
-    """Keep a successful proof of sealed bytes without retaining the numerical values.
+def verified_request_proof(identity: tuple[object, ...], check: Callable[[], bool | None]) -> None:
+    """Keep a successful proof of sealed bytes without retaining the numerical values."""
+    verified_request_proofs((identity,), lambda _index: check())
 
-    Owners bind the key to their namespace, resolved paths and content commitments. Failed
-    checks are never remembered, and full proof runs the check once per proof. The separate
-    4,096-entry proof LRU cannot be evicted by large decoded arrays.
-    """
+
+def verified_request_proofs(
+    identities: tuple[tuple[object, ...] | None, ...],
+    check: Callable[[int], bool | None],
+    confirm: Callable[[], tuple[tuple[object, ...] | None, ...]] | None = None,
+) -> None:
+    """Prove each missing version, then confirm the batch against one fresh observation."""
     proved = _FULL_PROOF.get()
-    if proved is not None:
-        if proved.get(("request-proof", identity), _ABSENT) is not _ABSENT:
-            return
-        with span("verify", "request_proof"):
-            check()
-        proved["request-proof", identity] = None
-        return
     # An enclosing source build owns the version check and stores the complete proof.
-    scope = None if _VERIFIED_SOURCE_BUILD.get() else _VERIFIED_PROOF_SCOPE.get()
+    scope = (
+        None if proved is not None or _VERIFIED_SOURCE_BUILD.get() else _VERIFIED_PROOF_SCOPE.get()
+    )
+    checked = []
+    for index, identity in enumerate(identities):
+        if identity is not None:
+            if proved is not None and ("request-proof", identity) in proved:
+                continue
+            if scope is not None:
+                if identity in scope:
+                    continue
+                with _VERIFIED_PROOF_CACHE_LOCK:
+                    if identity in _VERIFIED_PROOF_CACHE:
+                        _VERIFIED_PROOF_CACHE.move_to_end(identity)
+                        scope[identity] = None
+                        continue
+        with span("verify", "request_proof"):
+            if check(index) is not False and identity is not None:
+                checked.append((index, identity))
+    if not checked or (proved is None and scope is None):
+        return
+    after = identities if confirm is None else confirm()
+    kept = tuple(identity for index, identity in checked if identity == after[index])
+    if proved is not None:
+        for identity in kept:
+            proved["request-proof", identity] = None
     if scope is not None:
-        if identity in scope:
-            return
-        with _VERIFIED_PROOF_CACHE_LOCK:
-            if identity in _VERIFIED_PROOF_CACHE:
-                _VERIFIED_PROOF_CACHE.move_to_end(identity)
-                scope.add(identity)
-                return
-    with span("verify", "request_proof"):
-        check()
-    if scope is not None:
-        scope.add(identity)
-        with _VERIFIED_PROOF_CACHE_LOCK:
+        for identity in kept:
+            scope[identity] = None
+        remember_verified_request_proofs(kept)
+
+
+def completed_request_proofs() -> tuple[tuple[object, ...], ...]:
+    """Carry the identities a full proof just verified across its private worker boundary."""
+    proved = _FULL_PROOF.get()
+    if proved is None:
+        return ()
+    identities = [key[1] for key in proved if len(key) == 2 and key[0] == "request-proof"]
+    return cast(tuple[tuple[object, ...], ...], tuple(identities[-_VERIFIED_PROOF_CACHE_LIMIT:]))
+
+
+def remember_verified_request_proofs(identities: tuple[tuple[object, ...], ...]) -> None:
+    """Admit completed checks to ordinary reads; a full proof still starts cold."""
+    with _VERIFIED_PROOF_CACHE_LOCK:
+        for identity in identities:
             _VERIFIED_PROOF_CACHE[identity] = None
             _VERIFIED_PROOF_CACHE.move_to_end(identity)
-            while len(_VERIFIED_PROOF_CACHE) > _VERIFIED_PROOF_CACHE_LIMIT:
+            if len(_VERIFIED_PROOF_CACHE) > _VERIFIED_PROOF_CACHE_LIMIT:
                 _VERIFIED_PROOF_CACHE.popitem(last=False)
 
 
@@ -1578,12 +1610,15 @@ __all__ = [
     "CommittedKind",
     "ContentAddressedStore",
     "ContentAddressedStoreError",
+    "completed_request_proofs",
     "full_content_proof",
     "full_proof",
+    "remember_verified_request_proofs",
     "verified_array_read_scope",
     "verified_model_read_scope",
     "verified_npz_arrays",
     "verified_request_proof",
+    "verified_request_proofs",
     "verified_request_value",
     "verified_source_observations",
     "verified_source_proof",

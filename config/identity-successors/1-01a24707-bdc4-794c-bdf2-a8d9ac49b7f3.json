@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:8433c7cbd2169116bb9793fe860bd34d4993f34f99297e3e6c7c610a07da465b",
+   "successor": "blake3:663397bdb9ac4f0adfb87d5c73d73493088765d751bca6a7b7f2171e6fbd7baf",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:74af81880e2d460a42a5771ca17dcbac9648c1bc63be3901871864c019aa0396",
+   "successor": "blake3:023cfeedce5468f4def48a28339c521b4df23921d7f09341db5de2bc36468cb7",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:77c44777a62518a3a4d583e3057dba2ef906f957cec85702d1261b57c561afe3",
+   "successor": "blake3:310b71836c5c0c0b212904f071a355b419306be9895396eb88220beddb587d37",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a9fd570af419811a9260248951f2b6203ac07b196978fb5d6337638c9264eec7",
+   "successor": "blake3:7edadba649579c5f98c5ca4ef122db92aa14afa8b000f3d6e995e4a63534c196",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:707eaa9dabc7fbfc0f34df63eb46f066bd780d1d0efa2550f692412255bd4324",
+   "successor": "blake3:30b7e553c41823a1252ca137c6d3732a55ae4fda5efbb89942ec84251a11db73",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:81b137350f67b723bdc248e6972e0c49af77b1bbebce00442db96938dc8d15eb",
+   "successor": "blake3:9d796c56d2a9dcb59960b9bf6d1f4516d49fba838f7039fa814b5b4f076ea50d",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:fbd026b65bb2d0b6096f018d2076c81999405a109f27efa3a26b33419ea79b33",
+   "successor": "blake3:ddc6c1b34f0a0b67429ae70b8cc94fb09d36587f72c5cfd6593aecee0f7809a9",
+   "change": "Speed up strategy controls by reusing verified covariance chunks",
+   "reason": "Strategy controls reuse the covariance chunk proofs a Task already made, chunk by chunk, only where every contributing file is settled; results are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,373 records equal. (carried across composition on f2b293be57c99baca145665993b7d5d0a60ec823)"
+  }
+ ]
+}

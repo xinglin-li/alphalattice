@@ -2,18 +2,73 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.backup import catalog_archive_sources
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.kernel.identity import FileDigestTrust, Stamp
 
 _RISK_FORMATION = "risk_covariance_formation"
+_COVARIANCE_TABLES = ("results.risk_covariance_cell", "results.risk_covariance_order")
 _writing = Lock()
+
+
+def covariance_chunk_versions(
+    chunks: Sequence[tuple[str, str]],
+) -> tuple[tuple[object, ...] | None, ...]:
+    """Observe each chunk's own profiles and physical files for a proof."""
+    root = data_root()
+    catalog = root / "machine" / "catalog.sqlite"
+    try:
+        profiles = tuple(
+            tuple(sorted(_held_covariance_profiles(root, chunk_hash, axis_hash).items()))
+            for chunk_hash, axis_hash in chunks
+        )
+        packed_only = tuple((str(root),) if not profile else None for profile in profiles)
+        if not any(profiles):
+            return packed_only
+        catalog_identity = FileDigestTrust.identity(catalog)
+        archive = catalog_archive_sources(catalog, _COVARIANCE_TABLES)
+        if catalog_identity is None or archive is None:
+            return packed_only
+        tables, by_artifact = archive
+        physical = tuple(
+            value.hex() if isinstance(value, bytes) else value for value in catalog_identity
+        )
+        stamps: dict[str, Stamp | None] = {}
+        versions: list[tuple[object, ...] | None] = []
+        for profile, packed in zip(profiles, packed_only, strict=True):
+            if not profile:
+                versions.append(packed)
+                continue
+            files = [by_artifact.get(formation[0]) for _, formation in profile]
+            if any(not paths for paths in files):
+                versions.append(None)
+                continue
+            names = sorted({name for paths in files if paths for name in paths})
+            for name in names:
+                if name not in stamps:
+                    try:
+                        _, stamps[name] = file_proof_version(root / name)
+                    except OSError:
+                        stamps[name] = None
+            sources = tuple((name, stamps[name]) for name in names)
+            versions.append(
+                (str(root), profile, tables, physical, sources)
+                if all(stamp is not None for _, stamp in sources)
+                else None
+            )
+        return tuple(versions)
+    except (DataError, OSError, sqlite3.Error, KeyError, TypeError, ValueError):
+        return (None,) * len(chunks)  # the ordinary chunk check owns its refusal
 
 
 def _risk_covariance_profiles(
@@ -37,6 +92,20 @@ def _risk_covariance_profiles(
             code="risk_research.covariance_chunk_identity_invalid",
         )
     return profiles
+
+
+def _held_covariance_profiles(
+    root: Path, chunk_hash: str, axis_hash: str
+) -> dict[str, tuple[str, str, int, str]]:
+    log = history.holding() if root == data_root() else None
+    if log is not None:
+        return _risk_covariance_profiles(log.read, chunk_hash, axis_hash)
+    if not (root / "machine" / "catalog.sqlite").is_file():
+        return {}
+    with read_committed_log(root) as connection:
+        return _risk_covariance_profiles(
+            lambda sql, args: connection.execute(sql, args).fetchall(), chunk_hash, axis_hash
+        )
 
 
 def _coordinate_counts(cursor: Any, identities: Sequence[str]) -> list[tuple[str, int, int]]:
@@ -67,16 +136,7 @@ def read_risk_covariance(
     import numpy as np  # lazy: Risk projection needs the optional data extra
 
     where = data_root() if root is None else root.resolve()
-    log = history.holding() if where == data_root() else None
-    if log is not None:
-        profiles = _risk_covariance_profiles(log.read, chunk_hash, axis_hash)
-    elif (where / "machine" / "catalog.sqlite").is_file():
-        with read_committed_log(where) as connection:
-            profiles = _risk_covariance_profiles(
-                lambda sql, args: connection.execute(sql, args).fetchall(), chunk_hash, axis_hash
-            )
-    else:
-        return None
+    profiles = _held_covariance_profiles(where, chunk_hash, axis_hash)
     if not profiles:
         return None
 
