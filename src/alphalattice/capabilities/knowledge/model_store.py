@@ -452,7 +452,9 @@ def verify_directory(
             path = root / name
             handle = opened_files.enter_context(path.open("rb"))
             seal = blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
-            reusable, stamp = seal_read(path, seal, handle) if installed else (False, None)
+            reusable, stamp, _racy = (
+                seal_read(path, seal, handle) if installed else (False, None, False)
+            )
             stamps[path] = (
                 stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
             )

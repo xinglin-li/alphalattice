@@ -228,9 +228,11 @@ def _file_handle(path: Path) -> tuple[object, ...] | None:
     return (mount.value, handle.handle_type, bytes(handle.f_handle[: handle.handle_bytes]))
 
 
-type SealRead = tuple[bool, Stamp | None]
+type SealRead = tuple[bool, Stamp | None, bool]
 """What a reader learns of the file it holds open, before it reads (`seal_read`): whether the
-record holds the seal it asks for, and the settled stamp under which that answer holds, or None.
+record holds the seal it asks for, and the settled stamp under which that answer holds, or None;
+and whether the record held that seal under the handle's stamp but refused it only for its racy
+tick (RACY_SECONDS), the one proof the reader runs that the record would otherwise have spared.
 The reader takes the answer, or records a proof, only while the handle keeps that stamp."""
 
 _SEALED: list[Callable[..., None]] = []
@@ -274,7 +276,7 @@ def seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
     file at `path` under it. The reader compares the handle's stamp after its read: unchanged,
     it takes the answer, or records a proof of the bytes with that stamp. Until a composer binds
     it the reader proves the bytes and records nothing."""
-    return next((reads(path, digest, handle) for reads in _READS), (False, None))
+    return next((reads(path, digest, handle) for reads in _READS), (False, None, False))
 
 
 def seal_kept(handle: BinaryIO, opened: Stamp | None) -> bool:
@@ -298,7 +300,7 @@ def read_sealed[T](
     None when `proves` refuses it: the file was replaced. `decode`'s errors, and OSError for a
     missing or unreadable file, reach the caller, who keeps its own refusals."""
     with path.open("rb") as handle:
-        held, opened = seal_read(path, digest, handle)
+        held, opened, _racy = seal_read(path, digest, handle)
         value = decode(handle.read())
         if held and seal_kept(handle, opened):
             return value
@@ -594,6 +596,44 @@ class FileDigestTrust:
         `holding` is asked of the recorded digest before the file is stamped, so a digest it
         refuses, like a file the record names nothing for, answers without a stamp. With
         `handle`, the stamp is read off the file the caller holds open, never off the path."""
+        held = self._entry(path, whole_file=whole_file, holding=holding)
+        if held is None:
+            return None
+        try:
+            stamp = self._observed_stamp(path, handle)
+        except OSError:
+            return None
+        if held.stamp != stamp or not self._settled(stamp):
+            return None
+        return held.digest
+
+    def seal_read(self, path: Path, digest: str, handle: BinaryIO) -> SealRead:
+        """`seal_read`'s answer from one stamp of `handle` and one settlement decision: settled,
+        whether the record holds `digest` under it, and the stamp; inside its racy tick, no stamp,
+        and whether the record held `digest` under it, so a seal that crosses the tick during the
+        read is never answered both ways."""
+        if not self._trusting():
+            return False, None, False
+        try:
+            stamp = self._observed_stamp(path, handle)
+        except OSError:
+            return False, None, False
+        if not stamp[1]:
+            return False, None, False
+        entry = self._entry(path, holding=digest.__eq__)
+        sealed = entry is not None and entry.stamp == stamp
+        if self._settled(stamp):
+            return sealed, stamp, False
+        return False, None, sealed
+
+    def _entry(
+        self,
+        path: Path,
+        *,
+        whole_file: bool = False,
+        holding: Callable[[str], bool] | None = None,
+    ) -> TrustEntry | None:
+        """The record's entry for `path` that `holding` accepts: never a stamp or a hash."""
         if not self._trusting():
             return None
         entries, key = self._store.place(path)
@@ -603,15 +643,7 @@ class FileDigestTrust:
             return None
         if holding is not None and not holding(held.digest):
             return None
-        try:
-            stamp = self._observed_stamp(path, handle)
-        except OSError:
-            return None
-        if held.stamp != stamp:
-            return None
-        if not self._settled(stamp):
-            return None
-        return held.digest
+        return held
 
     def named(self, path: Path, observed: os.stat_result) -> str | None:
         """The digest the record names for the file `observed` saw, without opening it: the

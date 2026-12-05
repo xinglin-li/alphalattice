@@ -8,6 +8,7 @@ import os
 import struct
 import threading
 import zipfile
+from collections.abc import Iterator
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
@@ -329,19 +330,18 @@ class _Center:
 
     def __init__(self, record: _Record, now: int = 0) -> None:
         self.record, self.now = record, now
+        self.ticks: Iterator[int] = iter(())  # readings the clock gives before `now`
         self.trust = FileDigestTrust(
             store=record,
             lock=threading.Lock(),
             span=lambda _kind, _name: nullcontext(),
-            time_ns=lambda: self.now,
+            time_ns=lambda: next(self.ticks, self.now),
             trusting=lambda: True,
         )
         file_facts.bind_sealed(self.trust.sealed, self.read)
 
     def read(self, path: Path, digest: str, handle: Any) -> file_facts.SealRead:
-        if (stamp := self.trust.reuse_stamp(handle)) is None:
-            return False, None
-        return self.trust.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+        return self.trust.seal_read(path, digest, handle)
 
     def settle(self, path: Path) -> None:
         """Past the racy tick of `path`'s newest clock, without waiting."""
@@ -448,7 +448,13 @@ FORMS = {
         "data_layer.array_tampered",
     ),
     "no record bound: every read proves": ("unbound", 3, None),
+    "a fresh write whose clock crosses the racy tick during its first seal read: marked, then "
+    "trusted": ("crossing", 1, None),
 }
+FORCED = {"fresh": 3, "crossing": 1}
+"""The proofs the writer's seal would have spared but for the racy tick, each under its census
+mark: a fresh write's three reads. An unsealed body's proof is its read's own on either side of
+the tick, as every other form's is."""
 
 
 @pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
@@ -456,8 +462,9 @@ FORMS = {
 def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
     tmp_path: Path, center: _Center, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """requirement: a body sealed by its writer or a proving read is trusted only while its
-    settled stamp holds across the read; else it is proved, and other values are refused."""
+    """requirement: a sealed body is trusted only while its settled stamp holds across the read,
+    else proved (under the census mark when only the racy tick refused its seal) and other values
+    refused."""
     form, proofs, code = FORMS[name]
     columns = KINDS["three columns of one 2-D shape"]
     array = arrays.describe(columns)
@@ -478,6 +485,8 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
         _changed(path, center)
     if form == "legacy":
         file_facts.record_sealed(path, f"blake3:{array.artifact_id}")  # its seal's old form
+    if form == "crossing":  # the clock reads inside the tick once, then past it for good
+        center.ticks = iter([center.now])
     if form not in ("fresh", "unsealed"):
         center.settle(path)
     if form in ("restart", "placed"):
@@ -495,6 +504,13 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
     if form == "observed":
         _rewritten_while_read(monkeypatch, path, center)
     counted = _counted_proofs(monkeypatch)
+    marks: list[tuple[str, str]] = []
+
+    def marked(kind: str, name: str) -> Any:
+        marks.append((kind, name))
+        return nullcontext()
+
+    monkeypatch.setattr(arrays, "span", marked)
     for index in range(3):
         if code is not None:
             with pytest.raises(DataError) as refused:
@@ -505,3 +521,4 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
         if form == "unsealed" and index == 0:
             center.settle(path)
     assert len(counted) == proofs
+    assert marks == [("verify", "file_stamp_unsettled")] * FORCED.get(form, 0)

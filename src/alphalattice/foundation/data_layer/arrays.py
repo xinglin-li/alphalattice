@@ -49,7 +49,7 @@ import os
 import threading
 import zipfile
 from collections.abc import Callable, Generator, Iterator, Mapping
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -995,7 +995,7 @@ def _body(
     seal = _artifact_seal(known["artifact_id"])
     packed = known["kind"] == PACKED
     source = None
-    held, opened = False, None
+    held, opened, racy = False, None, False
     try:
         if target in _unplaced:
             with closing(
@@ -1004,7 +1004,7 @@ def _body(
                 table = _packed_batch(reader, content_digest) if packed else reader.read()
         else:
             source = target.open("rb")
-            held, opened = seal_read(target, seal, source)
+            held, opened, racy = seal_read(target, seal, source)
             with closing(pq.ParquetFile(source, pre_buffer=not packed)) as reader:
                 table = _packed_batch(reader, content_digest) if packed else reader.read()
     except (OSError, pa.ArrowException, DataError) as error:
@@ -1024,7 +1024,10 @@ def _body(
         def prove(buffers: list[memoryview]) -> None:
             if held and unchanged:
                 return
-            _prove(known, _buffer_digest(buffers), content_digest)
+            # A proof the record's seal would have spared but for the racy tick runs under its
+            # census mark (1205-C-1); every other proof is the read's own.
+            with span("verify", "file_stamp_unsettled") if racy else nullcontext():
+                _prove(known, _buffer_digest(buffers), content_digest)
             if unchanged:
                 record_sealed(target, seal, opened=opened, handle=source)
 

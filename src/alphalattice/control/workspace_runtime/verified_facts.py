@@ -342,10 +342,11 @@ _DIGEST_TRUST = FileDigestTrust(
 def _seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
     """What a reader learns of `handle`, the file at `path`, before it reads: its settled stamp,
     and whether the record holds the sealed `digest` under it. Neither inside full proof (LAWS.md
-    EV2), nor for a stamp not settled."""
-    if full_proof() or (stamp := _DIGEST_TRUST.reuse_stamp(handle, path=path)) is None:
-        return False, None
-    return _DIGEST_TRUST.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+    EV2), nor for a stamp not settled; for that stamp, whether the record held `digest` under it
+    and refused it only for its racy tick."""
+    if full_proof():
+        return False, None, False
+    return _DIGEST_TRUST.seal_read(path, digest, handle)
 
 
 # The data layer's writers record their parts' digests here, and its readers ask it.
