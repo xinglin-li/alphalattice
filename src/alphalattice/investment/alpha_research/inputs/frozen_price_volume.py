@@ -464,16 +464,32 @@ def _prefix_sectors(
     source: FrozenPriceVolumeInputs, size: int
 ) -> tuple[tuple[slice, dict[str, str]], ...]:
     """The Sector map each of the first `size` sessions reads, run by run."""
-    return tuple((rows, dict(mapping)) for rows, mapping in _runs(source, size))
+    return prefix_sectors(source.sector_by_listing_id, source.formation_sessions, size)
+
+
+def prefix_sectors(
+    sectors: Mapping[str, str], formation_sessions: tuple[date, ...], size: int
+) -> tuple[tuple[slice, dict[str, str]], ...]:
+    """The Sector map each of the first `size` sessions reads, run by run: what an append-only
+    successor must keep, read from the values or from a frozen snapshot's record alone."""
+    return tuple(
+        (rows, dict(mapping)) for rows, mapping in _sector_runs(sectors, formation_sessions, size)
+    )
 
 
 def _runs(
     source: FrozenPriceVolumeInputs, count: int
 ) -> tuple[tuple[slice, Mapping[str, str]], ...]:
     """The first `count` sessions' runs: a history's, or one of a plain map."""
-    if isinstance(source.sector_by_listing_id, SectorHistory):
-        return sector_slices(source.sector_by_listing_id, source.formation_sessions[:count])
-    return ((slice(0, count), source.sector_by_listing_id),)
+    return _sector_runs(source.sector_by_listing_id, source.formation_sessions, count)
+
+
+def _sector_runs(
+    sectors: Mapping[str, str], formation_sessions: tuple[date, ...], count: int
+) -> tuple[tuple[slice, Mapping[str, str]], ...]:
+    if isinstance(sectors, SectorHistory):
+        return sector_slices(sectors, formation_sessions[:count])
+    return ((slice(0, count), sectors),)
 
 
 def _sector_recovery(source: FrozenPriceVolumeInputs, returns: FloatArray) -> FloatArray:

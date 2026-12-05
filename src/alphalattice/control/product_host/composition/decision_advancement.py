@@ -1174,8 +1174,11 @@ class DecisionAdvancementApplication:
         """
         task = self.session.task_control_registry.task(task_id)
         self._plan_of(task)
-        # Its stages take the market snapshot it sealed once verified, until this run returns.
-        with self.ledger.task_observation_reads():
+        # Its stages take the market snapshot it sealed once verified, and run as one request:
+        # each frozen observation block it decoded, proved or wrote is held in the request's
+        # verified values, which its source checks share, within that holder's bound, until
+        # this run returns.
+        with self.ledger.task_observation_reads(), verified_array_read_scope():
             self.session.execute_admitted(task, self, self.clock, expected_task_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:

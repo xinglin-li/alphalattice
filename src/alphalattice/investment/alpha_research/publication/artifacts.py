@@ -40,6 +40,10 @@ from alphalattice.foundation.data_layer.history_alpha_scores import (
 )
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
+    prefix_sectors,
+)
+from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
+    PanelFeatureBoundaryError,
 )
 from alphalattice.investment.alpha_research.scores.product_replay import (
     HeterogeneousVintageFeatureSurface,
@@ -98,6 +102,16 @@ from .workspace_history import (
 )
 
 _OHLCV = frozenset({"open", "high", "low", "close", "volume"})
+_Decoded = tuple[tuple[str, npt.NDArray[Any]], ...]
+
+
+def _observation_part_key(root: object, content_hash: str) -> tuple[str, str, str]:
+    """A decoded frozen block's key in its request: its store root and content identity."""
+    return ("alpha-observation-part", str(root), content_hash)
+
+
+def _decoded_bytes(values: _Decoded) -> int:
+    return sum(array.nbytes for _, array in values)
 
 
 def count_scored_development_rows(availability: pa.ChunkedArray) -> int:
@@ -157,6 +171,18 @@ def _close(
                 return None
             decoded[name] = old
     return decoded if decoded.keys() == payload.keys() else None
+
+
+def _snapshot_sectors(
+    snapshot: FrozenScoreObservationSnapshot, size: int
+) -> tuple[tuple[slice, dict[str, str]], ...]:
+    """The Sector runs of a snapshot's first `size` sessions, from its record alone."""
+    sectors = (
+        dict(snapshot.sector_by_listing_id)
+        if snapshot.sector_history is None
+        else snapshot.sector_history.history(dict(snapshot.sector_by_listing_id))
+    )
+    return prefix_sectors(sectors, snapshot.formation_sessions, size)
 
 
 FROZEN_BLOCK_SESSIONS = 21
@@ -292,6 +318,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         source: FrozenPriceVolumeInputs,
         *,
         disposition: Literal["RECORDED_INPUT_QA", "SYNTHETIC_INPUT_QA"],
+        predecessor: str | None = None,
     ) -> FrozenScoreObservationSnapshot:
         """Persist declared price/volume/context arrays and seal their frozen observation record.
 
@@ -302,6 +329,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         Args:
             source: Dated input axes, classification, source identity and numerical arrays.
             disposition: Declared recorded-input or synthetic-input QA disposition.
+            predecessor: The snapshot this one extends, when the caller holds one: each of its
+                blocks whose values this source repeats exactly is linked by its identity, after
+                its body is read and proved, and only the other blocks are encoded.
 
         Returns:
             Sealed observation snapshot selecting the packed array payload.
@@ -310,7 +340,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             ValueError: Existing identity-addressed payload or snapshot conflicts with this
                 publication.
         """
-        return self._publish_observations(source, disposition)[0]
+        return self._publish_observations(source, disposition, predecessor=predecessor)[0]
 
     def freeze_workspace_observations(
         self, source: FrozenPriceVolumeInputs
@@ -329,6 +359,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         disposition: Literal["RECORDED_INPUT_QA", "SYNTHETIC_INPUT_QA"],
         *,
         project: bool = False,
+        predecessor: str | None = None,
     ) -> tuple[FrozenScoreObservationSnapshot, dict[str, npt.NDArray[Any]]]:
         arrays: dict[str, npt.NDArray[Any]] = {
             **{
@@ -362,6 +393,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         # so a block with no other change keeps its bytes; the rebases scale them when read.
         listings, kept = source.ordered_listing_ids, source.kept_rows
         earlier = _Earlier(self, source) if source.rebases else None
+        extended = self._extended(source, predecessor) if not source.rebases and not kept else None
         blocks: list[str] = []
         changed: dict[str, npt.NDArray[Any]] = {}
         for index, start in enumerate(
@@ -379,6 +411,10 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 )
                 for name, values in prepared.items()
             }
+            linked = self._linked_prefix_block(extended, index, payload)
+            if linked is not None:
+                blocks.append(linked)
+                continue
             block, retained = self._block(payload, earlier, index)
             blocks.append(block)
             if project and (earlier is not None or kept):
@@ -644,14 +680,136 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         held there only, outside the process array cache, which would otherwise hold a second
         copy of the joined values. The block's content hash names the bytes the array door proved
         or trusted, so every join and check in the request reads one decode. Its arrays are backed
-        by immutable bytes, as the cached decode's are."""
+        by immutable bytes, as the cached decode's are. A Task that runs as one request
+        (`verified_array_read_scope`) holds it through its stages and its source checks."""
         kept = verified_request_value(
-            ("alpha-observation-part", str(self.root), content_hash),
+            _observation_part_key(self.root, content_hash),
             partial(self._decoded_observation_part, content_hash),
-            nbytes=lambda values: sum(array.nbytes for _, array in values),
+            nbytes=_decoded_bytes,
             _request_only=True,
         )
         return dict(kept)
+
+    def frozen_prefix_unchanged(
+        self, content_hash: str, previous_hash: str, *, refuse: bool = True
+    ) -> bool:
+        """Whether one snapshot's observations keep another's unchanged as their prefix, decided
+        by block identity: blocks start every FROZEN_BLOCK_SESSIONS sessions from the first, so a
+        block the two share by content hash holds the same values; only a block they do not
+        share is decoded and compared. Every block of both is still read once through the
+        request, which proves its stored body as the full loads did: a missing or changed body
+        is refused here. False when blocks cannot decide (a rebase, a single-file snapshot), and
+        when ``refuse`` is off and the prefix differs: the caller then loads the observations.
+
+        Raises:
+            PanelFeatureBoundaryError: With ``refuse``, the prefix changed
+                (`frozen_input_prefix_changed`), as
+                `FrozenPriceVolumeInputs.require_unchanged_prefix` refuses it.
+        """
+        current = self.load_frozen_observation_snapshot(content_hash)
+        previous = self.load_frozen_observation_snapshot(previous_hash)
+        if (
+            current.rebases
+            or previous.rebases
+            or current.kept_blocks
+            or previous.kept_blocks
+            or current.array_blocks is None
+            or previous.array_blocks is None
+        ):
+            return False
+        size = len(previous.formation_sessions)
+
+        def changed() -> bool:
+            if refuse:
+                raise PanelFeatureBoundaryError("alpha_research.frozen_input_prefix_changed")
+            return False
+
+        if (
+            current.formation_sessions[:size] != previous.formation_sessions
+            or current.ordered_listing_ids != previous.ordered_listing_ids
+            or current.ordered_formula_ids != previous.ordered_formula_ids
+            or current.reference_eligibility_recorded != previous.reference_eligibility_recorded
+            or current.nominal_population_recorded != previous.nominal_population_recorded
+            or len(current.array_files) < len(previous.array_files)
+            or _snapshot_sectors(current, size) != _snapshot_sectors(previous, size)
+        ):
+            return changed()
+        for block, other in zip(previous.array_files, current.array_files, strict=False):
+            if block == other:
+                self._frozen_observation_part(block)  # its stored body, proved once
+                continue
+            before, after = (
+                self._frozen_observation_part(block),
+                self._frozen_observation_part(other),
+            )
+            if before.keys() != after.keys():
+                return changed()
+            for name, values in before.items():
+                held = after[name]
+                if (
+                    held.dtype != values.dtype
+                    or held.shape[1:] != values.shape[1:]
+                    or len(held) < len(values)
+                    or not np.array_equal(
+                        held[: len(values)], values, equal_nan=values.dtype.kind == "f"
+                    )
+                ):
+                    return changed()
+        for block in current.array_files[len(previous.array_files) :]:
+            self._frozen_observation_part(block)  # the new suffix's bodies, proved as before
+        return True
+
+    def _extended(
+        self, source: FrozenPriceVolumeInputs, predecessor: str | None
+    ) -> FrozenScoreObservationSnapshot | None:
+        """The predecessor whose blocks this source can link: kept as packed blocks on the
+        door, with no rebase, and with this source's calendar extending its own."""
+        if predecessor is None or not self._packed_is_door("frozen-observation-arrays"):
+            return None
+        found = self.load_frozen_observation_snapshot(predecessor)
+        size = len(found.formation_sessions)
+        if (
+            found.rebases
+            or found.kept_blocks
+            or found.array_blocks is None
+            or source.formation_sessions[:size] != found.formation_sessions
+            or source.ordered_listing_ids != found.ordered_listing_ids
+        ):
+            return None
+        return found
+
+    def _linked_prefix_block(
+        self,
+        predecessor: FrozenScoreObservationSnapshot | None,
+        index: int,
+        payload: Mapping[str, npt.NDArray[Any]],
+    ) -> str | None:
+        """The predecessor's block at this index when this payload holds exactly its values,
+        linked by its identity with nothing encoded; None when it differs or cannot be linked.
+        The predecessor's body is read, and so proved, in this request before it is linked."""
+        if predecessor is None or index >= len(predecessor.array_files):
+            return None
+        block = predecessor.array_files[index]
+        held = self._frozen_observation_part(block)
+        if held.keys() != payload.keys() or any(
+            held[name].dtype != values.dtype
+            or held[name].shape != values.shape
+            or not np.array_equal(
+                np.ascontiguousarray(held[name]).view(np.uint8),
+                np.ascontiguousarray(values).view(np.uint8),
+            )
+            for name, values in payload.items()
+        ):
+            return None
+        category = "current/frozen-observation-arrays"
+        history.keep_alpha_part(
+            block,
+            category,
+            lambda: stable_npz_bytes(dict(payload)),
+            capacity=self._packed_capacity,
+            durable=False,
+        )
+        return block
 
     def _decoded_observation_part(
         self, content_hash: str

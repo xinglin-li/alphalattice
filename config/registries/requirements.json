@@ -99,11 +99,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_research.prefix_sectors_read_from_the_record": {
+      "description": "If an append-only successor's Sector record were compared over sessions past its predecessor's, a reclassification after them would refuse a valid append; if its reclassifications were left out, a changed past Sector would pass.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.qualification_folds_admit_finite_available_pairs": {
       "description": "Fold qualification keeps only ordered keys for available finite pairs of scores and returns under both supported target schemas.",
       "owner": "alphalattice.investment.alpha_research",
       "layer": "unit",
       "seconds": 1
+    },
+    "alpha_research.renewal_reads_no_whole_history_when_blocks_decide": {
+      "description": "If a renewal under the Daily's revised-inputs policy loaded both whole histories to check an unchanged prefix, every Daily would repeat that load; if it skipped them after a revision, a changed calendar would pass.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It renews a real admission over sealed blocks through the owner's store and the data layer's kept parts, which a unit test of one function cannot hold."
     },
     "alpha_research.replay_receipts_refuse_replaced_arrays": {
       "description": "The product score replay refuses a replaced axis or model array by the receipt's digest code, including a replacement at the end of proof.",
@@ -124,6 +137,20 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Sector reader is composed at the Host's research-authoring boundary, which the unit layer cannot import."
+    },
+    "alpha_research.successor_prefix_proved_by_shared_blocks": {
+      "description": "If a successor's prefix were proved by decoding both histories, or its publisher re-encoded repeated blocks, every Daily would repeat that work; if shared blocks went unproved, a changed body would pass.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It publishes and reads real sealed blocks through the owner's store and the data layer's kept parts, which a unit test of one function cannot hold."
+    },
+    "alpha_research.task_holds_each_observation_block_once": {
+      "description": "If a Task decoded a frozen block in each stage or source check, its Daily would repeat settled work; if a block were held before its body was proved, or the hold outlived the Task, a changed part would pass.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It publishes and reads real sealed blocks through the owner's store and the data layer's kept parts, which a unit test of one function cannot hold."
     },
     "alpha_research.total_return_requires_valid_source_keys": {
       "description": "The total-return target refuses duplicate formation and listing keys and holding ends that are not later than formation.",

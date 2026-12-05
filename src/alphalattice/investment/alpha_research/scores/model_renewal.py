@@ -387,12 +387,15 @@ def publish_component_training_observations(
     source: FrozenPriceVolumeInputs,
     training: PanelFeatureSourceArrays,
     compiled: tuple[FloatArray, tuple[date | None, ...]] | None = None,
+    predecessor: str | None = None,
 ) -> AlphaTrainingObservations:
     """Prepare the frozen training support, not just the selected Feature mask.
 
     The research source's common sparse-view mask is a separate obligation from
     the component's 18/20 inputs. Dropping it admits extra historical rows even
-    when every selected model column is finite.
+    when every selected model column is finite. With the ``predecessor`` snapshot a renewal
+    extends, the blocks this source repeats exactly are linked by their identities and only
+    the rest is encoded (`AlphaCurrentArtifactStore.publish_frozen_observations`).
     """
     n = len(training.formation_sessions)
     if (
@@ -428,7 +431,9 @@ def publish_component_training_observations(
     targets: FloatArray = np.full(shape, np.nan, dtype=np.float64)
     eligible: npt.NDArray[np.bool_] = np.zeros(shape, dtype=np.bool_)
     targets[:n], eligible[:n] = values, common_rows
-    snapshot = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
+    snapshot = store.publish_frozen_observations(
+        source, disposition="RECORDED_INPUT_QA", predecessor=predecessor
+    )
     store._publish("lifecycle-training-support", support, "preflight_hash")
     return _training_observations(
         store,
@@ -1745,15 +1750,32 @@ def renew_lifecycle_admission(
         "content_hash",
         AlphaTrainingObservations,
     )
-    source = store.load_frozen_observations(observations.observation_hash)
-    old_source = store.load_frozen_observations(old.observation_hash)
-    if source_policy == "APPEND_ONLY":
-        source.require_unchanged_prefix(old_source)
-    elif (
-        source.formation_sessions[: len(old_source.formation_sessions)]
-        != old_source.formation_sessions
+    # A successor that keeps its predecessor's blocks is proved by their identities: each block
+    # is read once and only the blocks the two do not share are compared. Append-only refuses a
+    # changed prefix there; a source admitting revisions, whose history did change, and a
+    # rebase load and compare both sets as before.
+    if store.frozen_prefix_unchanged(
+        observations.observation_hash,
+        old.observation_hash,
+        refuse=source_policy == "APPEND_ONLY",
     ):
-        raise AlphaLifecycleError("alpha_research.training_source_calendar_changed")
+        current = store.load_frozen_observation_snapshot(observations.observation_hash)
+        sessions, listings = current.formation_sessions, current.ordered_listing_ids
+        old_sessions = store.load_frozen_observation_snapshot(
+            old.observation_hash
+        ).formation_sessions
+    else:
+        values = store.load_frozen_observations(observations.observation_hash)
+        old_values = store.load_frozen_observations(old.observation_hash)
+        if source_policy == "APPEND_ONLY":
+            values.require_unchanged_prefix(old_values)
+        elif (
+            values.formation_sessions[: len(old_values.formation_sessions)]
+            != old_values.formation_sessions
+        ):
+            raise AlphaLifecycleError("alpha_research.training_source_calendar_changed")
+        sessions, listings = values.formation_sessions, values.ordered_listing_ids
+        old_sessions = old_values.formation_sessions
     before, after = (
         _arrays(store, old.array_file_hash),
         _arrays(store, observations.array_file_hash),
@@ -1762,7 +1784,7 @@ def renew_lifecycle_admission(
         [
             i
             for i, end in enumerate(old.label_available_sessions)
-            if end is not None and end <= old_source.formation_sessions[-1]
+            if end is not None and end <= old_sessions[-1]
         ],
         dtype=np.int64,
     )
@@ -1777,7 +1799,7 @@ def renew_lifecycle_admission(
         )
     ):
         raise AlphaLifecycleError("alpha_research.training_source_correction_not_admitted")
-    if through > source.formation_sessions[-1] or through < previous.formation_start:
+    if through > sessions[-1] or through < previous.formation_start:
         raise AlphaLifecycleError("alpha_research.training_source_renewal_support_invalid")
     if (
         observations.target_method_id != previous.component.target_recipe
@@ -1787,7 +1809,7 @@ def renew_lifecycle_admission(
     prepared = {p.plan.vintage: p for p in previous.prepared}
     needed = {
         v
-        for day in source.formation_sessions
+        for day in sessions
         if previous.formation_start <= day <= through
         for v in previous.lifecycle.vintages(day)
     }
@@ -1797,10 +1819,10 @@ def renew_lifecycle_admission(
         plan = resolve_alpha_refit_plan(
             lifecycle=previous.lifecycle,
             vintage=vintage,
-            sessions=source.formation_sessions,
+            sessions=sessions,
             component_recipe_hash=previous.component.recipe_hash,
             source_binding_hash=observations.content_hash,
-            ordered_listing_ids=source.ordered_listing_ids,
+            ordered_listing_ids=listings,
             ordered_feature_ids=previous.component.ordered_feature_ids,
         )
         prepared[vintage] = prepare_alpha_refit(
