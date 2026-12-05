@@ -331,6 +331,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_update_automation import (
         ResearchUpdateAutomation,
     )
+    from alphalattice.control.product_host.composition.roads import Roads
     from alphalattice.control.product_host.composition.strategy_activation import (
         StrategyActivation,
     )
@@ -612,6 +613,7 @@ class PortfolioResearchOperations:
         init=False, default=None, repr=False, metadata={"owner": "research_updates"}
     )
     _automation: ResearchUpdateAutomation | None = field(init=False, default=None, repr=False)
+    _roads: Roads | None = field(init=False, default=None, repr=False)
     _activations: StrategyActivation | None = field(init=False, default=None, repr=False)
     _experiments: ResearchExperimentApplication | None = field(
         init=False, default=None, repr=False, metadata={"owner": "experiments"}
@@ -1171,6 +1173,17 @@ class PortfolioResearchOperations:
                     timers=self.timers,
                 )
             return self._automation
+
+    @property
+    def roads(self) -> Roads:
+        """The workspace's registered roads, composed at the first road call or Host start."""
+        with self._owner_lock:
+            if self._roads is None:
+                from .evidence_road import EVIDENCE_REVIEW  # lazy: the roads' steps load with them
+                from .roads import Roads  # lazy: the owner loads with its first use.
+
+                self._roads = Roads(self, (EVIDENCE_REVIEW,), _LIVE_LIFECYCLES)
+            return self._roads
 
     @property
     def trials(self) -> FeatureTrials:

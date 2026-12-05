@@ -3591,6 +3591,13 @@
       "seconds": 1,
       "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
     },
+    "product_host.a_cancelled_road_ends_cancelled": {
+      "description": "If cancel did not end the road and ask its running Task to stop, the walk would go on after the agent stopped it, and a road approved again would rebuild its book.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "It needs the real Host's dispatcher, its Task joins, the owners' reuse answers and the log's road events together, which no unit holds."
+    },
     "product_host.a_capability_runs_through_the_door_and_its_projections": {
       "description": "PLUGIN_LIST names each capability from its manifest and PLUGIN_INVOKE runs a built-in over the Host's route, answering its receipt keyed as the plugin contract keys it; `plugin run` takes its options and its help from the capability's input schema.",
       "owner": "alphalattice.control.product_host",
@@ -3640,6 +3647,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "product_host.a_refused_step_stops_its_road": {
+      "description": "If a refusal the road does not own let the walk go on, the agent would read no code and no way to run it again.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "It needs the real Host's dispatcher, its Task joins, the owners' reuse answers and the log's road events together, which no unit holds."
+    },
     "product_host.a_reopened_goal_is_found_by_its_declaration": {
       "description": "Reopening a goal answers it, a new one under a UUIDv7 and one opened under its old uuid5 once the upgrade step indexes it.",
       "owner": "alphalattice.control.product_host",
@@ -3647,12 +3661,47 @@
       "seconds": 2,
       "lower_layer": "The goal composition imports Host facilities that the unit layer cannot load."
     },
+    "product_host.a_road_admits_each_finished_step_once": {
+      "description": "If a road's walk did not ask each owner its reuse question, a second run, a re-approval, a Host restart or a changed evidence date would admit work already finished.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It needs the real Host's dispatcher, its Task joins, the owners' reuse answers and the log's road events together, which no unit holds."
+    },
+    "product_host.a_road_is_keyed_by_its_name_version_and_inputs": {
+      "description": "If a road's key followed anything but its name, version and bound inputs, a second approval of the same road would start a second walk, or a changed input would join the old one.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
+    },
+    "product_host.a_road_refuses_an_input_it_does_not_bind": {
+      "description": "If a road took an undeclared input or ran without a required one, its key would bind a value no step reads, or a step would run without what it needs.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
+    },
+    "product_host.a_road_registers_its_steps_in_order": {
+      "description": "If a road registered a step before the step it follows, its walk would run that step without the answer it reads.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
+    },
     "product_host.a_trusted_call_requires_the_verified_entry": {
       "description": "The built-in pool refuses an unregistered callable, a missing registration or changed closure by name before starting a worker.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The installed registry verifies real fixture files through the Host product package, which the unit layer cannot import."
+    },
+    "product_host.a_walk_ends_at_one_answer_the_agent_acts_on": {
+      "description": "If a walk's final answer were projected to the wrong kind, the agent would ask the person nothing, dispatch no Analyst or wait on a Task left for recovery.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
     },
     "product_host.an_idle_scrub_never_stalls_the_hosts_requests": {
       "description": "If the Host's idle file-trust scrub ran on a lowered thread, a busy machine would starve it while it holds the interpreter's or the dispatcher's lock, and every request of its Host would stall behind it.",

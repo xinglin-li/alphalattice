@@ -58,6 +58,18 @@ class RequestFields(RequestFieldModel):
     params: dict[str, Any] | None = None
     """The capability's parameters as a JSON object, inline or `@` and a file; checked against its
     input schema before it runs."""
+    road: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{0,63}$")
+    """A registered road, as `road propose` names it."""
+    road_inputs: dict[str, Any] | None = None
+    """The road's inputs as a JSON object, inline or `@` and a file; a name the road does not
+    declare is refused."""
+    road_id: str | None = Field(default=None, min_length=1, max_length=64)
+    """An approved road, as its approval answered it."""
+    road_decision: dict[str, Any] | None = None
+    """The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object; the
+    road walks on from it, and the same decision sent again is the one recorded."""
+    road_checkpoint: int | None = Field(default=None, ge=1)
+    """The checkpoint a decision answers, as its answer named it (`checkpoint_seq`)."""
     wake_thread: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,128}$")
     """The Codex thread to wake (`CODEX_THREAD_ID`)."""
     wake_read: str | None = Field(

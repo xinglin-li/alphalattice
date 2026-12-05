@@ -4618,6 +4618,86 @@
       },
       "stability": "userspace"
     },
+    "operation:ROAD_CANCEL": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:road cancel"
+      ],
+      "description": "Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.roads:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.roads",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RoadCancelAnswer",
+        "request": {
+          "allowed": [
+            "road_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "road_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ROAD_PROPOSE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:road propose"
+      ],
+      "description": "Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.roads:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.roads",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RoadProposeAnswer",
+        "request": {
+          "allowed": [
+            "road",
+            "road_inputs"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "road"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ROAD_RUN": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:road run"
+      ],
+      "description": "Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), or STILL_RUNNING at the wait's bound.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.roads:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.roads",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RoadRunAnswer",
+        "request": {
+          "allowed": [
+            "road",
+            "road_checkpoint",
+            "road_decision",
+            "road_id",
+            "road_inputs",
+            "wait_seconds",
+            "wake_thread"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:RUN": {
       "conformance_suite": [],
       "consumers": [

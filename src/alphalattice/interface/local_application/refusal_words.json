@@ -2172,5 +2172,55 @@
    "activity": {"operation": "ACTIVITY_RECENT"},
    "tasks": {"operation": "TASKS"}
   }
+ },
+ "road.road_required": {
+  "message_id": "road.road_required",
+  "detail": "road.road_required",
+  "next_action": "NAME_THE_ROAD_OR_ITS_ID"
+ },
+ "road.unknown": {
+  "message_id": "road.unknown",
+  "detail": "road.unknown",
+  "next_action": "PROPOSE_A_REGISTERED_ROAD"
+ },
+ "road.inputs_invalid": {
+  "message_id": "road.inputs_invalid",
+  "detail": "road.inputs_invalid",
+  "next_action": "PROPOSE_A_REGISTERED_ROAD"
+ },
+ "road.inputs_required": {
+  "message_id": "road.inputs_required",
+  "detail": "road.inputs_required",
+  "next_action": "PROPOSE_A_REGISTERED_ROAD"
+ },
+ "road.no_checkpoint": {
+  "message_id": "road.no_checkpoint",
+  "detail": "road.no_checkpoint",
+  "next_action": "RUN_THE_ROAD"
+ },
+ "road.checkpoint_moved": {
+  "message_id": "road.checkpoint_moved",
+  "detail": "road.checkpoint_moved",
+  "next_action": "RUN_THE_ROAD"
+ },
+ "road.version_retired": {
+  "message_id": "road.version_retired",
+  "detail": "road.version_retired",
+  "next_action": "APPROVE_THE_ROAD_AGAIN"
+ },
+ "road.step_stopped": {
+  "message_id": "road.step_stopped",
+  "detail": "road.step_stopped",
+  "next_action": "READ_THE_CHECKPOINT"
+ },
+ "road.no_answer": {
+  "message_id": "road.no_answer",
+  "detail": "road.no_answer",
+  "next_action": "TELL_YOUR_LEAD"
+ },
+ "road.operation_unknown": {
+  "message_id": "road.operation_unknown",
+  "detail": "road.operation_unknown",
+  "next_action": "READ_CAPABILITIES_SCHEMA"
  }
 }

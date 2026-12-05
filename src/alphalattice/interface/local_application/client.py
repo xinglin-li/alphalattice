@@ -2808,7 +2808,50 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
 
 def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
     """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles."""
-    client = chain.client
+    found = review_subject(chain, args, package)
+    if isinstance(found, dict):
+        return found
+    ready = review_preparation(chain, args, found)
+    if isinstance(ready, dict):
+        return ready
+    return review_prepared(
+        chain,
+        root=root,
+        readback=found.readback,
+        package=package,
+        update=found.update,
+        subject=found.subject,
+        preview=ready.preview,
+        current=ready.current,
+        prepared=ready.prepared,
+        resuming=ready.resuming,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewSubject:
+    """What a review reads Evidence for: a book's report or a date's published positions."""
+
+    readback: dict[str, Any]
+    subject: dict[str, Any]
+    update: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewPreparation:
+    """A review's Evidence preparation once its Task has ended, with the offers it left."""
+
+    preview: dict[str, Any]
+    prepared: dict[str, Any]
+    current: dict[str, Any]
+    resuming: bool
+
+
+def review_subject(
+    chain: _Chain, args: argparse.Namespace, package: str
+) -> ReviewSubject | dict[str, Any]:
+    """The review's first step: the book run and its report, or a date's positions; a stop's
+    answer when it cannot go on. The Host's evidence-review road runs it as its `book` step."""
     update = getattr(args, "update_task_id", None)
     if update:
         # The date's published positions, bound by their publication's hash.
@@ -2848,9 +2891,18 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
             "disposition": run.get("disposition"),
             "review_selector": readback.get("review_selector"),
         }
+    return ReviewSubject(readback, subject, update)
+
+
+def review_preparation(
+    chain: _Chain, args: argparse.Namespace, found: ReviewSubject
+) -> ReviewPreparation | dict[str, Any]:
+    """The review's Evidence step: preview, prepare or resume, and the prepared Task's offers;
+    a stop's answer when it cannot go on. The road runs it as its `preparation` step."""
+    client, readback = chain.client, found.readback
     preview_request = chain.offered(readback, "evidence_preview")
     if preview_request is None:
-        return chain.stop("update" if update else "book_readback", readback)
+        return chain.stop("update" if found.update else "book_readback", readback)
     captured = {
         field: getattr(args, field, None)
         for field in ("evidence_as_of", "preparation_binding_hash")
@@ -2890,18 +2942,7 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
                 "evidence_as_of": prepared.get("evidence_as_of") or preview.get("evidence_as_of"),
                 "next_requests": current["next_requests"],
             }
-    return review_prepared(
-        chain,
-        root=root,
-        readback=readback,
-        package=package,
-        update=update,
-        subject=subject,
-        preview=preview,
-        current=current,
-        prepared=prepared,
-        resuming=resuming,
-    )
+    return ReviewPreparation(preview, prepared, current, resuming)
 
 
 def _answer_folders(root: Path, package: str | None) -> list[Path]:

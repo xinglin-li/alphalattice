@@ -1828,6 +1828,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "DATA_UPDATE_READBACK",
         "COMMITTEE_READ",
         "PLUGIN_LIST",
+        "ROAD_PROPOSE",
         "EVIDENCE_CRO",
         "EVIDENCE_CRO_EXPORT",
         "EVIDENCE_DOCUMENTS",

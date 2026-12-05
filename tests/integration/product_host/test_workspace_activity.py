@@ -118,7 +118,7 @@ def test_a_wake_submission_and_shutdown_share_the_same_boundary(
     closer = threading.Thread(target=activity.close)
     activity.attach(
         dispatcher=SimpleNamespace(),
-        registry=SimpleNamespace(interrupt_wakes=lambda **_: ()),
+        registry=SimpleNamespace(interrupt_wakes=lambda **_: (), started=lambda: None),
         artifacts=None,
     )
     try:

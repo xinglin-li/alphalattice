@@ -34,6 +34,7 @@ message, no worker error text, no owner refusal prose.
 from __future__ import annotations
 
 import functools
+import logging
 import re
 import subprocess
 import threading
@@ -304,6 +305,13 @@ class WorkspaceActivity:
                 goal, operations.heartbeats.runtime_paths
             )
         dispatcher.on_command_returned = self.command_returned
+        drive = registry.started
+
+        def started() -> None:  # a queued Task started: the queue's own drive, then the roads
+            drive()
+            self._place_freed()
+
+        registry.started = started
         self._wake_sender = execution_port().open_threads(
             "codex-wake", workers=1, host_lifetime=True
         )
@@ -327,10 +335,37 @@ class WorkspaceActivity:
     # ------------------------------------------------------------ Codex wakes
 
     def _wake_changed(self, task_id: UUID | str | None) -> None:
-        """A Task may have reached a registered wake's event: send it on the wake thread."""
+        """A Task may have reached a registered wake's event, or let a road go on: send the wake
+        and advance the road on the wake thread (None, the start's replay, walks every road due)."""
+        moved = None if task_id is None else str(task_id)
         with self._wake_lock:
             if self._wake_sender is not None:
                 self._wake_sender.submit(self._isolated, lambda: self._send_wakes(task_id))
+                if (operations := self._operations) is not None:
+                    self._wake_sender.submit(
+                        self._isolated, lambda: operations.roads.task_moved(moved)
+                    )
+
+    def _place_freed(self) -> None:
+        """A queued Task started, so a waiting place is free: the roads the queue refused go on,
+        on the wake thread (Task Control's start hook)."""
+        with self._wake_lock:
+            if self._wake_sender is not None and (operations := self._operations) is not None:
+                self._wake_sender.submit(self._isolated, operations.roads.place_freed)
+
+    def queue_road_advance(self, road_id: str) -> None:
+        """Walk a road on the wake thread, one advance at a time, never on a caller's thread:
+        a call records what moves the road and waits on its events."""
+        with self._wake_lock:
+            if self._wake_sender is not None and (operations := self._operations) is not None:
+                self._wake_sender.submit(self._isolated, lambda: operations.roads.advance(road_id))
+
+    def queue_road_wake(self, thread: str, line: str) -> None:
+        """Queue one road answer's Host-authored line to its Codex thread, once, on the wake
+        thread and through the Host's own Codex; an undelivered line is logged by name."""
+        with self._wake_lock:
+            if self._wake_sender is not None:
+                self._wake_sender.submit(self._isolated, lambda: _road_wake(thread, line))
 
     def drain_wakes(self) -> None:
         """Wait for the wakes already handed to the wake thread (tests)."""
@@ -1664,6 +1699,13 @@ def _wake_line(event: str, kind: str, lifecycle: str, failure: str | None) -> st
     else:
         happened = "stopped; its way on is yours, or the person's where it says so"
     return f"Host: {task} {happened}" + (f": {words.rstrip('.')}." if words else ".")
+
+
+def _road_wake(thread: str, line: str) -> None:
+    """Send one road answer's line, naming an undelivered one in the Host's log."""
+    result = _queue_wake(thread, line)
+    if not result.get("delivered"):
+        logging.getLogger(__name__).warning("road.wake_undelivered %s", result.get("failure"))
 
 
 def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str, Any]:

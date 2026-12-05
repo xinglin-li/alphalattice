@@ -719,6 +719,8 @@
   },
   "deferred_imports": {
     "alphalattice.capabilities.domain_contracts.arrow_identity": "Load Arrow row encoding and hashing only when a reader or Feature worker has a batch to hash.",
+    "alphalattice.control.product_host.composition.roads": "Load the road executor at the Host's first road call or its start's road resume.",
+    "alphalattice.control.product_host.composition.evidence_road": "Load the registered roads' steps with the Host's road owner, at the first road call or its start's road resume.",
     "alphalattice.capabilities.domain_contracts.environment": "Read the existing file-trust switch only when proving the editable Host build.",
     "alphalattice.capabilities.domain_contracts.runtime_resources": "Enumerate the checkout's declared runtime resources when identifying an editable Host build.",
     "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",
@@ -1013,6 +1015,9 @@
   "private_import_fences": {
     "alphalattice.control.product_host.composition.decision_advancement::<module>": {
       "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
+    },
+    "alphalattice.control.product_host.composition.evidence_road::<module>": {
+      "alphalattice.interface.local_application.client._Chain": "The road issues the CLI review's own steps through the review's chain, overriding only how a request is sent and a Task is followed."
     },
     "alphalattice.control.product_host.composition.portfolio_research_operations::<module>": {
       "alphalattice.interface.local_application.portfolio_research._spec_document": "The exact request serialization, including omitted fields, remains the equality fence."

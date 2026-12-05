@@ -181,6 +181,11 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "person_confirmation": "data",
     "capability": "workspace",
     "params": "workspace",
+    "road": "workspace",
+    "road_inputs": "workspace",
+    "road_id": "workspace",
+    "road_decision": "workspace",
+    "road_checkpoint": "workspace",
 }
 
 

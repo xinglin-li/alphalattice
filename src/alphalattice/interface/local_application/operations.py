@@ -232,6 +232,26 @@ GRAMMAR: Final[dict[str, Command]] = {
         "receipt.",
         "capability",
     ),
+    "ROAD_PROPOSE": Command(
+        "road",
+        "propose",
+        "Shows a registered road for these inputs: its steps, their kinds and operations, and "
+        "its id when it is already approved.",
+        "road",
+    ),
+    "ROAD_RUN": Command(
+        "road",
+        "run",
+        "Approves or joins a road and walks it on the Host; answers at its next checkpoint "
+        "(JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), or STILL_RUNNING at the wait's bound.",
+    ),
+    "ROAD_CANCEL": Command(
+        "road",
+        "cancel",
+        "Ends a road CANCELLED and asks its running step's Task to stop at its safe point; "
+        "finished steps stay for a later road.",
+        "road_id",
+    ),
     "WAKE_REGISTER": Command(
         "activity",
         "notify",
@@ -1371,6 +1391,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("workspace", "The workspace: its inputs, recent studies and Tasks, what flows need."),
             ("session", "An agent session's binding to its workspace: bind, unbind, usage."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
+            ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
             ("activity", "The activity feed, and a wait on a Task or a goal."),

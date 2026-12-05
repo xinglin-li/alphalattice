@@ -406,6 +406,11 @@ class PortfolioResearchOperationRequest:
     goal_seen: str | None = None
     capability: str | None = None
     params: dict[str, Any] | None = None
+    road: str | None = None
+    road_inputs: dict[str, Any] | None = None
+    road_id: str | None = None
+    road_decision: dict[str, Any] | None = None
+    road_checkpoint: int | None = None
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""

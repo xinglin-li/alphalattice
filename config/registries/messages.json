@@ -89,6 +89,55 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Serve this research workspace before retrying the plugin command.", "zh-CN": "请先启动这个研究工作区，再重试插件命令。"}
     },
+    "road.checkpoint_moved": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road has moved on from the checkpoint this decision names; run the road to read its current one and decide on that.", "zh-CN": "该路线已越过此决定所指的检查点；请运行路线读取当前检查点，再就其作出决定。"}
+    },
+    "road.inputs_invalid": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road does not declare one of these inputs; `road propose` lists the inputs it binds.", "zh-CN": "该路线未声明其中某个输入；`road propose` 会列出它绑定的输入。"}
+    },
+    "road.inputs_required": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road needs an input this request does not give; `road propose` lists the inputs it binds.", "zh-CN": "该路线需要本请求未提供的输入；`road propose` 会列出它绑定的输入。"}
+    },
+    "road.no_answer": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road's steps all ran without an answer to stop at. Run the road again; tell your lead if it repeats.", "zh-CN": "路线的各步骤都已运行，但没有可停下的答复。请再次运行路线；若再次出现，请告知你的负责人。"}
+    },
+    "road.no_checkpoint": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A decision names the checkpoint it answers (`--checkpoint`, its answer's `checkpoint_seq`); without one, run the road with no decision.", "zh-CN": "决定须指明它答复的检查点（`--checkpoint`，即答复中的 `checkpoint_seq`）；没有检查点时，请不带决定运行路线。"}
+    },
+    "road.operation_unknown": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road family serves ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL only.", "zh-CN": "路线操作族只提供 ROAD_PROPOSE、ROAD_RUN 和 ROAD_CANCEL。"}
+    },
+    "road.road_required": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A road call names the road to approve (`--road` with its `--road-inputs`) or an approved road's id (`--road-id`).", "zh-CN": "路线调用须指明要批准的路线（`--road` 及其 `--road-inputs`），或已批准路线的标识（`--road-id`）。"}
+    },
+    "road.step_stopped": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A step of the road stopped without a code of its own; its answer is under `checkpoint`. Read it, then run the road again.", "zh-CN": "路线的某个步骤停止了，但没有自己的代码；它的答复在 `checkpoint` 下。请阅读后再次运行路线。"}
+    },
+    "road.unknown": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No registered road has this name, or no approval in this workspace has this id. `road propose` names a registered road; an approval's answer names its id.", "zh-CN": "没有已登记的路线使用此名称，或本工作区没有此标识的批准。`road propose` 会给出已登记的路线；批准的答复会给出它的标识。"}
+    },
+    "road.version_retired": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "This road was approved on a version this Host no longer registers. Approve the road again: its finished steps are reused.", "zh-CN": "该路线批准时的版本已不再由本主机登记。请重新批准路线：已完成的步骤会被复用。"}
+    },
+    "roads.label.propose": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Propose a road", "zh-CN": "提出路线"}},
+    "roads.label.run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run a road", "zh-CN": "运行路线"}},
+    "roads.label.cancel": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cancel a road", "zh-CN": "取消路线"}},
+    "roads.label.proposed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Road proposed", "zh-CN": "路线已提出"}},
+    "roads.label.cancelled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Road cancelled", "zh-CN": "路线已取消"}},
+    "roads.label.judgement": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Judgement for the agent", "zh-CN": "待代理判断"}},
+    "roads.label.person_decision": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decision for the person", "zh-CN": "待本人决定"}},
+    "roads.label.still_running": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Still running", "zh-CN": "仍在运行"}},
+    "roads.label.ended": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ended", "zh-CN": "已结束"}},
     "plugin_new.exists": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A plugin of this name is already in the workspace's plugins folder: give another name, or edit its files and run `plugin verify <name>`.", "zh-CN": "工作区的插件文件夹中已有同名插件：请换一个名称，或编辑它的文件后运行 `plugin verify <name>`。"}

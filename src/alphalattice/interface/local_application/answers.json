@@ -11954,6 +11954,138 @@
    }
   ]
  },
+ "ROAD_PROPOSE": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`ROAD_PROPOSED`."
+   },
+   {
+    "name": "road",
+    "kind": "string",
+    "required": true,
+    "meaning": "The registered road."
+   },
+   {
+    "name": "version",
+    "kind": "integer",
+    "required": true,
+    "meaning": "The road's version, part of its identity."
+   },
+   {
+    "name": "road_inputs",
+    "kind": "object",
+    "required": true,
+    "meaning": "The road's inputs as bound: its declared names, none empty."
+   },
+   {
+    "name": "road_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The road approved on these inputs and not ended, or null."
+   },
+   {
+    "name": "steps",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each step in order: its `step`, its `kind` (`task`, `read`, `judgement` or `person`), the `operations` it issues and the steps it follows (`after`)."
+   }
+  ]
+ },
+ "ROAD_RUN": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "The one answer the agent acts on: `JUDGEMENT` (briefs for its own sub-agents), `PERSON_DECISION`, `REFUSED`, `ENDED`, or `STILL_RUNNING` when the wait's bound came first and the walk goes on."
+   },
+   {
+    "name": "road_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The road, approved once: a second approval on the same inputs joins it."
+   },
+   {
+    "name": "road",
+    "kind": "string",
+    "required": false,
+    "meaning": "The registered road."
+   },
+   {
+    "name": "step",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step the answer comes from."
+   },
+   {
+    "name": "checkpoint_seq",
+    "kind": "integer",
+    "required": false,
+    "meaning": "The checkpoint a decision on it names (`--checkpoint`); a decision naming one the road has moved on from is refused."
+   },
+   {
+    "name": "checkpoint",
+    "kind": "object",
+    "required": false,
+    "meaning": "References to what the step's owners recorded, never their outputs: for the evidence review, its `next_action`, `detail`, each Analyst bundle's folder and answer file, the book's run and result hash, the Evidence preparation, and the person's question when one is asked; an ended road's own references."
+   },
+   {
+    "name": "failure_code",
+    "kind": "string",
+    "required": false,
+    "meaning": "A refusal's code, with the step's own answer under `checkpoint`."
+   },
+   {
+    "name": "running_task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step's Task the walk waits on, while it runs."
+   },
+   {
+    "name": "wake",
+    "kind": "string",
+    "required": false,
+    "meaning": "`REGISTERED`: the road's Codex wake is queued at its next checkpoint."
+   },
+   {
+    "name": "outcome",
+    "kind": "string",
+    "required": false,
+    "meaning": "An ended road's end: `ENDED` or `CANCELLED`."
+   }
+  ]
+ },
+ "ROAD_CANCEL": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`ROAD_CANCELLED`."
+   },
+   {
+    "name": "road_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The road, ended `CANCELLED`."
+   },
+   {
+    "name": "road",
+    "kind": "string",
+    "required": true,
+    "meaning": "The registered road."
+   },
+   {
+    "name": "cancelled_task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step's Task asked to stop at its safe point, or null when none ran."
+   }
+  ]
+ },
  "$defs": {
   "error_info": {
    "name": "error_info",

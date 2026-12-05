@@ -161,6 +161,25 @@ Shows what stopped a Task, what stays verified and what recovery its owner permi
 
 - Required `<task>`.
 
+### road cancel
+
+Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.
+
+- Required `<road-id>`.
+
+### road propose
+
+Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved.
+
+- Required `<road>`.
+- Optional `--road-inputs`.
+
+### road run
+
+Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), or STILL_RUNNING at the wait's bound.
+
+- Optional `--road`, `--road-checkpoint`, `--road-decision`, `--road-id`, `--road-inputs`, `--wait-seconds`, `--thread`.
+
 ### session usage
 
 Reads the bound conversations' numerical native telemetry from the catalog; nothing else runs, and reading off reads nothing.

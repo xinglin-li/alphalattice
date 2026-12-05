@@ -1,0 +1,757 @@
+"""Registered roads: the Host walks a road's deterministic steps and answers at its checkpoints.
+
+A road is a registered, versioned list of steps (`RoadSpec`): Door operations and the Tasks they
+admit, with the judgement and person points between them coded in. The agent approves a road
+once and asks with one bounded call (`ROAD_RUN`); the Host walks it on its own thread. A walk asks
+each step's owner its own reuse question by issuing the step's request again, so a finished step
+answers from what it already did (a same-work join, `REUSED_EXACT`) and only a missing step admits
+work; a step whose Task is still running holds the walk on that Task's events, never on a timer.
+A walk ends at one answer: JUDGEMENT (briefs for the agent's own sub-agents), PERSON_DECISION,
+REFUSED or ENDED; a call whose bound passes first answers STILL_RUNNING and the road goes on.
+
+A road is advanced on the Host's existing owners, never on a pool of its own: on the calling
+request's thread, and, when a Task it waits for ends or a place in the queue frees, on the
+activity's wake thread from the Task-event hook that already sends the Codex wakes (its start
+replay walks every road due). An advance never blocks on a Task: it stops at a running one and
+the Task's end continues it. One lock per road orders cancel with each admission and each
+answer it writes.
+
+The ledger keeps only what the road decides: `road.approved`, `road.checkpoint`, `road.decided`
+and `road.ended`, registered in the Host's log at their first use. A step's outcome stays with the
+owner that records it: a checkpoint and an end keep only references to it (folders, answer
+files, the result's hash, Task ids), and a held answer is read back from them. The road id is
+minted once; a second approval of the same road, version and bound inputs joins the unended road
+that has them, under the owner's lock, so two approvals at once are one road.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field
+from threading import Lock
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
+from uuid import UUID
+
+from alphalattice.capabilities.domain_contracts.waits import CEILING
+from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.history import held
+from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.kernel.execution import EVENTS, EventDeadline
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.log import HostLog
+    from alphalattice.interface.local_application.portfolio_research import OperationCaller
+
+    from .operation_route_families import WorkspaceOperationCall
+
+AnswerKind = Literal["JUDGEMENT", "PERSON_DECISION", "REFUSED", "ENDED", "STILL_RUNNING"]
+StepKind = Literal["task", "read", "judgement", "person"]
+WayOn = Literal["WAIT_FOR_A_PLACE", "WALK_AGAIN"]
+
+_LOG = logging.getLogger(__name__)
+_SUBJECT: Final = "road"
+_WAIT_SECONDS: Final = 20.0
+"""A road call's default bound: one Host read, as a Task's `--wait` read is."""
+_TURNS: Final = 16
+"""The walks one advance makes: each turn after the first follows a Task already ended or one
+owned refusal; past them the road answers REFUSED `road.no_answer`, never a silent stop."""
+_HELD: Final = frozenset({"PERSON_DECISION", "JUDGEMENT"})
+"""Checkpoints that wait on the agent's decision: answered as held until one is recorded."""
+_EVENTS: Final[
+    Mapping[str, tuple[tuple[str, ...], Literal["none", "optional", "required"], bool]]
+] = {
+    "road.approved": (("road", "version"), "required", True),
+    "road.checkpoint": (("kind", "step"), "optional", False),
+    "road.decided": (("checkpoint_seq",), "required", True),
+    "road.ended": (("outcome",), "optional", True),
+}
+"""Each road event's required attributes, its text and whether it commits at once: an approval,
+a decision and an end are what no record can rebuild."""
+
+
+WAITING: Final = "ROAD_WAITING"
+"""A step's answer while its Task still runs (`waiting_task_id`): the road stops there and the
+Task's end continues it. Never recorded, never an answer to the agent."""
+
+
+@dataclass(frozen=True, slots=True)
+class RoadWalk:
+    """One walk's context: the bound inputs, the step answers so far and the issuing chain."""
+
+    inputs: Mapping[str, Any]
+    chain: Any
+    state: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class RoadStep:
+    """One registered step: the operations it issues, its kind and the steps it follows.
+
+    `run` returns None to go on, or the walk's final answer, which is `WAITING` while its Task
+    runs."""
+
+    name: str
+    kind: StepKind
+    operations: tuple[str, ...]
+    run: Callable[[RoadWalk], dict[str, Any] | None]
+    after: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RoadSpec:
+    """A registered road: its name, version, inputs, steps and the refusals it answers itself."""
+
+    name: str
+    version: int
+    inputs: tuple[str, ...]
+    required: tuple[str, ...]
+    steps: tuple[RoadStep, ...]
+    way_on: Mapping[str, WayOn]
+    walk: Callable[[Any, Mapping[str, Any], OperationCaller], Any]
+    """The chain a walk issues its steps through, made for one walk."""
+    refs: Callable[[Mapping[str, Any]], dict[str, Any]]
+    """What a checkpoint or an end keeps of the walk's answer: its kind's words and references
+    to what the owners recorded, never their outputs."""
+
+    def __post_init__(self) -> None:
+        """Refuse a step that follows one not before it, or a duplicate step."""
+        seen: set[str] = set()
+        for step in self.steps:
+            if step.name in seen or not set(step.after) <= seen:
+                raise ValueError(f"road.step_order_invalid: {self.name} {step.name}")
+            seen.add(step.name)
+
+
+def bound_inputs(spec: RoadSpec, given: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The road's declared inputs as given, None dropped; an unknown or missing one refused."""
+    given = dict(given or {})
+    if unknown := sorted(set(given) - set(spec.inputs)):
+        raise ValueError(f"road.inputs_invalid:{unknown[0]}")
+    bound = {name: given[name] for name in spec.inputs if given.get(name) is not None}
+    if missing := [name for name in spec.required if name not in bound]:
+        raise ValueError(f"road.inputs_required:{missing[0]}")
+    return bound
+
+
+def road_identity(road: str, version: int, inputs: Mapping[str, Any]) -> tuple[str, int, bytes]:
+    """The road's identity as approved: its name, version and bound inputs, nothing else."""
+    return road, version, canonical(dict(inputs))
+
+
+def answer_of(final: Mapping[str, Any]) -> tuple[AnswerKind, str | None]:
+    """A walk's final answer as the one answer kind the agent acts on, with its failure code.
+
+    A question the person answers is PERSON_DECISION; briefs for Analysts to read are JUDGEMENT;
+    prepared Evidence with nothing to read is ENDED; a refusal, or a Task stopped for a request
+    (one left for recovery), is REFUSED."""
+    action = final.get("next_action")
+    if action == "ASK_THE_PERSON_ONCE":
+        return "PERSON_DECISION", None
+    if action in {"DISPATCH_ANALYSTS", "READ_EACH_BUNDLE_HERE"}:
+        return "JUDGEMENT", None
+    if action == "READ_EVIDENCE":
+        return "ENDED", None
+    code = final.get("failure_code")
+    return "REFUSED", str(code) if code else "road.step_stopped"
+
+
+@dataclass(frozen=True, slots=True)
+class RoadState:
+    """A road as its ledger events leave it."""
+
+    road_id: str
+    road: str
+    version: int
+    inputs: dict[str, Any]
+    caller: OperationCaller
+    wake: dict[str, Any] | None
+    checkpoint: tuple[int, str, str, dict[str, Any] | None] | None
+    """The latest checkpoint not yet decided: its seq, kind, step and references."""
+    ended: str | None
+    ended_refs: dict[str, Any] | None = None
+    decisions: dict[int, Any] = field(default_factory=dict)
+    """Each decision recorded, by the seq of the checkpoint it answers."""
+
+
+class RoadLedger:
+    """The four road events in the Host's log, read back by the road's id."""
+
+    def __init__(self, workspace_id: str, log: Callable[[], HostLog] = held) -> None:
+        """Write to and read from the held log, for one workspace."""
+        self.workspace_id = workspace_id
+        self._log = log
+
+    def _prepared(self) -> HostLog:
+        log = self._log()
+        for name, (required, text, durable) in _EVENTS.items():
+            if log.lineage("event_type", name) is not None:
+                continue
+            definition = {"family": "event_type", "name": name, "version": 1}
+            spec = {
+                "work": False,
+                "subject": _SUBJECT,
+                "required": list(required),
+                "text": text,
+                "durable": durable,
+            }
+            words = "A registered road's " + name.removeprefix("road.") + ", as the Host walks it."
+            log.record(
+                "definition.registered",
+                ("definition", f"event_type/{name}"),
+                definition,
+                text=canonical(
+                    {**definition, "spec": spec, "text": words, "status": "standard"}
+                ).decode(),
+                node="host",
+            )
+        return log
+
+    def _record(
+        self, kind: str, road_id: str, attrs: dict[str, Any], text: Any = None, actor: str = "host"
+    ) -> int:
+        log = self._prepared()
+        seq = log.record(
+            kind,
+            (_SUBJECT, road_id),
+            attrs,
+            text=None if text is None else canonical(text).decode(),
+            workspace=self.workspace_id,
+            actor=(actor, actor),
+            node="roads",
+        )
+        log.flush()
+        return int(seq)
+
+    def approve(
+        self,
+        spec: RoadSpec,
+        inputs: Mapping[str, Any],
+        *,
+        caller: str,
+        wake: Mapping[str, Any] | None,
+        road_id: str | None = None,
+    ) -> str:
+        """The unended road approved on these inputs, joined; else a new one. A join that
+        carries a wake records it as the road's latest approval; `road_id` names the exact
+        road a wake is for, which the caller has read unended."""
+        joined = road_id or self.joined(spec, inputs)
+        if joined is not None and not wake:
+            return joined
+        road_id = joined or uuid7()
+        attrs = {
+            "road": spec.name,
+            "version": spec.version,
+            "caller": caller,
+            **({"wake": dict(wake)} if wake else {}),
+        }
+        self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
+        return road_id
+
+    def _read(self) -> HostLog | None:
+        """The log, when it holds road events at all: a read registers nothing."""
+        log = self._log()
+        return None if log.lineage("event_type", "road.approved") is None else log
+
+    def joined(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> str | None:
+        """The unended road approved on this road, version and these inputs, if one is."""
+        identity = road_identity(spec.name, spec.version, inputs)
+        return next(
+            (
+                road_id
+                for road_id in self.unended()
+                if (state := self.read(road_id)) is not None
+                and road_identity(state.road, state.version, state.inputs) == identity
+            ),
+            None,
+        )
+
+    def read(self, road_id: str) -> RoadState | None:
+        """The road's state from its events, or None when no approval names it."""
+        if (log := self._read()) is None:
+            return None
+        rows = log.read(
+            "SELECT e.seq, e.type, e.attrs, t.text FROM event e"
+            " LEFT JOIN event_text t ON t.seq = e.seq"
+            " WHERE e.subject_kind = ? AND e.subject_id = ? AND e.workspace_id = ?"
+            " ORDER BY e.seq",
+            (_SUBJECT, road_id, self.workspace_id),
+        )
+        state: dict[str, Any] = {}
+        for seq, kind, attrs_text, text in rows:
+            attrs = json.loads(attrs_text)
+            if kind == "road.approved":
+                state.update(
+                    road=attrs["road"],
+                    version=attrs["version"],
+                    caller=attrs.get("caller", "EXTERNAL_AUTOMATION"),
+                    inputs=json.loads(text)["inputs"],
+                    wake=attrs.get("wake", state.get("wake")),
+                )
+            elif kind == "road.checkpoint":
+                packet = None if text is None else json.loads(text)
+                state["checkpoint"] = (seq, attrs["kind"], attrs["step"], packet)
+            elif kind == "road.decided":
+                bound = int(attrs["checkpoint_seq"])
+                state.setdefault("decisions", {})[bound] = (
+                    None if text is None else json.loads(text)
+                )
+                if (state.get("checkpoint") or (None,))[0] == bound:
+                    state["checkpoint"] = None
+            elif kind == "road.ended":
+                state["ended"] = attrs["outcome"]
+                state["ended_refs"] = None if text is None else json.loads(text)
+        if "road" not in state:
+            return None
+        return RoadState(
+            road_id=road_id,
+            road=state["road"],
+            version=state["version"],
+            inputs=state["inputs"],
+            caller=cast("OperationCaller", state["caller"]),
+            wake=state.get("wake"),
+            checkpoint=state.get("checkpoint"),
+            ended=state.get("ended"),
+            ended_refs=state.get("ended_refs"),
+            decisions=state.get("decisions", {}),
+        )
+
+    def unended(self) -> list[str]:
+        """Every approved road of this workspace with no end, oldest first."""
+        if (log := self._read()) is None:
+            return []
+        rows = log.read(
+            "SELECT DISTINCT subject_id FROM event WHERE type = 'road.approved'"
+            " AND workspace_id = ? AND subject_id NOT IN (SELECT subject_id FROM event"
+            " WHERE type = 'road.ended' AND workspace_id = ?) ORDER BY seq",
+            (self.workspace_id, self.workspace_id),
+        )
+        return [str(row[0]) for row in rows]
+
+    def checkpoint(self, road_id: str, kind: str, step: str, packet: Mapping[str, Any]) -> int:
+        """Record the walk's answer; the seq a decision on it names."""
+        return self._record("road.checkpoint", road_id, {"kind": kind, "step": step}, packet)
+
+    def decided(self, road_id: str, checkpoint_seq: int, decision: Mapping[str, Any]) -> None:
+        """Record the agent's decision at a checkpoint, before the road walks on."""
+        attrs = {"checkpoint_seq": checkpoint_seq}
+        self._record("road.decided", road_id, attrs, dict(decision), actor="agent")
+
+    def ended(
+        self,
+        road_id: str,
+        outcome: str,
+        refs: Mapping[str, Any] | None = None,
+        *,
+        actor: str = "host",
+    ) -> None:
+        """Record the road's end: ENDED with its answer's references, or CANCELLED by its agent."""
+        self._record("road.ended", road_id, {"outcome": outcome}, refs, actor=actor)
+
+
+class Roads:
+    """The Host's roads for one workspace: approval, advancing them, and cancel."""
+
+    def __init__(
+        self,
+        operations: Any,
+        specs: tuple[RoadSpec, ...],
+        live: frozenset[Any],
+    ) -> None:
+        """Advance the registered roads on the Host's own threads, recording to its log.
+
+        `operations` is the Host's operation owner, which composes this owner and is not
+        imported back; `live` is its set of Task states a road waits on."""
+        self.operations = operations
+        self.specs = {spec.name: spec for spec in specs}
+        self._live = live
+        registry = operations.workspace_session.task_control_registry
+        self.ledger = RoadLedger(registry.workspace_id)
+        self._lock = Lock()
+        self._road_locks: dict[str, Lock] = {}
+        self._waiting: dict[str, str] = {}
+        """Each road stopped at a running Task, by the Task it waits on."""
+        self._placeless: set[str] = set()
+        """Each road the queue refused for want of a place."""
+        self._issued: dict[str, int] = {}
+        """Each road's last ticket, issued to a call once its write is recorded."""
+        self._walked: dict[str, int] = {}
+        """Each road's last ticket an answered walk covers: a walk that started after a ticket
+        was issued read that call's write, so its answer is that call's answer."""
+
+    # ------------------------------------------------------------ the calls
+
+    def propose(self, road: str, given: Mapping[str, Any] | None) -> dict[str, Any]:
+        """The road's steps, kinds and operations for these inputs, and its id once approved."""
+        spec = self.specs[road]
+        inputs = bound_inputs(spec, given)
+        approved = self.ledger.joined(spec, inputs)
+        return {
+            "status": "ROAD_PROPOSED",
+            "road": spec.name,
+            "version": spec.version,
+            "road_inputs": inputs,
+            "road_id": approved,
+            "steps": [
+                {
+                    "step": s.name,
+                    "kind": s.kind,
+                    "operations": list(s.operations),
+                    "after": list(s.after),
+                }
+                for s in spec.steps
+            ],
+            "next_requests": {
+                "run": {"operation": "ROAD_RUN", "road": spec.name, "road_inputs": inputs}
+            },
+        }
+
+    def run(
+        self,
+        *,
+        road: str | None,
+        given: Mapping[str, Any] | None,
+        road_id: str | None,
+        decision: Mapping[str, Any] | None,
+        checkpoint: int | None,
+        wake: Mapping[str, Any] | None,
+        wait_seconds: float | None,
+        caller: OperationCaller,
+    ) -> dict[str, Any]:
+        """Approve or join the road, let it advance, and answer at its checkpoint or at the bound.
+
+        The call never takes a walk's lock and never walks: its approval, wake or decision is
+        one read and one append under the owner's lock, which every write that moves a road
+        takes, and the walk runs on the activity's wake thread. The call then waits on the
+        road's own events until its bound."""
+        deadline = monotonic() + min(wait_seconds or _WAIT_SECONDS, CEILING)
+        named = road_id is not None
+        with self._lock:
+            if road_id is None:  # one approval: a join or a new road, never both for the inputs
+                if road is None:
+                    return refused("road.road_required")
+                spec = self.specs[road]
+                inputs = bound_inputs(spec, given)
+                road_id = self.ledger.approve(spec, inputs, caller=caller, wake=wake)
+            state = self.ledger.read(road_id)
+            if state is None:
+                return refused("road.unknown")
+            if state.ended is not None:  # an ended road takes no wake or decision, starts none
+                return self._ended(state)
+            if wake and named:  # a new road's approval already holds its wake
+                spec = self.specs[state.road]
+                self.ledger.approve(spec, state.inputs, caller=caller, wake=wake, road_id=road_id)
+            if decision is not None:
+                if (stopped := self._decide(state, checkpoint, decision)) is not None:
+                    return stopped
+            elif (held_at := state.checkpoint) is not None and held_at[1] in _HELD:
+                return _answer(state, held_at)
+            seen = 0 if state.checkpoint is None else state.checkpoint[0]
+            ticket = self._issued[road_id] = self._issued.get(road_id, 0) + 1
+        self._queue_advance(road_id)
+        if wake:
+            return self._still_running(road_id, waked=True)
+        return self._awaited(road_id, seen, ticket, deadline)
+
+    def _queue_advance(self, road_id: str) -> None:
+        """The road's walk, on the activity's wake thread; a Roads with no activity (no Host
+        session observes it) walks on the caller's thread."""
+        observer = self.operations.observer
+        if observer is not None:
+            observer.queue_road_advance(road_id)
+        else:
+            self.advance(road_id)
+
+    def cancel(self, road_id: str) -> dict[str, Any]:
+        """End the road CANCELLED and ask the Task it waits on to stop at its safe point. Under
+        the road's lock: an advance under way finishes its step first, and none starts after."""
+        with self._road_lock(road_id), self._lock:  # the end: one read and one append
+            state = self.ledger.read(road_id)
+            if state is None:
+                return refused("road.unknown")
+            if state.ended is None:
+                self.ledger.ended(road_id, "CANCELLED", actor="agent")
+            task = self._waiting.pop(road_id, None)
+            self._placeless.discard(road_id)
+        cancelled = task is not None and self.operations.dispatcher.request_cancel(UUID(task))
+        return {
+            "status": "ROAD_CANCELLED",
+            "road_id": road_id,
+            "road": state.road,
+            "cancelled_task_id": task if cancelled else None,
+        }
+
+    def task_moved(self, task_id: str | None) -> None:
+        """Advance each road the Task's event lets go on: the roads stopped at it once it ended,
+        and those the queue refused, now that a place may be free. None, at the Host's start,
+        advances every road approved and not ended nor held for the agent's decision."""
+        if task_id is None:
+            due = [
+                road_id
+                for road_id in self.ledger.unended()
+                if (state := self.ledger.read(road_id)) is not None
+                and (state.checkpoint is None or state.checkpoint[1] not in _HELD)
+            ]
+        else:
+            with self._lock:
+                waiting = [road for road, task in self._waiting.items() if task == str(task_id)]
+                placeless = sorted(self._placeless - set(waiting))
+            # A road waiting on its own Task goes on at that Task's end; a road the queue
+            # refused goes on at any Task event, since a start or a cancel frees a place too.
+            if waiting and self._running(str(task_id)):
+                waiting = []
+            due = waiting + placeless
+        for road_id in due:
+            self.advance(road_id)
+
+    def place_freed(self) -> None:
+        """A queued Task started, so a waiting place is free: each road the queue refused goes
+        on; one that meets a full queue again waits for the next start."""
+        with self._lock:
+            placeless = sorted(self._placeless)
+        for road_id in placeless:
+            self.advance(road_id)
+
+    # ------------------------------------------------------------ the advance
+
+    def _road_lock(self, road_id: str) -> Lock:
+        with self._lock:
+            return self._road_locks.setdefault(road_id, Lock())
+
+    def _running(self, task_id: str) -> bool:
+        return bool(self.operations.dispatcher.status(UUID(task_id)).lifecycle in self._live)
+
+    def advance(self, road_id: str) -> dict[str, Any] | None:
+        """Walk the road under its lock until it answers, or stops at a running Task or a full
+        queue (None): the wake thread's walk, after a Task event, a start or the Host's start."""
+        with self._road_lock(road_id):
+            with self._lock:  # every call whose ticket is issued by now: this walk reads its write
+                covers = self._issued.get(road_id, 0)
+            answer = self._advanced(road_id)
+            if answer is not None:  # a walk stopped at a Task or a full queue answers no call
+                with self._lock:
+                    self._walked[road_id] = max(self._walked.get(road_id, 0), covers)
+                EVENTS.publish((_SUBJECT, road_id))
+            return answer
+
+    def _advanced(self, road_id: str) -> dict[str, Any] | None:
+        """The walk, under the road's lock. A road already stopped at a Task that still runs is
+        not walked again: that Task's end continues it, and a second walk would ask its step
+        again while it runs."""
+        state = self.ledger.read(road_id)
+        if state is None or state.ended is not None:
+            return None if state is None else self._ended(state)
+        with self._lock:
+            stopped_at = self._waiting.get(road_id)
+        if stopped_at is not None and self._running(stopped_at):
+            return None
+        spec = self.specs.get(state.road)
+        if spec is None or spec.version != state.version:
+            return refused("road.version_retired", road=state.road)
+        owned: set[str] = set()
+        placed = False
+        for _turn in range(_TURNS):
+            walk = RoadWalk(state.inputs, spec.walk(self.operations, state.inputs, state.caller))
+            final = _walk_steps(spec, walk)
+            if final.get("status") == WAITING:
+                task = str(final["waiting_task_id"])
+                with self._lock:
+                    self._waiting[road_id] = task
+                if self._running(task):  # its end continues the road
+                    return None
+                continue
+            kind, code = answer_of(final)
+            reaction = None if code is None else spec.way_on.get(code.partition(":")[0])
+            if kind == "REFUSED" and reaction == "WAIT_FOR_A_PLACE":
+                with self._lock:
+                    self._placeless.add(road_id)
+                if placed:  # still full once it is registered: a Task's end continues it
+                    return None
+                placed = True
+                continue
+            if kind == "REFUSED" and reaction == "WALK_AGAIN" and code not in owned:
+                owned.add(cast(str, code))
+                continue
+            return self._answered(state, kind, code, final, walk, spec)
+        stopped = {"status": "REFUSED", "failure_code": "road.no_answer"}
+        return self._answered(state, "REFUSED", "road.no_answer", stopped, walk, spec)
+
+    def _answered(
+        self,
+        state: RoadState,
+        kind: AnswerKind,
+        code: str | None,
+        final: dict[str, Any],
+        walk: RoadWalk,
+        spec: RoadSpec,
+    ) -> dict[str, Any]:
+        """Record the walk's answer as references, wake the agent once, and answer from them."""
+        with self._lock:
+            self._waiting.pop(state.road_id, None)
+            self._placeless.discard(state.road_id)
+        step = str(walk.state["step"])
+        refs = {**spec.refs(final), **({"failure_code": code} if code else {})}
+        if kind == "ENDED":
+            with self._lock:  # every write that moves a road, under the owner's lock
+                self.ledger.ended(state.road_id, "ENDED", {"step": step, **refs})
+            self._wake(state, kind)
+            ended = self.ledger.read(state.road_id)
+            return self._ended(ended or state)
+        held_at = state.checkpoint
+        if held_at is not None and (held_at[1], held_at[2], held_at[3]) == (kind, step, refs):
+            return _answer(state, held_at)
+        with self._lock:
+            seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
+        self._wake(state, kind)
+        return _answer(state, (seq, kind, step, refs))
+
+    def _decide(
+        self, state: RoadState, checkpoint: int | None, decision: Mapping[str, Any]
+    ) -> dict[str, Any] | None:
+        """Record the decision against the checkpoint the caller names; the same decision sent
+        again is replayed, and one naming a checkpoint the road has moved on from is refused."""
+        if checkpoint is None:
+            return refused("road.no_checkpoint")
+        if checkpoint in state.decisions:
+            same = state.decisions[checkpoint] == dict(decision)
+            return None if same else refused("road.checkpoint_moved")
+        held_at = state.checkpoint
+        if held_at is None or held_at[0] != checkpoint:
+            return refused("road.checkpoint_moved")
+        self.ledger.decided(state.road_id, checkpoint, decision)
+        return None
+
+    def _awaited(self, road_id: str, seen: int, ticket: int, deadline: float) -> dict[str, Any]:
+        """Hold the call on the road's own events until it answers past `seen`, or a walk that
+        covers the call's `ticket` answers, or the call's deadline.
+
+        The road and the walks' cover are one observation under the owner's lock: a covering walk
+        records its answer before it raises the cover, so a covered call reads that answer."""
+
+        def observed() -> tuple[RoadState | None, bool]:
+            with self._lock:
+                state = self.ledger.read(road_id)
+                covered = self._walked.get(road_id, 0) >= ticket
+            return state, covered or _moved_past(state, seen)
+
+        with EVENTS.subscribed((_SUBJECT, road_id)) as moved:
+            heard, (state, done) = 0, observed()
+            while not done and (left := deadline - monotonic()) > 0:
+                with suppress(EventDeadline):
+                    heard = moved.wait(heard, timeout=left, what=f"road {road_id}")
+                state, done = observed()
+        if state is not None and state.ended is not None:
+            return self._ended(state)
+        if state is not None and state.checkpoint and done:
+            return _answer(state, state.checkpoint)
+        return self._still_running(road_id)
+
+    def _wake(self, state: RoadState, kind: str) -> None:
+        """Queue the road's Codex wake once, at the answer it waits for: a Host-authored line on
+        the activity's wake sender, through the Host's own Codex."""
+        thread, observer = (state.wake or {}).get("thread"), self.operations.observer
+        if not thread or observer is None:
+            return
+        line = (
+            f"The road {state.road} reached {kind}. "
+            f"Read it with: alphalattice road run --road-id {state.road_id}"
+        )
+        observer.queue_road_wake(str(thread), line)
+
+    def _still_running(self, road_id: str, *, waked: bool = False) -> dict[str, Any]:
+        state = self.ledger.read(road_id)
+        with self._lock:
+            task = self._waiting.get(road_id)
+        return {
+            "status": "STILL_RUNNING",
+            "wait_status": "STILL_RUNNING",
+            "road_id": road_id,
+            "road": None if state is None else state.road,
+            **({"running_task_id": task} if task is not None else {}),  # a walk elsewhere: none
+            **({"wake": "REGISTERED"} if waked else {}),
+            "next_requests": {"run": {"operation": "ROAD_RUN", "road_id": road_id}},
+        }
+
+    def _ended(self, state: RoadState) -> dict[str, Any]:
+        return {
+            "status": "ENDED",
+            "road_id": state.road_id,
+            "road": state.road,
+            "outcome": state.ended,
+            "checkpoint": state.ended_refs or {},
+        }
+
+
+def _walk_steps(spec: RoadSpec, walk: RoadWalk) -> dict[str, Any]:
+    """Run the steps in order; the first that answers ends the walk."""
+    for step in spec.steps:
+        walk.state["step"] = step.name
+        if (final := step.run(walk)) is not None:
+            return final
+    return {"status": "REFUSED", "failure_code": "road.no_answer"}
+
+
+def _moved_past(state: RoadState | None, seen: int) -> bool:
+    """The road ended, or answered at a checkpoint later than `seen`."""
+    return state is not None and (
+        state.ended is not None or bool(state.checkpoint and state.checkpoint[0] > seen)
+    )
+
+
+def _answer(
+    state: RoadState, held_at: tuple[int, str, str, dict[str, Any] | None]
+) -> dict[str, Any]:
+    """The answer the agent acts on, read from its checkpoint: its kind, the step, the
+    references under it and the seq a decision on it names."""
+    seq, kind, step, refs = held_at
+    run = {"operation": "ROAD_RUN", "road_id": state.road_id}
+    answer: dict[str, Any] = {
+        "status": kind,
+        "road_id": state.road_id,
+        "road": state.road,
+        "step": step,
+        "checkpoint_seq": seq,
+        "checkpoint": refs or {},
+        "next_requests": {"run": run},
+    }
+    if kind == "REFUSED":
+        answer["failure_code"] = (refs or {}).get("failure_code") or "road.step_stopped"
+    return answer
+
+
+def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
+    """Serve ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL."""
+    operations, request = call.operations, call.request
+    owner: Roads = operations.roads
+    try:
+        match request.operation:
+            case "ROAD_PROPOSE":
+                assert request.road is not None
+                return owner.propose(request.road, request.road_inputs)
+            case "ROAD_RUN":
+                wake = None if request.wake_thread is None else {"thread": request.wake_thread}
+                return owner.run(
+                    road=request.road,
+                    given=request.road_inputs,
+                    road_id=request.road_id,
+                    decision=request.road_decision,
+                    checkpoint=request.road_checkpoint,
+                    wake=wake,
+                    wait_seconds=request.wait_seconds,
+                    caller=call.caller,
+                )
+            case "ROAD_CANCEL":
+                assert request.road_id is not None
+                return owner.cancel(request.road_id)
+    except KeyError:
+        return refused("road.unknown")
+    except ValueError as error:
+        code = str(error).partition(":")[0]
+        if not code.startswith("road."):
+            raise
+        return refused(code)
+    raise ValueError("road.operation_unknown")

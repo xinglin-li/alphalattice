@@ -1,5 +1,15 @@
 {
 "entries": {
+"road.road_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Name the road to approve with its inputs, or an approved road's id."},
+"road.unknown": {"owner": "product_host", "category": "NOT_FOUND", "classification_note": "Name a registered road (road propose) or an approval's id in this workspace."},
+"road.inputs_invalid": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give only the inputs the road declares; road propose lists them."},
+"road.inputs_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give every input the road requires; road propose lists them."},
+"road.no_checkpoint": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A decision names the checkpoint it answers; run the road without a decision otherwise."},
+"road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
+"road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
+"road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
+"road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},
+"road.operation_unknown": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "The roads family serves ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL alone."},
 "feature_panel.chunk_commitment_conflict": {"owner":"alphalattice.foundation.data_layer","category":"FAILED_PRECONDITION","classification_note":"The existing immutable Panel part and the requested descriptor carry different facts. Restore the sealed part or publish changed content under its own identity."},
 "factor_research.authoring_prediction_horizon_not_installed": {"owner":"factor_research","category":"INVALID_ARGUMENT","classification_note":"Choose an integer session horizon offered by study controls."},
 "factor_research.horizon_outcome_source_required": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The Host needs the admitted input and its mutation gate to seal longer-horizon outcomes."},

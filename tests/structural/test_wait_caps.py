@@ -123,6 +123,11 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
                 "submit_evidence_analysis",
             ),
             ("control/product_host/composition/portfolio_research_operations.py", "_moved_on"),
+            # A road call takes one deadline from its wait_seconds, at most waits.CEILING, at its
+            # start: a decision waits for the road's lock only until it, and the call then holds
+            # on its road's own events until it (`_awaited`); nothing else in a road waits.
+            ("control/product_host/composition/roads.py", "run"),
+            ("control/product_host/composition/roads.py", "_awaited"),
             # A goal's narrative and a member's floor read wait on their goal's events (and the
             # floor's next moment) within the request's wait_seconds, re-reading each wake.
             ("control/product_host/composition/goals.py", "_narrative_moved"),

@@ -412,6 +412,22 @@ requirements = {
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
     "PLUGIN_LIST": (frozenset(), frozenset()),
     "PLUGIN_INVOKE": (frozenset({"capability"}), frozenset({"capability", "params"})),
+    "ROAD_PROPOSE": (frozenset({"road"}), frozenset({"road", "road_inputs"})),
+    "ROAD_RUN": (
+        frozenset(),
+        frozenset(
+            {
+                "road",
+                "road_inputs",
+                "road_id",
+                "road_decision",
+                "road_checkpoint",
+                "wait_seconds",
+                "wake_thread",
+            }
+        ),
+    ),
+    "ROAD_CANCEL": (frozenset({"road_id"}),) * 2,
     "ANALYST_READS": (
         frozenset(),
         frozenset({"analyst_reads_bundles", "analyst_reads_bytes", "bundle_directory"}),

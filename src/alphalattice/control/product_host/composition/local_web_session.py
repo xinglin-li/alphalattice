@@ -1264,7 +1264,8 @@ class LocalPortfolioWebSession:
                 url = self.web.url
             self._publish_connection(web_application, url, activity.serving_host)
         self.resumed_task_ids = self.resume()
-        # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE).
+        # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE), and
+        # each road due walked on: what finished is reused, a resumed Task joined.
         activity.replay_wakes()
         if (automation := self.operations.automation) is not None:
             automation.start()

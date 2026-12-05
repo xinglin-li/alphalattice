@@ -139,6 +139,8 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "COMMITTEE_OPEN",
         "COMMITTEE_SUBMIT",
         "PLUGIN_INVOKE",
+        "ROAD_RUN",
+        "ROAD_CANCEL",
     }
 )
 """Previews, submissions, confirmations and Task commands: recorded on entry and
