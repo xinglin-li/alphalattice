@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -46,7 +46,7 @@ stays `ACTIVATED` and the first update answers separately. The
 
 ## Background Host residency
 
-In 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
+Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
 To keep a Host resident for one launch, run:
 
 ```powershell

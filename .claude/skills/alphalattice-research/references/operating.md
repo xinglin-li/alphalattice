@@ -1,5 +1,5 @@
 # Operating the CLI
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 ## Report a problem
 

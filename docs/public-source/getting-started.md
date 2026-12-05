@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -12,7 +12,7 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-The 0.2.10 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.2.11 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench. When moving from an earlier
 release, [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
@@ -79,7 +79,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.2.10.
+   0.2.11.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'

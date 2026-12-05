@@ -17,12 +17,11 @@
 
 研究计算遵循每项结果声明的信息截止时间。市场名单使用当前上市公司，报告会说明由此带来的幸存者偏差，以及历史行业和价格记录的局限。验证运行会检查前视偏差。委员会可以不认可某项结果。AlphaLattice 在本地运行，并且开源。
 
-## 0.2.10：现已提供
+## 0.2.11：现已提供
 
-**当前版本为 0.2.10。** 新用户从一个空文件夹出发，全程不需要任何人帮忙，就能在完整的 518 只股票上走到经过评审的投委会报告：Claude Code 配 Claude Haiku 用时 55 分钟（代理用量 2.69 美元），Codex 配 GPT-6 Luna 用时 78 分钟。它运行时给你电脑上的其他工作留出余量，每份数据只存一次，按日使用一个月磁盘占用保持平稳，用真实数据源会给出的各种棘手情况检验市场数据和 SEC 文件，还能把你自己的因子写成插件。0.2.10 请使用新的数据根目录。
+**当前版本为 0.2.11。** 新用户从一个空文件夹出发，在完整股票池上走到投委会报告：Claude Code 配 Claude Haiku 用时 41 分钟（代理用量 3.66 美元），0.2.10 为 55 分钟；其中 AlphaLattice 自身的耗时从 35.7 分钟降到 28.1 分钟。策略构建快了四分之一，首批行情 29 秒即上屏，空闲 Host 占用的内存不到原来的一半。它直接打开你 0.2.10 的数据根目录和工作区，无需重建。
 
-
-[0.2.10 发行说明（英文）](docs/public-source/release-notes.md#0210)
+[0.2.11 发行说明（英文）](docs/public-source/release-notes.md#0211)
 
 <a id="two-ways-to-use-alphalattice"></a>
 
@@ -61,11 +60,11 @@
 
 ## 安装并启动
 
-[0.2.10](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.10)
+[0.2.11](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.11)
 发布后，在选定的目录中执行这条 PowerShell 命令。
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.11/alphalattice-0.2.11-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.11/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.11/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 [安装并启动](docs/public-source/install.md)提供 macOS 和 Linux 命令及 Claude Code 插件的用法。
@@ -75,13 +74,13 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 开始之前
 
-- **环境：** Windows 是受支持的平台。0.2.10 源码检出和安装包使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
+- **环境：** Windows 是受支持的平台。0.2.11 源码检出和安装包使用 Python 3.14、uv 和锁定依赖，配合 Claude Code 或 Codex。在 Linux 和 macOS 上，CI 检查安装和离线首次使用；其他使用场景尚无保证。在 macOS 上，请安装 OpenMP 运行库：
 
   ```bash
   brew install libomp
   ```
-- **时间：** 在 0.2.10 的发行实跑中，同一台 Windows 台式机上，联网在完整的 518 只股票上做首次使用，到投委会报告用时：Claude Code（Claude Haiku）**55.3 分钟**，Codex（GPT-6 Luna）**78.1 分钟**；两次运行同时进行。这些都是单次运行的记录，不是运行时间保证。
-- **磁盘和内存：** 这两次运行中，Host 各进程合计的内存峰值为 **5.3 GB** 和 **5.7 GB**，在 **10 GB** 预算之内。首次使用后，数据根目录占 **5.7 GB**，工作区约 **3 GB**；安装的工具及其包缓存占 **1.4 到 2.2 GB**。请为操作系统和编程应用留出余量。[发行说明（英文）](docs/public-source/release-notes.md#0210)列出各次运行的工作负载和限制；MB 和 GB 使用十进制单位。
+- **时间：** 在 0.2.11 的发行实跑中，同一台 Windows 台式机上，联网在完整股票池（约 520 只）上做首次使用，到投委会报告用时：Claude Code（Claude Haiku）**40.7 分钟**，期间其他工作占着 5 到 7 个处理器；其中 AlphaLattice 自身耗时 28.1 分钟。0.2.10 用 Codex（GPT-6 Luna）的一次为 **78.1 分钟**。这些都是单次运行的记录，不是运行时间保证。
+- **磁盘和内存：** 这次运行中，Host 各进程合计的内存峰值为 **5.17 GB**，在 **10 GB** 预算之内。首次使用后，数据根目录占 **8.0 GB**，工作区 **1.25 GB**；安装的工具及其包缓存占 **1.4 到 2.2 GB**。请为操作系统和编程应用留出余量。[发行说明（英文）](docs/public-source/release-notes.md#0211)列出这次运行的工作负载和限制；MB 和 GB 使用十进制单位。
 - **依赖包下载：** 锁定的检索依赖包在首次使用的联网许可下安装，包括软件包缓存为空的机器。该许可涵盖安装，无需另问一次下载问题。
 - **代理费用：** Claude Code 或 Codex 的使用权限和用量费用独立于 AlphaLattice，具体以提供商条款为准。
 
@@ -89,12 +88,12 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 升级
 
-从 0.2.10 开始，请设置新的数据根目录，并新建研究工作区。内部摘要使用带前缀的 BLAKE3。新版会拒绝打开旧数据根目录或工作区，也会拒绝恢复旧备份。请保留原版本，以便读取这些记录。具体步骤见 [0.2.10 升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)。
+从 0.2.10 升级到 0.2.11 可以原地进行。自 0.2.10 起内部摘要使用带前缀的 BLAKE3，因此更早版本的数据根目录、工作区和备份会被拒绝打开或恢复。请保留原版本，以便读取这些记录。具体步骤见 [0.2.10 升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)。
 
-0.2.10 的后台 Host 在没有待处理工作时，空闲 15 分钟后会停止。单次启动可加 `--resident` 使其常驻，也可设置 `ALPHALATTICE_HOST_RESIDENT=1`，让以后启动的 Host 常驻。详见 [Host 常驻设置（英文）](docs/public-source/cli.md#background-host-residency)。
+自 0.2.10 起，后台 Host 在没有待处理工作时，空闲 15 分钟后会停止。单次启动可加 `--resident` 使其常驻，也可设置 `ALPHALATTICE_HOST_RESIDENT=1`，让以后启动的 Host 常驻。详见 [Host 常驻设置（英文）](docs/public-source/cli.md#background-host-residency)。
 
-升级到 0.2.10？它只打开以 BLAKE3 格式创建的数据，请按[升级指南（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)使用新的数据根目录和新的工作区。
-先备份代理项目中的 `.alphalattice/user/`，记下原工作区和数据根目录的路径，再用 `alphalattice host stop` 停止原 Host，等它释放工作区。原数据根目录、工作区和备份请与原版本一起保留，原版本仍可读取它们。
+从 0.2.10 升级？先备份代理项目中的 `.alphalattice/user/`，用 `alphalattice host stop` 停止 0.2.10 的 Host 并等它释放工作区，再在同一个数据根目录和工作区上启动 0.2.11，见[升级指南（英文）](docs/public-source/upgrading.md#upgrade-from-0210)。
+从 0.2.10 之前的版本升级，请使用新的数据根目录和新的工作区；原数据根目录、工作区和备份请与原版本一起保留，原版本仍可读取它们。
 如果命令拒绝且按提示仍无法解决，先用 `alphalattice problem report --output "<workspace>/output/<session>/report.json"` 生成报告，检查后再提交 GitHub issue。代理发送前会先征得你的同意。
 
 <a id="why-alphalattice"></a>
@@ -189,13 +188,12 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 本次发布与后续方向
 
-**当前版本为 0.2.10。** [0.2.10 发行说明（英文）](docs/public-source/release-notes.md#0210)
+**当前版本为 0.2.11。** [0.2.11 发行说明（英文）](docs/public-source/release-notes.md#0211)
 
 每个次版本提前规划范围；发行说明列出已运行的检查、已测工作负载和仍未证明的限制，期间的补丁让当前版本更顺畅。各版本借鉴已在其他地方得到验证的方法，并按 AlphaLattice 自身的规则调整：按日期限定的输入、封存的结果，以及你的决定权。
 
 后续 0.2.x 补丁按顺序如下。每个补丁只有一个主题，并按既定预算公布实测的时间、磁盘和内存：
 
-- **0.2.11：统一底座，全量提速。** 产品的每个部分都走同一套数据层、校验、内存预算和 Host 生命周期；在完整股票池上压缩首次使用中产品自身的耗时，并在真实工作区上证明内存和磁盘可控。（原计划在这一版做的插件平台已随 0.2.10 发布。）
 - **0.2.12：少等程序，代理协议成为 API。** 代理思考的同时，程序先跑确定性的步骤，并预先准备可能的下一步。代理 API 连同 MCP 服务器继续兼容现有调用方。
 - **0.2.13：产品迁入插件。** 产品的各个部分逐个迁入插件平台。
 - **0.2.14：评测飞轮。** 用同一个运行器和固定的检查，依据产品自身的记录检验每个补丁。
@@ -236,7 +234,7 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 
 ## 关于
 
-Last checked: 2026-12-02 against 0.2.10
+Last checked: 2026-12-02 against 0.2.11
 
 [设计原则](docs/public-source/design-principles.md)解释了代理、软件和用户如何分工。
 

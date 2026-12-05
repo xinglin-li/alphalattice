@@ -1,5 +1,5 @@
 # Write and verify a plugin
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 Use the installed AlphaLattice CLI to write a workspace plugin. This guide
 walks through a custom research factor that multiplies each session's

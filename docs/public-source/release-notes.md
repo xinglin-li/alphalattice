@@ -1,7 +1,54 @@
 # AlphaLattice release notes
-Last checked: 2026-12-02 against 0.2.10
+Last checked: 2026-12-02 against 0.2.11
 
-Latest released version: [0.2.10](#0210). Earlier measurements describe their own versions.
+Latest released version: [0.2.11](#0211). Earlier measurements describe their own versions.
+
+## 0.2.11
+
+**AlphaLattice 0.2.11 takes a new user from an empty folder to the committee's report on the full universe in 41 minutes with Claude Code and Claude Haiku, against 55 minutes on 0.2.10. AlphaLattice's own share fell from 35.7 to 28.1 minutes; the strategy build is a quarter faster, the first market rows are on screen in 29 seconds, and an idle Host holds less than half the memory it did. It opens your 0.2.10 data root and workspace in place.**
+
+### From an empty folder to the committee, at full scale
+
+On one Windows desktop, Claude Code with Claude Haiku ran first use online on the full universe (about 520 listings): data download, strategy build, Evidence, eight Analysts, the chief risk officer and the investment committee's report. It needed no outside help. Other work kept 5 to 7 of the machine's processors busy throughout.
+
+| | 0.2.11 | 0.2.10 |
+| --- | --- | --- |
+| To the committee's report | 40.7 min | 55.3 min |
+| AlphaLattice's own share | 28.1 min | 35.7 min |
+| Interventions | none | none |
+| Agent usage | $3.66 | $2.69 |
+| Evidence read or checked, by end weight | 98.4% | 75.9% |
+| Peak memory, the Host's processes | 5.17 GB | 5.3 GB |
+| Data root and workspace after first use | 8.0 GB and 1.25 GB | 5.7 GB and 2.9 GB |
+
+The run ended with 80 positions and the committee's PROCEED_WITH_NOTES. AlphaLattice's 28.1 minutes break down as data preparation through the first update 20.8, Evidence preparation 3.4, the Analysts' review 2.4 and the committee 1.1. More data now lives once in the shared data root instead of each workspace, so the root grew and the workspace shrank. This is a single run on a busy machine, not a guarantee.
+
+### Faster against 0.2.10
+
+- The strategy build on the full universe took 511.8 s against 684 s, on a Windows desktop with four cores.
+- Price history for the full universe loads from local files in 115 s, against 330 s before.
+- The first market rows reach the screen 29 s after first use starts, and every listing by 180 s.
+- The full-universe Daily verifies its input snapshot once instead of at each step: 61.0 s against 66.3 s in a paired run.
+- An idle Host releases what it no longer reads: after a deep trim it holds 584 MB of private memory, against 1,357 MB, and its next Task starts as fast as before.
+
+### Fixes
+
+- A Task stopped part way leaves the workspace ready to resume.
+- A Daily update stopped by its audit resumes as the same update.
+- A book selected at first use runs forward in the Daily.
+- A Risk study runs after another workspace's Host has stopped.
+- A plan no longer refuses an input file whose only change was a link; the file's bytes decide.
+- SEC requests and estimates use five requests per second.
+- On Codex, the agent asks your approval to start the Host outside its sandbox, and you choose where the data root lives.
+- Plugins install on any volume, and staging accepts a folder owned by an administrator.
+
+### Known limits
+
+- Data preparation is 34% of first use's own time and runs well below the processors it is given; 0.2.12 targets it.
+- This release's full-scale run used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
+- When Claude Haiku waits on a subagent, it can schedule its next check later than needed; in this run that idled about 9 minutes of the 40.7.
+
+**Upgrade in place.** 0.2.11 opens a 0.2.10 data root and workspace as they are; no data moves. Stop the 0.2.10 Host, install 0.2.11, and start it on the same workspace; see [Upgrading](upgrading.md#upgrade-from-0210).
 
 ## 0.2.10
 

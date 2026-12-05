@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -77,7 +77,7 @@ A host agent does excellent work in the moment and leaves its outputs wherever t
 Every product is recorded under an identity, kept where its kind belongs, and found again by asking for it, not by remembering a path. That covers an input version, a study, a book, published positions, an Evidence review, a committee message and a report. A Task, its Goal and the request that started it tie the work to why it was done. Cleanup is the person's decision, and a pin keeps what they want kept.
 
 **Why there are hashes everywhere.** They are the price of one promise: every number can be traced to exactly what made it, and anyone can check that without trusting the agent, the maintainer or anyone's memory.
-- **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests in 0.2.10 use tagged BLAKE3. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
+- **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests use tagged BLAKE3 since 0.2.10. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
 - **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed. A request naming a stale artifact is refused by name.
 - **A seal makes a result final.** A reuse or a publication checks its digest and refuses a mismatch. Nothing edits a sealed record; a correction is a new record beside it.
 - **A running Task checks its own code** at every stage boundary, so one result never mixes two versions.

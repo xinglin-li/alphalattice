@@ -24,12 +24,11 @@ and limits in older sector and price records. Verification runs check for
 look-ahead. The committee can decline to endorse a result. AlphaLattice runs
 locally and is open source.
 
-## 0.2.10, now
+## 0.2.11, now
 
-**0.2.10 is the current release.** It takes a new user from an empty folder to a reviewed committee report on the full 518-listing universe, with no help along the way: 55 minutes with Claude Code and Claude Haiku ($2.69 of agent usage), 78 minutes with Codex and GPT-6 Luna. It runs beside your other work, stores each piece of data once, keeps its disk level through a month of daily use, checks market and SEC data against the awkward cases real providers send, and lets you add your own factors as plugins. Start 0.2.10 with a fresh data root.
+**0.2.11 is the current release.** It takes a new user from an empty folder to the committee's report on the full universe in 41 minutes with Claude Code and Claude Haiku ($3.66 of agent usage), against 55 minutes on 0.2.10, and AlphaLattice's own share fell from 35.7 to 28.1 minutes. The strategy build is a quarter faster, the first market rows are on screen in 29 seconds, and an idle Host holds less than half the memory it did. It opens your 0.2.10 data root and workspace in place.
 
-
-[0.2.10 release notes](docs/public-source/release-notes.md#0210)
+[0.2.11 release notes](docs/public-source/release-notes.md#0211)
 
 ## Two ways to use AlphaLattice
 
@@ -84,11 +83,11 @@ locally and is open source.
 
 ## Install and start
 
-When [0.2.10](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.10)
+When [0.2.11](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.11)
 is available, run this PowerShell command in the folder you want to use.
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-0.2.10-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.10/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.11/alphalattice-0.2.11-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.11/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.11/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
 ```
 
 [Install and start](docs/public-source/install.md) has the macOS and Linux
@@ -97,7 +96,7 @@ research intent.
 
 ## Before you start
 
-- **Environment:** Windows is the supported platform. The 0.2.10 checkout and wheel use
+- **Environment:** Windows is the supported platform. The 0.2.11 checkout and wheel use
   Python 3.14, uv and locked dependencies, with Claude Code or Codex. On Linux and macOS, CI checks
   installation and an offline first use; other use there is not guaranteed. On
   macOS, install the OpenMP runtime:
@@ -105,16 +104,17 @@ research intent.
   ```bash
   brew install libomp
   ```
-- **Time:** In the 0.2.10 release runs on one Windows desktop, first use on the
-  full 518-listing universe, online, reached the committee's report in **55.3
-  minutes** with Claude Code (Claude Haiku) and **78.1 minutes** with Codex
-  (GPT-6 Luna); the two ran at the same time. These are single runs, not guarantees.
-- **Disk and memory:** In those runs the Host's processes peaked at **5.3 GB** and
-  **5.7 GB**, within its **10 GB** budget. After first use the data root held
-  **5.7 GB** and the workspace about **3 GB**; the installed tool and its package
-  cache took **1.4 to 2.2 GB**. Allow headroom for the operating system and
-  coding app. The [release notes](docs/public-source/release-notes.md#0210) give
-  each run's workload and limits; MB and GB use decimal units.
+- **Time:** In the 0.2.11 release run on one Windows desktop, first use on the
+  full universe (about 520 listings), online, reached the committee's report in
+  **40.7 minutes** with Claude Code (Claude Haiku) while other work kept 5 to 7
+  processors busy; AlphaLattice's own share was 28.1 minutes. 0.2.10's run with
+  Codex (GPT-6 Luna) took **78.1 minutes**. These are single runs, not guarantees.
+- **Disk and memory:** In that run the Host's processes peaked at **5.17 GB**,
+  within its **10 GB** budget. After first use the data root held **8.0 GB** and
+  the workspace **1.25 GB**; the installed tool and its package cache took
+  **1.4 to 2.2 GB**. Allow headroom for the operating system and coding app. The
+  [release notes](docs/public-source/release-notes.md#0211) give the run's
+  workload and limits; MB and GB use decimal units.
 - **Package downloads:** Locked retrieval packages install under the first use's
   network consent, including on a machine with an empty package cache. That
   consent covers installation without a separate download question.
@@ -125,21 +125,21 @@ See [Getting started](docs/public-source/getting-started.md) and the
 [setup procedure](.agents/skills/alphalattice-research/references/operating.md)
 for installation, downloads and the permissions each step needs.
 
-Starting with 0.2.10, set a fresh data root and use a new research workspace.
-Internal digests use tagged BLAKE3. The new release refuses earlier data roots,
-workspaces and backups when you open or restore them. Keep the original release
-to read those records. See [the 0.2.10 upgrade instructions](docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
+From 0.2.10, 0.2.11 upgrades in place. Internal digests use tagged BLAKE3 since
+0.2.10, so data roots, workspaces and backups from earlier releases are refused
+when you open or restore them. Keep the original release to read those records.
+See [the 0.2.10 upgrade instructions](docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
 
-A detached 0.2.10 Host stops after 15 idle minutes when it has no work due.
+Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
 Choose a resident Host with `--resident` for one launch or
 `ALPHALATTICE_HOST_RESIDENT=1` for future launches. See [Host residency](docs/public-source/cli.md#background-host-residency).
 
-Moving to 0.2.10? It opens only data created in its BLAKE3 format, so start with a fresh
-data root and a new workspace, as [Upgrading](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)
-describes. Back up the agent project's `.alphalattice/user/`, note the earlier workspace
-and data-root paths, and stop the earlier Host with `alphalattice host stop`, waiting for
-it to release the workspace. Keep the earlier data root, workspace and backups with the
-original release, which still reads them.
+Moving from 0.2.10? Back up the agent project's `.alphalattice/user/`, stop the 0.2.10
+Host with `alphalattice host stop` and wait for it to release the workspace, then start
+0.2.11 on the same data root and workspace, as [Upgrading](docs/public-source/upgrading.md#upgrade-from-0210)
+describes. From a release before 0.2.10, start with a fresh data root and a new workspace,
+and keep the earlier data root, workspace and backups with the original release, which
+still reads them.
 If a refusal remains unresolved, generate `alphalattice problem report --output "<workspace>/output/<session>/report.json"`
 and review it before sharing in a GitHub issue; your agent asks before sending it.
 
@@ -272,7 +272,7 @@ explains recorded usage and its switch.
 
 ## This release and where it is going
 
-**0.2.10 is the current release.** [0.2.10 release notes](docs/public-source/release-notes.md#0210)
+**0.2.11 is the current release.** [0.2.11 release notes](docs/public-source/release-notes.md#0211)
 
 Each minor version's scope is planned in advance. Its release notes state the
 checks run, measured workloads and unproved limits; patches in between make the
@@ -283,7 +283,6 @@ inputs, sealed results and your authority.
 The next 0.2.x patches, in order. Each holds one theme, and each publishes its
 measured time, disk and memory against a stated budget:
 
-- **0.2.11: one engine, faster at full scale.** Every part of the product runs through the same data layer, verification, memory budget and Host lifecycle, and first use's own minutes on the full universe come down, with memory and disk proved on real workspaces. (The plugin platform planned for it shipped in 0.2.10.)
 - **0.2.12: less waiting on the program, and the agent protocol as an API.** The program runs the deterministic steps and prepares likely next ones while the agent is thinking. The agent API, with an MCP server, keeps working for existing callers.
 - **0.2.13: the product in plugins.** The product's parts move onto the plugin platform one at a time.
 - **0.2.14: an evaluation flywheel.** One runner and fixed gates check each patch from the product's own records.
@@ -337,7 +336,7 @@ For a security vulnerability, report privately as described in [SECURITY](SECURI
 
 ## About
 
-Last checked: 2026-12-02 against 0.2.10
+Last checked: 2026-12-02 against 0.2.11
 
 The [design principles](docs/public-source/design-principles.md) explain how the
 agent, the software and the person share the work.

@@ -1,5 +1,24 @@
 # Upgrading AlphaLattice
-Last checked: 2026-11-29 against 0.2.10
+Last checked: 2026-11-29 against 0.2.11
+
+## Upgrade from 0.2.10
+
+0.2.11 opens a 0.2.10 data root and research workspace in place; no data moves.
+
+1. Back up your agent project's `.alphalattice/user/` folder and write down the
+   workspace's absolute path.
+2. Stop the 0.2.10 Host with `alphalattice host stop` and wait until it has
+   released the workspace.
+3. Install 0.2.11 with Python 3.14 as [Getting started](getting-started.md)
+   describes. Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+   the Host on the same workspace:
+
+   ```powershell
+   alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
+   ```
+
+A release before 0.2.10 cannot be upgraded in place: start with fresh data as
+the next section describes.
 
 ## Start with fresh data on 0.2.10
 

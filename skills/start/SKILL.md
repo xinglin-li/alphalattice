@@ -1,11 +1,11 @@
 ---
 name: start
-description: Start AlphaLattice 0.2.10 in a folder the person chooses.
+description: Start AlphaLattice 0.2.11 in a folder the person chooses.
 disable-model-invocation: true
 ---
 
 Resolve these links from this skill's directory in the installed plugin.
-Open [Install and start](../../docs/public-source/install.md) and use its 0.2.10 command
+Open [Install and start](../../docs/public-source/install.md) and use its 0.2.11 command
 for the person's terminal in the chosen folder. If a later detached start
 is refused, take the offered terminal route. Give the person the exact offered
 command when there is no available agent-driven Terminal panel.
