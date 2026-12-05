@@ -339,6 +339,9 @@ class LocalWebApplication:
     request_scope: Callable[[], AbstractContextManager[None]] = field(
         default=nullcontext, repr=False
     )
+    wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
+        default=None, repr=False
+    )
     withheld: Callable[[], dict[str, object]] | None = field(default=None, repr=False)
     """While set, every path with no route or asset is refused with this refusal, not as
     unknown: a Host that serves only its upgrade's routes says why, with its progress."""
@@ -695,7 +698,19 @@ class LocalWebApplication:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
         notice = BINDING_NOTICE.set(None)
+        wake_fields: dict[str, object] = {}
         try:
+            who = admitted.provenance
+            if (
+                self.wake_delivery is not None
+                and who is not None
+                and who.vendor == "codex"
+                and who.session is not None
+                and route.path != CALL_PATH
+                and not route.otlp
+                and (delivery := self.wake_delivery(who.session)) is not None
+            ):
+                wake_fields["wake_delivery"] = delivery
             action = partial(route.handler, admitted.query, payload)
             operation = payload.get("operation")
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
@@ -713,6 +728,7 @@ class LocalWebApplication:
                 HTTPStatus.BAD_REQUEST,
                 public_failure(error, "local_application.request_refused"),
                 next_action=error.next_action,
+                fields=wake_fields,
             )
         except Exception as error:
             # Refusal identity belongs to the owner, not to ValueError's inheritance.
@@ -722,11 +738,14 @@ class LocalWebApplication:
                     HTTPStatus.BAD_REQUEST,
                     code,
                     door=error if isinstance(error, DoorRefusal) else None,
+                    fields=wake_fields,
                 )
             if isinstance(error, (ValueError, KeyError)):
                 code = public_failure(error, "local_application.request_refused")
                 return self._refuse(
-                    HTTPStatus.BAD_REQUEST, code, fields=bound_failure_details(error, code)
+                    HTTPStatus.BAD_REQUEST,
+                    code,
+                    fields={**bound_failure_details(error, code), **wake_fields},
                 )
             # Anything else still has to become a response. An unhandled
             # exception here closes the socket, and a dropped connection tells a
@@ -735,6 +754,7 @@ class LocalWebApplication:
             return self._refuse(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 public_failure(error, "local_web.handler_failed"),
+                fields=wake_fields,
             )
         finally:
             REQUEST_PROVENANCE.reset(scope)
@@ -743,6 +763,8 @@ class LocalWebApplication:
         self.served += 1
         if isinstance(answer, LocalWebResponse):
             return answer
+        if wake_fields and isinstance(answer, dict):
+            answer = {**answer, **wake_fields}
         if (
             isinstance(answer, dict)
             and "error_info" not in answer

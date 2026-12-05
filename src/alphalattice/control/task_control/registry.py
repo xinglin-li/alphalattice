@@ -1913,6 +1913,32 @@ class DuckDbTaskControlRegistry:
         """Every Codex wake's current receipt, or one Task's."""
         return self._read(lambda connection: self._wakes_from(connection, task_id))
 
+    def wake_delivery_failure(self, thread_id: str) -> tuple[str, str] | None:
+        """Read one exact thread's latest undelivered wake from this workspace's journal."""
+        rows = held().read(
+            """
+            SELECT e.task_id, json_extract(e.details_json, '$.result.failure')
+            FROM workspace_task_event e
+            JOIN workspace_task t ON t.task_id = e.task_id
+            WHERE t.workspace_id = ? AND e.kind = 'task.wake_undelivered'
+            AND EXISTS (
+                SELECT 1 FROM workspace_task_event registered
+                WHERE registered.task_id = e.task_id
+                AND registered.kind = 'task.wake_registered'
+                AND json_extract(registered.details_json, '$.registration_id')
+                    = json_extract(e.details_json, '$.registration_id')
+                AND json_extract(registered.details_json, '$.thread_id') = ?
+            )
+            ORDER BY e.recorded_us DESC, e.event_id DESC
+            LIMIT 1
+            """,
+            (self.workspace_id, thread_id),
+        )
+        if not rows:
+            return None
+        task, reason = rows[0]
+        return task, reason
+
     def claim_wake(
         self,
         registration_id: str,

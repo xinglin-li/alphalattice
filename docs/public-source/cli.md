@@ -243,11 +243,14 @@ The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` an
 wait or an agent verb in the background (the Bash tool's `run_in_background`)
 and act on its completion notice. On Codex, they accept `--notify codex-queue` to
 return at the first running Task while the Host keeps its notification; a notice
-names the continuation when the Task ends, needs a decision or is deferred, and
-failures to queue it appear in Task activity. Under an active Codex goal, wait inside
-the turn instead: the goal's next turn starts before a queued notice is taken. A
-registration answering `local_client.codex_unreachable` means the Host cannot reach
-Codex (it runs inside the agent's sandbox), so no notice will come: wait inside the turn.
+names the continuation when the Task ends, needs a decision or is deferred. The
+Host checks that its Codex home can read the thread before it registers the wake.
+If registration answers `local_client.codex_thread_not_found` or
+`local_client.codex_unreachable`, run `activity wait` in the foreground or start the
+Host from the thread's Codex home and register again. A delivery failure appears in
+Task activity and in `wake_delivery` on the thread's next request, with a Task read.
+Under an active Codex goal, wait inside the turn because the goal's next turn starts
+before a queued notice is taken.
 A `strategy build` continuation carries one `--study` for each study the build
 started. That field belongs to the continuation, never a choice to make. When the
 allowance ends after the build's result, the answer keeps the result and lists the

@@ -1722,6 +1722,7 @@ _IMPORTANT: Final = frozenset(
     {
         "status",
         "session_binding",
+        "wake_delivery",
         "workbench",
         "answer_status",
         "task_lifecycle",

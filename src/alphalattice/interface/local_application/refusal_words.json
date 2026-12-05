@@ -1528,7 +1528,13 @@
   "next_action": "WAIT_IN_THE_TURN"
  },
  "local_client.codex_unreachable": {
-   "detail": "The Host cannot reach Codex: Codex refused before reading its own sessions, as it does for a Host running inside an agent's sandbox, so no wake can be queued (`codex_reach.detail` holds what Codex said). Wait inside this turn with `activity wait --task <id>`; the Task's work is unchanged.",
+   "message_id": "local_client.codex_unreachable",
+   "detail": "local_client.codex_unreachable",
+   "next_action": "WAIT_IN_THE_TURN"
+ },
+ "local_client.codex_thread_not_found": {
+   "message_id": "local_client.codex_thread_not_found",
+   "detail": "local_client.codex_thread_not_found",
    "next_action": "WAIT_IN_THE_TURN"
  },
  "alpha_modeling.lightgbm_thread_canary_mismatch": {

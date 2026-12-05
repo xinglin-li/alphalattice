@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from itertools import islice
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
@@ -49,6 +50,7 @@ from alphalattice.interface.local_application.native_usage import (
     codex_thread_spawn,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -120,11 +122,6 @@ def codex_queue_readiness(path: str | None = None) -> dict[str, Any]:
     }
 
 
-CODEX_REACH_THREAD = "00000000-0000-7000-8000-0000000000a1"
-"""A thread no session holds. Codex names it in its refusal only after reading its own thread
-store, which a process inside an agent's sandbox cannot open."""
-
-
 def first_line(stream: bytes | str | None) -> str | None:
     """A command's first non-empty output line, bounded, for a failure's own words.
 
@@ -139,19 +136,10 @@ def first_line(stream: bytes | str | None) -> str | None:
     return None if line is None else line[:300]
 
 
-def codex_queue_reach(path: str | None = None) -> dict[str, Any]:
-    """Whether this process can queue a wake at all.
-
-    Codex reads its own store for a thread no session holds. A process inside an agent's sandbox
-    (a Host the agent started) fails before that read, so its refusal never names the thread, and
-    Codex's own first line says why.
-
-    Args:
-        path: An admitted client's Codex executable, otherwise this process's PATH.
-
-    Returns:
-        The readiness: ``present`` once Codex read its store, else a ``reason`` and ``detail``.
-    """
+def codex_queue_reach(
+    thread: str, path: str | None = None, *, scratch_root: Path
+) -> dict[str, Any]:
+    """Prove that Codex can read this exact thread in the Host's Codex home."""
     command, source = codex_command(path)
     result: dict[str, Any] = {
         "present": False,
@@ -163,22 +151,61 @@ def codex_queue_reach(path: str | None = None) -> dict[str, Any]:
         return {**result, "reason": "COMMAND_MISSING"}
     from alphalattice.capabilities.domain_contracts import spawn  # lazy: a probe starts a process
 
+    unreachable = {**result, "reason": "CODEX_UNREACHABLE"}
+    environment = process_config().child_environment()
+    environment.pop("ALPHALATTICE_DATA_ROOT", None)
     try:
-        done = spawn.run(
-            [command, "queue", "--thread", CODEX_REACH_THREAD, "--message", "reach probe"],
-            process_kind="codex_queue_reach_probe",
-            capture_output=True,
-            timeout=30,
-            check=False,
+        codex_home = Path(environment.get("CODEX_HOME") or Path.home() / ".codex").resolve(
+            strict=True
         )
+        scratch_root = scratch_root.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return unreachable
+    if not codex_home.is_dir() or scratch_root.is_relative_to(codex_home):
+        return unreachable
+
+    try:
+        # Inspection without --apply reads either rollout format. Its SQLite
+        # and temporary files stay in workspace scratch even when the Host's
+        # defaults point into the Codex home.
+        with TemporaryDirectory(prefix=".codex-thread-probe-", dir=scratch_root) as scratch:
+            for variable in ("CODEX_SQLITE_HOME", "TMPDIR", "TEMP", "TMP"):
+                environment[variable] = scratch
+            done = spawn.run(
+                [
+                    command,
+                    "-c",
+                    f"sqlite_home={json.dumps(scratch, ensure_ascii=False)}",
+                    "migrate-rollouts",
+                    "--thread",
+                    thread,
+                    "--json",
+                ],
+                process_kind="codex_queue_reach_probe",
+                env=environment,
+                capture_output=True,
+                timeout=30,
+            )
     except subprocess.TimeoutExpired:
         return {**result, "reason": "COMMAND_TIMED_OUT"}
     except OSError:
         return {**result, "reason": "COMMAND_START_FAILED"}
-    said = (done.stderr or b"").decode("utf-8", errors="replace")
-    if CODEX_REACH_THREAD in said:
+    if done.returncode:
+        return unreachable
+    try:
+        report = json.loads(done.stdout)
+    except ValueError:
+        return unreachable
+    if not isinstance(report, dict) or not isinstance(outcomes := report.get("outcomes"), list):
+        return unreachable
+    if any(
+        isinstance(outcome, dict)
+        and outcome.get("thread_id") == thread
+        and outcome.get("status") in ("eligible", "already_paginated")
+        for outcome in outcomes
+    ):
         return {**result, "present": True}
-    return {**result, "reason": "CODEX_UNREACHABLE", "detail": first_line(done.stderr)}
+    return {**result, "reason": "CODEX_THREAD_NOT_FOUND"}
 
 
 BINDING_NAME = "native-research.local.json"

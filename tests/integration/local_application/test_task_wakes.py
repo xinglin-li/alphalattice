@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -36,13 +37,32 @@ def codex(tmp_path, monkeypatch):
     """A `codex` on PATH that records each call and exits with FAKE_CODEX_EXIT."""
     folder = tmp_path / "bin"
     folder.mkdir()
+    home = tmp_path / "host-codex-home"
+    home.mkdir()
+    (home / THREAD).touch()
     calls = tmp_path / "codex-calls.jsonl"
     recorder = folder / "recorder.py"
     recorder.write_text(
-        "import json, os, sys\n"
+        "import json, os, pathlib, sys\n"
         "args = sys.argv[1:]\n"
         "home = 'Error: failed to find Codex home: Could not find home directory'\n"
         "boxed = os.environ.get('FAKE_CODEX_SANDBOXED')\n"
+        "if 'migrate-rollouts' in args:\n"
+        "    thread = args[args.index('--thread') + 1]\n"
+        "    assert '--apply' not in args\n"
+        "    with open(os.environ['FAKE_CODEX_PROBES'], 'a') as out: out.write(thread + '\\n')\n"
+        "    if boxed or os.environ.get('FAKE_CODEX_PROBE_EXIT'):\n"
+        "        sys.exit(home if boxed else 'Error: probe failed')\n"
+        "    store = pathlib.Path(os.environ['CODEX_HOME']).resolve()\n"
+        "    for name in ('CODEX_SQLITE_HOME', 'TMPDIR', 'TEMP', 'TMP'):\n"
+        "        if (value := os.environ.get(name)):\n"
+        "            assert not pathlib.Path(value).resolve().is_relative_to(store)\n"
+        "    config = args[args.index('-c') + 1]\n"
+        "    assert json.loads(config.split('=', 1)[1]) == os.environ['CODEX_SQLITE_HOME']\n"
+        "    outcomes = [{'thread_id': row.name, 'status': 'already_paginated'}\n"
+        "                for row in store.iterdir()]\n"
+        "    print(json.dumps({'outcomes': outcomes}))\n"
+        "    sys.exit(0)\n"
         "reach = args[:2] == ['queue', '--thread'] and args[2] != os.environ['CODEX_THREAD_ID']\n"
         "if args == ['queue', '--help'] or reach:\n"
         "    with open(os.environ['FAKE_CODEX_PROBES'], 'a') as out: out.write('probe\\n')\n"
@@ -63,11 +83,14 @@ def codex(tmp_path, monkeypatch):
         (folder / "codex").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{recorder}" "$@"\n')
         (folder / "codex").chmod(0o755)
     monkeypatch.setenv("PATH", str(folder))
+    monkeypatch.setenv("CODEX_HOME", str(home))
     monkeypatch.setenv("CODEX_THREAD_ID", THREAD)
     monkeypatch.setenv("FAKE_CODEX_CALLS", str(calls))
     monkeypatch.setenv("FAKE_CODEX_PROBES", str(tmp_path / "codex-probes.txt"))
     return SimpleNamespace(
         folder=folder,
+        home=home,
+        other_thread=str(uuid4()),
         command=Path(shutil.which("codex")),
         probes=lambda: (tmp_path / "codex-probes.txt").read_text().splitlines(),
         calls=lambda: (
@@ -282,38 +305,76 @@ def test_a_wake_the_host_cannot_send_is_named_in_the_tasks_activity_and_not_retr
         )
         live.activity.command_returned("factor_research", task.task_id, None)
         live.activity.drain_wakes()
-        page = LocalResearchClient(live.workspace).activity(watch=(str(task.task_id),))
+        client = LocalResearchClient(live.workspace)
+        answer = client.request()
+        assert "wake_delivery" in answer
+        notice = answer["wake_delivery"]
+        page = client.activity(watch=(str(task.task_id),))
         assert any(
             row["task_id"] == str(task.task_id)
             and row["payload"].get("disposition") == "WAKE_UNDELIVERED"
             and row["payload"].get("failure_code") == failure
             for row in page["items"]
         )
+        assert notice["task_id"] == str(task.task_id)
+        assert notice["failure_code"] == failure
+        assert notice["next_requests"]["read"] == {
+            "operation": "STATUS",
+            "task_id": str(task.task_id),
+        }
+        assert "queue refused (17)" not in json.dumps(notice)
+        with monkeypatch.context() as other:
+            other.setenv("CODEX_THREAD_ID", codex.other_thread)
+            assert "wake_delivery" not in LocalResearchClient(live.workspace).activity()
     assert len(codex.calls()) == 1
 
 
+@pytest.mark.parametrize("sandboxed", [True, False], ids=["sandboxed", "different-home"])
 def test_a_host_that_cannot_reach_codex_refuses_the_wake_and_waits_in_the_turn(
-    live, codex, monkeypatch
+    live, codex, monkeypatch, sandboxed
 ):
-    """A Host in an agent's sandbox cannot open Codex's home: no wake is held, the turn waits."""
-    monkeypatch.setenv("FAKE_CODEX_SANDBOXED", "1")
-    task = _task(live, "sandboxed")
+    """An unreadable or different Codex home must not promise a wake."""
+    if sandboxed:
+        monkeypatch.setenv("FAKE_CODEX_SANDBOXED", "1")
+    else:
+        host_home = codex.home.with_name("different-home")
+        host_home.mkdir()
+        (host_home / codex.other_thread).touch()
+        monkeypatch.setenv("CODEX_HOME", str(host_home))
+    task = _task(live, "unreachable-thread")
     client = LocalResearchClient(live.workspace)
-    answer = client.request(
-        {
-            "operation": "WAKE_REGISTER",
-            "task_id": str(task.task_id),
-            "wake_thread": THREAD,
-            "wake_read": "task show",
-        }
+    registration = {
+        "operation": "WAKE_REGISTER",
+        "task_id": str(task.task_id),
+        "wake_thread": THREAD,
+        "wake_read": "task show",
+    }
+    answer = client.request(registration)
+    assert answer.get("status") != "WAKE_REGISTERED", answer
+    assert answer["failure_code"] == (
+        "local_client.codex_unreachable" if sandboxed else "local_client.codex_thread_not_found"
     )
-    assert answer["failure_code"] == "local_client.codex_unreachable"
     assert answer["next_action"] == "WAIT_IN_THE_TURN"
     assert "activity wait --task" in answer["detail"]
-    assert answer["codex_reach"]["detail"].endswith("Could not find home directory")
+    assert "same Codex home" in answer["detail"]
     assert client.request(answer["next_requests"]["read"])["task_id"] == str(task.task_id)
     assert live.session.task_control_registry.wake_registrations(task.task_id) == ()
     assert codex.calls() == []
+    if not sandboxed:
+        monkeypatch.setenv("CODEX_HOME", str(codex.home))
+        inside_home = codex.home / "tmp"
+        inside_home.mkdir()
+        for name in ("TMPDIR", "TEMP", "TMP"):
+            monkeypatch.setenv(name, str(inside_home))
+        monkeypatch.setattr(tempfile, "tempdir", str(inside_home))
+        reachable = client.request(registration)
+        assert reachable["status"] == "WAKE_REGISTERED"
+        assert reachable["wake"]["thread_id"] == THREAD
+        assert codex.probes() == [THREAD, THREAD]
+        assert list(inside_home.iterdir()) == []
+        monkeypatch.setenv("CODEX_HOME", str(live.workspace))
+        assert client.request(registration)["failure_code"] == "local_client.codex_unreachable"
+        assert codex.probes() == [THREAD, THREAD]
 
 
 def test_a_missing_queue_refuses_before_the_host_holds_a_wake(live, codex, monkeypatch):
@@ -407,6 +468,7 @@ def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answ
     live, codex, tmp_path, monkeypatch, capsys, verb, setup_done
 ) -> None:
     """An agent verb registers its running task and its rerun keeps every answer."""
+    (Path(setup_done["CODEX_HOME"]) / THREAD).touch()
     if verb == "first-use prepare":
         from alphalattice.interface.local_application.native_bridge import fresh_path
 

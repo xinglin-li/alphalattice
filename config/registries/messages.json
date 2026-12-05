@@ -986,6 +986,24 @@
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm <plan-hash>`, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm <plan-hash>` 确认后，继续该更新。"}
     },
+    "local_client.codex_thread_not_found": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Codex could not find this thread in the Host's Codex home. Wait in the foreground with `activity wait --task <id>`, or start the Host from the same Codex home as this thread and register again.",
+        "zh-CN": "Codex 在 Host 的 Codex 主目录中找不到这个线程。请用 `activity wait --task <id>` 在前台等待，或从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
+      }
+    },
+    "local_client.codex_unreachable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host could not read the thread with Codex. Wait in the foreground with `activity wait --task <id>`, or start the Host outside the agent sandbox with the same Codex home as this thread and register again.",
+        "zh-CN": "Host 无法用 Codex 读取这个线程。请用 `activity wait --task <id>` 在前台等待，或在智能体沙盒之外，从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
+      }
+    },
     "feature.catalog.binding_mismatch": {
       "owner": "alphalattice.foundation.feature_engine",
       "kind": "MESSAGE",

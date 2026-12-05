@@ -294,8 +294,8 @@ Optional trace and metric export is the person's separate choice. Do not set an
 The workspace network control and offline switch still apply.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
-On Codex, a wake registration that answers `local_client.codex_unreachable` means no wake
-will come: wait inside the turn with `alphalattice activity wait --task <task-id>`.
+On Codex, if registration is refused, run `alphalattice activity wait --task <task-id>`
+in the foreground or start the Host from the thread's Codex home.
 
 While the goal is open, for 24 hours from opening, it delegates to you: opening
 the preparation's network, confirming the preparation and its resumes, deciding

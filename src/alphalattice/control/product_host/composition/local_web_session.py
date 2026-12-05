@@ -2095,6 +2095,7 @@ def build_local_web_application(
         operations.workspace_session.workspace, activity.instance if activity else None
     )
     if activity is not None:
+        web.wake_delivery = activity.wake_delivery
         _activity_routes(web, activity)
     _native_session_routes(web, operations)
     session = operations.workspace_session

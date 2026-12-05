@@ -58,7 +58,7 @@ from alphalattice.control.task_control.registry import (
     TaskVersionStale,
 )
 from alphalattice.interface.local_application.activity import OperationObserver
-from alphalattice.interface.local_application.cli_contract import STOPPED_STATES
+from alphalattice.interface.local_application.cli_contract import STOPPED_STATES, refusal_words
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -500,17 +500,20 @@ def register_wake(
     way on; an unknown Task is refused by name.
     """
     task_id, thread, read = wake
-    ready = {} if observer is None else observer.wake_readiness(codex_path)
+    ready = {} if observer is None else observer.wake_readiness(codex_path, thread=thread)
     if not ready.get("present"):
-        # A Host that finds Codex but cannot open its store (an agent's sandbox) says so.
-        unreachable = ready.get("reason") == "CODEX_UNREACHABLE"
+        reason = ready.get("reason")
+        code = {
+            "CODEX_UNREACHABLE": "local_client.codex_unreachable",
+            "CODEX_THREAD_NOT_FOUND": "local_client.codex_thread_not_found",
+        }.get(str(reason), "local_client.codex_queue_unavailable")
         return {
-            **refused(
-                "local_client.codex_unreachable"
-                if unreachable
-                else "local_client.codex_queue_unavailable"
+            **refused(code),
+            **(
+                {"codex_reach": {"detail": refusal_words(code)["detail"]}}
+                if reason == "CODEX_UNREACHABLE"
+                else {}
             ),
-            **({"codex_reach": {"detail": ready.get("detail")}} if unreachable else {}),
             "next_action": "WAIT_IN_THE_TURN",
             "next_requests": {"read": {"operation": "STATUS", "task_id": str(task_id)}},
         }

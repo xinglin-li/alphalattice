@@ -9564,6 +9564,10 @@
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
 },
+"local_client.codex_thread_not_found": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION"
+},
 "local_client.codex_unreachable": {
 "owner": "local_client",
 "category": "UNAVAILABLE"

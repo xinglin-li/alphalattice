@@ -130,6 +130,7 @@ from alphalattice.interface.local_application.native_bridge import (
     HOSTS,
     codex_command,
     codex_queue_reach,
+    codex_queue_readiness,
     first_line,
     joined_members,
 )
@@ -1480,8 +1481,12 @@ class WorkspaceActivity:
             tasks[str(task_id)] = body
         return tasks
 
-    def wake_readiness(self, path: str | None = None) -> dict[str, object]:
-        """Share successful reach probes; retry a supplied path after failure."""
+    def wake_readiness(
+        self, path: str | None = None, *, thread: str | None = None
+    ) -> dict[str, object]:
+        """Prove each registration's thread; cache only the command's observer capability."""
+        if thread is not None:
+            return codex_queue_reach(thread, path, scratch_root=self.workspace)
         with self._lock:
             command, source = codex_command(path)
             if (
@@ -1489,8 +1494,33 @@ class WorkspaceActivity:
                 or self._wake_capability.get("command") != command
                 or (path and not self._wake_capability.get("present"))
             ):
-                self._wake_capability = codex_queue_reach(path)
+                self._wake_capability = codex_queue_readiness(path)
             return {**self._wake_capability, "command_source": source}
+
+    def wake_delivery(self, thread: str) -> dict[str, object] | None:
+        """Tell the requesting Codex thread about a wake the Host could not send."""
+        registry = self._registry
+        if registry is None:
+            return None
+        failed = None
+
+        def read() -> None:
+            nonlocal failed
+            failed = registry.wake_delivery_failure(thread)
+
+        self._isolated(read)
+        if failed is None:
+            return None
+        task_id, code = failed
+        if not isinstance(code, str) or ":" in code or not (words := refusal_words(code)):
+            return None
+        return {
+            "status": "UNDELIVERED",
+            "task_id": task_id,
+            "failure_code": code,
+            **words,
+            "next_requests": {"read": {"operation": "STATUS", "task_id": task_id}},
+        }
 
     def observer_state(self) -> dict[str, object]:
         """Whether recording is trustworthy right now and whether anything was lost.
