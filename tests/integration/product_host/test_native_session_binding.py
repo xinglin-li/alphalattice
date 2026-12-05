@@ -259,6 +259,7 @@ def test_host_bind_refuses_unadmitted_paths_and_session_fields(live, monkeypatch
     answer, _ = LocalResearchClient(live.workspace)._exchange("/api/client/session/bind", payload)
     assert answer["status"] == "REFUSED"
     assert answer["failure_code"] == expected
+    assert answer.get("error_info", {}).get("reason") == expected
     assert not (project / ".codex" / BINDING_NAME).exists()
 
 

@@ -76,7 +76,9 @@ from alphalattice.interface.local_application.cli_contract import (
     WORKSPACE_HEADER,
     RequestProvenance,
     command_table,
+    error_projection,
     refusal_words,
+    refused,
     request_provenance,
     with_binding_notice,
 )
@@ -741,6 +743,13 @@ class LocalWebApplication:
         self.served += 1
         if isinstance(answer, LocalWebResponse):
             return answer
+        if (
+            isinstance(answer, dict)
+            and "error_info" not in answer
+            and refused(answer)
+            and (projection := error_projection(answer))
+        ):
+            answer = answer | projection
         if isinstance(answer, dict) and isinstance(answer.get("yaml"), str):
             # An exported declaration must read back as it was written. Until W12 moves
             # each exporter onto `dump_declaration`, the answer is rewritten here, once.
@@ -788,6 +797,8 @@ class LocalWebApplication:
                 "--no-browser",
                 "--detach",
             ]
+        if "error_info" not in body:
+            body.update(error_projection(body))
         return LocalWebResponse(
             status,
             json.dumps(body).encode("utf-8"),
