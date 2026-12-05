@@ -5,6 +5,11 @@
 "count": 1,
 "description": "Limit retained canonical wires and digests to sixteen MiB per request or Task stage."
 },
+"src/alphalattice/capabilities/domain_contracts/bounded_memo.py::STAGE_WIRE_BYTES::2097152": {
+"class": "LIMIT",
+"count": 1,
+"description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/evaluation/walk_forward.py::stop::21": {
 "class": "LIMIT",
 "count": 1,
@@ -49,16 +54,6 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Limit each DuckDB read block to 4096 decoded raw-bar or evidence rows while preserving listing order."
-},
-"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_STAGE_ENTRIES::64": {
-"class": "LIMIT",
-"count": 1,
-"description": "Admit original raw-evidence wires only while the stage digest holder has room below 64 entries."
-},
-"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_WIRE_BYTES::32768": {
-"class": "LIMIT",
-"count": 1,
-"description": "Limit each retained canonical raw-evidence wire to 32768 bytes and stream larger wires into BLAKE3."
 },
 "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::_KEY_HASH_BATCH_ROWS::65536": {
 "class": "LIMIT",

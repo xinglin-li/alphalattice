@@ -10,7 +10,12 @@ from datetime import UTC, datetime, timedelta
 import pyarrow as pa
 import pytest
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    BoundedMemo,
+    ScopedStageDigests,
+    open_stage_digests,
+    stage_digests,
+)
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     projected_feature_frames,
@@ -92,17 +97,16 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
                 ],
             )
     hash_calls = []
-    stage_digest = market_storage.stage_digest
+    identity_blake3 = market_storage.identity_blake3
+    raw_wire = b'{"current":['
 
-    def counted(slot, inputs, digest):
-        def compute(values):
-            if slot[1] == "raw":
-                hash_calls.append(slot)
-            return digest(values)
+    def counted(data):
+        # A whole raw-evidence wire digested at once; a streamed one starts from its prefix.
+        if bytes(data[: len(raw_wire)]) == raw_wire and len(data) > len(raw_wire):
+            hash_calls.append(data)
+        return identity_blake3(data)
 
-        return stage_digest(slot, inputs, compute)
-
-    monkeypatch.setattr(market_storage, "stage_digest", counted)
+    monkeypatch.setattr(market_storage, "identity_blake3", counted)
     with stage_digests(), market.database.read_transaction() as connection:
         together = feature.feature_source_inputs_by_listing(
             starts, through=through, _connection=connection
@@ -167,6 +171,50 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
             connection, first, provider, first_session, through
         )
         assert all(after[key].raw_hash == before[key].raw_hash for key in before if key != first)
+
+    # A stage holds every wire within its byte bound, whatever the wire's size: a whole history
+    # past 32 KiB digests once in the stage, and a second read reuses it.
+    whole = {
+        listing: (
+            inputs.bars.column("provider")[0].as_py(),
+            market.raw_bar_sessions(listing)[0],
+            through,
+        )
+        for listing, inputs in after.items()
+    }
+    counted_before = len(hash_calls)
+    with stage_digests(), market.database.read_transaction() as connection:
+        once = market._raw_evidence_hashes(connection, whole)
+        built = hash_calls[counted_before:]
+        assert len(built) == len(whole)
+        assert max(map(len, built)) > 32_768
+        assert market._raw_evidence_hashes(connection, whole) == once
+        assert len(hash_calls) == counted_before + len(whole)
+
+    # The byte bound alone decides: a stage keeps more wires than a memo's default entry count,
+    # and a call admits wires, their first bytes included, only within its bound, each finished
+    # wire handed to the stage as the very buffer it hashed.
+    many = ScopedStageDigests()
+    count = BoundedMemo.default_capacity() + 1
+    for index in range(count):
+        many.wires[("count", index)] = bytearray(b"x"), "digest"
+    assert len(many.wires) == count
+    sizes = dict(zip(sorted(whole), map(len, built), strict=True))
+    small = min(sizes, key=sizes.get)
+    for bound, scope in ((sizes[small], {small: whole[small]}), (2 * len(b'{"current":['), whole)):
+        monkeypatch.setattr(market_storage, "STAGE_WIRE_BYTES", bound)
+        with stage_digests(), market.database.read_transaction() as connection:
+            assert market._raw_evidence_hashes(connection, scope) == {
+                key: once[key] for key in scope
+            }
+            kept = open_stage_digests().wires
+            held = [kept[slot] for slot in kept]
+        assert sum(len(wire) for wire, _digest in held) <= bound
+        assert all(
+            type(wire) is bytearray and any(wire is data for data in hash_calls)
+            for wire, _digest in held
+        )
+        assert len(held) == (1 if len(scope) == 1 else 0)
 
     source = after[first]
     projected = projected_feature_rows(source)

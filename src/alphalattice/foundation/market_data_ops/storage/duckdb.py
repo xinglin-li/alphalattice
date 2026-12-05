@@ -25,6 +25,9 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     utf8_value_hashes,
 )
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    STAGE_WIRE_BYTES,
+    ScopedStageDigests,
+    StageWires,
     open_stage_digests,
     stage_canonical_digest,
     stage_digest,
@@ -131,8 +134,6 @@ def _evidence_number(value: float | None) -> object:
 FeaturePersistenceTimingSink = Callable[[str, float], None]
 _ONBOARDING_ACTIONS = ", ".join(item.name for item in fields(CorporateActionEvent))
 _RAW_BAR_READ_ROWS: Final = 4_096
-_RAW_EVIDENCE_STAGE_ENTRIES: Final = 64
-_RAW_EVIDENCE_WIRE_BYTES: Final = 32_768
 _MAPPING_EVIDENCE_COLUMNS = ("provider_symbol", "effective_from", "effective_to", "lifecycle_state")
 _ACTION_EVIDENCE_COLUMNS = ("effective_date", "action_kind", "payload_hash", "status")
 _ACTION_REVISION_COLUMNS = (
@@ -143,6 +144,8 @@ _ACTION_REVISION_COLUMNS = (
     "next_payload_hash",
 )
 _hash_evidence_wire = functools.partial(stage_canonical_digest, already_encoded=True)
+
+
 FeaturePersistenceSqlProfiler = Callable[
     [duckdb.DuckDBPyConnection, str], AbstractContextManager[None]
 ]
@@ -5533,7 +5536,9 @@ class MarketDataRepository(WorkspaceRepository):
         A listing's current payload hashes and bar revisions in its range, by session (and
         revisions by observation), under one provider: the evidence an action audit and a
         Feature write bind. ``ranges`` maps a listing to its provider and first and last session.
-        A stage can reuse a digest while the original canonical bytes still match.
+        A stage reuses a digest while the original canonical bytes still match: it keeps the
+        wires it built, within its one byte bound (`ScopedStageDigests.wires`), and a call holds
+        at most that bound of wires itself; a wire past it streams into BLAKE3 instead.
         When sessions is supplied, return the observed dates there from the same bar rows.
         """
         if not ranges:
@@ -5543,25 +5548,38 @@ class MarketDataRepository(WorkspaceRepository):
         high = max(end for _provider, _start, end in ranges.values())
         prefix = b'{"current":['
         stage = open_stage_digests()
+        kept = stage.wires if isinstance(stage, ScopedStageDigests) else None
         wires: dict[str, bytearray] = {}
-        slots: dict[str, tuple[object, ...]] = {}
-        if stage is not None:
-            remaining = _RAW_EVIDENCE_STAGE_ENTRIES - len(stage)
-            for listing in scope:
-                slot = (self.path, "raw", listing, *ranges[listing])
-                if slot in stage or len(slots) < remaining:
-                    wires[listing] = bytearray(prefix)
-                    slots[listing] = slot
+        held = [0]  # this call's wire bytes, admitted within the stage's bound
+        for listing in scope if kept is not None else ():
+            if held[0] + len(prefix) > STAGE_WIRE_BYTES:
+                break
+            wires[listing] = bytearray(prefix)
+            held[0] += len(prefix)
         digests = {listing: identity_blake3(prefix) for listing in scope if listing not in wires}
 
         def append(listing: str, piece: bytes) -> None:
             wire = wires.get(listing)
             if wire is not None:
-                if len(wire) + len(piece) <= _RAW_EVIDENCE_WIRE_BYTES:
+                if held[0] + len(piece) <= STAGE_WIRE_BYTES:
                     wire.extend(piece)
+                    held[0] += len(piece)
                     return
+                held[0] -= len(wire)
                 digests[listing] = identity_blake3(wires.pop(listing))
             digests[listing].update(piece)
+
+        def reused(store: StageWires, listing: str) -> str:
+            # The finished wire leaves the call whole: compared in place, and kept as the
+            # same buffer, never copied.
+            slot = (self.path, "raw", listing, *ranges[listing])
+            wire = wires.pop(listing)
+            prior = store.get(slot)
+            if prior is not None and prior[0] == wire:
+                return prior[1]
+            digest = tagged_blake3(identity_blake3(wire))
+            store[slot] = wire, digest
+            return digest
 
         if sessions is not None:
             sessions.update((listing, set()) for listing in scope)
@@ -5608,12 +5626,8 @@ class MarketDataRepository(WorkspaceRepository):
                 append(listing, suffix)
         return {
             listing: (
-                stage_digest(
-                    slots[listing],
-                    bytes(wires[listing]),
-                    lambda wire: tagged_blake3(identity_blake3(wire)),
-                )
-                if listing in wires
+                reused(kept, listing)
+                if kept is not None and listing in wires
                 else tagged_blake3(digests[listing])
             )
             for listing in scope

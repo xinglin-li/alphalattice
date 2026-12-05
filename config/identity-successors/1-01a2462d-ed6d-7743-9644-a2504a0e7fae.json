@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a06bfef6808589f40de7bf754550e506081308c3be2997a6e2aa140f455e9bff",
+   "successor": "blake3:d64301ed28665edda9a467366acae0fe1010f3c405f30116b7e478b71b0b5085",
+   "change": "Preparation digests each listing's raw evidence once per stage",
+   "reason": "Raw-evidence digests are kept within one stage byte bound instead of two separate limits; the digests and their byte-compare reuse are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal with no repeat."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8e634dacc79e06fe6c22c6e9274a96466cdcbc6c58c793367fd0a9e8f0a8af5b",
+   "successor": "blake3:e4e504c2b4f002b29f18c4d39cc7f379e0c38751de7a776774890c07b194d98f",
+   "change": "Preparation digests each listing's raw evidence once per stage",
+   "reason": "Raw-evidence digests are kept within one stage byte bound instead of two separate limits; the digests and their byte-compare reuse are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal with no repeat."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d44a6d1d3cab27abfcfc35fe7c45a5d34980f4c5d93560641257855bd2b9a5a0",
+   "successor": "blake3:7c3e08274dd8abd250034affb27663811c6074926718beb13e3a4350c5a65944",
+   "change": "Preparation digests each listing's raw evidence once per stage",
+   "reason": "Raw-evidence digests are kept within one stage byte bound instead of two separate limits; the digests and their byte-compare reuse are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal with no repeat."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:d665bb8818dba03c8d6a47f2a3d4d3a45f3a338b0b69257fa6570a319966140a",
+   "successor": "blake3:5e696d9575d343c8aeaede6ee55728cb25cb0b8bf199a8e47b37dbfd6022f21c",
+   "change": "Preparation digests each listing's raw evidence once per stage",
+   "reason": "Raw-evidence digests are kept within one stage byte bound instead of two separate limits; the digests and their byte-compare reuse are unchanged, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal with no repeat."
+  }
+ ]
+}

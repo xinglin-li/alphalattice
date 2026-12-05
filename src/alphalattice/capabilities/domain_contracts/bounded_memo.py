@@ -199,27 +199,42 @@ class BoundedMemo[K: Hashable, V](MutableMapping[K, V]):
 
 StageDigests = BoundedMemo[tuple[object, ...], tuple[object, str]]
 _CANONICAL_CONTENT_STAGE_BYTES = 16_777_216
+STAGE_WIRE_BYTES: Final = 2_097_152
+"""The original wire bytes a stage holds to reuse a digest by comparing them (`wires`)."""
+StageWires = BoundedMemo[tuple[object, ...], tuple[bytearray, str]]
+"""A slot's wire, the buffer its builder handed off and never writes again, and its digest."""
 
 
 class ScopedStageDigests(StageDigests):
-    """Own a stage's ordinary slots and its bounded canonical content facts."""
+    """Own a stage's ordinary slots, its kept wires and its bounded canonical content facts."""
 
     def __init__(self, *, owner_lifetime: bool = False) -> None:
-        """Open the stage's ordinary slots and its byte-limited canonical facts."""
+        """Open the stage's ordinary slots, its byte-limited wires and canonical facts."""
         super().__init__(owner_lifetime=owner_lifetime)
-        # The stage holder's close clears this inner store. It is not an
-        # open resource of an individual call within the stage.
+        # The stage holder's close clears these inner stores. They are not
+        # open resources of an individual call within the stage.
         self.canonical = BoundedMemo[str, str](
             capacity=self.capacity,
             retained_size_estimate=lambda key, digest: getsizeof(key) + getsizeof(digest),
             byte_capacity=_CANONICAL_CONTENT_STAGE_BYTES,
             owner_lifetime=True,
         )
+        # A slot's original wire and its digest: a later read reuses the digest only when it
+        # builds the same bytes. One byte bound for the stage, whatever the wires' count or size;
+        # past it the least recently used wire goes, and its next read digests again. Every wire
+        # holds at least one byte, so a capacity of the bound's bytes never evicts before it.
+        self.wires = StageWires(
+            capacity=STAGE_WIRE_BYTES,
+            retained_size_estimate=lambda _slot, held: len(held[0]),
+            byte_capacity=STAGE_WIRE_BYTES,
+            owner_lifetime=True,
+        )
 
     def clear(self) -> None:
-        """Release both stores when the stage's digest holder is cleared."""
+        """Release every store when the stage's digest holder is cleared."""
         with self._lock:
             self.canonical.clear()
+            self.wires.clear()
             super().clear()
 
 
