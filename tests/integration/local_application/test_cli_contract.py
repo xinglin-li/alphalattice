@@ -1497,6 +1497,10 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
     """A compact answer holds its next requests to the read."""
 
     from alphalattice.interface.local_application import cli, client
+    from alphalattice.interface.local_application.cli_contract import (
+        ANSWER_LANGUAGE,
+        error_projection,
+    )
 
     offered = {f"show_{i}": {"operation": "STATUS", "task_id": str(uuid4())} for i in range(200)}
     tasks = [
@@ -1583,6 +1587,7 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         assert summary["next_requests"]["show"] == offered["show"]
         assert "note" not in summary["next_requests"]
         assert summary["next_page"]["full_answer"] == summary["full_answer"]
+        assert "error_info" not in summary["data"]  # a refusal without one reads as before
         assert client.saved_answer(saved)["answer"] == body
         before, sent = saved.read_bytes(), len(fake_host.sent)
         if format == "json":
@@ -1593,6 +1598,52 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         line = capsys.readouterr().out.strip().splitlines()[-1]
         assert len(line.encode()) <= 32768 and json.loads(line)["full_answer"]["file"] == str(saved)
         assert saved.read_bytes() == before and len(fake_host.sent) == sent
+    # A registered refusal that fits prints whole, its error_info over its share included; an
+    # oversized one keeps its category, reason, words and whole leading field paths in both views
+    # and in Chinese; the saved answer keeps every violation.
+    refused = {
+        "status": "REFUSED",
+        "failure_code": "local_client.request_invalid",
+        "next_requests": {"show": offered["show"]},  # whole offers within their own share
+    }
+    for view, lang, count in (
+        ("compact", "en", 40),
+        ("compact", "en", 600),
+        ("summary", "zh", 600),
+    ):
+        paths = [{"field": ["positions", i, "w" * 60]} for i in range(count)]
+        language = ANSWER_LANGUAGE.set(lang)
+        try:
+            fake_host.answer = refused | error_projection(
+                {**refused, "error_info": {"field_violations": paths}}
+            )
+        finally:
+            ANSWER_LANGUAGE.reset(language)
+        fake_host.raw, saved = (
+            json.dumps(fake_host.answer).encode(),
+            tmp_path / f"refused-{view}-{count}.json",
+        )
+        size, shown = answer("--view", view, "--lang", lang, "--output", str(saved))
+        info, whole = shown["data"]["error_info"], fake_host.answer["error_info"]
+        assert (
+            size <= 32768
+            and saved.read_bytes() == fake_host.raw
+            and "show" in shown["next_requests"]
+        )
+        if count == 40:  # about 10 KiB, over its 8 KiB share: the whole answer still fits
+            assert len(json.dumps(whole)) > client.ERROR_INFO_BYTES
+            assert info == whole and shown["error_info"] == whole
+            continue
+        head = ("category", "domain", "reason", "message_id", "message")
+        assert [info[key] for key in head] == [whole[key] for key in head]
+        kept, left = info["field_violations"], info["field_violations_left"]
+        assert kept and kept == whole["field_violations"][: len(kept)]
+        assert left["count"] == count - len(kept)
+        assert (
+            client.answer_part(client.saved_answer(saved)["answer"], left["section"])["value"]
+            == (whole["field_violations"][len(kept) :])
+        )
+        assert lang == "en" or "无效" in kept[0]["message"]
     code, shown, raw = _inprocess_cli(
         tmp_path, "--view", "summary", "schema", "show", "GOAL_SUBMIT", capsys=capsys
     )

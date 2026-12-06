@@ -774,6 +774,25 @@ def test_a_compact_answer_is_one_read_and_names_each_part_it_left_out() -> None:
     assert shown["activation"] == linked["activation"]
     refusal = {"refused": True, "failure_code": "x.y", "allowed": [f"OP_{i}" for i in range(20)]}
     assert compact_display(refusal, whole=True)["data"] == refusal
+    # Registered refusal metadata too large whole keeps its head and whole leading field paths in
+    # its share; the page it names reads every other path exactly.
+    field = {"field": ["rows", 0, "x" * 80], "message": "The request field is invalid."}
+    info = {"category": "INVALID_ARGUMENT", "reason": "x.y", "field_violations": [field] * 400}
+    view = compact_display({**refusal, "error_info": info, "pad": "p" * 40000}, whole=True)
+    left = view["data"]["error_info"]["field_violations_left"]
+    assert (
+        left["section"] in view["omitted_sections"]
+        and len(json.dumps(view)) <= COMPACT_ANSWER_BYTES
+    )
+    kept = view["data"]["error_info"]["field_violations"]
+    assert view["data"]["error_info"]["category"] == "INVALID_ARGUMENT" and kept == [field] * len(
+        kept
+    )
+    assert (
+        len(answer_part({"error_info": info}, left["section"])["value"])
+        == left["count"]
+        == 400 - len(kept)
+    )
     rows = {"items": [{"row": i, "text": "y" * 500} for i in range(200)]}
     assert compact_display(rows)["omitted_sections"] == ["items.3:"]
     first = compact_display(answer_part(rows, "items")["value"], section="items")

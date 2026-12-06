@@ -1640,6 +1640,36 @@ def _hold_next(answer: dict[str, Any], budget: int, *, strict: bool = False) -> 
     answer["next_left"] = {"count": len(names) - len(kept), "list": "--list-next"}
 
 
+ERROR_INFO_BYTES = COMPACT_ANSWER_BYTES // 4
+"""What a bounded display's refusal metadata prints at most: its category, exact reason and
+catalog words whole, then whole field violations in order while they fit."""
+
+
+def bounded_error_info(info: dict[str, Any], budget: int = ERROR_INFO_BYTES) -> dict[str, Any]:
+    """``info`` whole when it fits ``budget``; else whole leading field violations, with
+    `field_violations_left` counting the rest and naming the --section page that reads them."""
+    violations = info.get("field_violations")
+    if _size(info) <= budget or not isinstance(violations, list):
+        return info
+    head = {**info, "field_violations": []}
+    # The count and its page are held back at their longest so the violations shown stay whole.
+    left = {"count": len(violations), "section": f"error_info.field_violations.{len(violations)}:"}
+    size, kept = _size(head) + _size({"field_violations_left": left}), 0
+    for item in violations:
+        size += _size(item) + 2
+        if size > budget:
+            break
+        kept += 1
+    return {
+        **head,
+        "field_violations": violations[:kept],
+        "field_violations_left": {
+            "count": len(violations) - kept,
+            "section": f"error_info.field_violations.{kept}:",
+        },
+    }
+
+
 def _listing_page(
     listing: dict[str, Any], start: int, budget: int | None
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -1898,6 +1928,13 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         if isinstance(body, dict) and not section
         else {}
     )
+    if isinstance(body, dict) and not section and isinstance(body.get("error_info"), dict):
+        # A refusal's category, reason and whole field paths read first, within their own share.
+        kept["error_info"] = bounded_error_info(
+            body["error_info"], min(ERROR_INFO_BYTES, budget // 4)
+        )
+        if left := kept["error_info"].get("field_violations_left"):
+            omissions.append(left["section"])
     spent += _size(kept)
     rest = {k: v for k, v in body.items() if k not in kept} if kept else body
     displayed = render(rest, section, 0)
@@ -4139,6 +4176,12 @@ def run(
                 answer["data"] = _listing_page(listing, next_from, None)[0]
         if compact:
             _hold_next(answer, COMPACT_NEXT_BYTES)
+            # Envelope and body that fit together print whole (compact_display's test); only a
+            # refusal that does not fit holds the envelope's error_info to its share.
+            if isinstance(answer.get("error_info"), dict):
+                head = _size(short_references({**answer, "data": None}))
+                if head + _size(body) + len(_FULL_RESPONSE) + 160 > COMPACT_ANSWER_BYTES:
+                    answer["error_info"] = bounded_error_info(answer["error_info"])
         if compact and listing is not None and not selected:
             room = max(
                 COMPACT_DATA_FLOOR_BYTES,

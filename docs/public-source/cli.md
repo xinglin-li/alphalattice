@@ -123,6 +123,9 @@ Long workflows announce request steps on stderr; Task waits report changes in
 The compact update readback keeps the positive-position count, five largest
 holdings, dates and current review standing. Raw publications, history, HTML,
 labels and full position rows are named in `omitted_sections` for `--section`.
+A refusal's `error_info` keeps its category, reason and words in either bounded
+view; when its field violations do not all fit, the leading ones show whole and
+`field_violations_left` counts the rest and names their `--section` path.
 
 Read a saved full answer locally, without a workspace, session or Host:
 

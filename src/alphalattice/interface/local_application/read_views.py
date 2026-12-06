@@ -122,16 +122,29 @@ def summary_display(
     client._hold_next(shown, client.COMPACT_NEXT_BYTES, strict=True)
     if left := shown.get("next_left"):
         shown["next_page"] = {"full_answer": pointer, **left}
-    shown["data"] = {}
-    for key, value in sorted(
-        data.items(),
-        key=lambda item: (
-            item[0] != "person_questions",
-            item[0] not in ("status", "failure_code", "detail", "next_action"),
-            item[0] not in client._IMPORTANT,
-        ),
-    ):
-        candidate = {**shown["data"], key: value}
-        if key not in views and size({**shown, "data": candidate}) < client.COMPACT_ANSWER_BYTES:
-            shown["data"] = candidate
+
+    def fill(items: dict[str, Any], first: tuple[str, ...] = ()) -> None:
+        shown["data"] = {}
+        for key, value in sorted(
+            items.items(),
+            key=lambda item: (
+                item[0] not in first,
+                item[0] != "person_questions",
+                item[0] not in ("status", "failure_code", "detail", "next_action"),
+                item[0] not in client._IMPORTANT,
+            ),
+        ):
+            candidate = {**shown["data"], key: value}
+            if (
+                key not in views
+                and size({**shown, "data": candidate}) < client.COMPACT_ANSWER_BYTES
+            ):
+                shown["data"] = candidate
+
+    fill(data)
+    info = data.get("error_info")
+    if isinstance(info, dict) and "error_info" not in shown["data"]:
+        # Too large whole: its category, reason and whole leading field paths read first, the
+        # rest counted with the page that reads them; full_answer holds every violation.
+        fill({**data, "error_info": client.bounded_error_info(info)}, first=("error_info",))
     return shown

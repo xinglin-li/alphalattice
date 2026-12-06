@@ -36,6 +36,18 @@ for(const lang of ['en','zh']) {
  const section=String(words.evidenceRow('section',{title:'Synthetic section',document_handle:'synthetic-document',start_line:3,end_line:7}));
  assert.ok(section.includes(words.t('lines {from}–{to}',{from:3,to:7})),'line range keeps the full quantity sentence');
  if(lang==='zh')assert.ok(!section.includes('行 3'),'number precedes its measure word');
+ // An ordinary JSON refusal's error_info in the existing refusal view, in the
+ // shared catalog's words of each locale: category and exact reason, whole field paths, eight and the rest counted.
+ const fieldWords=words.MESSAGE_WORDS['protocol.error.field'][lang==='zh'?'zh-CN':'en'];
+ const info={category:'INVALID_ARGUMENT',domain:'local_client',reason:'local_client.request_invalid',message_id:'protocol.error.summary',
+  message:'withheld words',field_violations:Array.from({length:10},(_,i)=>({field:['positions',i,'weight'],message:'supplied text'})),
+  field_violations_left:{count:5,section:'error_info.field_violations.10:'}};
+ const shown=String(words.refusal({failure_code:info.reason,error_info:info}));
+ assert.ok(shown.includes('INVALID_ARGUMENT')&&shown.includes('local_client.request_invalid'),'category and exact reason');
+ for(let i=0;i<8;i++)assert.ok(shown.includes(fieldWords.replace('{field}','positions.'+i+'.weight')),'whole field path '+i);
+ assert.ok(!shown.includes('positions.8.weight')&&shown.includes(words.t('+{n} more',{n:7})),'eight shown, the rest counted');
+ assert.ok(!shown.includes('supplied text')&&!shown.includes('withheld words'),'no supplied or server text');
+ assert.ok(!String(words.refusal({failure_code:info.reason,detail:'Legacy detail.'})).includes('INVALID_ARGUMENT'),'a legacy refusal reads as before');
 }
 // Every opener participates in the shared refresh contract, even one no scene happens to open.
 const openers=[];
