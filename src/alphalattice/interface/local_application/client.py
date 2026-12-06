@@ -2971,7 +2971,16 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         "road": _EVIDENCE_ROAD,
         "road_inputs": {name: value for name, value in given.items() if value is not None},
     }
-    return road_run(client, document, deadline, wake_thread=thread)
+    answer = road_run(client, document, deadline, wake_thread=thread)
+    checkpoint = answer.get("checkpoint")
+    if answer.get("status") != "REFUSED" or not isinstance(checkpoint, dict):
+        return answer
+    # The book review reports the Evidence owner's stop and keeps the Road's recovery handle.
+    return {
+        **answer,
+        **{key: checkpoint[key] for key in ("status", "next_action") if key in checkpoint},
+        "next_requests": {**(checkpoint.get("next_requests") or {}), **answer["next_requests"]},
+    }
 
 
 def _reviewed(

@@ -2002,16 +2002,12 @@ def test_a_book_review_follows_the_real_book_and_stops_where_evidence_needs_its_
     data = answer["data"]
     assert answer["outcome"] == "REFUSED" and code != 0, answer
     assert data["status"] == "EVIDENCE_PREREQUISITES_MISSING"
-    assert data["book_review"]["stopped_at"] == "evidence_preview"
-    assert [step["step"] for step in data["book_review"]["steps"]] == [
-        "controls",
-        "book",
-        "book_task",
-        "book_result",
-        "book_readback",
-        "evidence_preview",
-    ]
-    assert "workspace" in data["next_requests"]
+    assert data["step"] == "preparation"
+    assert data["checkpoint"]["stopped_at"] == "evidence_preview"
+    assert data["failure_code"] == data["checkpoint"]["failure_code"]
+    assert data["next_action"] == "SELECT_A_BOOK_AND_ADMIT_ITS_LOCAL_EVIDENCE_PACKAGE"
+    assert data["next_requests"]["workspace"]["operation"] == "WORKSPACE_SHOW"
+    assert data["next_requests"]["run"]["road_id"] == data["road_id"]
     assert not (tmp_path / "analysts").exists()
 
 
