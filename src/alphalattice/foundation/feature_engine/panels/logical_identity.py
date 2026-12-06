@@ -715,14 +715,18 @@ def _build_annual_logical_content(
         ):
             raise ValueError("feature_panel.logical_content_mismatch")
     else:
-        for session, start, stop in blocks:
-            block = listings.slice(start, stop - start)
-            expected = _member_count(membership_epochs, session)
-            if expected != len(block) or (
-                len(block) > 1
-                and not pc.all(pc.less(block.slice(0, len(block) - 1), block.slice(1))).as_py()
-            ):
-                raise ValueError("feature_panel.logical_content_mismatch")
+        if any(
+            _member_count(membership_epochs, session) != stop - start
+            for session, start, stop in blocks
+        ):
+            raise ValueError("feature_panel.logical_content_mismatch")
+        adjacent = table.num_rows - 1
+        ordered = pc.or_(
+            pc.not_equal(dates.slice(0, adjacent), dates.slice(1)),
+            pc.less(listings.slice(0, adjacent), listings.slice(1)),
+        )
+        if adjacent and not pc.all(ordered).as_py():
+            raise ValueError("feature_panel.logical_content_mismatch")
         listing_ids = tuple(sorted(pc.unique(listings).to_pylist()))
     key_hash = ordered_key_hash(table)
     # The annual column wire puts all validity bytes before any value bytes.

@@ -140,7 +140,6 @@ from alphalattice.foundation.feature_engine.runtime.factor_invalidation import (
     targets_by_session,
 )
 from alphalattice.foundation.feature_engine.storage.contracts import (
-    FeatureIneligibilityRun,
     FeatureMaterializationWrite,
     FeatureRowIdentity,
     FeatureSourceWindow,
@@ -2225,7 +2224,7 @@ class FeatureFoundationService:
         listing_id: str,
         receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
-        runs: Sequence[FeatureIneligibilityRun],
+        runs: pa.Table,
         as_of_session: date,
         observed_at: datetime | None,
         market_frame: pd.DataFrame,
@@ -2285,7 +2284,7 @@ class FeatureFoundationService:
         catalog_hash: str,
         receipt_hash: str | None,
         missing_factor_ids: Sequence[str],
-        runs: Sequence[FeatureIneligibilityRun],
+        runs: pa.Table,
         as_of_session: date,
         observed_at: datetime | None,
         market_frame: pd.DataFrame,
@@ -2295,14 +2294,25 @@ class FeatureFoundationService:
         listing's observed sessions through ``as_of_session``."""
         if receipt_hash is None:
             return False
-        if any(
-            run.materialization_receipt_hash != receipt_hash
-            for run in runs
-            if run.listing_id == listing_id
-            and run.factor_id in missing_factor_ids
-            and run.first_session <= as_of_session <= run.last_session
-        ):
-            return False
+        if runs.num_rows:
+            import pyarrow as pa  # lazy: exclusion verification selects the interval columns
+            import pyarrow.compute as pc  # lazy: only recorded intervals need this filter
+
+            selected = runs.filter(
+                pc.and_(
+                    pc.equal(runs["listing_id"], listing_id),
+                    pc.and_(
+                        pc.is_in(runs["factor_id"], value_set=pa.array(missing_factor_ids)),
+                        pc.and_(
+                            pc.less_equal(runs["first_session"], as_of_session),
+                            pc.greater_equal(runs["last_session"], as_of_session),
+                        ),
+                    ),
+                )
+            )
+            different = pc.not_equal(selected["materialization_receipt_hash"], receipt_hash)
+            if pc.any(pc.fill_null(different, True)).as_py():
+                return False
         try:
             windows = self.feature_state.materialization_source_windows(
                 listing_id=listing_id,

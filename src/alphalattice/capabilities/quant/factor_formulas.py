@@ -167,25 +167,16 @@ def _sample_excess_kurtosis(values: np.ndarray) -> float | None:
 def _monthly_returns(frame: pd.DataFrame) -> tuple[tuple[tuple[int, int], float], ...]:
     import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
-    closes: dict[tuple[int, int], float] = {}
-    for session_date, close in zip(
-        frame["session_date"].to_list(),
-        frame["close_total_return_adjusted"].to_list(),
-        strict=True,
-    ):
-        timestamp = pd.Timestamp(str(session_date))
-        closes[(timestamp.year, timestamp.month)] = float(close)
-    ordered = tuple(sorted(closes.items()))
-    result = []
-    for (key, close), (_, previous_close) in zip(
-        ordered[1:],
-        ordered[:-1],
-        strict=True,
-    ):
-        if previous_close <= 0.0:
-            continue
-        result.append((key, close / previous_close - 1.0))
-    return tuple(result)
+    dates = pd.to_datetime(frame["session_date"].astype(str), format="mixed")
+    months = pd.PeriodIndex(dates, freq="M")
+    closes = pd.Series(frame["close_total_return_adjusted"].to_numpy(dtype=float), index=months)
+    closes = closes.loc[~months.duplicated(keep="last")].sort_index()
+    values = closes.to_numpy()
+    has_previous = ~(values[:-1] <= 0.0)
+    selected = closes.index[1:][has_previous]
+    with np.errstate(over="ignore", invalid="ignore"):
+        returns = values[1:][has_previous] / values[:-1][has_previous] - 1.0
+    return tuple(zip(zip(selected.year, selected.month, strict=True), returns, strict=True))
 
 
 def _linear_slope(values: np.ndarray) -> float | None:

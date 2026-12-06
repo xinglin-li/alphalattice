@@ -9,8 +9,11 @@ from pathlib import Path
 from typing import Literal, cast
 
 import duckdb
+import pyarrow as pa
+import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_value_group_items
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
@@ -111,61 +114,71 @@ class PanelRetentionResidueOwner:
         self.artifact_root = self.workspace / "artifacts"
         self.resolver = resolver
 
-    def inventory_generations(self) -> tuple[PanelAvailabilityGeneration, ...]:
-        """List availability generations currently present in DuckDB."""
+    def inventory_generations(self) -> pa.Table:
+        """Read one columnar digest per ordered group of availability facts."""
         connection = open_workspace_database(self.database_path, read_only=True)
         try:
-            rows = connection.execute(
+            rows = connection.sql(
                 """
                 SELECT manifest_revision, sector_revision, catalog_hash, policy_hash,
                        panel_binding_hash, count(*) AS row_count,
-                       list(availability_hash ORDER BY session_date, factor_id) AS hashes
+                       list(availability_hash ORDER BY session_date, factor_id) AS hashes,
+                       NULL::VARCHAR AS availability_basis
                 FROM panel_factor_availability
                 GROUP BY ALL
                 ORDER BY manifest_revision, sector_revision, catalog_hash, policy_hash,
                          panel_binding_hash
                 """
-            ).fetchall()
-            # A workspace opened read-only before any build under the
-            # cross-section rule ran may not hold the second table yet.
-            cross_section_rows = (
-                connection.execute(
+            ).to_arrow_table()
+            # Read-only legacy workspaces may predate the cross-section table.
+            if _table_exists(connection, "panel_cross_section_availability"):
+                cross_section = connection.sql(
                     """
-                    SELECT catalog_hash, policy_hash, panel_binding_hash, count(*) AS row_count,
+                    SELECT NULL::VARCHAR AS manifest_revision, NULL::VARCHAR AS sector_revision,
+                           catalog_hash, policy_hash, panel_binding_hash, count(*) AS row_count,
                            list(availability_hash
-                                ORDER BY session_date, factor_id, cross_section_identity) AS hashes
+                                ORDER BY session_date, factor_id, cross_section_identity) AS hashes,
+                           ?::VARCHAR AS availability_basis
                     FROM panel_cross_section_availability
                     GROUP BY ALL
                     ORDER BY catalog_hash, policy_hash, panel_binding_hash
-                    """
-                ).fetchall()
-                if _table_exists(connection, "panel_cross_section_availability")
-                else []
-            )
+                    """,
+                    params=[PANEL_ROW_IDENTITY_BY_CROSS_SECTION],
+                ).to_arrow_table()
+                rows = pa.concat_tables([rows, cross_section])
         finally:
             connection.close()
-        return tuple(
-            PanelAvailabilityGeneration(
-                manifest_revision=str(row[0]),
-                sector_revision=str(row[1]),
-                catalog_hash=str(row[2]),
-                policy_hash=str(row[3]),
-                panel_binding_hash=str(row[4]),
-                row_count=int(row[5]),
-                ordered_availability_hash=canonical_hash(tuple(str(value) for value in row[6])),
-            )
-            for row in rows
-        ) + tuple(
-            PanelAvailabilityGeneration(
-                catalog_hash=str(row[0]),
-                policy_hash=str(row[1]),
-                panel_binding_hash=str(row[2]),
-                row_count=int(row[3]),
-                ordered_availability_hash=canonical_hash(tuple(str(value) for value in row[4])),
-                availability_basis=PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
-            )
-            for row in cross_section_rows
+
+        groups = rows["hashes"].combine_chunks()
+        # The legacy digest encoded the ordered list of string facts, including
+        # the string "None" for an absent value in a pre-cutover workspace.
+        items = canonical_value_group_items(
+            pa.chunked_array([pc.fill_null(groups.flatten(), "None")]),
+            rows["row_count"].to_numpy(),
         )
+        encoded = pc.binary_join_element_wise("[", items, "]", "")
+        hashes = [
+            canonical_hash(text, already_encoded=True)
+            for text in encoded.to_numpy(zero_copy_only=False)
+        ]
+        rows = rows.set_column(
+            rows.schema.get_field_index("hashes"),
+            "ordered_availability_hash",
+            pa.array(hashes, type=pa.string()),
+        )
+        for name in ("catalog_hash", "policy_hash", "panel_binding_hash"):
+            rows = rows.set_column(
+                rows.schema.get_field_index(name), name, pc.fill_null(rows[name], "None")
+            )
+        # Only the cross-section schema omitted the two revisions.
+        for name in ("manifest_revision", "sector_revision"):
+            values = pc.if_else(
+                pc.is_null(rows["availability_basis"]),
+                pc.fill_null(rows[name], "None"),
+                rows[name],
+            )
+            rows = rows.set_column(rows.schema.get_field_index(name), name, values)
+        return rows
 
     def receipt_for_acceptance(
         self, acceptance_marker_hash: str
@@ -265,24 +278,49 @@ class PanelRetentionResidueOwner:
         finally:
             connection.close()
         after = self.inventory_generations()
-        after_by_binding = {value.panel_binding_hash: value for value in after}
-        for generation in before:
-            if (
-                generation.panel_binding_hash in protected_bindings
-                and after_by_binding.get(generation.panel_binding_hash) != generation
-            ):
-                raise ValueError("storage.eviction_readback_failed")
+        after_by_binding = {
+            binding: index
+            for index, binding in enumerate(
+                after["panel_binding_hash"].to_numpy(zero_copy_only=False)
+            )
+        }
+        protected = before.filter(
+            pc.is_in(before["panel_binding_hash"], value_set=pa.array(protected_bindings))
+        )
+        matching = [
+            after_by_binding.get(binding)
+            for binding in protected["panel_binding_hash"].to_numpy(zero_copy_only=False)
+        ]
+        if any(index is None for index in matching) or not protected.equals(
+            after.take(pa.array(matching, type=pa.int64()))
+        ):
+            raise ValueError("storage.eviction_readback_failed")
         snapshots = self._snapshot_projection()
         projection_hash = self._publish_snapshot_projection(snapshots)
-        retained_bindings = {value.panel_binding_hash for value in after}
-        retired = tuple(
-            value for value in before if value.panel_binding_hash not in retained_bindings
+        retired = before.filter(
+            pc.invert(
+                pc.is_in(
+                    before["panel_binding_hash"],
+                    value_set=after["panel_binding_hash"].combine_chunks(),
+                )
+            )
         )
+        # The receipt owns the typed records for its already-grouped control facts.
         values: dict[str, object] = {
             "cutover_acceptance_marker_hash": cutover_acceptance_marker_hash,
             "protected_panel_snapshot_hashes": protected_snapshots,
-            "retained_generations": after,
-            "retired_generations": retired,
+            "retained_generations": tuple(
+                map(
+                    PanelAvailabilityGeneration.model_validate,
+                    after.to_struct_array().to_numpy(zero_copy_only=False),
+                )
+            ),
+            "retired_generations": tuple(
+                map(
+                    PanelAvailabilityGeneration.model_validate,
+                    retired.to_struct_array().to_numpy(zero_copy_only=False),
+                )
+            ),
             "snapshot_state_count": len(snapshots),
             "lifecycle_projection_hash": projection_hash,
             "completed_at": completed_at.astimezone(UTC),

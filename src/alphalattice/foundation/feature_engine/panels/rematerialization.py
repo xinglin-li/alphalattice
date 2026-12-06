@@ -551,7 +551,9 @@ class ArtifactOnlyPanelRematerializer:
             # sessions and factors, and only the cells it still owns are
             # taken from that replay; the rest belong to the later batch.
             covered = receipt_rows.filter(_within(receipt_rows["session_date"], chunk.bounds))
-            factor_ids = tuple(str(factor.as_py()) for factor in pc.unique(covered["factor_id"]))
+            factor_ids = tuple(
+                map(str, pc.unique(covered["factor_id"]).to_numpy(zero_copy_only=False))
+            )
             replay = replays.done.get(receipt_hash)
             if replay is None:
                 materialization = self._materialize_receipt(
@@ -589,7 +591,15 @@ class ArtifactOnlyPanelRematerializer:
                     .filter(pc.equal(covered["factor_id"], factor_id))
                     .combine_chunks()
                 )
-                owned[factor_id] = {str(day.as_py()) for day in owned_sessions}
+                owned[factor_id] = set(
+                    map(
+                        str,
+                        pc.unique(owned_sessions)
+                        .cast(pa.date32())
+                        .to_numpy(zero_copy_only=False)
+                        .tolist(),
+                    )
+                )
                 take = pc.is_in(row_sessions, value_set=owned_sessions).to_numpy(
                     zero_copy_only=False
                 )
@@ -628,7 +638,12 @@ class ArtifactOnlyPanelRematerializer:
         import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
         receipt_sessions = tuple(
-            sorted(day.as_py() for day in pc.unique(receipt_rows["session_date"]))
+            sorted(
+                pc.unique(receipt_rows["session_date"])
+                .cast(pa.date32())
+                .to_numpy(zero_copy_only=False)
+                .tolist()
+            )
         )
         # A build materializes one run of one Sector map at a time, so each receipt's
         # sessions read one map; a receipt across a reclassification is not one this build made.
@@ -637,7 +652,7 @@ class ArtifactOnlyPanelRematerializer:
             raise PanelRematerializationMismatch("feature_panel.recipe_input_mismatch")
         sector_by_listing_id = runs[0][1]
         receipt_factors = tuple(
-            sorted(str(factor.as_py()) for factor in pc.unique(receipt_rows["factor_id"]))
+            sorted(map(str, pc.unique(receipt_rows["factor_id"]).to_numpy(zero_copy_only=False)))
         )
         legacy_layout = self._legacy_replay_layout(recipe, receipt_rows, binding)
         frame_parts: list[pd.DataFrame] = []
@@ -707,7 +722,12 @@ class ArtifactOnlyPanelRematerializer:
             raise PanelRematerializationMismatch(
                 "feature_panel.legacy_replay_layout_unproven"
             ) from exc
-        retained = {day.as_py() for day in pc.unique(rows["session_date"])}
+        retained = set(
+            pc.unique(rows["session_date"])
+            .cast(pa.date32())
+            .to_numpy(zero_copy_only=False)
+            .tolist()
+        )
         try:
             members = [recipe.members(day) for day in dates]
         except KeyError as exc:

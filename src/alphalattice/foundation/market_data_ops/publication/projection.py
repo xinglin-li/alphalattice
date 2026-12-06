@@ -723,8 +723,6 @@ def adjusted_ratio_columns(
         for item in observed
     ):
         raise ValueError("provider adjusted-close diagnostic has invalid identity or value")
-    if len({item.session_date for item in observed}) != len(observed):
-        raise ValueError("provider adjusted-close diagnostic contains duplicate sessions")
     return adjusted_ratio_from_columns(
         sessions,
         closes,
@@ -750,6 +748,8 @@ def adjusted_ratio_from_columns(
         return (*empty, np.empty(0), np.empty(0), np.empty(0))
     if not np.all(np.isfinite(adjusted_closes) & (adjusted_closes > 0)):
         raise ValueError("provider adjusted-close diagnostic has invalid identity or value")
+    if len(np.unique(adjusted_days)) != len(adjusted_days):
+        raise ValueError("provider adjusted-close diagnostic contains duplicate sessions")
     order = np.argsort(sessions, kind="stable")
     sessions, closes = sessions[order], closes[order]
     ordered_actions = tuple(

@@ -80,7 +80,12 @@ def panel_session_blocks(column: pa.ChunkedArray) -> tuple[tuple[date, int, int]
     values = dates.to_numpy(zero_copy_only=False)
     cuts: list[int] = (np.flatnonzero(values[:-1] != values[1:]) + 1).tolist()
     starts, stops = [0, *cuts], [*cuts, len(dates)]
-    sessions = (dates[start].as_py() for start in starts)
+    sessions = (
+        pc.take(dates, pa.array(starts, type=pa.int64()))
+        .cast(pa.date32())
+        .to_numpy(zero_copy_only=False)
+        .tolist()
+    )
     return tuple(zip(sessions, starts, stops, strict=True))
 
 

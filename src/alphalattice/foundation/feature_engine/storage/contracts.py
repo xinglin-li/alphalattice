@@ -50,23 +50,6 @@ class PanelContentIdentity:
 
 
 @dataclass(frozen=True)
-class FeatureIneligibilityRun:
-    """Stored span and cause of a listing's feature ineligibility."""
-
-    run_id: str
-    listing_id: str
-    catalog_hash: str
-    factor_id: str
-    reason: str
-    first_session: date
-    last_session: date
-    first_observation_count: int
-    observation_cap: int
-    materialization_receipt_hash: str
-    updated_at: datetime
-
-
-@dataclass(frozen=True)
 class FeatureSourceWindow:
     """The exact numerical input window of a completed Feature computation."""
 
@@ -158,7 +141,6 @@ class FeatureMaterializationWrite:
 
 __all__ = [
     "BindableSectorEvidence",
-    "FeatureIneligibilityRun",
     "FeatureMaterializationWrite",
     "FeatureRowIdentity",
     "FeatureSourceWindow",

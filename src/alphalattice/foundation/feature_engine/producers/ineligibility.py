@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
-from alphalattice.foundation.feature_engine.storage.contracts import FeatureIneligibilityRun
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 
 @dataclass(frozen=True)
@@ -23,7 +26,7 @@ class FeatureIneligibilityStore:
         factor_ids: Sequence[str],
         start: date,
         end: date,
-    ) -> tuple[FeatureIneligibilityRun, ...]:
+    ) -> pa.Table:
         """Read bounded ineligibility intervals for the requested listings and factors."""
         return self.store.find_feature_ineligibility_runs(
             listing_ids=listing_ids,

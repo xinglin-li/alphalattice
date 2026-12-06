@@ -758,8 +758,8 @@ def test_rle_preserves_prefix_interior_constant_and_single_day_runs(tmp_path) ->
         start=sessions[3],
         end=sessions[4],
     )
-    assert len(bounded) == 1
-    assert bounded[0].reason == "zero_denominator"
+    assert bounded.num_rows == 1
+    assert bounded["reason"][0].as_py() == "zero_denominator"
 
 
 def test_partial_rle_rebuild_clips_physical_runs_without_view_input(tmp_path) -> None:
