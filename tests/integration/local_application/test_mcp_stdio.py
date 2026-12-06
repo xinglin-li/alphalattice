@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 import sysconfig
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from threading import Event
 from uuid import UUID
@@ -19,9 +19,13 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
 )
 from alphalattice.control.product_host.composition import mcp_entry
+from alphalattice.control.product_host.composition.portfolio_research_operations import (
+    PortfolioRunCommand,
+)
 from alphalattice.interface.local_application.client import REFERENCE_LEDGER_NAME
 from alphalattice.interface.local_application.native_bridge import BINDING_NAME
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
+from alphalattice.kernel.execution import EVENTS
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
 
@@ -29,9 +33,17 @@ _NOISY_IMPORT = f"""
 import atexit
 import builtins
 import os
+import subprocess
 from {mcp_entry.__name__} import main
 
 load = builtins.__import__
+run = subprocess.run
+
+def launch(command, *args, **kwargs):
+    if isinstance(command, list) and command[-2:] == ['--detach', '--no-browser']:
+        raise AssertionError('bounded wait attempted to launch a Host')
+    return run(command, *args, **kwargs)
+
 def noisy(name, *args, **kwargs):
     if name == 'alphalattice.interface.local_application.mcp_stdio':
         print('application import diagnostic', flush=True)
@@ -40,10 +52,19 @@ def noisy(name, *args, **kwargs):
     return load(name, *args, **kwargs)
 
 builtins.__import__ = noisy
+subprocess.run = launch
 raise SystemExit(main())
 """
 
-_TOOLS = {"workspace_overview", "recent_activity", "read_goal", "task_status"}
+_TOOLS = {
+    "workspace_overview",
+    "recent_activity",
+    "read_goal",
+    "task_status",
+    "start_portfolio_run",
+    "wait_task",
+    "cancel_task",
+}
 
 
 class _Wire:
@@ -65,12 +86,24 @@ class _Wire:
     async def call(self, method, **params):
         self.sequence += 1
         await self.send(method, number=self.sequence, params=params)
+        reply = await self.receive()
+        assert reply["id"] == self.sequence
+        return reply
+
+    async def receive(self):
         assert self.process.stdout is not None
         raw = await asyncio.wait_for(self.process.stdout.readline(), timeout=20)
         assert raw, self.diagnostic.read_text(encoding="utf-8", errors="replace")
         reply = json.loads(raw)
-        assert reply["jsonrpc"] == "2.0" and reply["id"] == self.sequence
+        assert reply["jsonrpc"] == "2.0"
         return reply
+
+    async def tool(self, name, **arguments):
+        reply = await self.call("tools/call", name=name, arguments=arguments)
+        assert "result" in reply, reply
+        result = reply["result"]
+        assert result["isError"] is False, result["structuredContent"]
+        return result["structuredContent"]
 
     async def initialize(self, name, version, capabilities):
         hello = (
@@ -162,6 +195,117 @@ async def _read_workspace(wire, live):
     }
 
 
+async def _task_controls(wire, live, monkeypatch, reconnect):
+    loop = asyncio.get_running_loop()
+    queued_wait, running_wait = asyncio.Event(), asyncio.Event()
+    release_queue, release_stage = Event(), Event()
+    registry = live.session.task_control_registry
+    execute = PortfolioRunCommand.execute
+    start_next = registry.start_next
+    subscribe = type(EVENTS).subscribed
+    task_subject = None
+
+    def held(command, task_id):
+        assert release_queue.wait(60), "the wire holder did not release the queued Task"
+        return execute(command, task_id)
+
+    def started(**kwargs):
+        running = start_next(**kwargs)
+        if running is not None:
+            assert release_stage.wait(60), "the wire holder did not release the running stage"
+        return running
+
+    @contextmanager
+    def watch(bus, *subjects):
+        with subscribe(bus, *subjects) as subscription:
+            if task_subject is not None and subjects == (task_subject,):
+                record = registry.task(UUID(task_subject[1]))
+                waiting = queued_wait if record.lifecycle.value == "QUEUED" else running_wait
+                loop.call_soon_threadsafe(waiting.set)
+            yield subscription
+
+    async def admit(spec):
+        nonlocal task_subject
+        answer = await wire.tool("start_portfolio_run", spec=spec)
+        assert answer["disposition"] == "ADMITTED", answer
+        task_id = UUID(answer["task_id"])
+        assert registry.task(task_id).lifecycle.value == "QUEUED"
+        task_subject = ("task", str(task_id))
+        return {"task_id": str(task_id)}
+
+    async def follow(task, number, **metadata):
+        await wire.send(
+            "tools/call",
+            number=number,
+            params={"name": "wait_task", "arguments": {**task, "deadline_seconds": 60}, **metadata},
+        )
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PortfolioRunCommand, "execute", held)
+        patched.setattr(registry, "start_next", started)
+        patched.setattr(type(EVENTS), "subscribed", watch)
+        try:
+            task = await admit({})
+            async with asyncio.timeout(3):
+                waited = await wire.tool("wait_task", **task, deadline_seconds=3)
+            assert waited["task_id"] == task["task_id"] and waited["lifecycle"] == "QUEUED"
+
+            queued_wait.clear()
+            await follow(task, 100, _meta={"progressToken": "portfolio"})
+            for stage, (waiting, barrier) in enumerate(
+                ((queued_wait, release_queue), (running_wait, release_stage))
+            ):
+                await asyncio.wait_for(waiting.wait(), timeout=8)
+                barrier.set()
+                progress = await wire.receive()
+                assert progress.get("method") == "notifications/progress", (stage, progress)
+                assert progress["params"]["progressToken"] == "portfolio"
+                assert progress["params"]["progress"] == stage
+                assert progress["params"]["total"] == 1
+            reply = await wire.receive()
+            assert reply["id"] == 100
+            assert reply["result"]["structuredContent"]["lifecycle"] == "SUCCEEDED"
+
+            release_queue.clear()
+            held_task = await admit({"cost_bps_per_side": "13"})
+            assert held_task != task
+            queued_wait.clear()
+            await follow(held_task, 101)
+            await asyncio.wait_for(queued_wait.wait(), timeout=8)
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(wire.receive(), timeout=0.1)
+            await wire.send(
+                "notifications/cancelled", params={"requestId": 101, "reason": "Tool timeout"}
+            )
+            cancelled_call = await wire.receive()
+            assert cancelled_call["id"] == 101 and "error" in cancelled_call, cancelled_call
+            still_queued = await wire.tool("task_status", **held_task)
+            assert still_queued["task_id"] == held_task["task_id"]
+            assert still_queued["lifecycle"] == "QUEUED"
+
+            queued_wait.clear()
+            await follow(held_task, 102)
+            await asyncio.wait_for(queued_wait.wait(), timeout=8)
+            wire.process.stdin.close()
+            assert await asyncio.wait_for(wire.process.wait(), timeout=4) == 0
+
+            async with reconnect() as resumed:
+                await resumed.initialize("codex", "2025-11-25", {})
+                ongoing = await resumed.tool("task_status", **held_task)
+                assert ongoing["task_id"] == held_task["task_id"]
+                assert ongoing["lifecycle"] == "QUEUED"
+                assert (await resumed.tool("cancel_task", **held_task))["cancel_requested"] is True
+                release_queue.set()
+                await asyncio.to_thread(live.dispatcher.drain_for_tests)
+                assert (await resumed.tool("task_status", **held_task))["lifecycle"] == "CANCELLED"
+                await _end_pending_read(resumed, live, patched)
+                return held_task
+        finally:
+            release_queue.set()
+            release_stage.set()
+            await asyncio.to_thread(live.dispatcher.drain_for_tests)
+
+
 async def _end_pending_read(wire, live, monkeypatch):
     application = live.web.application
     dispatch = application.dispatch
@@ -223,6 +367,12 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
     async def replay():
         scripts = Path(sysconfig.get_path("scripts"))
         name = "alphalattice-mcp.exe" if sys.platform == "win32" else "alphalattice-mcp"
+
+        def reconnect():
+            return _connected(
+                [str(scripts / name)], None, tmp_path / "reconnected.log", cwd=project, env=env
+            )
+
         async with _connected(
             [str(scripts / name)], None, tmp_path / "installed.log", cwd=project, env=env
         ) as wire:
@@ -251,7 +401,7 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
                 assert successor.host_instance != previous
                 reattached = (await wire.call("tools/call", name="workspace_overview"))["result"]
                 assert reattached["isError"] is False
-                await _end_pending_read(wire, successor, monkeypatch)
+                held_task = await _task_controls(wire, successor, monkeypatch, reconnect)
             finally:
                 successor.stop()
 
@@ -262,6 +412,15 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
             await wire.initialize("claude-code", "2025-06-18", {"roots": {"listChanged": True}})
             tools = (await wire.call("tools/list"))["result"]["tools"]
             assert {tool["name"] for tool in tools} == _TOOLS
+            async with asyncio.timeout(3):
+                cold = await wire.call(
+                    "tools/call",
+                    name="wait_task",
+                    arguments={**held_task, "deadline_seconds": 3},
+                )
+            assert cold.get("result", {}).get("structuredContent", {}).get("failure_code") == (
+                "local_client.service_not_running"
+            ), cold
         said = diagnostic.read_text(encoding="utf-8", errors="replace")
         assert "application import diagnostic" in said
         assert "descriptor import diagnostic" in said

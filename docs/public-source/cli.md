@@ -95,6 +95,18 @@ and diagnostics appear on stderr. Closing the client's input ends the stdio
 session and releases any pending Host read connection. Task state stays with
 the Host.
 
+To run Portfolio research through ordinary MCP tools:
+
+1. Call `start_portfolio_run` with a `spec`. Save the returned `task_id` when
+   the Host admits work. An exactly reused result returns its `result_hash`.
+2. Call `wait_task` with that ID and `deadline_seconds`, the time remaining
+   before your client's tool timeout. The tool bounds its wait below that
+   deadline and returns the latest Host status. Clients that send an MCP
+   progress token receive progress as the Host starts and verifies work.
+3. After a timeout or disconnect, use `task_status` with the same ID to read
+   the retained Task. Call `cancel_task` to request cancellation explicitly.
+   If the Host is stopped, use `task_status` to attach before retrying `wait_task`.
+
 ## Answers and refusals
 
 The envelope carries `operation`, `outcome`, `status`, `data`, `failure_code`,

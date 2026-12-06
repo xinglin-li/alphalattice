@@ -1,4 +1,4 @@
-"""Model-oriented workspace reads through the registered Host operations."""
+"""Model-oriented workspace tools through the registered Host operations."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ import json
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
 from importlib import import_module
+from math import isfinite
 from pathlib import Path
+from time import monotonic
 from typing import Any, Protocol, TextIO, cast
 
 from anyio import CancelScope, wrap_file
@@ -29,7 +31,7 @@ from .cli_contract import (
     refusal_words,
     worded,
 )
-from .client import COMPACT_UUID_REFERENCE, attached
+from .client import COMPACT_UUID_REFERENCE, LocalResearchClient, attached
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
 from .portfolio_research import request_document_schema
 from .thin_cli import (
@@ -68,6 +70,17 @@ def _schema(fields: tuple[str, ...], *, required: bool = False) -> dict[str, Any
     }
 
 
+_WAIT_SCHEMA = _schema(("task_id",), required=True)
+_WAIT_SCHEMA["properties"]["deadline_seconds"] = {
+    "type": "number",
+    "exclusiveMinimum": 0,
+    "maximum": DEFAULT_HTTP_WAIT_SECONDS,
+    "description": "The caller's remaining tool deadline in seconds. The wait returns before it.",
+}
+_WAIT_SCHEMA["required"].append("deadline_seconds")
+_WAITING_LIFECYCLES = frozenset({"QUEUED", "RUNNING", "DEFERRED", "CANCEL_REQUESTED"})
+
+
 _TOOLS = {
     "workspace_overview": (
         "WORKSPACE_SHOW",
@@ -87,6 +100,21 @@ _TOOLS = {
     "task_status": (
         "STATUS",
         "Read a Task's current state and available recovery actions by its Task ID.",
+        _schema(("task_id",), required=True),
+    ),
+    "start_portfolio_run": (
+        "RUN",
+        "Start Portfolio research for a declared spec and return the accepted Task ID.",
+        _schema(("spec",), required=True),
+    ),
+    "wait_task": (
+        "STATUS",
+        "Wait within the caller's tool deadline and read the Task's latest state.",
+        _WAIT_SCHEMA,
+    ),
+    "cancel_task": (
+        "CANCEL",
+        "Request cancellation of a retained Task by its ID.",
         _schema(("task_id",), required=True),
     ),
 }
@@ -136,18 +164,63 @@ def _local_refusal(
     }
 
 
+def _wait_task(
+    client: LocalResearchClient,
+    document: dict[str, Any],
+    deadline: float,
+    progress: Callable[[int, int], None] | None,
+) -> dict[str, Any]:
+    began = monotonic()
+    # Reserve a single allowance for the Host to project and send its last STATUS.
+    wait_until = began + (deadline - began) * 0.75
+    answer = client.request(document, timeout=deadline - began)
+    verified = answer.get("verified_stage_count", 0)
+    lifecycle = answer.get("lifecycle")
+    reported = False
+    while lifecycle in _WAITING_LIFECYCLES and (now := monotonic()) < wait_until:
+        answer = client.request(
+            {**document, "wait_seconds": min(20.0, wait_until - now)},
+            timeout=deadline - now,
+        )
+        current = answer.get("lifecycle")
+        count = answer.get("verified_stage_count", 0)
+        started = lifecycle == "QUEUED" and current == "RUNNING" and count == verified
+        if progress is not None and (count > verified or (started and not reported)):
+            progress(count, answer["total_stage_count"])
+            reported = True
+        verified = max(verified, count)
+        lifecycle = current
+    return answer
+
+
 def _request(
     named: Path | None,
     bind: Callable[[Path], AbstractContextManager[None]],
     document: dict[str, Any],
+    *,
+    deadline: float | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
-    """Open this invocation's Host contact and submit the selected operation once."""
+    """Open this invocation's Host contact and send its operation or bounded status reads."""
     workspace: Path | None = None
     with one_command():
         try:
             workspace, _, _ = _workspace(named)
             with bind(workspace):
-                return attached(workspace).request(document)
+                if deadline is None:
+                    return attached(workspace).request(document)
+                # A bounded observation uses the current endpoint. Starting a Host belongs
+                # to the attaching tools, which have the launcher's own readiness allowance.
+                return _wait_task(
+                    LocalResearchClient(
+                        workspace,
+                        timeout=max(0.0, deadline - monotonic()),
+                        require_current_build=True,
+                    ),
+                    document,
+                    deadline,
+                    progress,
+                )
         except HostStartRefusal as error:
             if error.contact is None:
                 return error.answer
@@ -171,12 +244,13 @@ def _tool_result(answer: dict[str, Any]) -> types.CallToolResult:
 
 
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Check tool input and prepare its registered workspace read."""
+    """Check tool input and prepare its registered workspace operation."""
     validator = _VALIDATORS.get(name)
     if (
         validator is None
         or not validator.is_valid(arguments)
         or type(arguments.get("limit", 1)) is not int
+        or (name == "wait_task" and not isfinite(arguments["deadline_seconds"]))
     ):
         raise McpError(
             types.ErrorData(code=types.INVALID_PARAMS, message="Unknown tool or invalid arguments")
@@ -185,6 +259,8 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     document = {"operation": operation, **arguments}
     if operation == "ACTIVITY_LIST":
         document.setdefault("limit", 10)
+    if name == "wait_task":
+        document.pop("deadline_seconds")
     return document
 
 
@@ -200,13 +276,41 @@ def _server(named: Path | None, bind: Callable[[Path], AbstractContextManager[No
         return types.ServerResult(types.ListToolsResult(tools=tools))
 
     async def call_tool(request: types.CallToolRequest) -> types.ServerResult:
-        document = tool_request(request.params.name, request.params.arguments or {})
+        name, arguments = request.params.name, request.params.arguments or {}
+        document = tool_request(name, arguments)
+        deadline = None
+        progress = None
+        active = True
+        if name == "wait_task":
+            wait_deadline = monotonic() + float(arguments["deadline_seconds"]) * 0.8
+            deadline = wait_deadline
+            context = server.request_context
+            if context.meta is not None and (token := context.meta.progressToken) is not None:
+                loop = asyncio.get_running_loop()
+
+                async def notify(count: int, total: int) -> None:
+                    if active:
+                        await context.session.send_progress_notification(token, count, total)
+
+                def report(count: int, total: int) -> None:
+                    sent = asyncio.run_coroutine_threadsafe(notify(count, total), loop)
+                    try:
+                        sent.result(timeout=max(0.0, wait_deadline - monotonic()))
+                    except TimeoutError:
+                        sent.cancel()
+
+                progress = report
         try:
             with host_contact_lifetime() as disconnect:
-                read = asyncio.create_task(asyncio.to_thread(_request, named, bind, document))
+                read = asyncio.create_task(
+                    asyncio.to_thread(
+                        _request, named, bind, document, deadline=deadline, progress=progress
+                    )
+                )
                 try:
                     answer = await asyncio.shield(read)
                 except asyncio.CancelledError:
+                    active = False
                     disconnect()
                     with CancelScope(shield=True), suppress(Exception):
                         await read

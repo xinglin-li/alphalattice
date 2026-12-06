@@ -165,6 +165,12 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/workspace_runtime/mutation_gate.py", "hold"),
             ("control/workspace_runtime/mutation_gate.py", "_wait_for_writer"),
             ("interface/local_application/dispatcher.py", "close"),
+            # The MCP server's tool handler takes one caller deadline, reserves reply time and
+            # forwards the remainder through attachment and the Host's event-backed STATUS waits.
+            ("interface/local_application/mcp_stdio.py", "_server"),
+            ("interface/local_application/mcp_stdio.py", "call_tool"),
+            ("interface/local_application/mcp_stdio.py", "_request"),
+            ("interface/local_application/mcp_stdio.py", "_wait_task"),
             # The launcher sets one deadline, then spends its remainder on drain and teardown.
             ("control/product_host/composition/web_launcher.py", "begin_stop"),
             ("control/product_host/composition/web_launcher.py", "stopping"),
