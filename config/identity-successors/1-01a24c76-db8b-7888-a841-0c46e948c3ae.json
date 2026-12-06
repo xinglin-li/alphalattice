@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:3bb1cb9a0a83753ccc213463f1b1a3cfad554c47b4a7fc2c0f3ec2a73943052b",
+   "successor": "blake3:b5b0cf29ceac250844716f12fe1d9ea175a05d441bc35eb0f9f55c678e2ef684",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:012847733e9dae0f83089782055f0551dde1f27ca1f976bec24b2029fdfc4052",
+   "successor": "blake3:ad6ed6232ca19564dab741e25e7c05e989fb37689035ad29317b813b6ba9e53a",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:2b64212cd46c0ce166897c63fe25124af4f76271aa6e6db8ab6c69fc4ecc23fb",
+   "successor": "blake3:2caab4b6ceb09b1aefe3421793db49bd0ec21659a5185adb8ebaaa0449f37f6c",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:2d156a93a135abf38dcf941bb64be3904b5a1583a60a5c67d2c2cd90997ad0e6",
+   "successor": "blake3:a094f578253521c82522b18e50109328da8404ca50cd6b25a41862531c4e1192",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:50abb5e99328b02828e230ef3f43b4a500178fb30bd962d9a1810ad3b2587215",
+   "successor": "blake3:c256ea5699a8396ddc80d01a459c2f06d0e0707a3af550fb4e0fb9846d327119",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:ffaab1c16d321bf1bc3b8beca310d219f3d244989b09c15ac2556bbf23963ca7",
+   "successor": "blake3:4a7dafe1a7dd78d598d1ea227d4816bd360a919f1efca3b6376824d1a64df407",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:50be26e04cc1eace721202e63e1d061f0665a14672914185462c1a4e38d5e8a6",
+   "successor": "blake3:59487ac8d34a82e17ded34ecc15df9b5b0945ba63859bad37938ee7214c4ccc9",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:b7792fc5efd56bdb62d7d8141e52a71a51658c31dd6231c54b79cb5a29928534",
+   "successor": "blake3:43b2e4a4da6e91ebcccdc17681f4206e40424719092901dfacddb70a0a581f70",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:22e4a3da208b26b75520a9c69555b754a9b0e4d4d439a1a60041112766d0cf06",
+   "successor": "blake3:3be6d9d0b88f4191e6e55cbda14e817ba797f57f301357c58565bfc20d370174",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:22e4a3da208b26b75520a9c69555b754a9b0e4d4d439a1a60041112766d0cf06",
+   "successor": "blake3:3be6d9d0b88f4191e6e55cbda14e817ba797f57f301357c58565bfc20d370174",
+   "change": "Carry verified inputs and refit proofs through strategy build",
+   "reason": "The paired strategy trial validated the seals and every scientific field under the Task and study mapping. The revised carry picks the current source as each new Task expectation and retains its check during the read. The holder compares reuse across an unchanged revision, refresh at a changed source and recovery to ready."
+  }
+ ]
+}

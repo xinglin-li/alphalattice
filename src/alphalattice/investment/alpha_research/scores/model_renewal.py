@@ -908,8 +908,8 @@ def verified_prepared_values(
         value = cast(dict[str, FloatArray], scope.pop(key))
         scope[key] = value
         return value
-    values = _arrays(store, prepared.array_file_hash)
-    _check_prepared_values(prepared, values)
+    values = _verify_prepared_values(store, prepared, read_values=True)
+    assert values is not None
     if scope is not None:
         held = [k for k in scope if k[0] == "prepared-values"]
         limit = 512 * 1024 * 1024
@@ -944,11 +944,13 @@ def _check_prepared_values(prepared: AlphaPreparedRefit, values: dict[str, Float
 
 
 def _verify_prepared_values(
-    store: AlphaDevelopmentArtifactStore, prepared: AlphaPreparedRefit
-) -> None:
+    store: AlphaDevelopmentArtifactStore, prepared: AlphaPreparedRefit, *, read_values: bool = False
+) -> dict[str, FloatArray] | None:
     """Keep a complete training-binding proof of the sealed sources it read (LAWS.md EV2).
 
     The prepared refit's seal commits to its market scale, so the key names it through that seal.
+    Fit admission can take the decoded values from a cold proof. On a proof hit it still
+    opens its arrays through the sealed reader.
     """
     semantic_identity = (
         prepared.content_hash,
@@ -960,15 +962,19 @@ def _verify_prepared_values(
         prepared.row_count,
     )
 
+    values: dict[str, FloatArray] | None = None
+
     def check() -> None:
         payload, file_identity = store._frozen_payload_with_identity(
             "lifecycle-arrays", prepared.array_file_hash
         )
 
         def reconcile() -> None:
-            _check_prepared_values(
-                prepared, _array_values(store, prepared.array_file_hash, payload, file_identity)
-            )
+            nonlocal values
+            decoded = _array_values(store, prepared.array_file_hash, payload, file_identity)
+            _check_prepared_values(prepared, decoded)
+            if read_values:
+                values = decoded
 
         verified_request_proof(
             (
@@ -986,6 +992,9 @@ def _verify_prepared_values(
         check,
         nbytes=0,
     )
+    if read_values and values is None:
+        return _arrays(store, prepared.array_file_hash)
+    return values
 
 
 def _refit_runtime() -> AlphaModelRuntimeService:

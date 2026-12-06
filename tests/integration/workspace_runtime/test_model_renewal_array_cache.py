@@ -390,6 +390,8 @@ def test_prepared_readback_proof_keeps_training_binding_check_and_current_rehash
     for _ in range(2):
         with content_store.verified_array_read_scope():
             model_renewal._verify_prepared_values(store, prepared)
+            values = model_renewal.verified_prepared_values(store, prepared)
+            assert values["features"].shape == (6, 4)
     assert checks == 1
     # A caller retaining the declared hash cannot reuse a proof for changed semantics.
     prepared.row_count = 7

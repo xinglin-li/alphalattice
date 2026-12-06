@@ -583,6 +583,7 @@ def read_workspace_component_inputs(
     training_factor_ids: tuple[str, ...] = (),
     prepared: PreparedWorkspaceComponentInputs | None = None,
     borrow_prepared: bool = False,
+    inputs: InputStatus | None = None,
 ) -> tuple[FrozenPriceVolumeInputs, PanelFeatureSourceArrays | None]:
     """Read exact qualified inference inputs and optional mature training support.
 
@@ -600,6 +601,7 @@ def read_workspace_component_inputs(
         prepared: Optional Task-local maximum-cutoff history to project.
         borrow_prepared: A read-only consumer can borrow the Task's immutable lanes.
             Ordinary callers receive their own writable projection.
+        inputs: Verified workspace status to recheck before using its source.
 
     Returns:
         Frozen inference inputs and optional training arrays with known one-session maturities.
@@ -617,6 +619,7 @@ def read_workspace_component_inputs(
         training_factor_ids=training_factor_ids,
         prepared=prepared,
         borrow_prepared=borrow_prepared,
+        inputs=inputs,
     )
     assert source is not None
     return source, training
@@ -1114,7 +1117,11 @@ def _read_workspace_component_inputs(
     market = MarketDataRepository(workspace)
     if prepared is None:
         # The source before the reads, and after them by its recorded revisions.
-        inputs = workspace_input_status(workspace) if inputs is None else inputs.recheck()
+        inputs = (
+            workspace_input_status(workspace)
+            if inputs is None or inputs.root != workspace.resolve()
+            else inputs.recheck()
+        )
         if inputs.source_identity != expected_source_hash:
             raise ValueError("strategy_score.source_revision_changed")
         proof = _market_source_proof(market) if capture else None

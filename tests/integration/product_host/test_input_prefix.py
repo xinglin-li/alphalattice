@@ -268,6 +268,88 @@ _SAVED = (
 )
 
 
+def _training_status_after_writer(workspace, input_features, monkeypatch, *, moves_revision):
+    """Keep two Task reads on one memo key while the status's source or readiness changes."""
+    from types import SimpleNamespace
+
+    from alphalattice.control.product_host.maintenance import data_update
+    from alphalattice.control.product_host.research_authoring import model_training
+
+    class ComponentInputsRead(Exception):
+        pass
+
+    bundle = SimpleNamespace(binding_hash="kept-training-bundle", sessions=DAYS)
+    component = SimpleNamespace(component_id="training", ordered_feature_ids=input_features)
+    seen = []
+    reads = journal_scans = 0
+    revision_moved = False
+    admission_scans = []
+    whole_read = data_update.read_input_status
+    fingerprint = MarketDataRepository.maintenance_revision_fingerprint
+
+    def scan(*args, **kwargs):
+        nonlocal journal_scans
+        journal_scans += 1
+        revision = fingerprint(*args, **kwargs)
+        return str(model_training.canonical_hash(revision)) if revision_moved else revision
+
+    def read_status(*args, **kwargs):
+        nonlocal reads
+        reads += 1
+        return whole_read(*args, **kwargs)
+
+    def read_component(*args, training_factor_ids, **kwargs):
+        admission_scans.append(journal_scans)
+        read_workspace_component_inputs(*args, **kwargs)
+        assert journal_scans > admission_scans[-1]
+        seen.append(kwargs["expected_source_hash"])
+        raise ComponentInputsRead
+
+    monkeypatch.setattr(MarketDataRepository, "maintenance_revision_fingerprint", scan)
+    monkeypatch.setattr(data_update, "read_input_status", read_status)
+    monkeypatch.setattr(model_training, "read_input_status", read_status)
+    monkeypatch.setattr(model_training, "read_factor_bundle", lambda *_: bundle)
+    monkeypatch.setattr(model_training, "factor_input_paths", lambda *_: (workspace, None))
+    monkeypatch.setattr(model_training, "read_workspace_component_inputs", read_component)
+
+    def prepare():
+        model_training.prepare_component_training_inputs(
+            workspace=workspace,
+            input_binding_hash=bundle.binding_hash,
+            components=(component,),
+            observed_at=OBSERVED_AT,
+            lifecycle="LIGHT",
+        )
+
+    if moves_revision:
+        for _ in range(2):
+            before_task = journal_scans
+            with pytest.raises(ComponentInputsRead):
+                prepare()
+            assert admission_scans[-1] - before_task == 1
+        assert seen[0] == seen[1]
+        # A successor watermark at the Data revision boundary. The sealed Panel stays ready.
+        revision_moved = True
+    else:
+        market = MarketDataRepository(workspace)
+        ready = market.readiness.load("us-current-index-research")
+        fields = {name: getattr(ready, name) for name in _SAVED}
+        market.readiness.save(
+            **fields, status="FEATURE_BUILDING", observed_at=OBSERVED_AT + timedelta(minutes=1)
+        )
+        with pytest.raises(ValueError, match=r"strategy_score\.workspace_inputs_not_ready"):
+            prepare()
+        market.readiness.save(
+            **fields, status=ready.status, observed_at=OBSERVED_AT + timedelta(minutes=2)
+        )
+
+    assert reads == 1
+    with pytest.raises(ComponentInputsRead):
+        prepare()
+    assert reads == 2
+    assert len(set(seen)) == (2 if moves_revision else 1)
+
+
 @pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
 @pytest.mark.parametrize(
     ("written", "refusal"),
@@ -284,6 +366,8 @@ _SAVED = (
             r"strategy_score\.workspace_inputs_not_ready",
             id="a-spy-reference-refresh-before-its-panel",
         ),
+        pytest.param("DATA_REVISION", None, id="a-new-source-revision-between-training-tasks"),
+        pytest.param("RESEARCH_RESTORED", None, id="ready-again-between-training-tasks"),
     ],
 )
 def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
@@ -293,9 +377,16 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
     status whole once; a writer that moves a recorded revision makes the next recheck read it
     whole, which answers or refuses by the same code as a whole read, before the capture is used."""
     from alphalattice.control.product_host.composition.strategy_score_inputs import (
+        read_workspace_component_inputs,
         workspace_input_status,
     )
     from alphalattice.control.product_host.maintenance import data_update
+
+    if written in {"DATA_REVISION", "RESEARCH_RESTORED"}:
+        _training_status_after_writer(
+            input_workspace, input_features, monkeypatch, moves_revision=written == "DATA_REVISION"
+        )
+        return
 
     whole: Counter[str] = Counter()
     read, hashed = data_update.read_input_status, data_update.score_source_identity
@@ -316,6 +407,14 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         observed_at=OBSERVED_AT,
         expected_source_hash=inputs.source_identity,
         ordered_feature_ids=input_features,
+    )
+    read_workspace_component_inputs(
+        input_workspace,
+        formation=DAYS[-1],
+        observed_at=OBSERVED_AT,
+        expected_source_hash=inputs.source_identity,
+        ordered_feature_ids=input_features,
+        inputs=inputs,
     )
     prepare_workspace_component_inputs(input_workspace, **request, inputs=inputs)
     assert inputs.recheck() is inputs and inputs.recheck().source_identity
