@@ -77,6 +77,24 @@ releases the history reader, verified-content cache and Evidence review runtime.
 They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.
 
+## MCP over stdio
+
+Configure your MCP client to launch the installed `alphalattice-mcp` command with
+`--workspace <dir>`, or omit that argument to use the current agent binding.
+For example, in a shell with the installation on its path:
+
+```text
+alphalattice-mcp --workspace /path/to/workspace
+```
+
+The server offers workspace overview, recent activity, Goal reads, and Task
+status. It uses the workspace's existing Host and returns product refusals as
+tool results with the original code and available next steps. A blocked or
+cancelled Task can still be read. The server's stdout carries MCP messages,
+and diagnostics appear on stderr. Closing the client's input ends the stdio
+session and releases any pending Host read connection. Task state stays with
+the Host.
+
 ## Answers and refusals
 
 The envelope carries `operation`, `outcome`, `status`, `data`, `failure_code`,

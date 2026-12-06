@@ -2153,27 +2153,32 @@ def delivery_lost(arguments: list[str], error: DeliveryLost) -> int:
         ANSWER_LANGUAGE.reset(language)
 
 
+def workspace_data_root_refusal(error: WorkspaceDataRootRefusal) -> dict[str, object]:
+    """Render the recorded root and its recovery in the current answer language."""
+    words = refusal_words(error.failure_code)
+    detail = error.detail or str(worded(words["detail"]))
+    body: dict[str, object] = {
+        "status": "REFUSED",
+        "failure_code": error.failure_code,
+        "next_action": error.next_action or words["next_action"],
+        "detail": detail,
+    }
+    if error.recorded is not None:
+        body["recorded_data_root"] = error.recorded
+        body["detail"] = detail.format(
+            root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
+        )
+    if error.offered_data_root is not None:
+        body["offered_data_root"] = error.offered_data_root
+    return body
+
+
 def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRefusal) -> int:
     """Report the root refusal in the language selected for either CLI entry."""
     reading = READ_VIEW.set(READ_VIEW.get())
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     try:
-        words = refusal_words(error.failure_code)
-        detail = error.detail or str(worded(words["detail"]))
-        body: dict[str, object] = {
-            "status": "REFUSED",
-            "failure_code": error.failure_code,
-            "next_action": error.next_action or words["next_action"],
-            "detail": detail,
-        }
-        if error.recorded is not None:
-            body["recorded_data_root"] = error.recorded
-            body["detail"] = detail.format(
-                root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
-            )
-        if error.offered_data_root is not None:
-            body["offered_data_root"] = error.offered_data_root
-        print(json.dumps(body))
+        print(json.dumps(workspace_data_root_refusal(error)))
         return 2
     finally:
         ANSWER_LANGUAGE.reset(language)

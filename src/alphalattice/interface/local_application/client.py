@@ -75,7 +75,10 @@ from alphalattice.interface.local_application.cli_profile import AGENT_COMMANDS
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError as LocalResearchClientError,
 )
-from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
+from alphalattice.interface.local_application.failure_codes import (
+    client_recovery_fields,
+    host_contact_error,
+)
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
@@ -1435,9 +1438,10 @@ def _write_new(path: Path, payload: bytes, *, replace: bool = False) -> None:
 
 _SHOWN_REFERENCE = re.compile(r"(?<![/\\])" + WHOLE_REFERENCE.pattern + r"(?![/\\]|\.[A-Za-z])")
 """A whole hash or id outside a path: a path keeps its values whole, so it still opens."""
+COMPACT_UUID_REFERENCE = r"[0-9a-f]{8}-[0-9a-f]{3}"
 _SHORT_REFERENCE = re.compile(
     rf"{BLAKE3_TAG}[0-9a-f]{{12}}|(?<!{BLAKE3_TAG})[0-9a-f]{{12}}"
-    r"|[0-9a-f]{8}-[0-9a-f]{3}"
+    rf"|{COMPACT_UUID_REFERENCE}"
 )
 """The first twelve characters of a digest or UUID, with the BLAKE3 tag retained."""
 _REFERENCE_KEYS = ("_id", "_hash", "_ids", "_hashes")
@@ -4347,7 +4351,6 @@ def run(
         )
         failed = (code, failed_document, error.__cause__, actual_timeout, body is not None)
         refusal, transport = failure_with_hosts(*failed, Path(args.workspace))
-        holder: OccupiedHost = error.occupied_host or {}
         if body is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
@@ -4391,12 +4394,7 @@ def run(
                     next_requests=transport.pop("next_requests", None),
                     next_commands=error.next_commands,
                     context=_context(args.workspace, getattr(args, "goal", None)),
-                    **holder,
-                    **{
-                        field: getattr(error, field)
-                        for field in ("document_location", "document_size", "short_reference")
-                        if getattr(error, field) is not None
-                    },
+                    **client_recovery_fields(error),
                     **transport,
                 ),
                 default=_json_value,

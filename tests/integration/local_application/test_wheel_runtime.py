@@ -1008,9 +1008,7 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_the_console_entry_and_runtime_exceptions_are_explicit(
     case, monkeypatch, tmp_path, request, capsys
 ) -> None:
-    """requirement: one console entry and backend, named development exceptions; one Host per data
-    root, which a command none answers starts and an agent session reaches as the full CLI would;
-    the install smoke's repo-link leg passes wherever product tests run, keeping no output."""
+    """Check installed entries, build settings, Host reuse and the repo-link install smoke."""
     if case in RESIDENT:
         _resident(tmp_path, monkeypatch, case, capsys, request)
         return
@@ -1054,7 +1052,7 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
 import json
 import sys
 before = set(sys.modules)
-from alphalattice.control.product_host.composition import entry
+from alphalattice.control.product_host.composition import entry, mcp_entry
 
 names = {name.split(".", 1)[0] for name in set(sys.modules) - before}
 print(json.dumps({
@@ -1095,7 +1093,8 @@ print(json.dumps({
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["tool"]["uv"]["package"] is True
     assert project["project"]["scripts"] == {
-        "alphalattice": "alphalattice.control.product_host.composition.entry:main"
+        "alphalattice": "alphalattice.control.product_host.composition.entry:main",
+        "alphalattice-mcp": "alphalattice.control.product_host.composition.mcp_entry:main",
     }
     assert project["build-system"] == {
         "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"],

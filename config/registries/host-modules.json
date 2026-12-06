@@ -34,6 +34,7 @@
     "src/alphalattice/control/product_host/composition/host_answer_submission.py": {"kind": "COMPOSITION", "description": "Coordinates keyed agent submissions, admission outcomes and observation timing."},
     "src/alphalattice/control/product_host/composition/local_web_connection.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/local_web_session.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/composition/mcp_entry.py": {"kind": "COMPOSITION", "description": "Reserves protocol stdout before loading the MCP workspace server."},
     "src/alphalattice/control/product_host/composition/model_sandbox.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/native_usage_reader.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/operation_route_families.py": {"kind": "COMPOSITION", "description": "Wires the Host to each operation family on its first request."},

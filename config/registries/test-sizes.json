@@ -1150,6 +1150,12 @@
       "size": "medium"
     },
     {
+      "pattern": "tests/integration/local_application/test_mcp_stdio.py*",
+      "description": "Exercises the installed MCP transport and workspace read tools across Host replacement.",
+      "owner": "tests.portfolio_strategy_lab",
+      "size": "medium"
+    },
+    {
       "pattern": "tests/integration/local_application/test_runtime_launchers.py*",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium"

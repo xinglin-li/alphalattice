@@ -75,6 +75,18 @@ def host_contact_error(contact: HostContact) -> LocalResearchClientError:
     return error
 
 
+def client_recovery_fields(error: LocalResearchClientError) -> dict[str, Any]:
+    """Carry the bounded recovery fields the client made available to its caller."""
+    return {
+        **(error.occupied_host or {}),
+        **{
+            name: value
+            for name in ("document_location", "document_size", "short_reference")
+            if (value := getattr(error, name)) is not None
+        },
+    }
+
+
 def safe_failure_code(value: object) -> str | None:
     """The value itself when it is a typed product failure code, else nothing."""
     if isinstance(value, str) and len(value) <= 200 and _FAILURE_CODE.match(value):

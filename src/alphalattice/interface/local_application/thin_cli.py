@@ -17,6 +17,7 @@ import base64
 import http.client
 import json
 import os
+import select as readiness
 import socket
 import stat
 import subprocess
@@ -634,8 +635,34 @@ class _DeadlineSocket(socket.socket):
         super().sendall(data, flags)
 
     def recv_into(self, buffer: Buffer, nbytes: int = 0, flags: int = 0) -> int:
-        self._remaining()
+        if (cancel := _CONTACT_CANCEL.get()) is None:
+            self._remaining()
+        else:
+            seconds = max(0.0, self.deadline - monotonic())
+            readable, _, _ = readiness.select([self, cancel], [], [], seconds)
+            if cancel in readable:
+                raise RuntimeError("The caller ended its Host contact")
+            if not readable:
+                raise TimeoutError("Host exchange deadline")
+            self.setblocking(False)
         return super().recv_into(buffer, nbytes, flags)
+
+
+_CONTACT_CANCEL: ContextVar[socket.socket | None] = ContextVar("host_contact_cancel", default=None)
+
+
+@contextmanager
+def host_contact_lifetime() -> Iterator[Callable[[], None]]:
+    """Give a Host reader an EOF signal that also wakes a timed Windows read."""
+    reader, writer = (
+        socket.socketpair(socket.AF_INET) if sys.platform == "win32" else socket.socketpair()
+    )
+    with reader, writer:
+        scope = _CONTACT_CANCEL.set(reader)
+        try:
+            yield partial(writer.shutdown, socket.SHUT_WR)
+        finally:
+            _CONTACT_CANCEL.reset(scope)
 
 
 def _connect_by(

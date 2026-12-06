@@ -1,0 +1,26 @@
+"""Installed MCP entry with a private protocol descriptor."""
+
+import os
+
+
+def main() -> int:
+    """Direct process stdout to diagnostics before loading the application."""
+    descriptor = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        protocol = os.fdopen(descriptor, "w", encoding="utf-8", newline="\n")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    with protocol:
+        from alphalattice.interface.local_application.mcp_stdio import (  # lazy: after fd redirect
+            run,
+        )
+
+        from .entry import workspace_read_binding  # lazy: startup diagnostics go to stderr
+
+        return run(protocol, workspace_read_binding)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
