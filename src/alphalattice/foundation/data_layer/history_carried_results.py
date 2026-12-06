@@ -7,7 +7,7 @@ import base64
 import json
 import os
 from collections.abc import Callable, Mapping
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -38,6 +38,7 @@ from alphalattice.foundation.data_layer.history_surfaces import (
 from alphalattice.foundation.data_layer.panel_catalog import (
     PART_KIND,
     PanelStorageBinding,
+    _array_seal,
     panel_carried_locators,
     publish_panel_part,
     record_panel_reconciliation,
@@ -96,9 +97,7 @@ def carry_results(workspace: Path, copy: Path, *, root: Path | None = None) -> i
 
 
 def _carry_results(workspace: Path, copy: Path) -> int:
-    import pyarrow.parquet as pq  # lazy: the data extra
-
-    with _array_reader() as (_root, read):
+    with _array_reader() as (_, read):
         known = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
             (workspace_folder_key(workspace),),
@@ -118,37 +117,90 @@ def _carry_results(workspace: Path, copy: Path) -> int:
             if known
             else []
         )
-        locators = {}
-        for kind, _digest, artifact, shape in rows:
+        for kind, digest, artifact, shape in rows:
             if kind == PART_KIND:
-                binding = PanelStorageBinding(artifact, int(json.loads(shape)["catalog_snapshot"]))
-                locators[artifact] = panel_carried_locators(read, binding)
-    for kind, digest, artifact, _shape in rows:
-        result_table = _CARRIED_TABLES[kind]
+                _carry_panel_part(read, workspace, copy, digest, artifact, shape)
+    for kind, digest, _, _ in rows:
         if kind == PART_KIND:
-            sources = locators[artifact]
-            part = open_panel_catalog_part(workspace, sources[0], digest)
-            profile = {
-                "locators": [source.to_payload() for source in sources],
-                "schema": base64.b64encode(part.schema.serialize()).decode("ascii"),
-                "body_digest": part.raw_digest,
-            }
-            table = part.rows()
-        elif result_table is None:
+            continue
+        result_table = _CARRIED_TABLES[kind]
+        if result_table is None:
             profile, table = None, read_execution_outcome(digest)
         elif result_table == "surface":
             profile, table = None, read_surface_chunk(kind, digest)
         else:
             profile, table = read_portfolio_result(kind, digest, result_table=result_table)
-        metadata = {_CARRIED_PROFILE: json.dumps(profile, sort_keys=True).encode()}
         target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
-        make_body_directory(target.parent)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        with SealingOutput(staged) as output:
-            pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
-            sealed = output.seal()
-        publish_body(staged, target, sealed=sealed)
+        _write_carried_result(target, profile, table)
     return len(rows)
+
+
+def carry_panel_parts(root: Path, workspace: Path, copy: Path, artifacts: tuple[str, ...]) -> None:
+    """Add the Data-held parts named by the carried bindings to the existing result carrier."""
+    if not artifacts:
+        return
+    local = holding() is not None and Path(_open["root"]) == root
+    with nullcontext() if local else own_root(root), _array_reader() as (_, read):
+        for artifact in artifacts:
+            found = read(
+                "SELECT a.content_digest, a.shape FROM artifact a"
+                " JOIN definition_name d ON d.definition_id = a.type_id"
+                " WHERE a.artifact_id = ? AND a.body_state = 'present'"
+                " AND d.family = 'artifact_type' AND d.name = ?",
+                (artifact, PART_KIND),
+            )
+            if not found:
+                raise DataError(
+                    f"a kept binding has a missing Panel part {artifact}",
+                    code="data_layer.input_missing",
+                )
+            digest, shape = found[0]
+            _carry_panel_part(read, workspace, copy, digest, artifact, shape)
+
+
+def _carry_panel_part(
+    read: Callable[..., Any],
+    workspace: Path,
+    copy: Path,
+    digest: str,
+    artifact: str,
+    shape: str,
+) -> None:
+    binding = PanelStorageBinding(artifact, int(json.loads(shape)["catalog_snapshot"]))
+    sources = panel_carried_locators(read, binding)
+    part = open_panel_catalog_part(workspace, binding, digest)
+    target = copy / CARRIED_RESULTS / PART_KIND / f"{blake3_filename(digest)}.parquet"
+    with part.value_reader() as ((_, _, body_digest), rows):
+        if target.exists():
+            table, locators, seal = _read_carried_panel_part(target, digest)
+            if (
+                tuple(sources) != locators
+                or seal != body_digest
+                or _array_seal(table)[0] != body_digest
+            ):
+                raise DataError(
+                    f"Invalid carried Panel part {target.name}",
+                    code="data_layer.carried_result_invalid",
+                )
+            return
+        profile = {
+            "locators": [source.to_payload() for source in sources],
+            "schema": base64.b64encode(part.schema.serialize()).decode("ascii"),
+            "body_digest": body_digest,
+        }
+        _write_carried_result(target, profile, rows(None))
+
+
+def _write_carried_result(target: Path, profile: object, table: Any) -> None:
+    import pyarrow.parquet as pq  # lazy: the data extra
+
+    metadata = {_CARRIED_PROFILE: json.dumps(profile, sort_keys=True).encode()}
+    make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    with SealingOutput(staged) as output:
+        pq.write_table(table.replace_schema_metadata(metadata), output, compression="zstd")
+        sealed = output.seal()
+    publish_body(staged, target, sealed=sealed)
 
 
 def carried_result_files(copy: Path) -> list[Path]:
@@ -192,13 +244,25 @@ def import_carried_panel_parts(root: Path, log: HostLog, folder: Path, *, worksp
 
 
 def _admit_carried_panel_part(port: StorePort, path: Path, *, workspace: str) -> None:
-    import pyarrow as pa  # lazy: carries read the exact registered Arrow schema
-
     digest = blake3_from_filename(path.stem)
     if digest is None or path.suffix != ".parquet":
         raise DataError(
             f"Invalid carried Panel part {path.name}", code="data_layer.carried_result_invalid"
         )
+    table, locators, body_digest = _read_carried_panel_part(path, digest)
+    admission = publish_panel_part(
+        port, table, content_hash=digest, workspace=workspace, carried_digest=body_digest
+    )
+    destination = PanelStorageBinding(admission.artifact_id, admission.catalog_snapshot)
+    for source in locators:
+        record_panel_reconciliation(port, source, destination, digest)
+
+
+def _read_carried_panel_part(
+    path: Path, digest: str
+) -> tuple[Any, tuple[PanelStorageBinding, ...], str]:
+    import pyarrow as pa  # lazy: carries read the exact registered Arrow schema
+
     try:
         with mapped_body(path) as body:  # released before the carry's files go
             table = body.read()
@@ -219,16 +283,7 @@ def _admit_carried_panel_part(port: StorePort, path: Path, *, workspace: str) ->
             f"Invalid carried Panel part {path.name}: {error}",
             code="data_layer.carried_result_invalid",
         ) from error
-    admission = publish_panel_part(
-        port,
-        table.cast(schema),
-        content_hash=digest,
-        workspace=workspace,
-        carried_digest=body_digest,
-    )
-    destination = PanelStorageBinding(admission.artifact_id, admission.catalog_snapshot)
-    for source in locators:
-        record_panel_reconciliation(port, source, destination, digest)
+    return table.cast(schema), locators, body_digest
 
 
 def _import_carried_results(

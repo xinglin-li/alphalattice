@@ -968,6 +968,38 @@ def _panel_refs(document: Path) -> dict[str, Any]:
     }
 
 
+def carried_panel_artifacts(read: Callable[..., Any], workspace: str) -> tuple[str, ...]:
+    """Return the local Data admissions named by the workspace's kept bindings."""
+    rows = read(
+        "SELECT DISTINCT p.value, a.body_state FROM live_ref l"
+        " JOIN artifact b ON b.artifact_id = l.artifact_id"
+        " JOIN json_each(b.shape, '$.panel_artifacts') p"
+        " LEFT JOIN artifact a ON a.artifact_id = p.value"
+        " WHERE l.root_kind = 'workspace' AND l.root_id = ? AND b.body_state <> 'collected'"
+        " AND b.type_id = (SELECT definition_id FROM definition_name"
+        " WHERE family = 'artifact_type' AND name = ?) ORDER BY p.value",
+        (workspace, BINDING),
+    )
+    return tuple(dict.fromkeys(_kept_panel_artifact(read, key, state) for key, state in rows))
+
+
+def _kept_panel_artifact(read: Callable[..., Any], artifact: str, state: str | None) -> str:
+    if state == "present":
+        return artifact
+    reconciled = panel_reconciliation(read, artifact)
+    if reconciled is None or not read(
+        "SELECT 1 FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
+        " WHERE a.artifact_id = ? AND a.body_state = 'present' AND a.content_digest = ?"
+        " AND d.family = 'artifact_type' AND d.name = ?",
+        (reconciled.destination.artifact_id, reconciled.content_hash, PART_KIND),
+    ):
+        raise DataError(
+            f"a kept binding has a missing Panel part {artifact}",
+            code="data_layer.input_missing",
+        )
+    return reconciled.destination.artifact_id
+
+
 def _relate(log: HostLog, binding_hash: str, manifest: str, panel_refs: dict[str, Any]) -> None:
     """The binding's relation, once: its 0.2.7 identity and its manifest's digest, with no body."""
     if _known(log.read, BINDING, binding_hash) is not None:
@@ -1043,22 +1075,7 @@ def hold(
         " LEFT JOIN artifact a ON a.artifact_id = p.value WHERE binding.artifact_id = ?",
         (relation[0],),
     )
-    for artifact, state in panel:
-        if state == "present":
-            artifacts.append(artifact)
-            continue
-        reconciled = panel_reconciliation(log.read, artifact)
-        if reconciled is None or not log.read(
-            "SELECT 1 FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
-            " WHERE a.artifact_id = ? AND a.body_state = 'present' AND a.content_digest = ?"
-            " AND d.family = 'artifact_type' AND d.name = ?",
-            (reconciled.destination.artifact_id, reconciled.content_hash, PART_KIND),
-        ):
-            raise DataError(
-                f"a kept binding has a missing Panel part {artifact}",
-                code="data_layer.input_missing",
-            )
-        artifacts.append(reconciled.destination.artifact_id)
+    artifacts.extend(_kept_panel_artifact(log.read, artifact, state) for artifact, state in panel)
     for artifact in dict.fromkeys(artifacts):
         held = log.read(
             "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace'"

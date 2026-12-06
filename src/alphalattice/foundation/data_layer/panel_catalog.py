@@ -549,7 +549,9 @@ def publish_panel_part(
                     f"Panel part commitment conflict: {content_hash}",
                     code="data_layer.panel_commitment_conflict",
                 )
-            if sealed_digest != digest:
+            if carried_digest is not None:
+                verify_panel_body(port.lake, artifact_id, rows.schema, sealed_digest, sealed_rows)
+            elif sealed_digest != digest:
                 body_bytes = _kept_panel_body_bytes(port, artifact_id, rows, sealed_digest)
             snapshot = None
         else:

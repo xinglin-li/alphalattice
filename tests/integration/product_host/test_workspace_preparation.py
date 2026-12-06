@@ -27,11 +27,15 @@ from alphalattice.control.product_host.data_preparation.application import (
     WorkspacePreparationApplication,
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
-from alphalattice.control.product_host.research_authoring.factor_inputs import read_factor_bundle
+from alphalattice.control.product_host.research_authoring.factor_inputs import (
+    factor_input_paths,
+    read_factor_bundle,
+)
 from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     WorkItemLifecycle,
 )
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, bind_panel_input
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -65,7 +69,22 @@ def test_initialization_creates_real_factor_inputs_and_reopens_without_strategie
     # This test is its own machine: the input goes with the workspace as a carried store, and
     # the Host composed from it keeps the input here, as it would on another machine.
     with LocalPortfolioWebSession.from_workspace(root, clock=lambda: OBSERVED_AT):
-        bundle = read_factor_bundle(root, manifest.experiment_inputs[0].binding_hash)
+        for binding in manifest.experiment_inputs:
+            bundle = read_factor_bundle(root, binding.binding_hash)
+            # The binding's keyed proofs came from the source Data root. Recompute them
+            # through the same reader on the receiving root, including original locator IDs.
+            _, artifacts = factor_input_paths(root, binding.binding_hash)
+            resolver = PanelArtifactResolver(artifacts)
+            panel = resolver.load_feature_panel_manifest(
+                resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
+            )
+            chunks = panel["chunks"]
+            assert isinstance(chunks, list)
+            assert bundle.panel_parts
+            assert bind_panel_input(resolver, chunks) == (
+                bundle.panel_source_workspace_id,
+                bundle.panel_parts,
+            )
     # It binds the catalog selection it read, never a copy of the database (a version 3 binding).
     assert bundle.binding_version == 3 and bundle.market_selection is not None
     assert bundle.database_snapshot_hash is None

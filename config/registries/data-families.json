@@ -1989,7 +1989,7 @@
       ],
       "writers": [
         "causal_outcomes.execution.artifacts:_ExecutionOutcomeArtifactStore",
-        "data_layer.history_carried_results:_carry_results",
+        "data_layer.history_carried_results:_write_carried_result",
         "causal_outcomes.execution.publication:CausalExecutionOutcomePublisher",
         "causal_outcomes.execution.readers:CausalExecutionOutcomePolicyHoldoutReader"
       ],
@@ -2648,6 +2648,7 @@
         "data_layer.StorePort"
       ],
       "writers": [
+        "data_layer.history_carried_results:_write_carried_result",
         "data_layer.history_carried_results:import_carried_panel_parts",
         "data_layer.panel_catalog:_write_seal_batch",
         "data_layer.panel_storage:encode_panel_closure",

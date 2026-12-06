@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from alphalattice.foundation.data_layer.history_carried_results import carry_panel_parts
 from alphalattice.foundation.data_layer.history_runtime import (
     _array_reader,
     _held_log,
@@ -103,32 +104,39 @@ def hold_research_input(binding_hash: str) -> None:
 
 
 def carry_research_inputs(workspace: Path, copy: Path, *, root: Path | None = None) -> int:
-    """Write the bindings the log (`root`'s when named) holds for `workspace` into its copy `copy`
-    (data_layer.inputs.carry); the Host that admits the copy (`move_carried`) keeps them on the
-    log its process holds. Returns the bindings carried."""
+    """Carry the workspace's bindings and the Panel bodies they name from the supplied Data root.
+
+    The target Host admits the parts before the bindings that hold them. Returns the number of
+    bindings carried.
+    """
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
     where = data_root() if root is None else root
 
-    def carried(read: Callable[..., Any]) -> int:
+    def carried(read: Callable[..., Any]) -> tuple[int, tuple[str, ...]]:
         holder = _workspace_id(read, workspace)
         if holder is None:
-            return 0
-        return inputs.carry(
+            return 0, ()
+        artifacts = inputs.carried_panel_artifacts(read, holder)
+        count = inputs.carry(
             read,
             where,
             holder,
             copy,
             legacy_panel_path=partial(_legacy_panel_path, where, read),
         )
+        return count, artifacts
 
     log = holding()
     if log is not None and Path(_open["root"]) == Path(where):
-        return carried(log.read)
-    if not (where / "machine" / "log.sqlite").is_file():
+        count, artifacts = carried(log.read)
+    elif (where / "machine" / "log.sqlite").is_file():
+        with read_committed_log(where) as con:
+            count, artifacts = carried(_query(con))
+    else:
         return 0
-    with read_committed_log(where) as con:
-        return carried(_query(con))
+    carry_panel_parts(where, workspace, copy, artifacts)
+    return count
 
 
 def _legacy_panel_path(

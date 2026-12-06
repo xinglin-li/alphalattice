@@ -783,10 +783,19 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
         history.close_history()
 
     assert history.carry_research_inputs(workspace, copy, root=source) == 1
-    assert history.carry_results(workspace, copy, root=source) == 1
+    carried_files = history.carried_result_files(copy)
+    assert len(carried_files) == 1
+    (carried,) = carried_files
+    if scenario == "panel-missing":
+        carried.unlink()
+    elif scenario == "panel-same":
+        stamp = carried.stat()
+        assert history.carry_results(workspace, copy, root=source) == 1
+        current = carried.stat()
+        assert (current.st_ino, current.st_mtime_ns) == (stamp.st_ino, stamp.st_mtime_ns)
     monkeypatch.setenv(history.DATA_ROOT_ENV, str(target))
     existing = None
-    if scenario != "panel-fresh":
+    if scenario in {"panel-same", "panel-conflict"}:
         history.open_history("other", "other", other, target)
         try:
             values = (
@@ -799,6 +808,12 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
         finally:
             history.close_history()
     try:
+        if scenario == "panel-missing":
+            with pytest.raises(DataError) as refused:
+                history.move_carried(copy, "copy")
+            assert refused.value.failure.code == "data_layer.input_missing"
+            assert first.storage.artifact_id in str(refused.value)
+            return
         if scenario == "panel-conflict":
             with pytest.raises(DataError) as refused:
                 history.move_carried(copy, "copy")
@@ -845,6 +860,7 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
         "kept-file-refused",
         "borrowed-close-failed",
         "panel-fresh",
+        "panel-missing",
         "panel-legacy",
         "panel-same",
         "panel-conflict",
