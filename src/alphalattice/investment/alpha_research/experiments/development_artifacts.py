@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any, Self, TypeVar, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.alpha_modeling.contracts import (
@@ -627,7 +626,7 @@ class AlphaDevelopmentArtifactStore:
                 kept[1] if kept is not None else history.read_alpha_part(content_hash, layout),
             )
             if layout.endswith("/parquet"):
-                table = pq.ParquetFile(pa.BufferReader(payload)).read()
+                table = arrays.parquet_table(payload)
                 lanes = [
                     memoryview(np.ascontiguousarray(table.column(name).to_numpy()))
                     .cast("B")
@@ -1033,9 +1032,9 @@ class AlphaDevelopmentArtifactStore:
         directory = (
             self.root / TOTAL_RETURN_TARGET_SURFACE_CATEGORY / blake3_filename(evidence_hash)
         )
-        targets = pq.read_table(directory / "targets.parquet")
-        dispersion = pq.read_table(directory / "dispersion.parquet")
-        bounds = pq.read_table(directory / "bounds.parquet")
+        targets = arrays.read_parquet_file(directory / "targets.parquet")
+        dispersion = arrays.read_parquet_file(directory / "dispersion.parquet")
+        bounds = arrays.read_parquet_file(directory / "bounds.parquet")
         sessions = len(evidence.formation_sessions)
         listings = len(evidence.ordered_listing_ids)
         shape = (sessions, listings)
@@ -1112,7 +1111,7 @@ class AlphaDevelopmentArtifactStore:
         directory = (
             self.root / TOTAL_RETURN_TARGET_SURFACE_CATEGORY / blake3_filename(evidence_hash)
         )
-        targets = pq.read_table(
+        targets = arrays.read_parquet_file(
             directory / "targets.parquet",
             columns=[
                 "formation_session",
@@ -1187,13 +1186,11 @@ class AlphaDevelopmentArtifactStore:
             content_hash=content_hash,
             identity_field="surface_hash",
         )
-        table = pq.read_table(
-            pa.BufferReader(
-                self._score_body(
-                    content_hash,
-                    ALPHA_SCORE_AGGREGATION_SURFACE_CATEGORY,
-                    "Alpha score aggregation surface",
-                )
+        table = arrays.parquet_table(
+            self._score_body(
+                content_hash,
+                ALPHA_SCORE_AGGREGATION_SURFACE_CATEGORY,
+                "Alpha score aggregation surface",
             )
         )
         if table.column_names != ["row_id", "aggregated_score"]:
@@ -1274,13 +1271,11 @@ class AlphaDevelopmentArtifactStore:
             alpha_campaign_prediction_artifact_hash,
         )
 
-        table = pq.read_table(
-            pa.BufferReader(
-                self._score_body(
-                    evidence.prediction_artifact_hash,
-                    "development/campaign/prediction-surfaces",
-                    "Alpha campaign prediction surface",
-                )
+        table = arrays.parquet_table(
+            self._score_body(
+                evidence.prediction_artifact_hash,
+                "development/campaign/prediction-surfaces",
+                "Alpha campaign prediction surface",
             )
         )
         if table.column_names != ["row_id", "prediction"]:
@@ -1995,11 +1990,14 @@ class AlphaDevelopmentArtifactStore:
             catalog_rows = history.read_alpha_development_chunks((value.content_hash,))[
                 value.content_hash
             ]
+        body = None
         if catalog_rows is None:
-            target = self._path(
-                "current/development-validation-chunks", value.content_hash, "parquet"
+            body = self._development_chunk_body(
+                "development-validation-chunks",
+                value.content_hash,
+                "AlphaDevelopmentValidationChunk",
             )
-            columns = tuple(pq.ParquetFile(target).schema_arrow.names)
+            columns = tuple(body[1].schema.names)
         else:
             columns = tuple(catalog_rows.schema.names)
         if columns not in (
@@ -2015,6 +2013,7 @@ class AlphaDevelopmentArtifactStore:
             category="development-validation-chunks",
             kind="AlphaDevelopmentValidationChunk",
             catalog_rows=catalog_rows,
+            body=body,
             identity={
                 "request_hash": value.request_hash,
                 "development_surface_hash": value.development_surface_hash,
@@ -2660,22 +2659,17 @@ class AlphaDevelopmentArtifactStore:
                     raise AlphaDevelopmentArtifactReadbackError("staged Alpha catalog seal changed")
                 continue
             path = output.folder / f"alpha-breakdown-{len(output.chunks)}"
-            with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_file(sink, table.schema) as writer:
-                writer.write_table(table)
-            with pa.OSFile(str(path), "rb") as source:
-                body_digest = tagged_blake3(integrity_blake3(source.read_buffer()))
-            output.chunks[digest] = seal, body_digest, path
+            output.chunks[digest] = seal, history.stage_development_rows(path, table), path
 
     @classmethod
     def publish_staged_development(cls, output: StagedAlphaDevelopment) -> None:
         """Admit the returned catalog rows before making their evidence discoverable."""
         chunks: dict[str, tuple[str, pa.Table]] = {}
         for digest, (seal, expected, path) in output.chunks.items():
-            with pa.OSFile(str(path), "rb") as source:
-                body = source.read_buffer()
-            if tagged_blake3(integrity_blake3(body)) != expected:
+            rows = history.admit_development_rows(path, expected)
+            if rows is None:
                 raise AlphaDevelopmentArtifactReadbackError("staged Alpha catalog rows changed")
-            chunks[digest] = seal, pa.ipc.open_file(body).read_all()
+            chunks[digest] = seal, rows
         history.write_alpha_development_chunks(chunks, summaries=output.summaries)
         cls.publish_staged_documents(output.documents)
 
@@ -2724,20 +2718,11 @@ class AlphaDevelopmentArtifactStore:
             b"alphalattice.content_hash": content_hash.encode(),
             b"alphalattice.metadata_hash": metadata_hash.encode(),
         }
-        if category in {"development-score-chunks", "numerical-development-score-chunks"}:
-            history.keep_alpha_part(
-                content_hash,
-                "current/" + category,
-                history.parquet_body(table.replace_schema_metadata(metadata)),
-            )
-        else:
-            target = self._path(f"current/{category}", content_hash, "parquet")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-            if not target.exists():
-                pq.write_table(table.replace_schema_metadata(metadata), staged, compression="zstd")
-                replace_with_retry(staged, target)
-            staged.unlink(missing_ok=True)
+        history.keep_alpha_part(
+            content_hash,
+            "current/" + category,
+            history.parquet_body(table.replace_schema_metadata(metadata)),
+        )
         read = self._resolve_development_chunk(
             reference=reference,
             columns=columns,
@@ -2760,6 +2745,7 @@ class AlphaDevelopmentArtifactStore:
         identity: dict[str, object],
         legacy_publication: bool = False,
         catalog_rows: pa.Table | None = None,
+        body: tuple[str | None, pa.Table] | None = None,
     ) -> pa.Table:
         from .development_chunk_identity import (  # lazy: not at start
             _chunk_content_hash,
@@ -2786,22 +2772,20 @@ class AlphaDevelopmentArtifactStore:
             table = catalog_rows.replace_schema_metadata(None)
             derived = _chunk_content_hash(table, identity)
         else:
-            if category in {"development-score-chunks", "numerical-development-score-chunks"}:
-                raw: bytes | memoryview = self._score_body(
-                    content_hash, "current/" + category, kind
-                )
-            else:
-                raw = self._path(f"current/{category}", content_hash, "parquet").read_bytes()
-            parquet = pq.ParquetFile(pa.BufferReader(raw))
-            metadata = parquet.schema_arrow.metadata or {}
+            body_digest, read = body or self._development_chunk_body(category, content_hash, kind)
+            metadata = read.schema.metadata or {}
             if (
                 metadata.get(b"alphalattice.snapshot_kind") != kind.encode()
                 or metadata.get(b"alphalattice.content_hash") != content_hash.encode()
                 or metadata.get(b"alphalattice.metadata_hash") != metadata_hash.encode()
             ):
                 raise AlphaDevelopmentArtifactReadbackError(f"{kind} metadata changed")
-            table = pq.read_table(pa.BufferReader(raw)).replace_schema_metadata(None)
-            derived = _verified_content_hash(raw, table, identity)
+            table = read.replace_schema_metadata(None)
+            derived = (
+                _chunk_content_hash(table, identity)  # an earlier release's file, proved in full
+                if body_digest is None
+                else _verified_content_hash(body_digest, table, identity)
+            )
         if (
             tuple(table.schema.names) != columns
             or table.num_rows != row_count
@@ -2814,6 +2798,24 @@ class AlphaDevelopmentArtifactStore:
         if self._development_chunks is not None:
             self._development_chunks[content_hash] = (metadata_hash, table)
         return table
+
+    def _development_chunk_body(
+        self, category: str, content_hash: str, kind: str
+    ) -> tuple[str | None, pa.Table]:
+        """A development chunk's decoded table and the digest of the body it was decoded from;
+        a validation chunk written before chunks were kept parts is read in place by Data's
+        legacy reader, with no digest: its reader proves it by its full content hash."""
+        layout = "current/" + category
+        if category == "development-validation-chunks":
+            kept = history.kept_alpha_part(content_hash, layout)
+            if kept is not None:
+                return kept[0], arrays.parquet_table(kept[1])  # Data proved this packed body
+            path = self._path(f"current/{category}", content_hash, "parquet")
+            if not path.is_file():
+                raise FileNotFoundError(f"{kind} is missing")
+            return None, arrays.read_parquet_file(path)  # a chunk file sealed before 0.2.12
+        raw = self._score_body(content_hash, layout, kind)
+        return tagged_blake3(integrity_blake3(raw)), arrays.parquet_table(raw)
 
     def publish_estimator_state(self, value: AlphaEstimatorState) -> str:
         return self._publish("estimator-states", value, "state_hash")

@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer import arrays
 from alphalattice.foundation.feature_engine.panels.reader import (
     FeaturePanelReader,
     FeaturePanelReadRequest,
@@ -241,7 +242,8 @@ class CompositeDevelopmentFeatureReader:
         base = pa.Table.from_batches(base_batches).to_pandas()
         if not controls:
             base = base.drop(columns=[self._control_factor_ids[0]])
-        overlay = pd.read_parquet(self._parquet_path)
+        overlay = arrays.read_parquet_file(self._parquet_path, self._overlay.parquet_digest)
+        overlay = overlay.to_pandas()
         overlay["session_date"] = pd.to_datetime(overlay["session_date"]).dt.date
         sessions = set(request.exact_sessions or self.available_sessions(self.manifest_ref))
         overlay = overlay.loc[

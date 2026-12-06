@@ -85,7 +85,6 @@ from alphalattice.investment.alpha_research.experiments.policies import (
     load_alpha_split_policy,
 )
 from alphalattice.investment.alpha_research.inputs.folds import (
-    AlphaArrayBoundaryError,
     prepare_alpha_fold_plan,
 )
 from alphalattice.investment.alpha_research.inputs.surfaces import (
@@ -658,22 +657,6 @@ def test_the_declared_feature_axis_is_the_axis_that_was_fitted(
             assert tuple(fold.training_input_binding.ordered_feature_ids) == declared
 
 
-def test_an_axis_outside_the_parent_evidence_is_refused() -> None:
-    """A declared axis may narrow the parent's, never widen it."""
-
-    from alphalattice.investment.alpha_research.inputs.folds import _assert_admissible_base_axis
-
-    authorized = ("factor.a", "factor.b", "factor.c")
-    _assert_admissible_base_axis(("factor.c", "factor.a"), authorized)
-
-    with pytest.raises(AlphaArrayBoundaryError, match="NOT_AUTHORIZED"):
-        _assert_admissible_base_axis(("factor.a", "factor.z"), authorized)
-    with pytest.raises(AlphaArrayBoundaryError, match="DUPLICATED"):
-        _assert_admissible_base_axis(("factor.a", "factor.a"), authorized)
-    with pytest.raises(AlphaArrayBoundaryError, match="EMPTY"):
-        _assert_admissible_base_axis((), authorized)
-
-
 def test_a_receipt_cannot_pair_one_recipe_with_another_recipes_values() -> None:
     """A receipt cannot pair one recipe with another recipe's values."""
 
@@ -883,6 +866,64 @@ def test_a_chunk_read_again_is_checked_again_and_changed_bytes_are_refused(
     finally:
         moved.rename(path)
     assert store.resolve_numerical_score_chunk(reference).equals(table)
+
+
+@pytest.mark.proves("alpha_research.validation_chunk_kept_and_earlier_file_read_in_place")
+def test_a_validation_chunk_is_a_kept_part_and_an_earlier_file_reads_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: a validation chunk is kept as a Data part, while one an earlier release wrote
+    as its own file is read in place, never rewritten, and refused while its bytes are changed."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from alphalattice.investment.alpha_research.experiments import development_artifacts as owner
+
+    store = owner.AlphaDevelopmentArtifactStore(tmp_path)
+    layout, kept_digest = (
+        "current/development-validation-chunks",
+        owner.history.alpha_part_body_digest,
+    )
+    monkeypatch.setattr(store, "catalog_development_reads", lambda: False)
+    hashes = [fixture_digest(name) for name in ("feature-row", "outcome-row", "request", "surface")]
+
+    def publish(target: float, fold: int) -> Any:
+        rows = pa.table(
+            {"row_index": pa.array([0, 1], pa.int64()), "formation_session": ["2026-01-02"] * 2}
+            | {"listing_id": ["L1", "L2"], "target": pa.array([target, None], pa.float64())}
+            | {"feature_available": [True, False], "outcome_available": [True, False]}
+            | {"feature_row_hash": [hashes[0]] * 2, "causal_outcome_row_hash": [hashes[1]] * 2}
+        )
+        fold_hash = fixture_digest(f"fold-{fold}")
+        reference = store.publish_validation_chunk(
+            rows,
+            request_hash=hashes[2],
+            development_surface_hash=hashes[3],
+            fold_index=fold,
+            fold_commitment_hash=fold_hash,
+        )
+        return rows, reference, store._path(layout, reference.content_hash, "parquet")
+
+    def earlier_release(name: str, _layout: str, body: Any, **_: object) -> str:
+        store._path(layout, name, "parquet").parent.mkdir(parents=True, exist_ok=True)
+        store._path(layout, name, "parquet").write_bytes(body())
+        return name
+
+    rows, kept, path = publish(0.25, 0)
+    assert store.resolve_validation_chunk(kept).equals(rows) and not path.exists()
+    assert kept_digest(kept.content_hash, layout) is not None
+    with monkeypatch.context() as earlier:
+        earlier.setattr(owner.history, "keep_alpha_part", earlier_release)
+        rows, legacy, path = publish(0.5, 1)
+    original = path.read_bytes()
+    assert store.resolve_validation_chunk(legacy).equals(rows) and path.read_bytes() == original
+    assert kept_digest(legacy.content_hash, layout) is None
+    changed = rows.set_column(3, "target", pa.array([0.75, None]))
+    pq.write_table(changed.replace_schema_metadata(pq.read_schema(path).metadata), path)
+    with pytest.raises(owner.AlphaDevelopmentArtifactReadbackError, match="content changed"):
+        store.resolve_validation_chunk(legacy)
+    path.write_bytes(original)
+    assert store.resolve_validation_chunk(legacy).equals(rows)
 
 
 def test_a_tampered_child_lineage_entry_is_refused_on_readback(

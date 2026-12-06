@@ -231,6 +231,40 @@ def test_a_lane_file_read_in_place_proves_its_name(tmp_path: Path, suffix: str) 
     assert refused.value.failure.code == "data_layer.array_tampered"
 
 
+@pytest.mark.proves("data_layer.a_parquet_file_is_read_from_the_mapping_that_proves_its_seal")
+def test_a_parquet_file_reads_back_from_the_mapping_that_proves_its_seal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: a Parquet file Data writes has the bytes pandas wrote before, and reads back
+    whole or projected from the open file that proves its seal, refused once a byte changes."""
+
+    def sealed(path: Path, write: Any) -> str:  # the trust door's writer, without its record
+        with path.open("wb") as out:
+            write(out)
+        return blake3_digest(path.read_bytes())
+
+    monkeypatch.setattr(arrays, "write_sealed_file", sealed)
+    monkeypatch.setattr(
+        arrays, "verified_file_digest", lambda p, **_: blake3_digest(p.read_bytes())
+    )
+    frame, earlier, path = (
+        pa.table({"id": ["A", "B"], "value": [1.5, None]}).to_pandas(),
+        BytesIO(),
+        tmp_path / "v",
+    )
+    frame.to_parquet(earlier, index=False, compression="zstd")
+    rows = pa.Table.from_pandas(frame, preserve_index=False)
+    seal = arrays.write_parquet_file(path, rows)
+    assert path.read_bytes() == earlier.getvalue() == arrays.parquet_bytes(rows)
+    assert seal == blake3_digest(path.read_bytes())
+    assert arrays.read_parquet_file(path, seal).equals(arrays.parquet_table(earlier.getvalue()))
+    assert arrays.read_parquet_file(path, columns=["value"]).equals(rows.select(["value"]))
+    pq.write_table(rows.set_column(1, "value", pa.array([2.5, None])), path, compression="zstd")
+    with pytest.raises(DataError) as refused:
+        arrays.read_parquet_file(path, seal)
+    assert refused.value.failure.code == "data_layer.array_tampered"
+
+
 @pytest.mark.proves("data_layer.array_start_places_only_a_committed_staged_body")
 def test_a_body_its_capacity_refuses_leaves_nothing_staged(tmp_path: Path) -> None:
     """requirement: a body's exact size is admitted before any of it is written, so a capacity

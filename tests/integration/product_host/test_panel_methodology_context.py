@@ -307,6 +307,7 @@ def test_corrected_feature_t_proves_each_baseline_body_once(tmp_path, monkeypatc
 
     bodies = Counter()
     by_path, by_handle = verified_facts.integrity_blake3_path, FileDigestTrust.fresh_digest
+    by_open = verified_facts.whole_digest
 
     def count_path(path):
         bodies[path.name] += 1
@@ -316,8 +317,13 @@ def test_corrected_feature_t_proves_each_baseline_body_once(tmp_path, monkeypatc
         bodies[path.name] += 1
         return by_handle(path, **options)
 
+    def count_open(handle, kept=None, **options):  # a full proof of a file its reader holds open
+        bodies[Path(handle.name).name] += 1
+        return by_open(handle, kept, **options)
+
     monkeypatch.setattr(verified_facts, "integrity_blake3_path", count_path)
     monkeypatch.setattr(FileDigestTrust, "fresh_digest", staticmethod(count_handle))
+    monkeypatch.setattr(verified_facts, "whole_digest", count_open)
 
     class ProjectionRead(RuntimeError):
         pass

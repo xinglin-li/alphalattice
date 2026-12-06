@@ -1367,7 +1367,7 @@
       "writers": [
         "alpha_research.experiments.development_artifacts:AlphaDevelopmentArtifactStore",
         "data_layer.history_alpha_arrays:_collect_alpha_part",
-        "data_layer.history_alpha_arrays:parquet_body",
+        "data_layer.history_alpha_results:stage_development_rows",
         "product_host.research_authoring.factor_handoff:execute_alpha_in_child"
       ],
       "readers": [
@@ -2091,8 +2091,9 @@
       "writers": [
         "feature_engine.catalog.research_values:ResearchFormulaValues",
         "feature_engine.panels.development_overlay:DevelopmentFeatureOverlayService",
+        "data_layer.arrays:parquet_bytes",
         "feature_engine.panels.development_overlay:_write_manifest",
-        "feature_engine.panels.development_overlay:_write_parquet",
+        "data_layer.arrays:write_parquet_file",
         "product_host.research_authoring.feature_materialization:materialize_feature_columns",
         "product_host.research_authoring.feature_preprocessing:prepare_feature_overlay"
       ],

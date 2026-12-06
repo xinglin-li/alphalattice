@@ -54,6 +54,12 @@
       "seconds": 5,
       "lower_layer": "It reads real sealed files through the owner's store and the process memory, which a unit test of one function cannot hold."
     },
+    "alpha_research.declared_axis_narrows_its_parent_never_widens_it": {
+      "description": "A declared feature axis may narrow and reorder the parent evidence's axis, never add a factor, repeat one or be empty.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alpha_research.development_fold_counts_scored_labels": {
       "description": "Development fold readback counts scored labels across nullable Arrow string chunks.",
       "owner": "alphalattice.investment.alpha_research",
@@ -157,6 +163,13 @@
       "owner": "alphalattice.investment.alpha_research",
       "layer": "unit",
       "seconds": 1
+    },
+    "alpha_research.validation_chunk_kept_and_earlier_file_read_in_place": {
+      "description": "A validation chunk is kept as a Data part, while one an earlier release wrote as its own file is read in place, never rewritten, and refused while its bytes are changed.",
+      "owner": "alphalattice.investment.alpha_research",
+      "layer": "integration",
+      "lower_layer": "A kept part is related to its content in the data root's catalog, which a unit test may not open; the store's read of it needs that root.",
+      "seconds": 5
     },
     "alpha_research.verification_hash_covers_every_executed_module": {
       "description": "If an executed scoring or outcome module sat outside the verified hash, changed code would keep an old identity and pass as already verified.",
@@ -915,6 +928,12 @@
     },
     "data_layer.a_number_has_one_typed_form": {
       "description": "A number has one typed form, so 5 and 5.0 are one recipe parameter and one measure dimension, and a value with none is refused.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_parquet_file_is_read_from_the_mapping_that_proves_its_seal": {
+      "description": "A Parquet file Data writes keeps the bytes pandas wrote before, and reads back whole or projected from the open file that proves its seal; a changed byte is refused by name.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -1779,6 +1798,12 @@
       "lower_layer": "The refusal owner handles the DuckDB binding's actual exception class at the failed LOAD boundary.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
+      "seconds": 1
+    },
+    "data_layer.worker_rows_are_admitted_once_from_their_sealed_body": {
+      "description": "A worker's catalog rows cross to the Host as one sealed scratch body, admitted once with their types and nulls; a body changed after staging is not admitted.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
       "seconds": 1
     },
     "data_layer.workspace_copy_carries_its_lanes": {

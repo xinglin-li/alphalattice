@@ -70,6 +70,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     record_file_fact,
     verified_file_digest,
+    write_sealed_file,
 )
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
@@ -858,6 +859,40 @@ def column_buffers(
             "an array's columns are one or more of one shape", code="data_layer.array_invalid"
         )
     return arrays, list(shapes.pop())
+
+
+def read_parquet_file(
+    path: Path, digest: str | None = None, *, columns: Sequence[str] | None = None
+) -> pa.Table:
+    """Decode a whole Parquet file, or its `columns`, on this thread from the mapping that proves
+    it: against its file seal `digest` through the trust door on the same open file when given;
+    a body whose identity its columns carry is proved by its reader."""
+    with mapped_body(path) as body:
+        if digest is not None and (
+            verified_file_digest(path, handle=body.handle, mapped=body.view()) != digest
+        ):
+            raise _tampered(digest)
+        table: pa.Table = body.read(columns=None if columns is None else list(columns))
+    return table
+
+
+def parquet_table(payload: bytes | memoryview) -> pa.Table:
+    """Decode a kept Parquet body in hand, its schema metadata kept."""
+    return pq.read_table(pa.BufferReader(payload))
+
+
+def parquet_bytes(table: pa.Table) -> bytes:
+    """`table` encoded as a Zstandard Parquet body in hand."""
+    output = pa.BufferOutputStream()
+    pq.write_table(table, output, compression="zstd")
+    return bytes(output.getvalue().to_pybytes())
+
+
+def write_parquet_file(path: Path, table: pa.Table) -> str:
+    """Write `table` as a Zstandard Parquet file sealed as it is written; return its file seal."""
+    return cast(
+        str, write_sealed_file(path, lambda out: pq.write_table(table, out, compression="zstd"))
+    )
 
 
 def _encode_table(table: Any, sink: Any, codec: str, *, statistics: bool) -> None:

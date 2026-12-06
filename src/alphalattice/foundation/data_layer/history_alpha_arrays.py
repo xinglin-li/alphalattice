@@ -30,12 +30,9 @@ def parquet_body(table: Any) -> Callable[[], bytes]:
     """A part's Zstandard Parquet encode, run only when the part owner finds no kept body."""
 
     def body() -> bytes:
-        import pyarrow as pa  # lazy: the Host's data extra, only when a part is encoded
-        import pyarrow.parquet as pq  # lazy: as above
+        import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy and Parquet
 
-        output = pa.BufferOutputStream()
-        pq.write_table(table, output, compression="zstd")
-        return bytes(output.getvalue().to_pybytes())
+        return arrays.parquet_bytes(table)
 
     return body
 

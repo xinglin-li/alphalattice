@@ -1340,37 +1340,13 @@
       "count": 1,
       "reason": "accepts a body sealed before the logical digest over its Arrow IPC bytes, sealing nothing new; it goes with those bodies"
     },
-    "src/alphalattice/foundation/feature_engine/panels/development_input.py::CompositeDevelopmentFeatureReader.batches::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize::lake-file": {
-      "count": 2,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
     "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::lake-file": {
-      "count": 2,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
     "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::_write_parquet::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::load_development_raw_formula_surface::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::read_raw_development_feature_overlay::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_case_documents::attach-file": {
       "count": 1,
@@ -1388,57 +1364,13 @@
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._load_lane::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._publish_development_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._resolve_development_chunk::lake-file": {
-      "count": 2,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._stage_catalog_chunks::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.import_packed::file-verification": {
       "count": 1,
       "reason": "the development artifact store, which no Daily reads"
     },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_campaign_prediction_surface::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_score_aggregation_surface::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_total_return_simple_return_lane::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_total_return_target_surface::lake-file": {
-      "count": 3,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_panel_score_authority_group::file-verification": {
       "count": 1,
       "reason": "the development artifact store, which no Daily reads"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_staged_development::file-verification": {
-      "count": 1,
-      "reason": "the development artifact store, which no Daily reads"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_staged_development::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.resolve_validation_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
     "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
       "count": 1,

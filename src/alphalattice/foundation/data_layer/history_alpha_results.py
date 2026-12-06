@@ -5,9 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_file_digest,
+    write_sealed_file,
+)
 from alphalattice.foundation.data_layer.history_runtime import (
     _once,
     _open,
@@ -323,6 +328,31 @@ def write_alpha_development_chunks(
             rows = _alpha_breakdown_rows(pending, _alpha_lane_ids(log.read), port.lake)
             with stage(port.root, "breakdown", None, rows) as staged:
                 port.commit(staged)
+
+
+def stage_development_rows(path: Path, rows: Any) -> str:
+    """Write a worker's catalog rows to its owned scratch `path` as one Arrow IPC file, sealed as
+    it is written, and return the seal the Host's admission proves (`admit_development_rows`)."""
+    import pyarrow as pa  # lazy: the data extra is optional
+
+    def write(out: Any) -> None:
+        with pa.ipc.new_file(out, rows.schema) as writer:
+            writer.write_table(rows)
+
+    return cast(str, write_sealed_file(path, write))
+
+
+def admit_development_rows(path: Path, seal: str) -> Any | None:
+    """A worker's staged catalog rows, read once from the open file the trust door proves against
+    `seal`; None when the body changed after it was staged."""
+    import pyarrow as pa  # lazy: the data extra is optional
+
+    kept: list[bytes] = []
+    with path.open("rb") as handle:
+        if verified_file_digest(path, handle=handle, kept=kept) != seal:
+            return None
+        body = b"".join(kept) if kept else (handle.seek(0), handle.read())[1]
+    return pa.ipc.open_file(pa.py_buffer(body)).read_all()
 
 
 def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:

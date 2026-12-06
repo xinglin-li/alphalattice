@@ -108,3 +108,20 @@ def test_total_return_target_refuses_unusable_source_keys(
     )
     with pytest.raises(AlphaTargetBoundaryError, match="total_return_target_source_duplicated"):
         compile_total_return_alpha_target_surface(source_table=source, recipe=recipe)
+
+
+@pytest.mark.proves("alpha_research.declared_axis_narrows_its_parent_never_widens_it")
+def test_an_axis_outside_the_parent_evidence_is_refused() -> None:
+    """A declared axis may narrow the parent's, never widen it."""
+
+    from alphalattice.investment.alpha_research.inputs.folds import _assert_admissible_base_axis
+
+    authorized = ("factor.a", "factor.b", "factor.c")
+    _assert_admissible_base_axis(("factor.c", "factor.a"), authorized)
+
+    with pytest.raises(AlphaArrayBoundaryError, match="NOT_AUTHORIZED"):
+        _assert_admissible_base_axis(("factor.a", "factor.z"), authorized)
+    with pytest.raises(AlphaArrayBoundaryError, match="DUPLICATED"):
+        _assert_admissible_base_axis(("factor.a", "factor.a"), authorized)
+    with pytest.raises(AlphaArrayBoundaryError, match="EMPTY"):
+        _assert_admissible_base_axis((), authorized)

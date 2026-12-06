@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -51,3 +52,35 @@ def test_offline_admits_an_otlp_receiver_only_at_a_literal_loopback_address(endp
     expected = None if refusal is None else f"otlp.offline_host_refused: {refusal}"
     assert otlp_refusal(endpoint, offline=True) == expected
     assert otlp_refusal(endpoint, offline=False) is None
+
+
+@pytest.mark.proves("data_layer.worker_rows_are_admitted_once_from_their_sealed_body")
+def test_a_workers_staged_rows_are_admitted_once_from_the_body_that_proves_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: a worker's catalog rows cross to the Host as one sealed scratch body, admitted
+    with their types and nulls, and a body changed after staging is not admitted."""
+    import pyarrow as pa
+
+    from alphalattice.foundation.data_layer import history_alpha_results as transport
+    from alphalattice.kernel.identity import blake3_digest
+
+    def sealed(
+        path: Path, write: Any
+    ) -> str:  # the trust door's streaming writer, without its record
+        with path.open("wb") as out:
+            write(out)
+        return blake3_digest(path.read_bytes())
+
+    def proved(_path: Path, *, handle: Any, kept: list[bytes]) -> str:
+        kept.append(handle.read())
+        return blake3_digest(kept[0])
+
+    monkeypatch.setattr(transport, "write_sealed_file", sealed)
+    monkeypatch.setattr(transport, "verified_file_digest", proved)
+    rows = pa.table({"row_index": pa.array([0, 1], pa.int64()), "score": [0.5, None]})
+    path = tmp_path / "alpha-breakdown-0"
+    seal = transport.stage_development_rows(path, rows)
+    assert transport.admit_development_rows(path, seal).equals(rows)
+    transport.stage_development_rows(path, rows.slice(1))
+    assert transport.admit_development_rows(path, seal) is None

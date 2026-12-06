@@ -22,8 +22,10 @@ from alphalattice.foundation.data_layer.history_alpha_arrays import (
 )
 from alphalattice.foundation.data_layer.history_alpha_results import (
     AlphaDevelopmentMeasures,
+    admit_development_rows,
     read_alpha_development_chunks,
     record_alpha_development_summary,
+    stage_development_rows,
     write_alpha_development_chunks,
 )
 from alphalattice.foundation.data_layer.history_arrays import (
@@ -195,6 +197,7 @@ __all__ = [
     "SURFACE_KINDS",
     "AlphaDevelopmentMeasures",
     "AlphaParts",
+    "admit_development_rows",
     "admit_removal",
     "agent_telemetry",
     "alpha_part_body_digest",
@@ -300,6 +303,7 @@ __all__ = [
     "research_input_workspace",
     "search_references",
     "selection",
+    "stage_development_rows",
     "step",
     "store",
     "surface_rows",
