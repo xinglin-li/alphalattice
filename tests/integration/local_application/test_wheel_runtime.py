@@ -359,6 +359,11 @@ def _resident(
     monkeypatch.setattr(thin_cli.http.client, "HTTPConnection", loopback.connection)
     monkeypatch.setattr(thin_cli.subprocess, "run", serve_detached)
     monkeypatch.setattr(thin_cli, "host_build", lambda: _TEST_BUILD)
+    # The patched build is this process's own: a build proof an earlier test's command cached in
+    # the process is not read here, and none made under the patch outlives the case.
+    for cached in (thin_cli._build, thin_cli._process_stamp):
+        cached.cache_clear()
+        request.addfinalizer(cached.cache_clear)
     invalid_setting = case.startswith("invalid-setting-")
     if invalid_setting:
         monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
