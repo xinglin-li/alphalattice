@@ -1032,6 +1032,7 @@
   },
   "DATA_ISSUES": {
    "allowed": [
+    "data_issue_case_token",
     "history_cursor",
     "history_limit"
    ],
@@ -3191,7 +3192,7 @@
   "CRO_REVIEW_FINDING": "Delivers one CRO finding with its verified cited evidence.",
   "CRO_REVIEW_SUBMIT": "Submits a CRO's answer to its dossier; accepted risks publish as a Task.",
   "DATA_CHANGE_CONFIRM": "Approves a proposed data change by plan hash, admitting its Task; `run` then applies it.",
-  "DATA_ISSUES": "Lists data issues with their evidence, options, decisions and grants, a page at a time.",
+  "DATA_ISSUES": "Lists data issues with evidence, options, decisions and grants by page or exact case.",
   "DATA_ISSUE_CONFIRM": "Records a data issue's chosen option; from the CLI only under a person's grant.",
   "DATA_ISSUE_DELEGATE": "Grants automation the right to confirm one option for a preparation blocked on data review.",
   "DATA_ISSUE_PREVIEW": "Previews one data-issue option's consequences; nothing is applied.",

@@ -67,7 +67,10 @@ requirements = {
         frozenset({"change_reason"}),
         frozenset({"goal_id", "change_reason"}),
     ),
-    "DATA_ISSUES": (frozenset(), frozenset({"history_limit", "history_cursor"})),
+    "DATA_ISSUES": (
+        frozenset(),
+        frozenset({"history_limit", "history_cursor", "data_issue_case_token"}),
+    ),
     "DATA_ISSUE_PREVIEW": (data_issue_fields, data_issue_fields),
     "DATA_ISSUE_CONFIRM": (
         data_issue_fields,

@@ -151,7 +151,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_ISSUES": Command(
         "issue",
         "list",
-        "Lists data issues with their evidence, options, decisions and grants, a page at a time.",
+        "Lists data issues with evidence, options, decisions and grants by page or exact case.",
         collection=True,
     ),
     "DATA_ISSUE_CONFIRM": Command(

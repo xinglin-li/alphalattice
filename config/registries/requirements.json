@@ -2737,11 +2737,11 @@
       "lower_layer": "The real script writes and reads its output at a Windows long-path boundary, which an in-memory decision cannot prove."
     },
     "local_application.mcp_stdio_reaches_the_workspace_door": {
-      "description": "The installed MCP entry preserves protocol-only stdout and serves workspace reads, durable Task handles, bounded waits, Host progress and explicit cancellation through the current Host.",
+      "description": "The installed MCP entry preserves protocol-only stdout and serves workspace reads, durable Task control, person-authorized data decisions and scoped full-result resources.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 20,
-      "lower_layer": "Protocol output isolation and warm Host attachment require a real subprocess and its workspace endpoint."
+      "lower_layer": "The installed subprocess, Host endpoint and Workbench distinguish tool calls, person decisions and workspace-scoped resource reads."
     },
     "local_application.mcp_tools_bind_only_declared_read_fields": {
       "description": "An MCP tool maps to one registered workspace operation and accepts only its bounded declared arguments.",

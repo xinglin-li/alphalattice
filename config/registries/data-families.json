@@ -3630,20 +3630,22 @@
       "readers": []
     },
     "local-client": {
-      "summary": "the local application client's answer bundles and chained writes",
+      "summary": "local client answer bundles, chained writes and session-scoped MCP result snapshots",
       "class": "cache-scratch",
       "tier": 4,
-      "retire": "operation-scoped scratch; the Host verifies and moves staged files before registration and recovery collects orphans, so nothing reads it after the operation",
+      "retire": "the Host verifies and moves staged files before registration, and recovery collects orphans. The MCP session keeps eight result snapshots in its temporary directory and releases them on eviction or exit",
       "location": "host-home",
       "bytes": null,
       "writers": [
         "local_application.client:_Chain",
         "local_application.client:_write_bundle",
-        "local_application.client:_write_new"
+        "local_application.client:_write_new",
+        "local_application.mcp_stdio:_Resources"
       ],
       "readers": [
         "local_application.answers",
         "local_application.cli",
+        "local_application.mcp_stdio",
         "local_application.native_setup",
         "local_application.read_views",
         "product_host.composition.local_web_connection",

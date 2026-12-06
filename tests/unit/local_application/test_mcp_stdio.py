@@ -1,11 +1,21 @@
 """The MCP argument boundary prepares only declared workspace operations."""
 
+from uuid import UUID
+
 import pytest
 from mcp.shared.exceptions import McpError
 
 from alphalattice.interface.local_application.mcp_stdio import tool_request
+from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
+_ISSUE = {
+    "data_issue_case_token": fixture_digest("a"),
+    "data_issue_evidence_hash": fixture_digest("b"),
+    "data_issue_option_id": "retain_isolated_raw_move_with_caveat",
+    "data_issue_option_hash": fixture_digest("c"),
+}
+_PREPARATION_TASK = str(UUID(int=1, version=4))
 
 
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
@@ -41,6 +51,28 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
             {"task_id": "12345678-abc"},
             {"operation": "CANCEL", "task_id": "12345678-abc"},
         ),
+        ("list_data_issues", {}, {"operation": "DATA_ISSUES"}),
+        (
+            "resolve_data_issue",
+            {**_ISSUE, "task_id": _PREPARATION_TASK},
+            {"operation": "DATA_ISSUE_CONFIRM", **_ISSUE},
+        ),
+        (
+            "resolve_data_issue",
+            {**_ISSUE, "data_issue_grant_hash": fixture_digest("d")},
+            {
+                "operation": "DATA_ISSUE_CONFIRM",
+                **_ISSUE,
+                "data_issue_grant_hash": fixture_digest("d"),
+            },
+        ),
+        (
+            "resolve_data_issue",
+            {**_ISSUE, "task_id": _PREPARATION_TASK, "data_issue_grant_hash": fixture_digest("d")},
+            None,
+        ),
+        ("resolve_data_issue", _ISSUE, None),
+        ("resolve_data_issue", {**_ISSUE, "task_id": _PREPARATION_TASK, "approve": True}, None),
     ],
     ids=[
         "activity-default",
@@ -60,6 +92,12 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
         "wait-deadline-required",
         "wait-deadline-positive",
         "cancel-registered-operation",
+        "data-issues",
+        "pending-exact-data-issue",
+        "data-issue-with-person-grant",
+        "grant-refuses-a-competing-task",
+        "missing-preparation-id",
+        "tool-approval-cannot-grant",
     ],
 )
 def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected):

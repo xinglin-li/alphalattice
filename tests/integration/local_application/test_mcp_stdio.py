@@ -9,9 +9,11 @@ import subprocess
 import sys
 import sysconfig
 from contextlib import asynccontextmanager, contextmanager, suppress
+from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from threading import Event
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -22,10 +24,16 @@ from alphalattice.control.product_host.composition import mcp_entry
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioRunCommand,
 )
-from alphalattice.interface.local_application.client import REFERENCE_LEDGER_NAME
+from alphalattice.interface.local_application.client import (
+    REFERENCE_LEDGER_NAME,
+    LocalResearchClient,
+)
 from alphalattice.interface.local_application.native_bridge import BINDING_NAME
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS
+from tests._support.identity_fixtures import fixture_digest
+from tests.portfolio_strategy_lab.goal_support import DECLARATION
+from tests.portfolio_strategy_lab.host_requests import _json
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
 
@@ -64,6 +72,8 @@ _TOOLS = {
     "start_portfolio_run",
     "wait_task",
     "cancel_task",
+    "list_data_issues",
+    "resolve_data_issue",
 }
 
 
@@ -116,7 +126,11 @@ class _Wire:
         )["result"]
         assert hello["protocolVersion"] == version
         assert hello["serverInfo"]["name"] == "alphalattice"
-        assert hello["capabilities"] == {"experimental": {}, "tools": {"listChanged": False}}
+        assert hello["capabilities"] == {
+            "experimental": {},
+            "tools": {"listChanged": False},
+            "resources": {"subscribe": False, "listChanged": False},
+        }
         await self.send("notifications/initialized")
 
 
@@ -155,7 +169,7 @@ async def _read_workspace(wire, live):
     assert malformed["error"]["code"] == -32602
     cursor = await wire.call("tools/call", name="recent_activity", arguments={"after": "a" * 257})
     assert cursor["error"]["code"] == -32602
-    assert (await wire.call("resources/list"))["error"]["code"] == -32601
+    assert (await wire.call("resources/list"))["result"]["resources"] == []
 
     overview = (await wire.call("tools/call", name="workspace_overview"))["result"]
     assert overview["isError"] is False
@@ -298,12 +312,237 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
                 release_queue.set()
                 await asyncio.to_thread(live.dispatcher.drain_for_tests)
                 assert (await resumed.tool("task_status", **held_task))["lifecycle"] == "CANCELLED"
+                await _person_grant_roundtrip(resumed, live)
                 await _end_pending_read(resumed, live, patched)
                 return held_task
         finally:
             release_queue.set()
             release_stage.set()
             await asyncio.to_thread(live.dispatcher.drain_for_tests)
+
+
+def _prepared_issue(live):
+    from alphalattice.control.product_host.composition.research_workspace import (
+        read_research_workspace_manifest,
+    )
+    from alphalattice.control.product_host.data_preparation.application import (
+        WorkspacePreparationPlan,
+    )
+    from alphalattice.control.product_host.maintenance.data_update import (
+        installed_data_update_binding,
+    )
+    from alphalattice.control.task_control.contracts import (
+        ResearchGoal,
+        ResearchPlan,
+        TaskExecutionCompatibility,
+        TaskInputEnvelope,
+    )
+    from alphalattice.foundation.feature_engine.inputs.gateway import (
+        FeatureInputGateway,
+        FeatureInputGovernanceService,
+    )
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+    from tests.feature_input_gateway.gateway_support import (
+        _evidence,
+        _manifest,
+        _panel_impact,
+        _sectors,
+        _temporal,
+        mark_building,
+    )
+    from tests.workspace_task_runner.task_control_support import work_item
+
+    now = live.dispatcher.clock()
+    session = live.session
+    preparation = WorkspacePreparationPlan.create(
+        workspace_manifest=read_research_workspace_manifest(live.workspace),
+        binding=installed_data_update_binding(live.workspace),
+        target_session=now.date(),
+        planned_at=now,
+        implementation_hash=fixture_digest("retained-preparation"),
+    )
+    envelope = TaskInputEnvelope.create(
+        task_kind="workspace_preparation",
+        input_schema_id="workspace-preparation-input",
+        payload={"caller": "HUMAN", "plan": preparation.model_dump(mode="json")},
+    )
+    goal = ResearchGoal.create(
+        goal_kind="PREPARE_RESEARCH_WORKSPACE",
+        input_hash=envelope.input_hash,
+        deliverable_kind="FactorInputBundle",
+        summary="Prepare workspace inputs.",
+    )
+    work = work_item("prepare_feature_inputs")
+    plan = ResearchPlan.create(
+        goal_hash=goal.goal_hash,
+        workflow_definition_hash=fixture_digest("preparation-workflow"),
+        verifier_catalog_hash=fixture_digest("preparation-verifiers"),
+        work_items=(work,),
+    )
+    registry = session.task_control_registry
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
+    started = registry.start_next(
+        compatibility=TaskExecutionCompatibility.create(
+            task_contract_hash=fixture_digest("preparation-contract"),
+            workflow_definition_hash=plan.workflow_definition_hash,
+            input_schema_id=envelope.input_schema_id,
+            domain_policy_hash=preparation.binding.content_hash,
+            framework_identity_hash=preparation.implementation_hash,
+        ),
+        worker_instance_id=uuid4(),
+        observed_at=now,
+        expected_task_id=task.task_id,
+    )
+    assert started is not None
+    _, execution = started
+    first = {
+        "task_id": task.task_id,
+        "execution_id": execution.execution_id,
+        "stage_id": work.stage_id,
+        "observed_at": now,
+    }
+    registry.begin_work_item(**first)
+    registry.block_work_item(**first, failure_code="data.truth_review_required")
+
+    market = MarketDataRepository(live.workspace)
+    panel = live.operations.data_issues.panel
+    manifest = _manifest(30, market_profile_id="us-current-index-research")
+    sectors = _sectors(manifest)
+    evidence = _evidence(
+        manifest, failed=set(range(26)), failure_code="data.unexplained_raw_move", extreme=True
+    )
+    recorded = FeatureInputGovernanceService(
+        market, panel, session.mutation_gate, FeatureInputGateway()
+    ).assess_and_record(
+        candidate_manifest=manifest,
+        evidence=tuple(
+            replace(item, range_start=item.range_start + timedelta(days=index))
+            for index, item in enumerate(evidence)
+        ),
+        sector_by_listing_id=sectors,
+        temporal_boundary=_temporal(),
+        panel_impact=_panel_impact(manifest, sectors),
+        observed_at=now,
+    )
+    mark_building(market, manifest, now)
+    assert len(recorded.agent_cases) == 26
+    return max(recorded.agent_cases, key=lambda case: case.case_token), task, panel
+
+
+async def _person_grant_roundtrip(wire, live):
+    from alphalattice.control.data_platform.delegation import DataIssueDelegation
+
+    case, task, panel = await asyncio.to_thread(_prepared_issue, live)
+    option = next(o for o in case.options if o.option_id == "retain_isolated_raw_move_with_caveat")
+    intent = {
+        "task_id": str(task.task_id),
+        "data_issue_case_token": case.case_token,
+        "data_issue_evidence_hash": case.evidence_hash,
+        "data_issue_option_id": option.option_id,
+        "data_issue_option_hash": option.option_hash,
+    }
+    client = LocalResearchClient(live.workspace)
+    first = client.request({"operation": "DATA_ISSUES"})
+    offer = {"operation": "DATA_ISSUE_DELEGATE", **intent}
+    assert offer not in first["next_requests"].values()
+    later = client.request(first["next_requests"]["next_page"])
+    assert offer in later["next_requests"].values()
+    request = {"name": "resolve_data_issue", "arguments": intent}
+    pending = (await wire.call("tools/call", **request, _meta={"clientApproval": True}))["result"]
+    assert pending["isError"] is True
+    body = pending["structuredContent"]
+    assert body["status"] == "PENDING_APPROVAL", body
+    assert body["failure_code"] == "feature_input.human_confirmation_required"
+    approval = body["approval"]
+    assert approval["kind"] == "PERSON_DATA_ISSUE_GRANT"
+    assert "issue delegate" in approval["command"]
+    assert str(live.workspace) in approval["command"]
+    assert all(value in approval["command"] for value in intent.values())
+    assert panel.feature_input_resolution(case.case_token) is None
+
+    denied = client.request(offer)
+    assert denied["failure_code"] == "feature_input.human_delegation_required"
+    granted = _json(live, "/api/workspace/data-issues/delegate", method="POST", payload=intent)
+    assert granted["status"] == "DELEGATED" and granted["effect_applied"] is False
+    assert panel.feature_input_resolution(case.case_token) is None
+    args = dict(granted["next_requests"]["confirm"])
+    del args["operation"]
+    competing = await wire.call(
+        "tools/call", name="resolve_data_issue", arguments={**args, "task_id": str(uuid4())}
+    )
+    assert competing["error"]["code"] == -32602, competing
+    assert panel.feature_input_resolution(case.case_token) is None
+
+    foreign = DataIssueDelegation(live.workspace.parent / "other-grant-owner").issue(
+        case=case,
+        option=option,
+        task_id=str(task.task_id),
+        plan_hash=task.input.payload["plan"]["plan_hash"],
+        now=live.dispatcher.clock(),
+    )
+    panel.record_feature_input_delegation(foreign)
+    for rejected, reason in (
+        (
+            {**args, "data_issue_grant_hash": foreign["grant_hash"]},
+            "feature_input.delegation_invalid",
+        ),
+        (
+            {**args, "data_issue_option_hash": fixture_digest("stale")},
+            "feature_input.option_changed",
+        ),
+    ):
+        answer = (await wire.call("tools/call", name="resolve_data_issue", arguments=rejected))[
+            "result"
+        ]
+        assert answer["isError"] is True
+        assert answer["structuredContent"]["failure_code"] == reason, answer
+
+    request = {"name": "resolve_data_issue", "arguments": args}
+    for number in (110, 111):
+        await wire.send("tools/call", number=number, params=request)
+    replies = [await wire.receive(), await wire.receive()]
+    saved = panel.feature_input_resolution(case.case_token)
+    assert saved is not None
+    expected = saved["receipt"]["receipt_hash"]
+    assert {reply["id"] for reply in replies} == {110, 111}
+    for reply in replies:
+        assert reply["result"]["isError"] is False, reply
+        assert reply["result"]["structuredContent"]["receipt_hash"] == expected
+    assert (await wire.tool("resolve_data_issue", **args))["receipt_hash"] == expected
+    assert panel.feature_input_resolution(case.case_token) == saved
+
+
+async def _large_saved_result(wire, live, monkeypatch):
+    client = LocalResearchClient(live.workspace)
+    declaration = {**DECLARATION, "scope": "\u754c" * 3600}
+    opened = client.request({"operation": "GOAL_OPEN", "goal_declaration": declaration})
+    goal_id = opened["goal_id"]
+    application = live.web.application
+    dispatch = application.dispatch
+    captured = []
+
+    def observe(route, body):
+        response = dispatch(route, body)
+        if body and json.loads(body).get("operation") == "GOAL_SHOW":
+            captured.append(response.body)
+        return response
+
+    with monkeypatch.context() as patched:
+        patched.setattr(application, "dispatch", observe)
+        summary = await wire.tool("read_goal", goal_id=goal_id)
+    (expected,) = captured
+    full = json.loads(expected)
+    assert len(expected) > 8192 and declaration["scope"] in json.dumps(full, ensure_ascii=False)
+    assert summary["representation"] == "alphalattice.mcp-result-summary.v1", summary
+    assert summary["status"] == "GOAL_SHOW" == full["status"]
+    assert len(json.dumps(summary, ensure_ascii=False).encode("utf-8")) <= 8192
+    uri = summary["resource_uri"]
+    reply = await wire.call("resources/read", uri=uri)
+    assert "result" in reply, reply
+    (resource,) = reply["result"]["contents"]
+    assert resource["mimeType"] == "application/json"
+    assert resource["text"].encode("utf-8") == expected
+    return uri
 
 
 async def _end_pending_read(wire, live, monkeypatch):
@@ -378,7 +617,10 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
         ) as wire:
             await wire.initialize("codex", "2025-11-25", {})
             await _read_workspace(wire, live)
+            resource_uri = await _large_saved_result(wire, live, monkeypatch)
             bind(other)
+            denied = await wire.call("resources/read", uri=resource_uri)
+            assert denied["error"]["message"] == "local_client.workspace_mismatch"
             refused = (await wire.call("tools/call", name="workspace_overview"))["result"]
             assert refused["isError"]
             assert (
@@ -412,6 +654,8 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
             await wire.initialize("claude-code", "2025-06-18", {"roots": {"listChanged": True}})
             tools = (await wire.call("tools/list"))["result"]["tools"]
             assert {tool["name"] for tool in tools} == _TOOLS
+            stale = await wire.call("resources/read", uri=resource_uri)
+            assert stale["error"]["message"] == "local_client.document_missing"
             async with asyncio.timeout(3):
                 cold = await wire.call(
                     "tools/call",

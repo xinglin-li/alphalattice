@@ -966,9 +966,9 @@ Grants automation the right to confirm one option for a preparation blocked on d
 
 ### issue list
 
-Lists data issues with their evidence, options, decisions and grants, a page at a time.
+Lists data issues with evidence, options, decisions and grants by page or exact case.
 
-- Optional `--cursor`, `--limit`.
+- Optional `--case`, `--cursor`, `--limit`.
 
 ### issue preview
 

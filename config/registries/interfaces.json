@@ -1202,7 +1202,7 @@
       "consumers": [
         "cli:issue list"
       ],
-      "description": "Lists data issues with their evidence, options, decisions and grants, a page at a time.",
+      "description": "Lists data issues with evidence, options, decisions and grants by page or exact case.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -1212,6 +1212,7 @@
         "answer": "alphalattice.interface.local_application.answers.DataIssuesAnswer",
         "request": {
           "allowed": [
+            "data_issue_case_token",
             "history_cursor",
             "history_limit"
           ],

@@ -15,6 +15,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.interface.local_application import cli, cli_contract, client
 from alphalattice.interface.local_application.cli_contract import envelope
+from alphalattice.kernel.identity import integrity_blake3_path
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/run_alphalattice.py"
 CLAIM = "HISTORICAL_SAVED_ANSWER_NOT_REVERIFIED"
@@ -119,6 +120,14 @@ def test_saved_answers_keep_their_values_and_read_the_existing_section_class(
     answer = _answer()
     source = tmp_path / f"answer.{format_}"
     original = _save(source, answer, format_)
+    digest = integrity_blake3_path(source)
+    assert client.saved_answer_bytes(source, size=len(original), digest=digest) == original
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(original.replace(b"VERIFIED", b"REJECTED", 1))
+    with pytest.raises(
+        client.LocalResearchClientError, match=r"^local_client\.saved_answer_invalid$"
+    ):
+        client.saved_answer_bytes(replacement, size=len(original), digest=digest)
     before = _tree_bytes(tmp_path)
     code, read = _read(capsys, local_only, "--file", str(source))
     assert (code, read["operation"], read["outcome"], read["status"]) == (

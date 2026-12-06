@@ -107,6 +107,20 @@ To run Portfolio research through ordinary MCP tools:
    the retained Task. Call `cancel_task` to request cancellation explicitly.
    If the Host is stopped, use `task_status` to attach before retrying `wait_task`.
 
+Use `list_data_issues` to find a blocked preparation's exact remediation
+choices. `resolve_data_issue` returns `PENDING_APPROVAL` with the person's
+workspace-specific `issue delegate` command when the Host offers that grant.
+Use the blocked preparation's `task_id` to request approval. After the person
+grants it, repeat the same choice with the returned `data_issue_grant_hash`
+as the sole Task selector. The Host verifies the grant and reuses the decision
+receipt on exact retries. Approving a tool in the MCP client grants permission
+to call the tool. The person's data decision goes through AlphaLattice.
+
+Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
+URI with `resources/read` in the workspace that received it. The resource is
+the original saved JSON answer, including its UTF-8 bytes. The stdio session
+keeps its eight newest result resources, which expire when that session ends.
+
 ## Answers and refusals
 
 The envelope carries `operation`, `outcome`, `status`, `data`, `failure_code`,

@@ -20,7 +20,7 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Timer
-from typing import Any, Final, Literal, Self, cast
+from typing import Any, BinaryIO, Final, Literal, Self, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
@@ -731,9 +731,33 @@ def _stdin() -> bytes:
     return payload
 
 
-def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
+def _sealed_answer_payload(path: Path, handle: BinaryIO, size: int, digest: str) -> bytes:
+    """Return the exact bytes proved against the issued result's file seal."""
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: sealed reads
+        full_content_proof,
+        verified_file_digest,
+    )
+
+    if os.fstat(handle.fileno()).st_size != size:
+        raise LocalResearchClientError("local_client.saved_answer_invalid")
+    kept: list[bytes] = []
+    with full_content_proof():
+        observed = verified_file_digest(path, handle=handle, kept=kept)
+    (payload,) = kept
+    if observed != digest or len(payload) != size:
+        raise LocalResearchClientError("local_client.saved_answer_invalid")
+    return payload
+
+
+def _document_read(
+    path: Path, limit: int, *, expected_digest: str | None = None
+) -> tuple[bytes, str]:
+    """Read a bounded UTF-8 document, keeping both its bytes and its normalized text."""
     try:
-        if path == Path("-"):
+        if expected_digest is not None:
+            with path.open("rb") as source:
+                payload = _sealed_answer_payload(path, source, limit, expected_digest)
+        elif path == Path("-"):
             payload = _stdin()[: limit + 1]
         else:
             with path.open("rb") as source:
@@ -747,7 +771,7 @@ def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
             }
             raise failure
         # Preserve the former read_text() universal-newline behavior on Windows.
-        return payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        return payload, payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except LocalResearchClientError:
         raise
     except FileNotFoundError as error:
@@ -759,6 +783,11 @@ def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
         failure = LocalResearchClientError("local_client.document_unreadable")
         failure.document_location = {"file": str(path), "expected": "a readable UTF-8 file"}
         raise failure from error
+
+
+def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
+    """Read a bounded UTF-8 document as normalized text."""
+    return _document_read(path, limit)[1]
 
 
 def _yaml_value(path: Path, expected: str, *, text: str | None = None) -> Any:
@@ -1373,12 +1402,17 @@ def output_replacement(
     raise error
 
 
+def saved_answer_json(body: dict[str, Any], raw: bytes) -> bytes:
+    """The full JSON answer, unwrapping an owner's verbatim JSON export when present."""
+    return body["json"].encode("utf-8") if isinstance(body.get("json"), str) else raw
+
+
 def _save_output(
     path: Path, body: dict[str, Any], raw: bytes, format: str, *, replace: bool = False
 ) -> None:
     """Save full JSON/YAML or HTML; replace only refusal retries or this admission's successor."""
     if format == "json":
-        payload = body["json"].encode("utf-8") if isinstance(body.get("json"), str) else raw
+        payload = saved_answer_json(body, raw)
     elif format == "yaml":
         from alphalattice.protocols.research_authoring.selection import (  # lazy: write YAML
             dump_declaration,
@@ -2005,30 +2039,20 @@ def answer_part(body: dict[str, Any], path: str) -> dict[str, Any]:
     return {"section": path, "value": value, **({"unit": unit} if unit else {})}
 
 
-def saved_answer(
-    path: Path, *, section: str | None = None, list_sections: bool = False
-) -> dict[str, Any]:
-    """Read a full owner snapshot without a Host or reverification.
+SAVED_ANSWER_BYTES = 4 * 1024 * 1024
+"""The CLI saved-answer reader's input size limit."""
 
-    Selections retain the full owner answer. Requests stay data; references stay whole.
 
-    Args:
-        path: Full JSON/YAML, or ``-`` for stdin.
-        section: Owner path, index or slice.
-        list_sections: Select root paths.
-
-    Returns:
-        Snapshot, full answer and selected part or paths.
-
-    Raises:
-        LocalResearchClientError: Invalid file, representation or path.
-    """
+def _read_saved_snapshot(
+    path: Path, limit: int, *, expected_digest: str | None = None
+) -> tuple[bytes, dict[str, Any]]:
+    """Validate one full saved owner snapshot and retain the original bytes."""
     from alphalattice.protocols.research_authoring.selection import (  # lazy: read YAML answers
         load_safe_yaml_document,
         yaml,
     )
 
-    text = _text(path, limit=4 * 1024 * 1024)
+    raw, text = _document_read(path, limit, expected_digest=expected_digest)
     if text.lstrip().startswith("<"):
         raise LocalResearchClientError("local_client.saved_answer_format_unavailable:html")
     try:
@@ -2076,6 +2100,33 @@ def saved_answer(
         raise LocalResearchClientError("local_client.saved_answer_incomplete")
     if {"schema_version", "operation", "outcome", "data", "timing"} <= body.keys():
         raise LocalResearchClientError("local_client.saved_answer_invalid")
+    return raw, body
+
+
+def saved_answer_bytes(path: Path, *, size: int, digest: str) -> bytes:
+    """Read the exact sealed bytes of a full saved owner snapshot."""
+    return _read_saved_snapshot(path, size, expected_digest=digest)[0]
+
+
+def saved_answer(
+    path: Path, *, section: str | None = None, list_sections: bool = False
+) -> dict[str, Any]:
+    """Read a full owner snapshot without a Host or reverification.
+
+    Selections retain the full owner answer. Requests stay data; references stay whole.
+
+    Args:
+        path: Full JSON/YAML, or ``-`` for stdin.
+        section: Owner path, index or slice.
+        list_sections: Select root paths.
+
+    Returns:
+        Snapshot, full answer and selected part or paths.
+
+    Raises:
+        LocalResearchClientError: Invalid file, representation or path.
+    """
+    _, body = _read_saved_snapshot(path, SAVED_ANSWER_BYTES)
     if section is not None and list_sections:
         raise LocalResearchClientError("local_client.saved_answer_invalid")
     reading: dict[str, Any] = {

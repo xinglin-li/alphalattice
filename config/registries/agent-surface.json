@@ -30757,6 +30757,7 @@
     },
     "operation:DATA_ISSUES": {
       "allowed": [
+        "data_issue_case_token",
         "history_cursor",
         "history_limit"
       ],

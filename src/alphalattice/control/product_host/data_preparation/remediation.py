@@ -330,7 +330,12 @@ class WorkspaceDataIssueApplication:
         )
 
     def _case_index(
-        self, manifest: UniverseManifest | None, *, limit: int = 25, cursor: str | None = None
+        self,
+        manifest: UniverseManifest | None,
+        *,
+        limit: int = 25,
+        cursor: str | None = None,
+        case_token: str | None = None,
     ) -> tuple[
         tuple[FeatureInputAgentCase, ...], tuple[FeatureInputAgentCase, ...], dict[str, object]
     ]:
@@ -343,9 +348,13 @@ class WorkspaceDataIssueApplication:
         if manifest is None:
             return (), (), {"case_count": 0, "case_index": []}
         every = self._cases(manifest_revision=manifest.revision_sha256)
-        selected = tuple(case for case in every if cursor is None or case.case_token > cursor)[
-            : limit + 1
-        ]
+        selected = (
+            tuple(case for case in every if case.case_token == case_token)
+            if case_token is not None
+            else tuple(case for case in every if cursor is None or case.case_token > cursor)[
+                : limit + 1
+            ]
+        )
         return (
             every,
             selected,
@@ -902,13 +911,19 @@ class WorkspaceDataIssueApplication:
         return continuations, next_requests
 
     def readback(
-        self, *, limit: int = 25, cursor: str | None = None, delegated_by: str | None = None
+        self,
+        *,
+        limit: int = 25,
+        cursor: str | None = None,
+        case_token: str | None = None,
+        delegated_by: str | None = None,
     ) -> dict[str, object]:
         """Read bounded current issue choices, recorded decisions and exact continuation grants.
 
         Args:
             limit: Explicit page size from 1 through 50.
             cursor: Optional exact case-token cursor.
+            case_token: Select one exact case and its offers, independently of paging.
             delegated_by: First-use confirmation authority; no person's grant is then offered.
 
         Returns:
@@ -917,10 +932,16 @@ class WorkspaceDataIssueApplication:
         Raises:
             ValueError: Case page bound or cursor is invalid.
         """
-        if not 1 <= limit <= 50 or (cursor is not None and not is_blake3(cursor)):
+        if (
+            not 1 <= limit <= 50
+            or (cursor is not None and not is_blake3(cursor))
+            or (case_token is not None and (cursor is not None or not is_blake3(case_token)))
+        ):
             raise ValueError("feature_input.case_page_invalid")
         active_manifest = self._active_manifest()
-        every, selected, case_index = self._case_index(active_manifest, limit=limit, cursor=cursor)
+        every, selected, case_index = self._case_index(
+            active_manifest, limit=limit, cursor=cursor, case_token=case_token
+        )
         cases = selected[:limit]
         now = self.clock()
         batch = self.session.task_control_registry.record_collection()
