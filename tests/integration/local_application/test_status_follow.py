@@ -1416,6 +1416,15 @@ PUBLICATION = {"update_publication_hash": "p" * 64, "position_basis": "CONDITION
 """A date's sealed publication, as an update's readback names it."""
 
 
+def _chained_review(client: Any, args: Any) -> dict[str, Any]:
+    """The review's chain, as the first use and the Host's evidence road run it: a book or a
+    date's Evidence to its Analyst bundles, ending at the first stop."""
+    root = Path(args.bundle_root).resolve()
+    client_module._bundle_output(root, {})
+    chain = client_module._chain(client, args, "book_review")
+    return client_module._reviewed(chain, args, str(args.strategy_package_id), root)
+
+
 def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
     return SimpleNamespace(
         strategy_package_id="pkg", bundle_root=root, max_wait=None, update_task_id=update
@@ -1460,7 +1469,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
             marker.parent.mkdir()
         marker.write_bytes(b"kept")
         with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
-            client_module._review_steps(review_client, args)
+            _chained_review(review_client, args)
         assert marker.read_bytes() == b"kept"
         assert host.sent == []
         return
@@ -1496,7 +1505,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         if preparation == "consent-absent":
             args.evidence_as_of = "2026-10-12T12:01:00+00:00"
             args.preparation_binding_hash = "c" * 64
-        answer = client_module._review_steps(review_client, args)
+        answer = _chained_review(review_client, args)
         if preparation == "carry-forward":
             assert answer["status"] == "EVIDENCE_PREPARED", answer
             assert answer["evidence"]["status"] == "NOTHING_NEW"
@@ -1571,7 +1580,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
                 pipe = ClosingPipe()
                 output.setattr(client_module.sys, "stdout", pipe)
                 output.setattr(client_module.sys, "stderr", pipe)
-            answer = client_module._review_steps(review_client, args)
+            answer = _chained_review(review_client, args)
     except BrokenPipeError:
         pytest.fail("A closed output pipe interrupted Analyst bundle writing.")
     if preparation == "pending-at-cap":
@@ -1651,13 +1660,13 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     }
     set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None)
     for index in range(2):  # the person's answer stands for later reviews within its count
-        repeated = client_module._review_steps(host, _review_args(tmp_path / f"repeat-{index}"))
+        repeated = _chained_review(host, _review_args(tmp_path / f"repeat-{index}"))
         assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
         assert repeated["next_action"] == "DISPATCH_ANALYSTS"
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
-    here = client_module._review_steps(host, _review_args(tmp_path / "in-session"))
+    here = _chained_review(host, _review_args(tmp_path / "in-session"))
     assert here["detail"] == REVIEW_DETAIL[here["next_action"]]
     assert here["next_action"] == "READ_EACH_BUNDLE_HERE"
     request, seen = host.request, []
@@ -1671,7 +1680,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         return result
 
     host.request = moved
-    changed = client_module._review_steps(host, _review_args(tmp_path / "moved"))
+    changed = _chained_review(host, _review_args(tmp_path / "moved"))
     assert changed["book_review"]["stopped_at"] == "evidence_prepared" and host.prepares == 1
     host.request = request
     assert {d["task_id"] for d in host.sent if d["operation"] == "STATUS"} == {
@@ -1683,11 +1692,11 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     resume.evidence_as_of = host.prepared_request["evidence_as_of"]
     resume.preparation_binding_hash = host.prepared_request["preparation_binding_hash"]
     host.prerequisites = False
-    stopped = client_module._review_steps(host, _review_args(tmp_path / "prerequisite-missing"))
+    stopped = _chained_review(host, _review_args(tmp_path / "prerequisite-missing"))
     assert stopped["book_review"]["stopped_at"] == "evidence_preview"
     host.prerequisites = True
     before_resume = len(host.sent)
-    resumed = client_module._review_steps(host, resume)
+    resumed = _chained_review(host, resume)
     assert resumed["evidence"]["prepared_task_id"] == answer["evidence"]["prepared_task_id"]
     assert [bundle["files"] for bundle in resumed["analyst_bundles"]] == [
         bundle["files"] for bundle in answer["analyst_bundles"]
@@ -1701,7 +1710,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "detail": "AAPL filing rejected heading_path",
         "next_action": "REPORT_THE_CAUSE_AND_READ_COVERAGE",
     }
-    stopped = client_module._review_steps(empty, _review_args(tmp_path / "empty-analysts"))
+    stopped = _chained_review(empty, _review_args(tmp_path / "empty-analysts"))
     assert stopped["book_review"]["stopped_at"] == "evidence"
     assert stopped["failed_units"] == [empty.failure]
     assert stopped["next_requests"]["coverage"]["operation"] == "EVIDENCE_CRO"
@@ -1711,7 +1720,7 @@ def test_a_book_review_stops_at_the_first_answer_that_needs_another_step(tmp_pat
     """requirement: a missing prerequisite ends the call with that answer,
     its way on kept and the steps taken named; no bundle is written."""
     host = _ScriptedHost(tmp_path / "workspace", prerequisites=False)
-    answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+    answer = _chained_review(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
 
     assert answer["status"] == "EVIDENCE_PREREQUISITES_MISSING"
     assert answer["next_requests"] == {"setup": {"operation": "EVIDENCE_SETUP"}}
@@ -1728,37 +1737,27 @@ def test_a_review_of_a_dates_positions_binds_their_publication(
 
     def with_progress(doc, timeout=None):
         if doc["operation"] == "RESEARCH_UPDATE_READBACK":
-            receipt, progress = map(json.loads, capsys.readouterr().err.splitlines())
+            *_, receipt, progress = map(json.loads, capsys.readouterr().err.splitlines())
             assert receipt["task_id"] == "t-update" and "output_file" not in receipt
             assert progress == dict(
                 flow="book_review", step="update", operation=doc["operation"], task_id="t-update"
-            )
-        if doc["operation"] == "WAKE_REGISTER":
-            lines = map(json.loads, capsys.readouterr().err.splitlines())
-            receipt = next(line for line in lines if line.get("output_file"))
-            assert (
-                receipt["task_id"]
-                == json.loads(Path(receipt["output_file"]).read_text())["task_id"]
-                == doc["task_id"]
             )
         return request(doc, timeout)
 
     host.request = with_progress
     monkeypatch.setenv("CODEX_THREAD_ID", str(uuid4()))
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
-    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: host)
-    host.selected_url = lambda *_: ""  # type: ignore[attr-defined]
-    line = [
-        *("--workspace", str(host.workspace), "--view", "full", "strategy-book", "review"),
-        *("--package", "pkg", "--dir", str(tmp_path / "analysts"), "--update", "t-update"),
-        *("--notify", "codex-queue", "--output", str(tmp_path / "review.json")),
-    ]
-    assert main(line, serve=lambda _: 0) == 0
-    capsys.readouterr()
+    args = SimpleNamespace(
+        **vars(_review_args(tmp_path / "analysts", "t-update")),
+        command="book-review",
+        notify="codex-queue",
+        output=None,
+    )
+    waked = _chained_review(host, args)  # the chain's first running Task holds its wake
+    assert waked["status"] == "WAKE_REGISTERED"
     wake = next(d for d in host.sent if d["operation"] == "WAKE_REGISTER")
     assert wake["task_id"] == "t-evidence"
-    assert main([*shlex.split(wake["wake_read"])[1:], "--view", "full"], serve=lambda _: 0) == 0
-    answer = json.loads(capsys.readouterr().out)["data"]
+    answer = _chained_review(host, _review_args(tmp_path / "analysts", "t-update"))
 
     assert answer["status"] == "BOOK_REVIEW_READY"
     assert answer["positions"]["review_selector"]["update_publication_hash"] == "p" * 64
@@ -1786,6 +1785,8 @@ class _ReviewHost:
         self.held = set[str]()  # directories an earlier attempt's bundle holds
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        if document["operation"] == "ROAD_PROPOSE":  # a collection no review road wrote
+            return {"status": "ROAD_PROPOSED", "road": document["road"]}
         self.sent.append(document)
         match document["operation"]:
             case "AGENT_ANSWER_SUBMIT" if len(self.queued) >= self.places:

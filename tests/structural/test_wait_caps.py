@@ -49,6 +49,11 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_chain",
         "_flow_allowance",
         "_committee_wait",
+        "road_run",
+        "_review_steps",
+        "_continue_steps",
+        "_wake_thread",
+        "_codex_queue_thread",
         "run",
     }, capped
     assert sleeps == {"_sleep_before_read"}, sleeps
@@ -56,13 +61,18 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # verb's chain (the chained verbs) takes one deadline from its cap in `_chain` and
     # waits only through `_follow`, in its `followed` method, reviewed with the deadline owners.
     # A goal's and a floor's waits wait at the Host (its long poll), each read through restarts.
-    hosted = {"_wait_for_goal", "_committee_wait"}
+    # A road's run waits at the Host too (ROAD_RUN's wait_seconds), each read through restarts;
+    # the review verbs and the Codex queue check take their one deadline and wait only through it.
+    hosted = {"_wait_for_goal", "_committee_wait", "road_run"}
+    bounded = {"_review_steps", "_continue_steps", "_wake_thread", "_codex_queue_thread"}
     # The CLI's one cap covers _follow and the single storage read after it.
     # test_status_follow checks the remaining budget and the no-read outcomes.
     assert "_follow" in calls["run"]
     # This helper only reads the clock and refuses expired requests.
     assert not calls["_flow_allowance"] & {"pause", "_sleep_before_read", "_read_through_restarts"}
-    for name in capped - {"_sleep_before_read", "_wait", "_chain", "_flow_allowance", "run"}:
+    for name in (
+        capped - {"_sleep_before_read", "_wait", "_chain", "_flow_allowance", "run"} - bounded
+    ):
         assert ("_sleep_before_read" in calls[name]) != (name in hosted), name
         if name != "_read_through_restarts":
             assert "_read_through_restarts" in calls[name], name
@@ -100,6 +110,14 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             "_chain",
             "_flow_allowance",
             "_committee_wait",
+            # A road's run reads the Host's ROAD_RUN in bounded waits through restarts until its
+            # one deadline; the review verbs make that deadline and give it to it, and the Codex
+            # queue check spends it on its one Activity read.
+            "road_run",
+            "_review_steps",
+            "_continue_steps",
+            "_wake_thread",
+            "_codex_queue_thread",
             # The transport spends one deadline on connect, request and reply.
             "_exchange",
             # Gives its cap to _follow and spends only the remainder on a storage read.

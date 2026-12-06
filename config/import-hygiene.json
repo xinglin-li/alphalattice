@@ -98,7 +98,6 @@
     "src/alphalattice/interface/local_application/cli_contract.py::disclosed::from alphalattice.control.workspace_runtime.network_access import network_access": 1,
     "src/alphalattice/interface/local_application/cli_contract.py::refusal_words::from alphalattice.control.workspace_runtime.network_access import network_access": 1,
     "src/alphalattice/interface/local_application/client.py::LocalResearchClient.exchange::from alphalattice.interface.local_application.native_bridge import codex_command": 1,
-    "src/alphalattice/interface/local_application/client.py::_chain::from alphalattice.interface.local_application.native_bridge import codex_command, codex_queue_readiness": 1,
     "src/alphalattice/interface/local_application/client.py::_first_use_steps::from alphalattice.interface.local_application.native_bridge import first_use_setup": 1,
     "src/alphalattice/interface/local_application/client.py::lead_readings::from alphalattice.interface.local_application.native_bridge import session_binding": 1,
     "src/alphalattice/interface/local_application/failure_codes.py::_without_empty::from alphalattice.interface.local_application.portfolio_research import PortfolioResearchRequestDocument": 1,

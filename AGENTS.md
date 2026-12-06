@@ -345,33 +345,34 @@ window or bounds to save time.
 
 ```powershell
 alphalattice strategy-book review --package <package> --dir "<workspace>/output/<session>/analysts" --update <task>
-alphalattice review continue --dir "<workspace>/output/<session>/analysts" --cro-dir "<workspace>/output/<session>/cro"
-alphalattice review continue --dir "<workspace>/output/<session>/<cro-folder>"
+alphalattice road run --road-id <road> --road-checkpoint <n>
 ```
 
-Start with a new or empty Analyst directory. Use `review continue` for an
-existing collection. Unrelated files stay untouched.
-`<cro-folder>` is the CRO's folder the reply names (`cro_bundle.bundle_directory`): `cro`,
-or `cro/retry-N` when `cro` holds an earlier attempt's bundle.
-The first reads that update's published positions, bound by their publication,
-prepares their Evidence and writes every Analyst bundle. Follow the offered reading
-choice and relay the person's exact answer before starting Analysts. If the person
-already answered and the relay is pending, run `review continue` on the Analyst directory
-to recover that collection's exact question and relay command. With a subagent
-choice, start one Evidence Analyst per bundle using the role-selection rule above.
-Where no Evidence is installed it stops with the install offered ready (`install`),
-its issuers named by the Host's rule: send it as it stands, once, then run the same command
-again; the review acquires the rest. An install whose issuers all filed nothing offers the next
-eight as `install`. Where none is offered, the answer says why and the way on.
-Without `--update` it reviews the strategy's whole-support book instead, when someone asks for that.
-Each Analyst, and then the CRO, submits its own answer with its bundle's key and takes the Host's corrections itself; once
-they return their receipts, the second reads their accepted answers and writes any
-outstanding Analyst bundles. Once each prepared unit has an accepted answer, it writes
-the CRO's bundle. The third command publishes the review. Each stops at the first answer
-that needs another step; follow its `next_action`. Wait for each as the first use
-says. Once the date's review is published, `research-update show` offers its
-committee. So does your continue on an earlier bundle when it is refused as stale or
-ambiguous because you prepared again; a passing refusal keeps its own way.
+Start with a new or empty Analyst directory. The first command starts the Host's review
+road: it reads the update's published positions, bound by their publication, prepares their
+Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
+each command answers at the next one:
+
+- `JUDGEMENT`: start one Evidence Analyst per folder in `checkpoint.analyst_bundles` (role
+  rule above), all in one message; each submits its own answer and takes the Host's
+  corrections. Then run the answer's run request (the second command) once: it answers
+  with the CRO's bundle (`checkpoint.cro_bundle`). Start the CRO the same way and run the
+  new answer's run request: it answers `ENDED` once the review is published.
+- `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay
+  the person's exact answer with its command, then run the run request with
+  `--decision @<file>`, a JSON object of their words.
+- `REFUSED`: follow `failure_code` and `detail`. Without installed Evidence it offers the
+  install ready (`install`): send it as it stands, once, then run the first command
+  again. An install whose issuers all filed nothing offers the next eight. Owed
+  corrections are in `checkpoint.corrections`: send them back, then the run request.
+- `ENDED`: the published review. Follow `checkpoint.next_action`.
+
+On Claude Code run each command in the background and act on its completion notice; on
+Codex add `--notify codex-queue` and run the line the Host queues at the next checkpoint.
+Never read the road's Tasks or wait on activity between checkpoints.
+`review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
+Without `--update` it reviews the whole-support book, when someone asks for that.
+Once the date's review is published, `research-update show` offers its committee.
 
 ## Convene the committee
 

@@ -574,6 +574,8 @@ def test_every_documented_command_line_parses(
             "unit": "u01",
             "cro-folder": "cro",
             "session": "2026-12-03-documentation",
+            "road": "documentation-road",
+            "n": "1",
         }
     )
     variables = {

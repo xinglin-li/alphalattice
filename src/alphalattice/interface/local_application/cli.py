@@ -846,6 +846,14 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             )
         for name in others:
             child.add_argument(*_flags(noun, name), dest=name, help=_field_help(name, required))
+        if operations == ("ROAD_RUN",):
+            child.add_argument(
+                "--notify",
+                choices=("codex-queue",),
+                help="Register the road's wake with the Host for this Codex thread "
+                "(CODEX_THREAD_ID) and return at once; the Host queues one line when the road "
+                "reaches its next checkpoint.",
+            )
         if "person_confirmation" in others:
             _person_confirmation_options(child)
         child.add_argument(
@@ -2411,7 +2419,8 @@ def _line_context(arguments: Sequence[str]) -> Literal["en", "zh"]:
 _FLOOR_NAME: Final = re.compile(r"[Mm]\d+")
 """A committee floor message's name: M and its number."""
 FLAG_ALIASES: Final[dict[tuple[str, str], tuple[str, ...]]] = {
-    ("research-update", "task_id"): ("--update",)
+    ("research-update", "task_id"): ("--update",),
+    ("road", "road_decision"): ("--decision",),
 }
 """Flags agents name for a field: a research update's Task is the update, as the committee's
 verbs call it."""

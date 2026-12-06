@@ -236,14 +236,16 @@ GRAMMAR: Final[dict[str, Command]] = {
         "road",
         "propose",
         "Shows a registered road for these inputs: its steps, their kinds and operations, and "
-        "its id when it is already approved.",
+        "its id when it is already approved; given a bundle folder, the road whose briefs named "
+        "it and the answers that road still awaits.",
         "road",
     ),
     "ROAD_RUN": Command(
         "road",
         "run",
         "Approves or joins a road and walks it on the Host; answers at its next checkpoint "
-        "(JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), or STILL_RUNNING at the wait's bound.",
+        "(JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), past the one --road-checkpoint names "
+        "when no decision is sent, or STILL_RUNNING at --max-wait.",
     ),
     "ROAD_CANCEL": Command(
         "road",

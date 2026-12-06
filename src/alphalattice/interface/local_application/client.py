@@ -2753,24 +2753,32 @@ class _Chain:
         return bundles
 
 
+def _codex_queue_thread(client: LocalResearchClient, deadline: float) -> str:
+    """This Codex session's thread, once the Host can queue a line to it; refused otherwise."""
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: Codex wakes only
+        codex_command,
+        codex_queue_readiness,
+    )
+
+    activity = {"operation": "ACTIVITY_LIST"}
+    observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
+        "observer", {}
+    )
+    path = codex_command()[0]
+    ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
+    if not ready.get("present"):
+        raise LocalResearchClientError("local_client.codex_queue_unavailable")
+    return _codex_thread()
+
+
 def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> _Chain:
     deadline = _deadline(args.max_wait)
     wake = None
     if getattr(args, "notify", None) == "codex-queue":
-        from alphalattice.interface.local_application.native_bridge import (
-            codex_command,
-            codex_queue_readiness,
+        wake = (
+            _codex_queue_thread(client, deadline),
+            join([*_entry_of(client), *_rerun(args)], shell()),
         )
-
-        activity = {"operation": "ACTIVITY_LIST"}
-        observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
-            "observer", {}
-        )
-        path = codex_command()[0]
-        ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
-        if not ready.get("present"):
-            raise LocalResearchClientError("local_client.codex_queue_unavailable")
-        wake = (_codex_thread(), join([*_entry_of(client), *_rerun(args)], shell()))
     return _Chain(
         client, name, deadline, wake=wake, receipt=getattr(args, "_follow_receipt", _follow_receipt)
     )
@@ -2800,12 +2808,77 @@ def _next_output(output: str | Path) -> Path:
     return following
 
 
+_EVIDENCE_ROAD: Final = "evidence-review"
+"""The Host's registered review road, which `strategy-book review` and `review continue` run."""
+
+
+def _wake_thread(
+    client: LocalResearchClient, args: argparse.Namespace, deadline: float
+) -> str | None:
+    """With `--notify codex-queue`, this Codex thread once the Host can queue to it; refused
+    before any work otherwise."""
+    if getattr(args, "notify", None) != "codex-queue":
+        return None
+    return _codex_queue_thread(client, deadline)
+
+
+def road_run(
+    client: LocalResearchClient,
+    document: dict[str, Any],
+    deadline: float,
+    *,
+    wake_thread: str | None = None,
+) -> dict[str, Any]:
+    """`road run`: the road's answer at its next checkpoint, read in bounded reads.
+
+    The first read approves, joins or decides as the document says; each later one names the
+    road as the last answer's run request does, through a Host restart, until an answer other
+    than STILL_RUNNING or the wait's cap. With a Codex `wake_thread`, the Host holds the road's
+    wake for it and the one read returns at once."""
+    if wake_thread is not None:
+        wake = {**document, "wake_thread": wake_thread}
+        return client.request(wake, timeout=_flow_allowance(deadline, wake))
+    if (bound := document.pop("wait_seconds", None)) is not None:  # `--wait-seconds`: its own cap
+        deadline = min(deadline, time.monotonic() + float(bound))
+    body: dict[str, Any] | None = None
+    while (remaining := deadline - time.monotonic()) > 0:
+        began = time.monotonic()
+        request = {**document, "wait_seconds": round(min(HOST_WAIT, remaining), 3)}
+        client, read = _read_through_restarts(client, request, deadline)
+        if read is None:
+            break
+        if read.get("failure_code") == "local_client.connection_lost_task_may_still_run":
+            return read
+        body = read
+        if body.get("status") != "STILL_RUNNING":
+            return body
+        document = dict(body["next_requests"]["run"])
+        spaced(began, deadline)  # a Host that answered at once is not asked again at once
+    if body is None:
+        return {"status": "STILL_RUNNING", "wait_status": "MAX_WAIT_REACHED", **document}
+    return {**body, "wait_status": "MAX_WAIT_REACHED"}
+
+
 def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
-    """Follow a book or date's Evidence offers to Analyst bundles, ending at the first stop."""
+    """`strategy-book review`: the review road on a book or a date's positions, approved or
+    joined on these arguments and run on the Host to its next checkpoint."""
     root = Path(args.bundle_root).resolve()
     _bundle_output(root, {})
-    chain = _chain(client, args, "book_review")
-    return _reviewed(chain, args, str(args.strategy_package_id), root)
+    deadline = _deadline(args.max_wait)
+    thread = _wake_thread(client, args, deadline)
+    given = {
+        "strategy_package_id": str(args.strategy_package_id),
+        "bundle_directory": str(root),
+        "update_task_id": getattr(args, "update_task_id", None),
+        "evidence_as_of": getattr(args, "evidence_as_of", None),
+        "preparation_binding_hash": getattr(args, "preparation_binding_hash", None),
+    }
+    document = {
+        "operation": "ROAD_RUN",
+        "road": _EVIDENCE_ROAD,
+        "road_inputs": {name: value for name, value in given.items() if value is not None},
+    }
+    return road_run(client, document, deadline, wake_thread=thread)
 
 
 def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
@@ -2982,22 +3055,25 @@ def _review_published(
         "next_action": "REPORT_THE_REVIEW",
     }
     if package:
-        controls = chain.send(
-            "activation", {"operation": "CONTROLS", "strategy_package_id": str(package)}
-        )
-        activation = controls.get("activation")
-        result["activation"] = activation
-        offered = (activation or {}).get("next_requests") or {}
-        result["next_requests"] = {
-            name: value for name, value in offered.items() if isinstance(value, dict)
-        }
-        result["next_action"] = (
-            "OFFER_ACTIVATION" if "activate" in offered else result["next_action"]
-        )
+        result = _activation_offer(chain, package, result)
     if "next_action" in evidence:  # a dated review's committee as its floor stands
         result["next_requests"] = {**evidence["next_requests"], **result.get("next_requests", {})}
         result["next_action"] = evidence["next_action"]
     return result
+
+
+def _activation_offer(chain: _Chain, package: str, result: dict[str, Any]) -> dict[str, Any]:
+    """A published review's answer with `--package`'s activation offer read and followed."""
+    controls = chain.send(
+        "activation", {"operation": "CONTROLS", "strategy_package_id": str(package)}
+    )
+    activation = controls.get("activation")
+    offered = (activation or {}).get("next_requests") or {}
+    requests = {name: value for name, value in offered.items() if isinstance(value, dict)}
+    answer = {**result, "activation": activation, "next_requests": requests}
+    if "activate" in offered:
+        answer["next_action"] = "OFFER_ACTIVATION"
+    return answer
 
 
 def _cro_bundle(chain: _Chain, request: dict[str, Any], root: Path) -> dict[str, Any]:
@@ -3027,14 +3103,49 @@ def _free_or_folder(path: Path) -> bool:
 
 
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
-    """Submit written answers to their first correction or publication, then follow its offer."""
+    """`review continue`: on the review road whose checkpoints named these folders, send the
+    answers it still awaits from them and run it on to its next checkpoint; a collection no
+    road named is submitted to its first correction or publication and its offer followed."""
+    root = Path(args.bundle_root).resolve()
+    deadline = _deadline(args.max_wait)
+    thread = _wake_thread(client, args, deadline)
     cro = getattr(args, "cro_root", None)
-    return review_continue(
-        _chain(client, args, "review_continue"),
-        Path(args.bundle_root).resolve(),
-        package=args.strategy_package_id,
-        cro_root=None if cro is None else Path(cro).resolve(),
-    )
+    package = args.strategy_package_id
+    locate = {"operation": "ROAD_PROPOSE", "road": _EVIDENCE_ROAD, "bundle_directory": str(root)}
+    located = client.request(locate, timeout=_flow_allowance(deadline, locate))
+    if outcome_of(located) != "OK":
+        return located
+    if not located.get("road_id"):
+        return review_continue(
+            _chain(client, args, "review_continue"),
+            root,
+            package=package,
+            cro_root=None if cro is None else Path(cro).resolve(),
+        )
+    awaited = [Path(folder) for folder in located.get("answers_awaited") or ()]
+    ready = [p for p in awaited if root in (p, p.parent) and (p / "answer.json").is_file()]
+    run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
+    if cro is not None:  # the road writes the CRO's bundle there, unless it already has
+        run["road_inputs"] = {"cro_directory": str(Path(cro).resolve())}
+        if ready:  # the road takes it before the answers that move its walk go in
+            held = client.request(run, timeout=_flow_allowance(deadline, run))
+            if held.get("status") == "REFUSED":
+                return held
+    for folder in ready:
+        submit = {
+            "operation": "AGENT_ANSWER_SUBMIT",
+            "bundle_directory": str(folder),
+            "agent_answer": _document(folder / "answer.json"),
+        }
+        answered = client.request(submit, timeout=_flow_allowance(deadline, submit))
+        if answered.get("status") != "ACCEPTED":
+            return answered
+    if awaited and len(ready) == len(awaited):  # every answer it waits for went in just now
+        run["road_checkpoint"] = int(located["checkpoint_seq"])
+    ran = road_run(client, run, deadline, wake_thread=thread)
+    if package and (ran.get("checkpoint") or {}).get("status") == "REVIEW_PUBLISHED":
+        return _activation_offer(_chain(client, args, "review_continue"), package, ran)
+    return ran
 
 
 def review_continue(
@@ -4116,11 +4227,16 @@ def run(
                     client, None, {"operation": "STATUS", "task_id": document["task_id"]}
                 )
             directory = _bundle_directory(document)
-            body, raw_body = (
-                client.report_html(str(document.get("result_hash")))
-                if document.get("operation") in {"REPORT", "EXPORT"} and args.format == "html"
-                else client.exchange(document)
-            )
+            if document.get("operation") == "ROAD_RUN":
+                deadline = _deadline(getattr(args, "max_wait", None))
+                thread = _wake_thread(client, args, deadline)
+                body, raw_body = road_run(client, document, deadline, wake_thread=thread), None
+            else:
+                body, raw_body = (
+                    client.report_html(str(document.get("result_hash")))
+                    if document.get("operation") in {"REPORT", "EXPORT"} and args.format == "html"
+                    else client.exchange(document)
+                )
             if after_send is not None:
                 after_send(document, body)
             if (named := named_read(document, body)) is not body:

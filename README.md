@@ -147,7 +147,9 @@ and review it before sharing in a GitHub issue; your agent asks before sending i
 
 - **A complete research workflow.** Data preparation, quantitative studies,
   portfolio construction, Evidence review and committee discussion lead to a
-  delivery report in one workspace.
+  delivery report in one workspace. The Host carries the Evidence review between
+  its checkpoints itself, so your agent is called back only when there are briefs
+  for its specialists, a question for you, or a published review.
 - **Evidence you can inspect.** Read source passages, information cutoffs and
   review coverage for the reviewed portfolio.
 - **Disagreement you can read.** Objections, limits and the committee's final

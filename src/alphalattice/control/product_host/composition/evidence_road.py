@@ -1,11 +1,14 @@
-"""The evidence-review road, version 1: a book's report, its Evidence, and the Analysts' briefs.
+"""The evidence-review road: a book's report or a date's published positions (`update_task_id`),
+its Evidence, the Analysts' briefs, the CRO's and the publication.
 
 The road runs the review's own steps (`review_subject`, `review_preparation`, `review_prepared`,
-the steps `strategy-book review` runs in the CLI) on the Host, through a chain that issues each
-request to the Host's operations in process. A step's running Task holds the walk on that Task's
-events; the walk then asks again, and each owner answers from its finished work. The road ends
-at the person's question about who reads (PERSON_DECISION), at the Analysts' briefs (JUDGEMENT),
-or at prepared Evidence with nothing to read (ENDED).
+the steps the first use's review runs in the CLI, and `review_continue`) on the Host, through a
+chain that issues each request to the Host's operations in process; `strategy-book review` and
+`review continue` run this road. A step's running Task holds the walk on that Task's events; the
+walk then asks again, and each owner answers from its finished work. The road answers at the
+person's question about who reads (PERSON_DECISION), at the Analysts' and the CRO's briefs
+(JUDGEMENT), and ends at the published review or at prepared Evidence with nothing to read
+(ENDED).
 """
 
 from __future__ import annotations
@@ -145,7 +148,7 @@ def _chain(
 
 def _arguments(inputs: Mapping[str, Any]) -> argparse.Namespace:
     return argparse.Namespace(
-        update_task_id=None,
+        update_task_id=inputs.get("update_task_id"),
         evidence_as_of=inputs.get("evidence_as_of"),
         preparation_binding_hash=inputs.get("preparation_binding_hash"),
     )
@@ -158,7 +161,7 @@ def _root(walk: RoadWalk) -> Path:
 
 def _cro_root(walk: RoadWalk) -> Path:
     """The CRO's folder: the one named, else beside the Analysts' collection."""
-    named = walk.inputs.get("cro_directory")
+    named = walk.late("cro_directory")  # taken now: a folder given after this is refused
     if named:
         path = Path(str(named))
         return path if path.is_absolute() else walk.chain.client.workspace / path
@@ -291,7 +294,7 @@ def _briefs(walk: RoadWalk) -> dict[str, Any]:
             root=_root(walk),
             readback=found.readback,
             package=walk.inputs["strategy_package_id"],
-            update=None,
+            update=found.update,
             subject=found.subject,
             preview=ready.preview,
             current=ready.current,
@@ -312,8 +315,10 @@ _KEPT: Final = (
     "analyst_reads",
     "task_id",
     "lifecycle",
+    "next_requests",
 )
-"""What a checkpoint keeps of the review's own answer: its kind's words and the Task it names."""
+"""What a checkpoint keeps of the review's own answer: its kind's words, the Task it names and
+the requests it offers next (a published review's committee or activation)."""
 
 
 def _correction(correction: Mapping[str, Any]) -> dict[str, Any]:
@@ -382,6 +387,7 @@ EVIDENCE_REVIEW = RoadSpec(
     inputs=(
         "strategy_package_id",
         "bundle_directory",
+        "update_task_id",
         "evidence_as_of",
         "preparation_binding_hash",
         "cro_directory",
@@ -431,5 +437,6 @@ EVIDENCE_REVIEW = RoadSpec(
     },
     walk=_chain,
     refs=_refs,
+    late={"cro_directory": "analyses"},
 )
 """The review as a road: its preparation, the Analysts' answers, the CRO's and the publication."""

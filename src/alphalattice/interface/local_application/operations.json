@@ -763,8 +763,8 @@
   "risk_report_scope": "`POST_OBSERVED_PORTFOLIO_WINDOW` links the Risk report over the Portfolio's observed window.",
   "risk_task_id": "The Risk study to link, by its Task.",
   "road": "A registered road, as `road propose` names it.",
-  "road_checkpoint": "The checkpoint a decision answers, as its answer named it (`checkpoint_seq`).",
-  "road_decision": "The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object; the road walks on from it, and the same decision sent again is the one recorded.",
+  "road_checkpoint": "The checkpoint a decision answers, or with no decision the one the caller holds, which the road then answers past; as its answer named it (`checkpoint_seq`).",
+  "road_decision": "The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object, inline or `@` and a file; the road walks on from it, and the same decision sent again is the one recorded.",
   "road_id": "An approved road, as its approval answered it.",
   "road_inputs": "The road's inputs as a JSON object, inline or `@` and a file; a name the road does not declare is refused.",
   "schema_operation": "Only this operation's request schema and fields.",
@@ -2283,6 +2283,7 @@
   },
   "ROAD_PROPOSE": {
    "allowed": [
+    "bundle_directory",
     "road",
     "road_inputs"
    ],
@@ -3312,8 +3313,8 @@
   "RESEARCH_UPDATE_RUN": "Runs a planned research update as one Task, or reuses the identical completed one.",
   "RESULTS": "Lists result metadata, for one Task when selected; opens no reports.",
   "ROAD_CANCEL": "Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.",
-  "ROAD_PROPOSE": "Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved.",
-  "ROAD_RUN": "Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), or STILL_RUNNING at the wait's bound.",
+  "ROAD_PROPOSE": "Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved; given a bundle folder, the road whose briefs named it and the answers that road still awaits.",
+  "ROAD_RUN": "Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), past the one --road-checkpoint names when no decision is sent, or STILL_RUNNING at --max-wait.",
   "RUN": "Runs an installed strategy's book from its controls, or reuses an identical saved result.",
   "SESSION_USAGE_READ": "Reads the bound conversations' numerical native telemetry from the catalog; nothing else runs, and reading off reads nothing.",
   "STATUS": "Shows one Task's state, stages, timing and incident; may wait for it to move on.",

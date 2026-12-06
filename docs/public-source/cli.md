@@ -216,7 +216,9 @@ Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check w
 
 ## How a review's Analysts are read
 
-Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing. Use `review continue` on the directory that already holds the bundles. Its `remaining_bundles` field counts Analyst bundles still offered, including zero when the CRO's turn begins.
+Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.
+
+`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. `JUDGEMENT` gives briefs for sub-agents (`checkpoint.analyst_bundles`, then `checkpoint.cro_bundle`), which submit their own answers; `PERSON_DECISION` a question for the person; `REFUSED` a stop with its `failure_code`; `ENDED` the published review with its `next_action` and `next_requests`. The answer's run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, answers at the next checkpoint past the one it names, after the sub-agents' answers are in; with `--decision @<file>` it records the agent's decision at a `PERSON_DECISION` first. It reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` on a folder a road wrote sends the answers written there and not yet submitted, then runs the road on; on any other collection it submits and follows the answers itself, and its `remaining_bundles` field counts Analyst bundles still offered.
 
 When a review needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. If a review continues while that choice is pending, `review continue` returns the same question and relay command. Relay an answer already given before continuing. The answer stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the setting.
 
@@ -238,12 +240,13 @@ answer marks delivery as uncertain. Read the offered Task or task list before
 resending work. Agent verbs spend their `--max-wait` allowance on each request,
 including the Activity read for `--notify codex-queue`.
 
-The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` and
-`review continue` follow each Task they start to its end. On Claude Code, run a
-wait or an agent verb in the background (the Bash tool's `run_in_background`)
-and act on its completion notice. On Codex, they accept `--notify codex-queue` to
-return at the first running Task while the Host keeps its notification; a notice
-names the continuation when the Task ends, needs a decision or is deferred. The
+The agent verbs `first-use prepare` and `strategy build` follow each Task they start to
+its end; `strategy-book review`, `review continue` and `road run` wait for the review road's
+next checkpoint. On Claude Code, run a wait or an agent verb in the background (the Bash
+tool's `run_in_background`) and act on its completion notice. On Codex, they accept
+`--notify codex-queue` to return at once while the Host keeps its notification; a notice
+names the continuation when the Task ends, needs a decision or is deferred, and for the
+review road when it reaches its next checkpoint. The
 Host checks that its Codex home can read the thread before it registers the wake.
 If registration answers `local_client.codex_thread_not_found` or
 `local_client.codex_unreachable`, run `activity wait` in the foreground or start the

@@ -412,7 +412,7 @@ requirements = {
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
     "PLUGIN_LIST": (frozenset(), frozenset()),
     "PLUGIN_INVOKE": (frozenset({"capability"}), frozenset({"capability", "params"})),
-    "ROAD_PROPOSE": (frozenset({"road"}), frozenset({"road", "road_inputs"})),
+    "ROAD_PROPOSE": (frozenset({"road"}), frozenset({"road", "road_inputs", "bundle_directory"})),
     "ROAD_RUN": (
         frozenset(),
         frozenset(

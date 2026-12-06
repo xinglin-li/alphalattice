@@ -463,7 +463,12 @@ _VERB_ARGUMENTS = {
 """Each agent verb's own arguments beside its folder, where it takes one."""
 
 
-@pytest.mark.parametrize("verb", sorted(_VERB_ARGUMENTS), ids=str)
+_TASK_WAKE_VERBS = sorted(set(_VERB_ARGUMENTS) - {"strategy-book review"})
+"""The verbs whose wake is a running Task's; `strategy-book review` holds its review road's wake
+instead (test_evidence_road)."""
+
+
+@pytest.mark.parametrize("verb", _TASK_WAKE_VERBS, ids=str)
 def test_an_agent_verb_registers_its_running_task_and_its_rerun_keeps_every_answer(
     live, codex, tmp_path, monkeypatch, capsys, verb, setup_done
 ) -> None:

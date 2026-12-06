@@ -66,10 +66,12 @@ class RequestFields(RequestFieldModel):
     road_id: str | None = Field(default=None, min_length=1, max_length=64)
     """An approved road, as its approval answered it."""
     road_decision: dict[str, Any] | None = None
-    """The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object; the
-    road walks on from it, and the same decision sent again is the one recorded."""
+    """The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object, inline
+    or `@` and a file; the road walks on from it, and the same decision sent again is the one
+    recorded."""
     road_checkpoint: int | None = Field(default=None, ge=1)
-    """The checkpoint a decision answers, as its answer named it (`checkpoint_seq`)."""
+    """The checkpoint a decision answers, or with no decision the one the caller holds, which
+    the road then answers past; as its answer named it (`checkpoint_seq`)."""
     wake_thread: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,128}$")
     """The Codex thread to wake (`CODEX_THREAD_ID`)."""
     wake_read: str | None = Field(

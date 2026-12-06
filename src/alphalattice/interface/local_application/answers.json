@@ -11983,14 +11983,32 @@
    {
     "name": "road_id",
     "kind": "string",
-    "required": true,
-    "meaning": "The road approved on these inputs and not ended, or null."
+    "required": false,
+    "meaning": "The road approved on these inputs and not ended; with `--dir`, the newest road whose checkpoints named that folder. Absent when there is none."
    },
    {
     "name": "steps",
     "kind": "array",
     "required": true,
     "meaning": "Each step in order: its `step`, its `kind` (`task`, `read`, `judgement` or `person`), the `operations` it issues and the steps it follows (`after`)."
+   },
+   {
+    "name": "checkpoint_seq",
+    "kind": "integer",
+    "required": false,
+    "meaning": "With `--dir`: the checkpoint the located road holds."
+   },
+   {
+    "name": "answers_awaited",
+    "kind": "array",
+    "required": false,
+    "meaning": "With `--dir`: the answer folders that checkpoint names whose answers, as the folders hold them now, the road has not received."
+   },
+   {
+    "name": "step",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `--dir`: the road step that checkpoint was recorded at."
    }
   ]
  },
@@ -12000,7 +12018,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "The one answer the agent acts on: `JUDGEMENT` (briefs for its own sub-agents), `PERSON_DECISION`, `REFUSED`, `ENDED`, or `STILL_RUNNING` when the wait's bound came first and the walk goes on."
+    "meaning": "The one answer the agent acts on: `JUDGEMENT` (briefs for its own sub-agents), `PERSON_DECISION`, `REFUSED`, `ENDED`, or `STILL_RUNNING` when `--max-wait` came first and the walk goes on."
    },
    {
     "name": "road_id",
@@ -12024,13 +12042,13 @@
     "name": "checkpoint_seq",
     "kind": "integer",
     "required": false,
-    "meaning": "The checkpoint a decision on it names (`--checkpoint`); a decision naming one the road has moved on from is refused."
+    "meaning": "The checkpoint, as a decision on it names it (`--road-checkpoint`); a decision naming one the road has moved on from is refused, and a run naming it with no decision answers at the next checkpoint past it, as the answer's run request does."
    },
    {
     "name": "checkpoint",
     "kind": "object",
     "required": false,
-    "meaning": "References to what the step's owners recorded, never their outputs: for the evidence review, its `next_action`, `detail`, each Analyst bundle's folder and answer file, the CRO's bundle, the folders whose answers the road files (`answer_folders`), the receipts, the corrections an owner asked for (each folder's role, the owner's problems and the rounds it still reads), the published review's `publication` (`review_publication_hash`), the book's run and result hash, the Evidence preparation, and the person's question when one is asked; an ended road's own references."
+    "meaning": "References to what the step's owners recorded, never their outputs: for the evidence review, its `next_action`, `detail`, each Analyst bundle's folder and answer file, the CRO's bundle, the folders whose answers the road files (`answer_folders`), the receipts, the corrections an owner asked for (each folder's role, the owner's problems and the rounds it still reads), the published review's `publication` (`review_publication_hash`), the book's run and result hash, the Evidence preparation, and the person's question when one is asked, the requests a published review offers next (`next_requests`: its committee or activation); an ended road's own references."
    },
    {
     "name": "answers_awaited",

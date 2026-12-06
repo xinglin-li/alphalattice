@@ -16,8 +16,9 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
-from uuid import UUID
+from types import SimpleNamespace
+from typing import Any, cast
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -25,6 +26,7 @@ from alphalattice.control.product_host.composition.roads import FILING, Roads, f
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
+from alphalattice.interface.local_application import client
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -602,3 +604,382 @@ def test_an_answer_a_held_gate_refused_to_file_is_filed_when_the_gate_is_let_go(
         foreground.join(30)
     state = _settled(service, answer["road_id"], "analyses")
     assert state.checkpoint is not None and state.checkpoint[1:3] == ("JUDGEMENT", "analyses")
+
+
+def _lead(
+    service: Any,
+    capsys: pytest.CaptureFixture[str],
+    *words: str,
+    exits: int | None = 0,
+    during: Any = None,
+) -> dict[str, Any]:
+    """One command a lead with no history runs as the skill words it, through the real CLI and
+    the Host's HTTP door, while the Host's own Tasks and wakes run, and `during` once it runs."""
+    from alphalattice.interface.local_application.cli import main
+
+    line = ["--workspace", str(service.session.workspace), "--view", "full", *words]
+    ended: list[int] = []
+    worker = threading.Thread(target=lambda: ended.append(main(line, serve=lambda _: 99)))
+    worker.start()
+    if during is not None:
+        during()
+    deadline = time.monotonic() + 240
+    while worker.is_alive() and time.monotonic() < deadline:
+        service.drain()
+        service.session.activity.drain_wakes()
+        worker.join(0.2)
+    assert not worker.is_alive(), words
+    printed = json.loads(capsys.readouterr().out)
+    assert exits is None or ended == [exits], printed
+    return printed["data"]
+
+
+def _run_line(answer: dict[str, Any]) -> list[str]:
+    """The answer's run request, as the command the skill has the lead run."""
+    run = answer["next_requests"]["run"]
+    return [
+        "road",
+        "run",
+        "--road-id",
+        run["road_id"],
+        "--road-checkpoint",
+        str(run["road_checkpoint"]),
+    ]
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_lead_with_no_history_drives_a_review_to_its_publication_in_three_road_runs(
+    host: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lead with no history reaches the published review in three road runs and no Task read."""
+    from alphalattice.interface.local_application.client import LocalResearchClient
+
+    sent: list[str] = []
+    exchange = LocalResearchClient.exchange
+
+    def counted(client: Any, document: dict[str, Any], **options: Any) -> Any:
+        sent.append(str(document.get("operation")))
+        return exchange(client, document, **options)
+
+    monkeypatch.setattr(LocalResearchClient, "exchange", counted)
+    service = host()
+    _sub_agents_read(service)
+    analysts = service.tmp_path / "lead-analysts"
+    briefs = _lead(
+        service,
+        capsys,
+        "strategy-book",
+        "review",
+        "--package",
+        TEST_PACKAGE.strategy_id,
+        "--dir",
+        str(analysts),
+    )
+    assert (briefs["status"], briefs["step"]) == ("JUDGEMENT", "briefs"), briefs
+    leads = [sent.copy()]
+    folders = _answer_the_briefs(service, briefs["checkpoint"])
+    waiting, run = threading.Event(), Roads.run
+
+    def watched(owner: Any, **call: Any) -> Any:
+        if call.get("checkpoint") is not None:
+            waiting.set()
+        return run(owner, **call)
+
+    def sub_agents_submit() -> None:  # in the background, once the lead's run waits on the Host
+        assert waiting.wait(60)
+        for folder in folders:
+            assert _submit(service, folder)["status"] == "ACCEPTED"
+
+    monkeypatch.setattr(Roads, "run", watched)
+    sent.clear()
+    cro = _lead(service, capsys, *_run_line(briefs), during=sub_agents_submit)
+    assert (cro["status"], cro["step"]) == ("JUDGEMENT", "analyses"), cro
+    leads.append(sent.copy())
+    folder = Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"])
+    book = briefs["checkpoint"]["book"]["result_hash"]
+    code, dossier = service.request(f"/api/cro/dossier?result_hash={book}")
+    assert code == 200, dossier
+    review = answer_body(dossier["dossier"], _submission().model_dump(mode="json"))
+    (folder / "answer.json").write_text(json.dumps(review), encoding="utf-8")
+    sub = _lead(
+        service,
+        capsys,
+        "bundle",
+        "submit",
+        "--dir",
+        str(folder),
+        "--file",
+        str(folder / "answer.json"),
+    )
+    assert sub["status"] == "ACCEPTED", sub
+    sent.clear()
+    published = _lead(service, capsys, *_run_line(cro))
+    leads.append(sent.copy())
+    assert (published["status"], published["outcome"]) == ("ENDED", "ENDED"), published
+    assert published["checkpoint"]["status"] == "REVIEW_PUBLISHED", published
+    view = service.evidence_cro(book)
+    assert (
+        published["checkpoint"]["publication"]["review_publication_hash"]
+        == view["review_publication_hash"]
+    )
+    # Three road runs, each its own command: no Task read, wake or activity wait among them.
+    assert [set(each) for each in leads] == [{"ROAD_RUN"}] * 3, leads
+
+
+_THREAD = str(uuid4())  # a Codex thread id, made per run
+
+
+@pytest.fixture
+def codex_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A `codex` first on PATH that answers its queue's help and records each queued line."""
+    import sys
+
+    folder, calls = tmp_path / "codex-bin", tmp_path / "codex-queue.jsonl"
+    folder.mkdir()
+    recorder = folder / "recorder.py"
+    recorder.write_text(
+        "import json, os, sys\n"
+        "args = sys.argv[1:]\n"
+        "if args[:2] == ['queue', '--thread']:\n"
+        "    with open(os.environ['FAKE_CODEX_QUEUE'], 'a', encoding='utf-8') as out:\n"
+        "        out.write(json.dumps(args) + '\\n')\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        (folder / "codex.cmd").write_text(f'@"{sys.executable}" "{recorder}" %*\r\n')
+    else:
+        (folder / "codex").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{recorder}" "$@"\n')
+        (folder / "codex").chmod(0o755)
+    monkeypatch.setenv("PATH", str(folder) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setenv("CODEX_THREAD_ID", _THREAD)
+    monkeypatch.setenv("FAKE_CODEX_QUEUE", str(calls))
+    return lambda: (
+        [json.loads(line) for line in calls.read_text("utf-8").splitlines()]
+        if calls.exists()
+        else []
+    )
+
+
+@pytest.mark.proves("product_host.a_codex_lead_is_woken_at_each_road_checkpoint")
+def test_a_codex_lead_is_woken_once_at_each_checkpoint_and_never_at_a_tasks_end(
+    host: Any, capsys: pytest.CaptureFixture[str], codex_queue: Any
+) -> None:
+    """With `--notify codex-queue`, `strategy-book review` returns at once and the Host queues
+    one line to the thread at each of the road's checkpoints, naming the read that answers it;
+    no Task's end queues one, and a call that answers at once leaves the road's wake as it was."""
+    service = host()
+    _sub_agents_read(service)
+    analysts = str(service.tmp_path / "codex-analysts")
+    package = TEST_PACKAGE.strategy_id
+    review = ("strategy-book", "review", "--package", package, "--dir", analysts)
+    waked = _lead(service, capsys, *review, "--notify", "codex-queue", exits=None)
+    assert (waked["status"], waked.get("wake")) == ("STILL_RUNNING", "REGISTERED"), waked
+    road, roads = waked["road_id"], service.session.operations.roads
+    assert _settled(service, road, "briefs").checkpoint[2] == "briefs"
+    service.session.activity.drain_wakes()
+    ((*queue, line),) = codex_queue()
+    assert queue == ["queue", "--thread", _THREAD, "--message"]
+    assert line.endswith(f"road run --road-id {road}"), line
+    briefs = _lead(service, capsys, "road", "run", "--road-id", road)  # the line's read
+    assert (briefs["status"], briefs["step"]) == ("JUDGEMENT", "briefs"), briefs
+    held = _run(service, road_id=road, wake_thread=str(uuid4()))  # answers now, wake kept
+    assert held["step"] == "briefs" and roads.ledger.read(road).wake == {"thread": _THREAD}
+    for folder in _answer_the_briefs(service, briefs["checkpoint"]):
+        sub = _lead(
+            service,
+            capsys,
+            "bundle",
+            "submit",
+            "--dir",
+            str(folder),
+            "--file",
+            str(folder / "answer.json"),
+        )
+        assert sub["status"] == "ACCEPTED", sub
+    again = _lead(service, capsys, *_run_line(briefs), "--notify", "codex-queue", exits=None)
+    assert again["status"] in {"STILL_RUNNING", "JUDGEMENT"}, again
+    assert _settled(service, road, "analyses").checkpoint[2] == "analyses"
+    service.session.activity.drain_wakes()
+    lines = [call[-1] for call in codex_queue()]  # the road's wake stands at each checkpoint
+    assert len(lines) == 2 and lines[1].endswith(f"road run --road-id {road}"), lines
+
+
+def _held_at_the_briefs(service: Any, folder: str, **more: Any) -> tuple[str, list[Path]]:
+    """A road held at the Analysts' briefs, each answer written to its folder and none sent."""
+    _sub_agents_read(service)
+    started = _run(service, **_inputs(service, folder, **more))
+    road = str(started["road_id"])
+    state = _settled(service, road, "briefs")
+    assert state.checkpoint is not None and state.checkpoint[2] == "briefs", state
+    return road, _answer_the_briefs(service, state.checkpoint[3])
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_review_continue_places_the_cros_bundle_in_its_cro_dir_and_the_road_keeps_it(
+    host: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`review continue --cro-dir` on the road's folders sends the answers and the road writes
+    the CRO's bundle in that folder; once read, another folder is refused."""
+    service = host()
+    road, _folders = _held_at_the_briefs(service, "cro-dir-analysts")
+    analysts, cro = service.tmp_path / "cro-dir-analysts", service.tmp_path / "named-cro"
+    moved = _lead(
+        service, capsys, "review", "continue", "--dir", str(analysts), "--cro-dir", str(cro)
+    )
+    assert (moved["road_id"], moved["step"]) == (road, "analyses"), moved
+    placed = Path(moved["checkpoint"]["cro_bundle"]["bundle_directory"])
+    assert cro.resolve() in (placed, placed.parent), placed
+    elsewhere = {"cro_directory": str(service.tmp_path / "elsewhere")}
+    refused = _run(service, road_id=road, road_inputs=elsewhere)
+    assert refused.get("failure_code") == "road.input_used", refused
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("order", ["given-first", "taken-first"])
+def test_a_cro_folder_given_while_the_walk_runs_is_used_before_it_is_taken_and_refused_after(
+    host: Any, monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    """The walk the last Analyst answer starts takes the CRO folder once, under the owner's
+    lock: a folder given before that is the one it uses, one given after is refused by name."""
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+
+    service = host()
+    road, (folder, *_more) = _held_at_the_briefs(service, f"{order}-analysts")
+    named = {"road_inputs": {"cro_directory": str(service.tmp_path / f"{order}-cro")}}
+    at_take, amended, let_go = threading.Event(), threading.Event(), threading.Event()
+    take, amend = Roads.take, RoadLedger.amended
+
+    def taking(owner: Roads, road_id: str, key: str) -> Any:
+        value = None if order == "given-first" else take(owner, road_id, key)
+        at_take.set()
+        assert let_go.wait(60)
+        return take(owner, road_id, key) if order == "given-first" else value
+
+    def recording(ledger: RoadLedger, *args: Any, **kwargs: Any) -> None:
+        amend(ledger, *args, **kwargs)
+        amended.set()
+
+    monkeypatch.setattr(Roads, "take", taking)
+    monkeypatch.setattr(RoadLedger, "amended", recording)
+    assert _submit(service, folder)["status"] == "ACCEPTED"  # its walk waits at the take
+    walk = threading.Thread(target=_settled, args=(service, road, "analyses"))
+    walk.start()
+    assert at_take.wait(60)
+    given: list[dict[str, Any]] = []
+    call = threading.Thread(target=lambda: given.append(_run(service, road_id=road, **named)))
+    call.start()
+    if order == "given-first":
+        assert amended.wait(60)  # recorded while the walk waits to take the folder
+    else:
+        call.join(60)
+        assert given[0].get("failure_code") == "road.input_used", given
+    let_go.set()
+    walk.join(120)
+    call.join(60)
+    cro = Path(_settled(service, road, "analyses").checkpoint[3]["cro_bundle"]["bundle_directory"])
+    used = (service.tmp_path / f"{order}-cro").resolve() in (cro, cro.parent)
+    assert used is (order == "given-first"), cro
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_an_answer_rewritten_after_it_was_sent_is_awaited_again(host: Any) -> None:
+    """The folders a held checkpoint awaits are read by what each holds now: an answer the road
+    received and then rewritten in its folder is awaited again, so `review continue` sends it."""
+    service = host()
+    road, (folder, *_more) = _held_at_the_briefs(service, "rewritten-analysts")
+    analysts = str(service.tmp_path / "rewritten-analysts")
+
+    def awaited() -> list[str]:  # before the Host's wake thread walks the road on
+        found = _execute(service, "ROAD_PROPOSE", road="evidence-review", bundle_directory=analysts)
+        assert (found["road_id"], found["step"]) == (road, "briefs"), found
+        return [str(Path(each)) for each in found["answers_awaited"]]
+
+    assert _submit(service, folder)["status"] == "ACCEPTED"
+    assert str(folder) not in awaited()
+    answer = json.loads((folder / "answer.json").read_text("utf-8"))
+    answer["findings"][0]["summary"] += " Corrected."
+    (folder / "answer.json").write_text(json.dumps(answer), encoding="utf-8")
+    assert str(folder) in awaited()
+
+
+_HELD = {"status": "ROAD_PROPOSED", "road_id": "r1"}
+
+
+class _RoadDoor:
+    """A Host whose road awaits two Analyst folders; it answers ROAD_RUN as `run` says."""
+
+    def __init__(self, root: Path, run: dict[str, Any]) -> None:
+        self.awaited = [root / "a", root / "b"]
+        self.run, self.sent, self.offer = run, list[dict[str, Any]](), dict[str, Any]()
+
+    def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        self.sent.append(document)
+        match document["operation"]:
+            case "ROAD_PROPOSE":
+                awaited = [str(each) for each in self.awaited]
+                return {**_HELD, "checkpoint_seq": 3, "answers_awaited": awaited}
+            case "AGENT_ANSWER_SUBMIT":
+                return {"status": "ACCEPTED"}
+            case "CONTROLS":
+                return dict(self.offer)
+        return dict(self.run)
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("case", ["one-written", "both-written", "one-outside"])
+def test_review_continue_waits_past_the_checkpoint_only_when_it_sent_every_awaited_answer(
+    tmp_path: Path, case: str
+) -> None:
+    """The road is run past its checkpoint only when this call sent each answer it awaits, never
+    counting one it skipped; the CRO's folder goes to the road before any answer it sends."""
+    root = tmp_path / "analysts"
+    door = _RoadDoor(root, {"status": "JUDGEMENT", "road_id": "r1"})
+    if case == "one-outside":  # written, but in no folder this call names: never sent
+        door.awaited[1] = tmp_path / "elsewhere" / "b"
+    for folder in door.awaited[: 1 if case == "one-written" else 2]:
+        folder.mkdir(parents=True)
+        (folder / "answer.json").write_text("{}", encoding="utf-8")
+    args = SimpleNamespace(bundle_root=root, cro_root=tmp_path / "cro", strategy_package_id=None)
+    args.max_wait, road = None, cast(Any, door)
+    client._continue_steps(road, args)
+    sent = 2 if case == "both-written" else 1
+    calls = ["ROAD_PROPOSE", "ROAD_RUN", *["AGENT_ANSWER_SUBMIT"] * sent, "ROAD_RUN"]
+    assert [each["operation"] for each in door.sent] == calls, door.sent
+    assert door.sent[1]["road_inputs"] == {"cro_directory": str((tmp_path / "cro").resolve())}
+    assert ("road_checkpoint" in door.sent[-1]) is (sent == 2), door.sent[-1]
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`road run --wait-seconds` bounds the whole command, not only each read: a road still
+    running answers at that cap, not at the command's own."""
+    run = {"operation": "ROAD_RUN", "road_id": "r1"}
+    door = _RoadDoor(tmp_path, {"status": "STILL_RUNNING", "next_requests": {"run": run}})
+    now = [0.0]  # the command's clock, moved only by its spacing: never the wall clock
+    monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(client, "spaced", lambda began, deadline: now.__setitem__(0, now[0] + 5))
+    answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 0.5}, 3600.0)
+    assert answer["wait_status"] == "MAX_WAIT_REACHED", answer
+    assert len(door.sent) == 1, len(door.sent)  # one read: past the cap at the first spacing
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_review_continue_reads_another_packages_activation_offer_after_the_road_publishes(
+    tmp_path: Path,
+) -> None:
+    """On a road-owned folder, `review continue --package` follows the road to its publication
+    and then reads that package's activation offer, whatever package the road reviewed."""
+    published = {"status": "ENDED", "checkpoint": {"status": "REVIEW_PUBLISHED"}}
+    door, other = _RoadDoor(tmp_path / "cro", published), "another-strategy"
+    door.awaited = []
+    activate = {"operation": "ACTIVATE", "strategy_package_id": other}
+    door.offer = {"activation": {"next_requests": {"activate": activate}}}
+    args = SimpleNamespace(bundle_root=tmp_path / "cro", cro_root=None, max_wait=None)
+    args.strategy_package_id = other
+    answer = client._continue_steps(cast(Any, door), args)
+    assert "road_inputs" not in door.sent[0], door.sent[0]  # located by the folder alone
+    assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
+    assert answer["next_action"] == "OFFER_ACTIVATION", answer
+    assert answer["next_requests"] == {"activate": activate}, answer
