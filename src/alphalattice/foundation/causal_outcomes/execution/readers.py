@@ -12,7 +12,6 @@ from typing import Protocol, Self, cast
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -32,7 +31,6 @@ from .artifacts import (
     DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
     DEVELOPMENT_ONLY_MARKER_CATEGORY,
     METHOD_BINDING_CATEGORY,
-    _canonical_local_qa_table,
     _ExecutionOutcomeArtifactStore,
     chunk_identity,
     rows_intact,
@@ -515,7 +513,7 @@ def _local_qa_snapshot_rows(
         else:
             table = completed
     if artifact_store is not None:
-        table = _canonical_local_qa_table(table)
+        table = history.canonical_local_qa_table(table, _schema())
         artifact_store.publish_local_qa_preparation(
             table=table,
             increment=increment,
@@ -1564,13 +1562,9 @@ def execution_outcome_upgrade_family() -> Family:
                     if held.num_rows != chunk.row_count:  # else outcome_missing refused it
                         raise ValueError("causal_outcomes.upgrade_chunk_invalid")
                     continue  # the catalog holds its rows: nothing to upgrade
-                table = (
-                    pq.read_table(store.resolve_chunk(chunk))
-                    .combine_chunks()
-                    .sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
+                table = store.read_legacy_chunk(
+                    chunk, count_error="causal_outcomes.upgrade_chunk_invalid"
                 )
-                if table.num_rows != chunk.row_count:
-                    raise ValueError("causal_outcomes.upgrade_chunk_invalid")
                 yield chunk.content_hash, table
 
     def step(runner: UpgradeRunner) -> None:

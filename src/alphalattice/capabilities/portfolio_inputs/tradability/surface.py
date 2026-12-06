@@ -14,7 +14,6 @@ from typing import Literal, cast
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from numpy.typing import NDArray
 from pyarrow import compute as pc
 
@@ -22,9 +21,9 @@ from alphalattice.capabilities.data.enums import ExecutionSessionStatus
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_row_hashes
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
-from alphalattice.control.workspace_runtime.verified_facts import (
-    sealed_file_holds,
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactDescriptor,
+    artifact_metadata_hash,
 )
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpen,
@@ -202,12 +201,8 @@ def _chunk_identity(
         ).encode(),
         b"alphalattice.surface_kind": surface_kind.encode(),
     }
-    buffer = pa.BufferOutputStream()
-    pq.write_table(ordered.replace_schema_metadata(metadata), buffer, compression="zstd")
-    payload_digest = tagged_blake3(integrity_blake3(buffer.getvalue().to_pybytes()))
-    metadata_hash = canonical_hash(
-        {key.decode(): value.decode() for key, value in metadata.items()}
-    )
+    payload_digest = history.legacy_surface_payload_digest(ordered, metadata)
+    metadata_hash = artifact_metadata_hash(metadata)
     content_hash = canonical_hash(
         tradability_chunk_identity(
             surface_kind=surface_kind,
@@ -374,16 +369,15 @@ class TradabilityArtifactStore:
         """Prove a chunk a 0.2.10 workspace keeps as Parquet by the payload digest recorded at
         its write and its metadata hash, and return its rows."""
         path = self._path(self._category(chunk), chunk.content_hash, "parquet")
-        if not sealed_file_holds(path, chunk.payload_digest):
+
+        def validate_metadata(metadata: dict[bytes, bytes]) -> None:
+            if artifact_metadata_hash(metadata) != chunk.metadata_hash:
+                raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
+
+        table = history.read_legacy_tradability_chunk(path, chunk.payload_digest, validate_metadata)
+        if table is None:
             raise TradabilitySurfaceError("data_tradability.chunk_tampered")
-        parquet = pq.ParquetFile(path)
-        metadata = parquet.schema_arrow.metadata or {}
-        metadata_hash = canonical_hash(
-            {key.decode(): value.decode() for key, value in metadata.items()}
-        )
-        if metadata_hash != chunk.metadata_hash:
-            raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
-        return parquet.read().replace_schema_metadata(None).cast(schema)
+        return table.cast(schema)
 
     def publish_json(
         self,

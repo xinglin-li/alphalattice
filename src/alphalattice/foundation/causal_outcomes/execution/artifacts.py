@@ -9,15 +9,12 @@ from pathlib import Path
 from typing import cast
 
 import pyarrow as pa
-import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
 from alphalattice.control.workspace_runtime.verified_facts import (
-    verified_bytes,
     verified_file_digest,
     write_sealed_file,
 )
@@ -65,6 +62,7 @@ DEVELOPMENT_ONLY_MANIFEST_CATEGORY = "development-only-manifests"
 DEVELOPMENT_ONLY_MARKER_CATEGORY = "development-only-markers"
 
 LOCAL_QA_PREPARATION_CATEGORY = "local-qa-preparation"
+_CHUNK_ROW_COUNT_INVALID = "causal execution outcome catalog row count is invalid"
 
 
 def chunk_identity(ordered: pa.Table) -> str:
@@ -103,6 +101,10 @@ def rows_intact(rows: list[dict[str, object]]) -> bool:
     )
 
 
+def _chunk_payload_matches(ordered: pa.Table, content_hash: str) -> bool:
+    return rows_intact(ordered.to_pylist()) and chunk_identity(ordered) == content_hash
+
+
 def carried_chunk_check(
     _workspace: Path, content_hash: str, profile: object, table: pa.Table
 ) -> None:
@@ -114,84 +116,8 @@ def carried_chunk_check(
         .combine_chunks()
         .sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
     )
-    if (
-        profile is not None
-        or not rows_intact(ordered.to_pylist())
-        or chunk_identity(ordered) != content_hash
-    ):
+    if profile is not None or not _chunk_payload_matches(ordered, content_hash):
         raise ValueError("causal_outcomes.chunk_identity_invalid")
-
-
-def _local_qa_validity_buffer(array: pa.Array) -> pa.Buffer | None:
-    """Rebase validity bits and zero their unused tail; omit all-valid bitmaps."""
-    if not array.null_count:
-        return None
-    bitmap = array.buffers()[0]
-    bits_per_byte = pa.uint8().bit_width
-    byte_offset, bit_offset = divmod(array.offset, bits_per_byte)
-    byte_count = (len(array) + bit_offset + bits_per_byte - 1) // bits_per_byte
-    bits = int.from_bytes(bitmap.slice(byte_offset, byte_count).to_pybytes(), "little")
-    # Match the builder's offset-zero bitmap, including zero unused tail bits.
-    bits = (bits >> bit_offset) & ((1 << len(array)) - 1)
-    return pa.py_buffer(bits.to_bytes((len(array) + bits_per_byte - 1) // bits_per_byte, "little"))
-
-
-def _canonical_local_qa_table(table: pa.Table) -> pa.Table:
-    """Restore the full row builder's typed buffers without deriving any row.
-
-    Parquet readers can retain all-valid bitmaps or arbitrary bytes beneath
-    nulls. Rebase slices, remove all-valid bitmaps, clear unused validity bits
-    and fill null data with zero while preserving every valid value's bits.
-    This fixed schema needs no per-cell Python value conversion.
-    """
-    schema = _schema()
-    if not table.schema.equals(schema, check_metadata=True):
-        raise ValueError("causal_outcomes.qa_preparation_part_invalid")
-    arrays = []
-    for field, column in zip(schema, table.columns, strict=True):
-        array = column.combine_chunks()
-        validity = _local_qa_validity_buffer(array)
-        if pa.types.is_string(field.type):
-            values = pc.fill_null(array, "") if array.null_count else array
-            buffers = values.buffers()
-            offsets = pa.Array.from_buffers(
-                pa.int32(), len(values) + 1, [None, buffers[1]], offset=values.offset
-            )
-            first, stop = offsets[0].as_py(), offsets[-1].as_py()
-            if first:
-                offsets = pc.subtract(offsets, pa.scalar(first, type=pa.int32()))
-            offset_width = pa.int32().bit_width // pa.uint8().bit_width
-            value_buffers = [
-                validity,
-                offsets.buffers()[1].slice(
-                    offsets.offset * offset_width, (len(values) + 1) * offset_width
-                ),
-                buffers[2].slice(first, stop - first),
-            ]
-        else:
-            width = field.type.bit_width // pa.uint8().bit_width
-            if array.null_count:
-                zero = pa.Array.from_buffers(field.type, 1, [None, pa.py_buffer(bytes(width))])[0]
-                values = pc.fill_null(array, zero)
-            else:
-                values = array
-            value_buffers = [
-                validity,
-                values.buffers()[1].slice(values.offset * width, len(values) * width),
-            ]
-        arrays.append(
-            pa.Array.from_buffers(
-                field.type, len(array), value_buffers, null_count=array.null_count
-            )
-        )
-    return pa.Table.from_arrays(arrays, schema=schema)
-
-
-def _local_qa_ipc(table: pa.Table) -> bytes:
-    sink = pa.BufferOutputStream()
-    with pa.ipc.new_stream(sink, table.schema) as writer:
-        writer.write_table(table)
-    return cast(bytes, sink.getvalue().to_pybytes())
 
 
 def _local_qa_json(value: LocalQAOutcomePreparationHead | LocalQAOutcomePreparationMarker) -> bytes:
@@ -267,33 +193,25 @@ class _ExecutionOutcomeArtifactStore:
         tables: list[tuple[pa.Table, int]] = []
         for part in head.parts:
             path = self._local_qa_path("parts", part.file_hash, "parquet")
-            try:
-                content, digest = verified_bytes(path)
-            except FileNotFoundError as exc:
-                raise ValueError("causal_outcomes.qa_preparation_missing") from exc
-            except OSError as exc:
-                raise ValueError("causal_outcomes.qa_preparation_part_invalid") from exc
-            if len(content) != part.byte_count or digest != part.file_hash:
-                raise ValueError("causal_outcomes.qa_preparation_part_invalid")
-            try:
-                table = _canonical_local_qa_table(pq.read_table(pa.BufferReader(content)))
-            except (ValueError, pa.ArrowException) as exc:
-                raise ValueError("causal_outcomes.qa_preparation_part_invalid") from exc
+            table = history.read_local_qa_part(
+                path, _schema(), byte_count=part.byte_count, file_hash=part.file_hash
+            )
             if table.num_rows != part.row_count:
                 raise ValueError("causal_outcomes.qa_preparation_part_invalid")
-            if tagged_blake3(integrity_blake3(_local_qa_ipc(table))) != part.ipc_hash:
+            if tagged_blake3(integrity_blake3(history.local_qa_ipc(table))) != part.ipc_hash:
                 raise ValueError("causal_outcomes.qa_preparation_ipc_mismatch")
             tables.append((table, part.point_count))
-        table = _canonical_local_qa_table(
+        table = history.canonical_local_qa_table(
             pa.concat_tables(
                 [
                     table.slice(index * count, count)
                     for index in range(head.listing_count)
                     for table, count in tables
                 ]
-            ).combine_chunks()
+            ).combine_chunks(),
+            _schema(),
         )
-        content = _local_qa_ipc(table)
+        content: bytes = history.local_qa_ipc(table)
         if (
             table.num_rows != head.listing_count * head.matured_point_count
             or tagged_blake3(integrity_blake3(content)) != head.ipc_hash
@@ -340,7 +258,7 @@ class _ExecutionOutcomeArtifactStore:
             builder=verified,
             nbytes=len,
         )
-        return head, pa.ipc.open_stream(pa.py_buffer(content)).read_all()
+        return head, history.read_local_qa_ipc(content)
 
     def _write_local_qa(
         self, path: Path, content: bytes, *, replace: bool = False, digest: str | None = None
@@ -368,7 +286,7 @@ class _ExecutionOutcomeArtifactStore:
         """Write only a base or new rows, their immutable head, and the marker last."""
         if self._preparation_capacity is None:
             raise ValueError("causal_outcomes.qa_preparation_capacity_required")
-        ipc_hash = tagged_blake3(integrity_blake3(_local_qa_ipc(table)))
+        ipc_hash = tagged_blake3(integrity_blake3(history.local_qa_ipc(table)))
         if (
             previous is not None
             and ipc_hash == previous.ipc_hash
@@ -378,17 +296,15 @@ class _ExecutionOutcomeArtifactStore:
         selected = table if previous is None else increment
         part = None
         if selected is not None:
-            selected = _canonical_local_qa_table(selected)
-            sink = pa.BufferOutputStream()
-            pq.write_table(selected, sink, compression="zstd")
-            content = sink.getvalue().to_pybytes()
+            selected = history.canonical_local_qa_table(selected, _schema())
+            content = history.local_qa_part_bytes(selected)
             file_hash = tagged_blake3(integrity_blake3(content))
             part = LocalQAOutcomePreparationPart.create(
                 role="BASE" if previous is None else "INCREMENT",
                 listing_count=values["listing_count"],
                 point_count=selected.num_rows // cast(int, values["listing_count"]),
                 row_count=selected.num_rows,
-                ipc_hash=tagged_blake3(integrity_blake3(_local_qa_ipc(selected))),
+                ipc_hash=tagged_blake3(integrity_blake3(history.local_qa_ipc(selected))),
                 file_hash=file_hash,
                 byte_count=len(content),
             )
@@ -491,18 +407,38 @@ class _ExecutionOutcomeArtifactStore:
             uri=self._uri(f"{split.casefold().replace('_', '-')}/chunks", content_hash),
         )
 
-    def resolve_chunk(self, chunk: CausalExecutionOutcomeChunk) -> Path:
+    def read_legacy_chunk(
+        self, chunk: CausalExecutionOutcomeChunk, *, count_error: str = _CHUNK_ROW_COUNT_INVALID
+    ) -> pa.Table:
+        """Prove the legacy file's row identities and extent before either reader admits it."""
         path = self._parquet_path(chunk.split, chunk.content_hash)
-        metadata = pq.ParquetFile(path).schema_arrow.metadata or {}
-        if metadata.get(b"alphalattice.chunk_hash") != chunk.content_hash.encode():
+        table = history.read_legacy_execution_outcome(path, chunk.content_hash)
+        if table is None:
             raise ValueError("causal execution chunk readback is invalid")
-        return path
+        table = (
+            table.cast(_schema())
+            .combine_chunks()
+            .sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
+        )
+        if table.num_rows != chunk.row_count:
+            raise ValueError(count_error)
+        sessions = table["formation_session"]
+        if (
+            sessions[0].as_py() != chunk.first_formation_session
+            or sessions[-1].as_py() != chunk.last_formation_session
+            or not _chunk_payload_matches(table, chunk.content_hash)
+        ):
+            raise ValueError("causal execution chunk readback is invalid")
+        return table
 
     def read_chunk(
         self, chunk: CausalExecutionOutcomeChunk, *, columns: list[str] | None = None
     ) -> pa.Table:
-        """Read a chunk's body from the data root's catalog."""
-        table = history.read_execution_outcome(chunk.content_hash, columns)
+        """Read a catalog chunk, or verify a legacy body before it can be admitted."""
+
+        table = history.execution_outcome_rows(
+            chunk.content_hash, lambda: self.read_legacy_chunk(chunk), columns
+        )
         self._check_row_count(chunk, table.num_rows)
         schema = _schema() if columns is None else pa.schema([_schema().field(c) for c in columns])
         return table.cast(schema)
@@ -517,7 +453,7 @@ class _ExecutionOutcomeArtifactStore:
     @staticmethod
     def _check_row_count(chunk: CausalExecutionOutcomeChunk, count: int) -> None:
         if count != chunk.row_count:
-            raise ValueError("causal execution outcome catalog row count is invalid")
+            raise ValueError(_CHUNK_ROW_COUNT_INVALID)
 
     def manifests(self) -> tuple[CausalExecutionOutcomeManifest, ...]:
         root = self.root / "manifests"

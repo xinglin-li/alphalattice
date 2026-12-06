@@ -473,8 +473,17 @@ def test_existing_release_index_requires_an_exact_schema(
     index.write_text(
         json.dumps({"claim_hash": release.claim_hash, "release_hash": release.release_hash})
     )
-    cases = _outcome_read_cases(old_workspace / "artifacts")
-    before = [(name, read()) for name, read in cases]
+    # An old workspace can answer from its chunk without a Host or a catalog.
+    history.close_history()
+    with monkeypatch.context() as settings:
+        unrecorded = tmp_path / "unrecorded"
+        settings.setenv("ALPHALATTICE_DATA_ROOT", str(unrecorded))
+        assert old.read_chunk(extension).equals(extension_values)
+        columns = ["holding_end_session", "formation_session"]
+        assert old.read_chunk(extension, columns=columns).equals(extension_values.select(columns))
+        assert not (unrecorded / "machine").exists()
+    history.open_history("test-policy", "policy fixture", tmp_path / "workspace", root)
+
     family = execution_outcome_upgrade_family()
     upgrade = UpgradeRunner(
         root,
@@ -483,6 +492,17 @@ def test_existing_release_index_requires_an_exact_schema(
         (family,),
         lambda *_args: {"fixture": "verified"},
     )
+    changed = pa.Table.from_pylist([extension_row | {"simple_return": 0.02}], schema=_schema())
+    old_chunk("SEALED_HOLDOUT", extension_base, changed)
+    with pytest.raises(DataError, match="Upgrade family execution-outcomes stopped at step"):
+        upgrade.run()
+    assert ("execution-outcomes", extension_hash) not in upgrade.id_map
+    with pytest.raises(DataError, match="outcome body is not in the catalog"):
+        history.execution_outcome_artifact_id(extension_hash)
+    old_chunk("SEALED_HOLDOUT", extension_base, extension_values)
+
+    cases = _outcome_read_cases(old_workspace / "artifacts")
+    before = [(name, read()) for name, read in cases]
     assert upgrade.run() is True
     artifact = upgrade.id_map[("execution-outcomes", chunk.content_hash)]
     assert uuid.UUID(artifact).version == 7

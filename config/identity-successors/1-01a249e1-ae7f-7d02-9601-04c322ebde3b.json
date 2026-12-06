@@ -1,0 +1,139 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:d6b91d8c6bf330c79958d8a23451eee8e8f96a018ae27484a7acaf3cd8a82699",
+   "successor": "blake3:60b4c124af7d450accc511ba27e533ca2562d9c37d6c54bb0a581dd8d45207e1",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8f713044c0e4ee0da7699793ca2a22d27b69c593b9083940d2aa88936f3f7ba4",
+   "successor": "blake3:dc30da843a62695e435e4f3a69908ede3c1a91acf1696022dd039406a0fe1de3",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:1e7b6a9488f9b1553984e650c868e84d50298581e03cd7ff3c63f000f578207d",
+   "successor": "blake3:5d919f8683432c0ef3564432ee0e2b410502fcb2abce2fdac73123411b96eae4",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9eb8f0e80d3bb8ef3e51e46b6b69d6476e5189fb40f3675ee360679f7023c6c4",
+   "successor": "blake3:e703409d2f724432586d51deab60396969a8445d48c56edad12b3b780710a4c9",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3175098de89be75f60f99447eedaf8f9ea450d5d1878045f4c640c546466608a",
+   "successor": "blake3:282dae832cc912471ab0f6716c73a0f1f4af9ccfdff8438829f5ae12130d0637",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:4de8b37433465145f705581471a73001c96447393d0e4374c25795f19e441292",
+   "successor": "blake3:c0f14b97c355436bb2fc84d81ce23e0d1d9b944d10d8205eb59ebb81845ea210",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:3169bb588e39872ff42de4fdca7d9beaa519bd1cbb9d95fca4928309b00fe7d0",
+   "successor": "blake3:7f1af103fc7380d5e2216c59373a570d3095647ba78f974053fb99255dc8030f",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:03270895575421cca1be4621ed27b62af2d696f4d73f000bfbcb2bb130557120",
+   "successor": "blake3:e5dffeb3d006aec9656632d5d80fe021589560101ace3a39a534c218ab1173e4",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:a43c3f04f73a6c3ef42b45fee1d57f893a881cc840cd59e9978ac963da6d2f21",
+   "successor": "blake3:2677247d89a23b5114915cfef4162e02704c0421eb915c72cb234eebd711af44",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e5d08961a8a369251395e22cd6985446c44925eed39a344eebc0e80750ce326a",
+   "successor": "blake3:16e826faac1b024173efe1ae66b77c3b0ef53c971ad1564e48ba965f8a825629",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c5739524f2aa1029365c767045b4df48d4866bd8327c4ec2593bd84466c131d8",
+   "successor": "blake3:81468fcd9c3f3207981672dda75ecedfe320e34e681c1f6a01c609bbc67d3e74",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:97133dd63f3a70e27aea966653301904bfb4b0c84cc8b702f6b720ed73dbacf3",
+   "successor": "blake3:0bf984fcaaad37789c4e983b248d4a87d21d8f9d3b0a6215a9eb2af0b994de28",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:d932ba73a93313605cb29b5d13aefbb131b4fa3180fa903925ee98fb15506ba5",
+   "successor": "blake3:8128528cf9a58bbd15e4d0103e4035b22bdd6f36be1bf6f5f4c41a6d8a89c3c1",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:d932ba73a93313605cb29b5d13aefbb131b4fa3180fa903925ee98fb15506ba5",
+   "successor": "blake3:8128528cf9a58bbd15e4d0103e4035b22bdd6f36be1bf6f5f4c41a6d8a89c3c1",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:fb5ce28c3a390c99761ec9101f510ccf564d18aab6b38914242eee5f67fddcef",
+   "successor": "blake3:e2be9e2aa2e48bfe9cbd2a1b3c8ca709a3412540e6bd7599765d179371524b3f",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:d10c77ad78120ffb474385f9dda2b3b6efd65ae95cf695535a62888a2a8e1e41",
+   "successor": "blake3:58be9050dc967b4af090801244c85f1f10aec0f19041ebca2aa23bb02316db30",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:3631df3d0abba69fa16c3e1f16b8f70c794850b49a266392817e7eab16afb96b",
+   "successor": "blake3:0c855644544e66e961301e206ffe44981543e864cd8707a9120afbc22d5b6ecb",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:c945474a806497fa44b009b207547c7c3ea385a5ecf97607cddba9251379d0bc",
+   "successor": "blake3:4ec11b8f6bf7aab674d0e1cbbcb084501ebcbf697ac236f5e8d6b9f84d306a6f",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:a63fd36b2a9beec2c5c0aa8363e1c84eb273450a3bf51ed0e1bebaaf186d0f34",
+   "successor": "blake3:c6d6ea6a794e7b1f55015b016bd98f6619d00049e8da4d6550441000e1510b89",
+   "change": "Read saved outcomes and research surfaces from existing workspaces",
+   "reason": "Outcome and surface records are now stored and read through the data lake's one owner instead of their own files; every role computes the same results, and the development replay reads all 47,372 records equal"
+  }
+ ]
+}

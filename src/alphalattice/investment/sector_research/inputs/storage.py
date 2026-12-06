@@ -9,15 +9,9 @@ tidiness.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import numpy as np
-import pyarrow.parquet as pq
-
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-from alphalattice.kernel.identity import blake3_filename, integrity_blake3, tagged_blake3
 
 from .contracts import SectorContextManifest
 from .surface import SectorContextBoundaryError, SectorContextSurface, sector_context_table_digest
@@ -39,14 +33,6 @@ class SectorContextStore:
         """
         self.root = artifact_root.resolve() / "alpha-research" / "sector-context"
 
-    @staticmethod
-    def _write(path: Path, content: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        staged.write_bytes(content)
-        replace_with_retry(staged, path)
-        staged.unlink(missing_ok=True)
-
     def publish(self, *, manifest: SectorContextManifest, payload: bytes) -> None:
         """Publish a context payload before its manifest, accepting only exact replay.
 
@@ -58,22 +44,22 @@ class SectorContextStore:
             SectorContextBoundaryError: Payload digest is invalid or an existing identity has
                 different bytes.
         """
-        if tagged_blake3(integrity_blake3(payload)) != manifest.payload_digest:
-            raise SectorContextBoundaryError("alpha_research.sector_context_payload_invalid")
-        name = blake3_filename(manifest.manifest_hash)
-        data = self.root / "surfaces" / f"{name}.parquet"
-        meta = self.root / "manifests" / f"{name}.json"
+        from alphalattice.foundation.data_layer import history  # lazy: the Data compatibility store
+
         serialized = json.dumps(
             manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         ).encode()
-        if data.is_file() and data.read_bytes() != payload:
+        failure = history.publish_sector_context(
+            self.root,
+            manifest.manifest_hash,
+            payload_digest=manifest.payload_digest,
+            payload=payload,
+            metadata=serialized,
+        )
+        if failure == "payload_invalid":
+            raise SectorContextBoundaryError("alpha_research.sector_context_payload_invalid")
+        if failure == "identity_reused":
             raise SectorContextBoundaryError("alpha_research.sector_context_identity_reused")
-        if not data.is_file():
-            self._write(data, payload)
-        if meta.is_file() and meta.read_bytes() != serialized:
-            raise SectorContextBoundaryError("alpha_research.sector_context_identity_reused")
-        if not meta.is_file():
-            self._write(meta, serialized)
 
     def load(self, manifest_hash: str) -> SectorContextSurface:
         """Verify persisted context bytes and reconstruct a read-only four-feature tensor.
@@ -88,14 +74,17 @@ class SectorContextStore:
             SectorContextBoundaryError: Readback, payload/table identity or tensor reconstruction
                 fails.
         """
+        from alphalattice.foundation.data_layer import history  # lazy: the Data compatibility store
+
         try:
-            name = blake3_filename(manifest_hash)
-            meta = self.root / "manifests" / f"{name}.json"
-            data = self.root / "surfaces" / f"{name}.parquet"
-            manifest = SectorContextManifest.model_validate_json(meta.read_bytes())
-            if verified_file_digest(data) != manifest.payload_digest:
+            manifest = SectorContextManifest.model_validate_json(
+                history.read_sector_context_metadata(self.root, manifest_hash)
+            )
+            table = history.read_sector_context_payload(
+                self.root, manifest_hash, payload_digest=manifest.payload_digest
+            )
+            if table is None:
                 raise SectorContextBoundaryError("alpha_research.sector_context_payload_tampered")
-            table = pq.read_table(data).combine_chunks()
             table_hash = sector_context_table_digest(table)
             if table_hash != manifest.table_content_hash:
                 raise SectorContextBoundaryError("alpha_research.sector_context_table_tampered")

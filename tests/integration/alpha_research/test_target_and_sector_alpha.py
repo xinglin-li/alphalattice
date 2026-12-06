@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -17,6 +19,10 @@ from alphalattice.investment.alpha_research.targets.execution_outcome import (
     AlphaTargetLane,
     build_alpha_target_policy,
     compile_alpha_target_surface,
+)
+from alphalattice.investment.sector_research.inputs.contracts import (
+    SectorContextManifest,
+    seal_sector_context_contract,
 )
 from alphalattice.investment.sector_research.inputs.storage import SectorContextStore
 from alphalattice.investment.sector_research.inputs.surface import (
@@ -244,11 +250,38 @@ def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path) -> Non
     np.testing.assert_array_equal(surface.values[:-1], future.values[:-1])
 
     store = SectorContextStore(tmp_path)
-    store.publish(manifest=surface.manifest, payload=payload)
-    np.testing.assert_array_equal(
-        store.load(surface.manifest.manifest_hash).values,
-        surface.values,
+    name = blake3_filename(surface.manifest.manifest_hash)
+    metadata_file = store.root / "manifests" / f"{name}.json"
+    payload_file = store.root / "surfaces" / f"{name}.parquet"
+    metadata_file.parent.mkdir(parents=True)
+    metadata_file.write_text(
+        json.dumps(surface.manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
     )
+    payload_file.parent.mkdir()
+    pq.write_table(table, payload_file, compression="zstd", use_dictionary=False)
+    assert payload == payload_file.read_bytes()
+    loaded = store.load(surface.manifest.manifest_hash)
+    assert loaded.manifest == surface.manifest
+    np.testing.assert_array_equal(loaded.values, surface.values)
+    store.publish(manifest=surface.manifest, payload=payload)
+    assert {path for path in store.root.rglob("*") if path.is_file()} == {
+        metadata_file,
+        payload_file,
+    }
+    values = surface.manifest.model_dump(exclude={"manifest_hash"})
+    values["table_content_hash"] = fixture_digest("wrong logical table")
+    wrong_table = seal_sector_context_contract(SectorContextManifest, "manifest_hash", **values)
+    store.publish(manifest=wrong_table, payload=payload)
+    with pytest.raises(SectorContextBoundaryError, match=r"sector_context_table_tampered$"):
+        store.load(wrong_table.manifest_hash)
+
+    payload_file.write_bytes(b"tampered")
+    with pytest.raises(SectorContextBoundaryError, match=r"sector_context_payload_tampered$"):
+        store.load(surface.manifest.manifest_hash)
+    payload_file.unlink()
+    with pytest.raises(SectorContextBoundaryError, match=r"sector_context_readback_failed$"):
+        store.load(surface.manifest.manifest_hash)
 
 
 @pytest.mark.parametrize(

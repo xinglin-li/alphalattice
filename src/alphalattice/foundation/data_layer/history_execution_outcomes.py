@@ -1,14 +1,15 @@
-"""Record and read catalog-backed execution outcomes."""
+"""Record and read execution outcomes and own the retained Local QA formats."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.data_layer.history_runtime import (
     _hold_existing_result,
     _lock,
@@ -27,6 +28,9 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
 )
 from alphalattice.kernel import storage
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 
 def write_execution_outcome(
@@ -165,6 +169,13 @@ def _execution_outcome_profile(read: Callable[..., Any], content_hash: str) -> A
 
 def execution_outcome_artifact_id(content_hash: str) -> str:
     """Find the registered artifact named by a legacy outcome content digest."""
+    artifact = _recorded_outcome_artifact_id(content_hash)
+    if artifact is None:
+        raise _missing_outcome()
+    return artifact
+
+
+def _recorded_outcome_artifact_id(content_hash: str) -> str | None:
     log = _open.get("log")
     if log is not None:
         profile = _execution_outcome_profile(log.read, content_hash)
@@ -173,13 +184,42 @@ def execution_outcome_artifact_id(content_hash: str) -> str:
             profile = _execution_outcome_profile(
                 lambda sql, args: log_reader.execute(sql, args).fetchall(), content_hash
             )
-    if profile is None or profile[1] != "present":
-        raise DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
+    if profile is None:
+        return None
+    if profile[1] != "present":
+        raise _missing_outcome()
     return str(profile[0])
+
+
+def _missing_outcome() -> DataError:
+    return DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
+
+
+def _store_path_exists(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _outcome_root_uninitialized(root: Path) -> bool:
+    """Only absent stores are legacy; unreadable or partial roots retain their catalog refusal."""
+    machine = root / "machine"
+    return not (
+        _store_path_exists(machine / "log.sqlite") or _store_path_exists(machine / "catalog.sqlite")
+    )
 
 
 def read_execution_outcome(content_hash: str, columns: list[str] | None = None) -> Any:
     """Read the outcome body through the data root's catalog, including from non-Host processes."""
+    table = _catalog_outcome_rows(content_hash, columns)
+    if table is None:
+        raise _missing_outcome()
+    return table
+
+
+def _catalog_outcome_rows(content_hash: str, columns: list[str] | None) -> Any:
     selected = (
         "* EXCLUDE (artifact_id)"
         if columns is None
@@ -189,18 +229,44 @@ def read_execution_outcome(content_hash: str, columns: list[str] | None = None) 
         f"SELECT {selected} FROM lake.results.execution_outcome "
         "WHERE artifact_id = ? ORDER BY formation_session, listing_id"
     )
-    with _execution_outcome_query(content_hash, query) as (_, result):
+    with _execution_outcome_query(content_hash, query) as found:
+        if found is None:
+            return None
+        _, result = found
         table = result.to_arrow_table()
-    _require_outcome_rows(table.num_rows)
+    if not table.num_rows:
+        return None
+    return table if columns is None else table.select(columns)
+
+
+def execution_outcome_rows(
+    content_hash: str, legacy: Callable[[], Any], columns: list[str] | None = None
+) -> Any:
+    """Read the catalog first and admit a proved legacy body only while the Host records."""
+    # contract: remove fallback when supported workspaces no longer keep legacy Outcome chunks.
+    if recording() or not _outcome_root_uninitialized(_open.get("root") or data_root()):
+        table = _catalog_outcome_rows(content_hash, columns)
+        if table is not None:
+            return table
+    try:
+        table = legacy()
+    except FileNotFoundError:
+        raise _missing_outcome() from None
+    if recording():
+        write_execution_outcome(content_hash, table)
     return table if columns is None else table.select(columns)
 
 
 def execution_outcome_extent(content_hash: str) -> tuple[str, int]:
     """Verify the selected outcome's body exists and give its artifact id and exact row count."""
     query = "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?"
-    with _execution_outcome_query(content_hash, query) as (artifact, result):
+    with _execution_outcome_query(content_hash, query) as found:
+        if found is None:
+            raise _missing_outcome()
+        artifact, result = found
         count = result.to_arrow_table().column(0)[0].as_py()
-    _require_outcome_rows(count)
+    if not count:
+        raise _missing_outcome()
     return artifact, int(count)
 
 
@@ -219,13 +285,125 @@ def read_legacy_execution_outcome(path: Path, content_hash: str) -> Any:
         return body.read()
 
 
-def _require_outcome_rows(count: int) -> None:
-    if count == 0:
-        raise DataError("the outcome body is not in the catalog", code="data_layer.outcome_missing")
+def _local_qa_validity_buffer(array: pa.Array) -> pa.Buffer | None:
+    """Rebase validity bits and zero their unused tail; omit all-valid bitmaps."""
+    import pyarrow as pa  # lazy: Arrow is the optional data extra
+
+    if not array.null_count:
+        return None
+    bitmap = array.buffers()[0]
+    bits_per_byte = pa.uint8().bit_width
+    byte_offset, bit_offset = divmod(array.offset, bits_per_byte)
+    byte_count = (len(array) + bit_offset + bits_per_byte - 1) // bits_per_byte
+    bits = int.from_bytes(bitmap.slice(byte_offset, byte_count).to_pybytes(), "little")
+    # Match the builder's offset-zero bitmap, including zero unused tail bits.
+    bits = (bits >> bit_offset) & ((1 << len(array)) - 1)
+    return pa.py_buffer(bits.to_bytes((len(array) + bits_per_byte - 1) // bits_per_byte, "little"))
+
+
+def canonical_local_qa_table(table: pa.Table, schema: pa.Schema) -> pa.Table:
+    """Restore the full row builder's typed buffers without deriving any row.
+
+    Parquet readers can retain all-valid bitmaps or arbitrary bytes beneath
+    nulls. Rebase slices, remove all-valid bitmaps, clear unused validity bits
+    and fill null data with zero while preserving every valid value's bits.
+    This fixed schema needs no per-cell Python value conversion.
+    """
+    import pyarrow as pa  # lazy: Arrow is the optional data extra
+    import pyarrow.compute as pc  # lazy: only Local QA buffer normalization uses Arrow compute
+
+    if not table.schema.equals(schema, check_metadata=True):
+        raise ValueError("causal_outcomes.qa_preparation_part_invalid")
+    arrays = []
+    for field, column in zip(schema, table.columns, strict=True):
+        array = column.combine_chunks()
+        validity = _local_qa_validity_buffer(array)
+        if pa.types.is_string(field.type):
+            values = pc.fill_null(array, "") if array.null_count else array
+            buffers = values.buffers()
+            offsets = pa.Array.from_buffers(
+                pa.int32(), len(values) + 1, [None, buffers[1]], offset=values.offset
+            )
+            first, stop = offsets[0].as_py(), offsets[-1].as_py()
+            if first:
+                offsets = pc.subtract(offsets, pa.scalar(first, type=pa.int32()))
+            offset_width = pa.int32().bit_width // pa.uint8().bit_width
+            value_buffers = [
+                validity,
+                offsets.buffers()[1].slice(
+                    offsets.offset * offset_width, (len(values) + 1) * offset_width
+                ),
+                buffers[2].slice(first, stop - first),
+            ]
+        else:
+            width = field.type.bit_width // pa.uint8().bit_width
+            if array.null_count:
+                zero = pa.Array.from_buffers(field.type, 1, [None, pa.py_buffer(bytes(width))])[0]
+                values = pc.fill_null(array, zero)
+            else:
+                values = array
+            value_buffers = [
+                validity,
+                values.buffers()[1].slice(values.offset * width, len(values) * width),
+            ]
+        arrays.append(
+            pa.Array.from_buffers(
+                field.type, len(array), value_buffers, null_count=array.null_count
+            )
+        )
+    return pa.Table.from_arrays(arrays, schema=schema)
+
+
+def local_qa_ipc(table: pa.Table) -> bytes:
+    """Encode the canonical stream whose bytes a Local QA head and part commit."""
+    import pyarrow as pa  # lazy: Arrow is the optional data extra
+
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    return cast(bytes, sink.getvalue().to_pybytes())
+
+
+def read_local_qa_ipc(content: bytes) -> pa.Table:
+    """Reopen a verified Local QA stream with its original schema and values."""
+    import pyarrow as pa  # lazy: Arrow is the optional data extra
+
+    return pa.ipc.open_stream(pa.py_buffer(content)).read_all()
+
+
+def local_qa_part_bytes(table: pa.Table) -> bytes:
+    """Encode an immutable Local QA part with the recorded Parquet format."""
+    import pyarrow as pa  # lazy: Arrow is the optional data extra
+    import pyarrow.parquet as pq  # lazy: only Local QA part encoding needs Parquet
+
+    sink = pa.BufferOutputStream()
+    pq.write_table(table, sink, compression="zstd")
+    return cast(bytes, sink.getvalue().to_pybytes())
+
+
+def read_local_qa_part(
+    path: Path, schema: pa.Schema, *, byte_count: int, file_hash: str
+) -> pa.Table:
+    """Prove the recorded part bytes before decoding and restoring its canonical buffers."""
+    import pyarrow as pa  # lazy: Arrow is the optional data extra
+    import pyarrow.parquet as pq  # lazy: only Local QA part decoding needs Parquet
+
+    try:
+        content, digest = verified_bytes(path)
+    except FileNotFoundError as exc:
+        raise ValueError("causal_outcomes.qa_preparation_missing") from exc
+    except OSError as exc:
+        raise ValueError("causal_outcomes.qa_preparation_part_invalid") from exc
+    if len(content) != byte_count or digest != file_hash:
+        raise ValueError("causal_outcomes.qa_preparation_part_invalid")
+    try:
+        return canonical_local_qa_table(pq.read_table(pa.BufferReader(content)), schema)
+    except (ValueError, pa.ArrowException) as exc:
+        raise ValueError("causal_outcomes.qa_preparation_part_invalid") from exc
 
 
 @contextmanager
-def _execution_outcome_query(content_hash: str, query: str) -> Iterator[tuple[str, Any]]:
+def _execution_outcome_query(content_hash: str, query: str) -> Iterator[tuple[str, Any] | None]:
     in_host = recording()
     connection = (
         _open.get("duckdb")
@@ -234,15 +412,16 @@ def _execution_outcome_query(content_hash: str, query: str) -> Iterator[tuple[st
     )
     if connection is None:
         raise DataError("the outcome catalog is unavailable", code="data_layer.history_unavailable")
-    if in_host:
-        artifact = execution_outcome_artifact_id(content_hash)
-        with catalog_projection("execution_outcome", query, (artifact,)) as result:
-            if result is None:
-                raise DataError(
-                    "the outcome catalog is unavailable", code="data_layer.history_unavailable"
-                )
-            yield artifact, result
-    else:
-        with closing(connection):
-            artifact = execution_outcome_artifact_id(content_hash)
+    with nullcontext(connection) if in_host else closing(connection):
+        artifact = _recorded_outcome_artifact_id(content_hash)
+        if artifact is None:
+            yield None
+        elif in_host:
+            with catalog_projection("execution_outcome", query, (artifact,)) as result:
+                if result is None:
+                    raise DataError(
+                        "the outcome catalog is unavailable", code="data_layer.history_unavailable"
+                    )
+                yield artifact, result
+        else:
             yield artifact, connection.sql(query, params=(artifact,))

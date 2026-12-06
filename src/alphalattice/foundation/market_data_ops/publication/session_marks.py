@@ -31,7 +31,6 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import (
@@ -528,7 +527,7 @@ class SessionMarkArtifactStore:
         """
         target = self._chunk_path(chunk.content_hash)
         try:
-            table = pq.read_table(target, columns=_mark_schema().names).combine_chunks()
+            table = history.read_legacy_surface_chunk(target, _mark_schema().names)
         except Exception as error:
             raise SessionMarkError("market_data_ops.session_mark_chunk_tampered") from error
         if table.schema.remove_metadata() != _mark_schema():

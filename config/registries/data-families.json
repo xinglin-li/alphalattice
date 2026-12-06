@@ -1957,7 +1957,7 @@
       "summary": "sector context manifests and surfaces",
       "class": "derived",
       "tier": 4,
-      "home": "catalog world.sector and derived cache rows",
+      "home": "workspace Sector context payload and sealed metadata derived from catalog world.sector",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -1967,7 +1967,7 @@
         "sector_research.inputs.SectorContextStore"
       ],
       "writers": [
-        "sector_research.inputs.storage:SectorContextStore"
+        "data_layer.history_sector_results:publish_sector_context"
       ],
       "readers": [
         "product_host.research_authoring.panel_methodology_context",
@@ -2198,7 +2198,7 @@
         "portfolio_inputs.tradability.publication:CurrentTradabilityDataService",
         "portfolio_inputs.tradability.surface:HistoricalTradabilityBuilder",
         "portfolio_inputs.tradability.surface:TradabilityArtifactStore",
-        "portfolio_inputs.tradability.surface:_chunk_identity"
+        "data_layer.history_surfaces:legacy_surface_payload_digest"
       ],
       "readers": [
         "portfolio_inputs.tradability.readback",
@@ -3949,10 +3949,11 @@
     "data_layer.backup:catalog_archive_sources": "reads active archive bindings and file references in one mode=ro catalog transaction",
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
-    "causal_outcomes.execution.artifacts:_local_qa_ipc": "serializes a table to an in-memory buffer (pa.BufferOutputStream)",
+    "data_layer.history_execution_outcomes:local_qa_ipc": "serializes a table to an in-memory buffer to preserve the Local QA identity",
+    "data_layer.history_execution_outcomes:local_qa_part_bytes": "encodes a Local QA Parquet part in memory; the artifact store places the part",
     "domain_contracts.arrow_identity:_ipc_table_buffer": "serializes a table to an in-memory buffer to preserve the existing Arrow IPC identities",
     "feature_engine.panels.closure_artifacts:sealed_before_content_hash": "serializes a table to an in-memory buffer to hash it",
-    "sector_research.inputs.surface:_payload": "serializes a table to an in-memory buffer; the caller's store publishes the bytes",
+    "data_layer.history_sector_results:encode_sector_context_payload": "serializes the Sector context to an in-memory buffer; its publication owner places the bytes",
     "task_control.upgrade:_stored_heartbeats": "opens the old heartbeat SQLite file with mode=ro for equality verification before retiring it",
     "product_host.composition.research_update_automation:ResearchUpdateAutomation": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",

@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Never
 
 import pytest
 
@@ -593,10 +593,10 @@ def test_a_committed_chunk_with_no_file_is_upgraded_only_if_the_catalog_lacks_it
             ).mkdir(parents=True)
         if case == "a catalog fault":
 
-            def fault(_digest: str) -> str:
+            def fault(*_args: object) -> Never:
                 raise DataError("named twice", code="data_layer.outcome_incomplete")
 
-            monkeypatch.setattr(history_execution_outcomes, "execution_outcome_artifact_id", fault)
+            monkeypatch.setattr(history_execution_outcomes, "catalog_projection", fault)
         unheld = case in ("nowhere", "its profile without rows")
         if case == "the catalog is created after discovery":
             import duckdb

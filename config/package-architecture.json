@@ -1269,14 +1269,6 @@
       "count": 2,
       "reason": "shipped resources checked against the package's declared digests: a release boundary"
     },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore._stored::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_chunk_identity::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::prepare_portfolio_market_inputs::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1325,33 +1317,9 @@
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.load_local_qa_preparation::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_local_qa_preparation::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_local_qa_preparation::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.resolve_chunk::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_local_qa_ipc::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/readers.py::execution_outcome_upgrade_family.legacy_tables::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
     },
     "src/alphalattice/foundation/data_layer/arrays.py::_prove::file-verification": {
       "count": 1,
@@ -1408,10 +1376,6 @@
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_delegation_documents::attach-file": {
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::SessionMarkArtifactStore._stored::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
     },
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
@@ -1516,22 +1480,6 @@
     "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore._stored::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.load::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.publish::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/investment/sector_research/inputs/surface.py::_payload::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
     },
     "src/alphalattice/kernel/door/decisions.py::Decisions.pending_plugin_activations::attach-file": {
       "count": 1,

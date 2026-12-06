@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import weakref
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack, closing
+from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
@@ -32,6 +34,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.kernel import storage
+from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
 
 SURFACE_KINDS: Final = {
     "risk_return": (("formation_session", "listing_id"), "A sealed Risk return chunk."),
@@ -238,6 +241,60 @@ def _rows(kind: str, artifact: str, columns: list[str] | None) -> Any:
     if table.num_rows == 0:
         raise DataError(f"the {kind} body is not in the catalog", code="data_layer.surface_missing")
     return table
+
+
+# contract: remove the file codecs only when pre-catalog surface chunks no longer open,
+# and the Parquet preimage when no accepted tradability identity commits its bytes.
+def read_legacy_surface_chunk(path: Path, columns: list[str], *, verify_bytes: bool = False) -> Any:
+    """Decode the declared columns from a pre-catalog surface body, without admitting it."""
+    import pyarrow.parquet as pq  # lazy: the optional data extra, as DuckDB
+
+    source: Any = path
+    if verify_bytes:
+        import pyarrow as pa  # lazy: only the verified legacy bytes need an Arrow buffer
+
+        from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: file seal
+            verified_bytes,
+        )
+
+        content, _ = verified_bytes(path)
+        source = pa.BufferReader(content)
+    return pq.read_table(source, columns=columns).combine_chunks()
+
+
+def read_legacy_tradability_chunk(
+    path: Path, payload_digest: str, validate_metadata: Callable[[dict[bytes, bytes]], None]
+) -> Any | None:
+    """Decode a proved pre-catalog tradability body, or None if the byte seal fails."""
+    import pyarrow.parquet as pq  # lazy: the optional data extra, as DuckDB
+
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: legacy byte proof
+        file_read_stamp,
+        verified_file_digest,
+    )
+
+    with ExitStack() as opened:
+        try:
+            handle = opened.enter_context(path.open("rb"))
+            stamp = file_read_stamp(handle)
+            if verified_file_digest(path, handle=handle) != payload_digest:
+                return None
+        except OSError:
+            return None
+        with closing(pq.ParquetFile(handle)) as body:
+            validate_metadata(body.schema_arrow.metadata or {})
+            table = body.read().replace_schema_metadata(None)
+        return table if file_read_stamp(handle) == stamp else None
+
+
+def legacy_surface_payload_digest(table: Any, metadata: dict[bytes, bytes]) -> str:
+    """Hash the original zstd Parquet preimage of a tradability chunk without saving it."""
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+    import pyarrow.parquet as pq  # lazy: only the archived identity uses Parquet bytes
+
+    buffer = pa.BufferOutputStream()
+    pq.write_table(table.replace_schema_metadata(metadata), buffer, compression="zstd")
+    return tagged_blake3(integrity_blake3(buffer.getvalue().to_pybytes()))
 
 
 def surface_rows(
