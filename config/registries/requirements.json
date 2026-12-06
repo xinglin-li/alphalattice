@@ -3792,6 +3792,13 @@
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
     },
+    "product_host.a_road_prepared_bundle_opens_its_thread": {
+      "description": "If the review road's walk did not prepare each bundle under its lead's Session and goal, a bundle it prepares would open no committee thread and its member would find none.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the road's walk on the Host's wake thread, the review's real preparation and the goal's committee store together, which no unit holds."
+    },
     "product_host.a_road_refuses_an_input_it_does_not_bind": {
       "description": "If a road took an undeclared input or ran without a required one, its key would bind a value no step reads, or a step would run without what it needs.",
       "owner": "alphalattice.control.product_host",

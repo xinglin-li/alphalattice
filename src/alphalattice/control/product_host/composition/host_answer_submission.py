@@ -43,9 +43,9 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     STALE_PACKET,
     stale_packet_refusal,
 )
-from alphalattice.control.product_host.composition.roads import FILING
+from alphalattice.control.product_host.composition.roads import FILING, declared_sender
 from alphalattice.control.workspace_runtime.mutation_gate import GateBusy, current_deadline
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, worded
+from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import bind_request_failure
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
@@ -181,21 +181,26 @@ def _road_received(self: Any, request: Any, bundle: Any) -> dict[str, object] | 
 
     The road files it under the workspace's gate on its own thread, in the order answers came,
     so a sub-agent never meets that gate. Validated first as the filing will be; an answer that
-    does not hold its shape takes today's path, which names what is wrong."""
+    does not hold its shape takes today's path, which names what is wrong. A bundle with its own
+    committee thread is its member's: the road takes only the answer that thread accepted, resent
+    keyless as its receipt read; any other answer is the thread's to refuse."""
     if FILING.get() or request.committee_key is not None:
         return None
     folder = str(request.bundle_directory)
     if (held := self.roads.holding(folder)) is None:
         return None
     answer, _read = answer_read(request.agent_answer or {})
+    store = self.goals.store
+    if committee.threaded(store, bundle) and not isinstance(
+        committee.admit(store, (bundle.role, bundle.record_hash, answer), None), committee.Floor
+    ):
+        return None
     if bundle.role in ANSWER_FIELDS:
         try:
             validate_request_document({**bundle.submission, ANSWER_FIELDS[bundle.role]: answer})
         except ValidationError:
             return None
-    provenance = REQUEST_PROVENANCE.get()
-    submitter = {} if provenance is None else provenance.subject()
-    submitter.pop("delegation", None)  # the Host's, never the submitter's to carry
+    submitter = declared_sender()
     road_id, checkpoint = held
     if not self.roads.receive(road_id, checkpoint, folder, answer_digest(answer), submitter):
         return None

@@ -78,6 +78,8 @@ class _HostChain(_Chain):
     caller: OperationCaller = "EXTERNAL_AUTOMATION"
     submitters: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     """Each filed answer's submitting Session, by folder: a filing names its submitter alone."""
+    requester: Mapping[str, str] = field(default_factory=dict)
+    """The road's requester, by reference: every other request is issued as theirs."""
 
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
         """Issue one step's request as the road's approver; a document the Host's contract
@@ -90,7 +92,7 @@ class _HostChain(_Chain):
                 **located_failure(error, "local_client.request_invalid", request=document),
             }
         else:
-            with self._as_submitter(document):
+            with self._as_sender(document):
                 body = self.operations.execute(request, caller=self.caller)
         self.steps.append(
             {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
@@ -98,14 +100,19 @@ class _HostChain(_Chain):
         return body
 
     @contextmanager
-    def _as_submitter(self, document: Mapping[str, Any]) -> Iterator[None]:
+    def _as_sender(self, document: Mapping[str, Any]) -> Iterator[None]:
         """A road's filing of an answer runs under the Session that submitted it, never the
-        Session that ran the road; other requests run as they are."""
-        if not FILING.get() or document.get("operation") != "AGENT_ANSWER_SUBMIT":
+        Session that ran the road; every other request runs under the road's requester, as the
+        requester's own request would (a bundle's prepare opens its thread for that Session and
+        goal). A road no Session approved issues them as they are."""
+        if FILING.get() and document.get("operation") == "AGENT_ANSWER_SUBMIT":
+            folder = os.path.normcase(os.path.abspath(str(document.get("bundle_directory"))))
+            sent = self.submitters.get(folder) or {}
+        elif self.requester:
+            sent = self.requester
+        else:
             yield
             return
-        folder = os.path.normcase(os.path.abspath(str(document.get("bundle_directory"))))
-        sent = self.submitters.get(folder) or {}
         provenance = RequestProvenance(
             vendor=sent.get("agent_vendor"),
             session=sent.get("agent_session"),
@@ -135,6 +142,7 @@ def _chain(
     operations: Any,
     inputs: Mapping[str, Any],
     caller: OperationCaller,
+    requester: Mapping[str, str],
 ) -> _HostChain:
     workspace = operations.workspace_session.workspace
     return _HostChain(
@@ -143,6 +151,7 @@ def _chain(
         deadline=math.inf,
         operations=operations,
         caller=caller,
+        requester=requester,
     )
 
 
@@ -233,30 +242,45 @@ def _publication(walk: RoadWalk) -> dict[str, Any]:
     return final
 
 
+def _subject(walk: RoadWalk) -> dict[str, str]:
+    """The reviewed subject's selector: its book's result, or its date's update Task."""
+    book = walk.held.get("book") or {}
+    if book.get("result_hash"):
+        return {"result_hash": str(book["result_hash"])}
+    update = walk.inputs.get("update_task_id")
+    return {"update_task_id": str(update)} if update else {}
+
+
 def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> dict[str, Any]:
     """The review the CRO's filed answer published, by the hash its owners name: the answer's
-    receipt, or its publication Task's read-back; its state read by that exact hash, never by
-    the book alone, whose newest review may since be another."""
-    receipt = next((one for one in receipts if one.get("bundle_directory") == folder), {})
+    receipt, or its publication Task's read-back; its state read by that exact hash and its
+    subject's selector, which it keeps, never by the subject alone, whose newest review may
+    since be another."""
+    named = os.path.normcase(os.path.abspath(folder))
+    receipt = next(
+        (
+            one
+            for one in receipts
+            if os.path.normcase(os.path.abspath(str(one.get("bundle_directory")))) == named
+        ),
+        {},
+    )
     published = receipt.get("review_publication_hash")
     if published is None and receipt.get("task_id"):
         task = walk.chain.send(
             "publication_task", {"operation": "STATUS", "task_id": receipt["task_id"]}
         )
         published = (task.get("artifact") or {}).get("artifact_hash")
-    book = walk.held.get("book") or {}
-    if not published or not book.get("result_hash"):
+    subject = _subject(walk)
+    if not published or not subject:
         return {}
     view = walk.chain.send(
         "publication_read",
-        {
-            "operation": "EVIDENCE_CRO",
-            "result_hash": book["result_hash"],
-            "review_publication_hash": published,
-        },
+        {"operation": "EVIDENCE_CRO", **subject, "review_publication_hash": published},
     )
     return {
         "review_publication_hash": published,
+        "subject": subject,
         **({"state": view["state"]} if "state" in view else {}),
     }
 

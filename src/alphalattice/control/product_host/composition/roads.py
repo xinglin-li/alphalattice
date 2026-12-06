@@ -44,6 +44,7 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
@@ -83,7 +84,17 @@ _EVENTS: Final[
 a decision, an end and an answer received are what no record can rebuild."""
 
 _SUBMITTER: Final = ("agent_vendor", "agent_session", "goal_id")
-"""What an inbox entry keeps of its request's declared sender: references, never authority."""
+"""What an inbox entry or an approval keeps of its request's declared sender: references, never
+authority."""
+
+
+def declared_sender() -> dict[str, str]:
+    """The current request's declared sender as `_SUBMITTER` references; never the Host's
+    delegation, which no road carries."""
+    provenance = REQUEST_PROVENANCE.get()
+    sent = {} if provenance is None else provenance.subject()
+    return {key: sent[key] for key in _SUBMITTER if key in sent}
+
 
 FILING: Final[ContextVar[bool]] = ContextVar("road_filing", default=False)
 """Set while a road files its inbox's answers through the owners' own submission: such a submit
@@ -141,8 +152,9 @@ class RoadSpec:
     required: tuple[str, ...]
     steps: tuple[RoadStep, ...]
     way_on: Mapping[str, WayOn]
-    walk: Callable[[Any, Mapping[str, Any], OperationCaller], Any]
-    """The chain a walk issues its steps through, made for one walk."""
+    walk: Callable[[Any, Mapping[str, Any], OperationCaller, Mapping[str, str]], Any]
+    """The chain a walk issues its steps through, made for one walk on behalf of the road's
+    requester (`RoadState.requester`)."""
     refs: Callable[[Mapping[str, Any]], dict[str, Any]]
     """What a checkpoint or an end keeps of the walk's answer: its kind's words and references
     to what the owners recorded, never their outputs."""
@@ -222,6 +234,9 @@ class RoadState:
     """Every content digest received for each folder: a replay of one is acknowledged."""
     submitters: dict[str, dict[str, str]] = field(default_factory=dict)
     """The submitting Session of each folder's last received answer, by reference."""
+    requester: dict[str, str] = field(default_factory=dict)
+    """The Session and goal of the road's latest approval, by reference: the walk runs on the
+    Host's wake thread, and issues its steps as that requester's own requests."""
 
 
 class RoadLedger:
@@ -280,6 +295,7 @@ class RoadLedger:
         *,
         caller: str,
         wake: Mapping[str, Any] | None,
+        requester: Mapping[str, str],
         road_id: str | None = None,
     ) -> str:
         """The unended road approved on these inputs, joined; else a new one. A join that
@@ -294,6 +310,7 @@ class RoadLedger:
             "version": spec.version,
             "caller": caller,
             **({"wake": dict(wake)} if wake else {}),
+            **requester,
         }
         self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
         return road_id
@@ -302,7 +319,7 @@ class RoadLedger:
         """Record a late input as the road's latest approval: its inputs as they now stand."""
         state = self.read(road_id)
         assert state is not None
-        attrs = {"road": state.road, "version": state.version, "caller": caller}
+        attrs = {"road": state.road, "version": state.version, "caller": caller, **state.requester}
         self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
 
     def _read(self) -> HostLog | None:
@@ -344,6 +361,7 @@ class RoadLedger:
                     caller=attrs.get("caller", "EXTERNAL_AUTOMATION"),
                     inputs=json.loads(text)["inputs"],
                     wake=attrs.get("wake", state.get("wake")),
+                    requester={key: attrs[key] for key in _SUBMITTER if key in attrs},
                 )
             elif kind == "road.checkpoint":
                 packet = None if text is None else json.loads(text)
@@ -382,6 +400,7 @@ class RoadLedger:
             inbox=state.get("inbox", {}),
             received=state.get("received", {}),
             submitters=state.get("submitters", {}),
+            requester=state.get("requester", {}),
         )
 
     def located(self, road: str, folder: str) -> str | None:
@@ -496,7 +515,8 @@ class Roads:
 
         With `folder`, the newest road of this name whose checkpoints named that answer folder
         or the collection holding it, and the folders its held checkpoint still awaits: what
-        `review continue` sends before it runs the road on; no road id when none did."""
+        `review continue` sends before it runs the road on; no road id when none did, and its
+        `ended` outcome when that road has ended."""
         spec = self.specs[road]
         located = None if folder is None else self.ledger.located(spec.name, folder)
         state = None if located is None else self.ledger.read(located)
@@ -524,6 +544,7 @@ class Roads:
             "version": spec.version,
             "road_inputs": inputs,
             **({"road_id": approved} if approved else {}),
+            **({"ended": state.ended} if state is not None and state.ended else {}),
             **awaited,
             "steps": [
                 {
@@ -576,7 +597,9 @@ class Roads:
                 inputs = bound_inputs(spec, given)
                 road_id = self.ledger.joined(spec, inputs)
                 if fresh := road_id is None:
-                    road_id = self.ledger.approve(spec, inputs, caller=caller, wake=wake)
+                    road_id = self.ledger.approve(
+                        spec, inputs, caller=caller, wake=wake, requester=declared_sender()
+                    )
                 late = {k: v for k, v in inputs.items() if k in spec.late}  # a join's late ones
             if not fresh and late and (stopped := self._amend(road_id, late, caller)) is not None:
                 return stopped
@@ -599,7 +622,14 @@ class Roads:
                 return _answer(state, held_now)  # held now: the wake is for the next one
             if wake and not fresh:  # only a call that waits replaces the road's wake
                 spec = self.specs[state.road]
-                self.ledger.approve(spec, state.inputs, caller=caller, wake=wake, road_id=road_id)
+                self.ledger.approve(
+                    spec,
+                    state.inputs,
+                    caller=caller,
+                    wake=wake,
+                    requester=declared_sender(),
+                    road_id=road_id,
+                )
             seen = 0 if state.checkpoint is None else state.checkpoint[0]
             ticket = self._issued[road_id] = self._issued.get(road_id, 0) + 1
         self._queue_advance(road_id)
@@ -803,7 +833,7 @@ class Roads:
         for _turn in range(_TURNS):
             walk = RoadWalk(
                 state.inputs,
-                spec.walk(self.operations, state.inputs, state.caller),
+                spec.walk(self.operations, state.inputs, state.caller, state.requester),
                 held=(held[3] or {}) if start is not None and held is not None else {},
                 inbox=state.inbox,
                 submitters=state.submitters,

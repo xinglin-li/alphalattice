@@ -3301,7 +3301,9 @@ def _free_or_folder(path: Path) -> bool:
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """`review continue`: on the review road whose checkpoints named these folders, send the
     answers it still awaits from them and run it on to its next checkpoint; a collection no
-    road named is submitted to its first correction or publication and its offer followed."""
+    road named, or only a completed one, is submitted to its first correction or publication and
+    its offer followed: a completed road's review stands, and the review's own continue answers
+    for it. A cancelled road answers its end."""
     root = Path(args.bundle_root).resolve()
     deadline = _deadline(args.max_wait)
     thread = _wake_thread(client, args, deadline)
@@ -3311,7 +3313,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     located = client.request(locate, timeout=_flow_allowance(deadline, locate))
     if outcome_of(located) != "OK":
         return located
-    if not located.get("road_id"):
+    if not located.get("road_id") or located.get("ended") == "ENDED":
         return review_continue(
             _chain(client, args, "review_continue"),
             root,
@@ -3339,9 +3341,25 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     if awaited and len(ready) == len(awaited):  # every answer it waits for went in just now
         run["road_checkpoint"] = int(located["checkpoint_seq"])
     ran = road_run(client, run, deadline, wake_thread=thread)
-    if package and (ran.get("checkpoint") or {}).get("status") == "REVIEW_PUBLISHED":
-        return _activation_offer(_chain(client, args, "review_continue"), package, ran)
-    return ran
+    final = ran.get("checkpoint") or {}
+    publication = final.get("publication") or {}
+    subject, reviewed = publication.get("subject"), publication.get("review_publication_hash")
+    if (
+        ran.get("status") != "ENDED"
+        or final.get("status") != "REVIEW_PUBLISHED"
+        or not isinstance(subject, dict)
+        or not subject
+        or not reviewed
+    ):
+        return ran
+    # The review the road published, read by the subject and review hash it recorded and
+    # answered as the review's own continue answers it: its Evidence, its committee and, given
+    # --package, its activation.
+    chain = _chain(client, args, "review_continue")
+    read = {"operation": "EVIDENCE_CRO", **subject, "review_publication_hash": reviewed}
+    evidence = chain.send("evidence", read)
+    published = _review_published(chain, package, evidence, list(final.get("receipts") or []))
+    return {**published, "road_id": ran.get("road_id")}
 
 
 def review_continue(

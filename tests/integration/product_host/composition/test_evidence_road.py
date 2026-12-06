@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextvars
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -27,6 +28,10 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
 from alphalattice.interface.local_application import client
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+)
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -157,6 +162,58 @@ def test_two_decisions_sent_at_once_for_one_checkpoint_bind_one(host: Any) -> No
         )
     moved = [one for one in sent if one.get("failure_code") == "road.checkpoint_moved"]
     assert len(moved) == 1, sent
+
+
+@pytest.mark.proves("product_host.a_road_prepared_bundle_opens_its_thread")
+def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(host: Any) -> None:
+    """A lead's road, walked on the Host's wake thread, prepares each Analyst's bundle as the
+    lead's own prepare would: under the lead's Session and goal, so each opens its thread; a
+    member's keyed answer, accepted on that thread and resent keyless, is the road's to file."""
+    from alphalattice.control.product_host.composition import committee
+    from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.protocols.actor_execution.bundles import bundle_slot
+
+    service = host()
+    _sub_agents_read(service)
+    declaration = {
+        "title": "Review",
+        "objective": "The book's Evidence, reviewed.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "review", "text": "The review is published."}],
+    }
+    goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
+    lead = RequestProvenance("codex", "lead-thread", goal_id=str(goal["goal_id"]))
+    token = REQUEST_PROVENANCE.set(lead)
+    try:
+        answer = _run(service, **_inputs(service, "lead-analysts"))
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    store = GoalStore(
+        service.session.operations.workspace_session.workspace / "artifacts", "workspace"
+    )
+    for bundle in answer["checkpoint"]["analyst_bundles"]:
+        reference = bundle_slot(str(bundle["bundle_directory"]))
+        thread = committee.thread_of(store, committee.thread_id(reference))
+        assert thread is not None, bundle  # red before: the wake thread's prepare had no Session
+        assert thread.opened["session"] == ["codex", "lead-thread"], thread.opened
+        assert [m["kind"] for m in thread.messages] == ["ISSUE"], thread.messages
+    folder = _answer_the_briefs(service, answer["checkpoint"])[0]
+
+    def as_lead() -> dict[str, Any]:  # the lead's keyless send of the folder's answer
+        token = REQUEST_PROVENANCE.set(lead)
+        try:
+            return _submit(service, folder)
+        finally:
+            REQUEST_PROVENANCE.reset(token)
+
+    relayed = as_lead()  # red before: the road took the lead's relay of an unaccepted answer
+    assert relayed["failure_code"] == "committee.message_refused:MEMBER", relayed
+    assert _member_submits(service, folder, "member-thread")["status"] == "ACCEPTED"
+    assert _received(service, answer["road_id"]) == 0
+    resent = as_lead()  # the thread's accepted answer, resent as `review continue` does
+    assert resent["status"] == "ACCEPTED", resent
+    assert _received(service, answer["road_id"]) == 1
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -301,6 +358,26 @@ def _submit(service: Any, folder: Path) -> dict[str, Any]:
     return _execute(
         service, "AGENT_ANSWER_SUBMIT", bundle_directory=str(folder), agent_answer=answer
     )
+
+
+def _member_submits(service: Any, folder: Path, session: str) -> dict[str, Any]:
+    """The bundle's answer sent keyed by the route its README gives its member, from the
+    member's own Session on the goal that route names."""
+    readme = (folder / "README.md").read_text("utf-8")
+    goal, key = (re.search(rf"--{flag} (\S+)", readme) for flag in ("goal", "key"))
+    assert goal is not None and key is not None, readme
+    answer = json.loads((folder / "answer.json").read_text("utf-8"))
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", session, goal_id=goal[1]))
+    try:
+        return _execute(
+            service,
+            "AGENT_ANSWER_SUBMIT",
+            bundle_directory=str(folder),
+            agent_answer=answer,
+            committee_key=key[1].strip("`."),
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(token)
 
 
 def _received(service: Any, road_id: str) -> int:
@@ -784,19 +861,11 @@ def test_a_codex_lead_is_woken_once_at_each_checkpoint_and_never_at_a_tasks_end(
     assert (briefs["status"], briefs["step"]) == ("JUDGEMENT", "briefs"), briefs
     held = _run(service, road_id=road, wake_thread=str(uuid4()))  # answers now, wake kept
     assert held["step"] == "briefs" and roads.ledger.read(road).wake == {"thread": _THREAD}
-    for folder in _answer_the_briefs(service, briefs["checkpoint"]):
-        sub = _lead(
-            service,
-            capsys,
-            "bundle",
-            "submit",
-            "--dir",
-            str(folder),
-            "--file",
-            str(folder / "answer.json"),
-        )
+    for number, folder in enumerate(_answer_the_briefs(service, briefs["checkpoint"])):
+        sub = _member_submits(service, folder, f"member-{number}")  # its bundle's own route
         assert sub["status"] == "ACCEPTED", sub
-    again = _lead(service, capsys, *_run_line(briefs), "--notify", "codex-queue", exits=None)
+    sent_on = ("review", "continue", "--dir", analysts, "--notify", "codex-queue")
+    again = _lead(service, capsys, *sent_on, exits=None)  # resends the accepted answers
     assert again["status"] in {"STILL_RUNNING", "JUDGEMENT"}, again
     assert _settled(service, road, "analyses").checkpoint[2] == "analyses"
     service.session.activity.drain_wakes()
@@ -908,20 +977,24 @@ _HELD = {"status": "ROAD_PROPOSED", "road_id": "r1"}
 class _RoadDoor:
     """A Host whose road awaits two Analyst folders; it answers ROAD_RUN as `run` says."""
 
-    def __init__(self, root: Path, run: dict[str, Any]) -> None:
+    def __init__(self, root: Path, run: dict[str, Any], ended: str | None = None) -> None:
         self.awaited = [root / "a", root / "b"]
         self.run, self.sent, self.offer = run, list[dict[str, Any]](), dict[str, Any]()
+        self.ended, self.evidence = ended, dict[str, Any]()
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         self.sent.append(document)
         match document["operation"]:
             case "ROAD_PROPOSE":
-                awaited = [str(each) for each in self.awaited]
-                return {**_HELD, "checkpoint_seq": 3, "answers_awaited": awaited}
+                awaited = [] if self.ended else [str(each) for each in self.awaited]  # unended only
+                ended = {"ended": self.ended} if self.ended else {}
+                return {**_HELD, "checkpoint_seq": 3, "answers_awaited": awaited, **ended}
             case "AGENT_ANSWER_SUBMIT":
                 return {"status": "ACCEPTED"}
             case "CONTROLS":
                 return dict(self.offer)
+            case "EVIDENCE_CRO":
+                return dict(self.evidence)
         return dict(self.run)
 
 
@@ -969,17 +1042,58 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
 def test_review_continue_reads_another_packages_activation_offer_after_the_road_publishes(
     tmp_path: Path,
 ) -> None:
-    """On a road-owned folder, `review continue --package` follows the road to its publication
-    and then reads that package's activation offer, whatever package the road reviewed."""
-    published = {"status": "ENDED", "checkpoint": {"status": "REVIEW_PUBLISHED"}}
+    """A road's published review is read by its recorded hashes and keeps its Evidence, its dated
+    committee and the activation offer of whatever package `review continue --package` names."""
+    refs: dict[str, Any] = {"receipts": [{"bundle_directory": "cro"}]}
+    refs["publication"] = {"review_publication_hash": "blake3:review"}
+    refs["publication"]["subject"] = {"update_task_id": "u1"}  # a dated review's selector
+    published = {"status": "ENDED", "checkpoint": {"status": "REVIEW_PUBLISHED", **refs}}
     door, other = _RoadDoor(tmp_path / "cro", published), "another-strategy"
     door.awaited = []
     activate = {"operation": "ACTIVATE", "strategy_package_id": other}
     door.offer = {"activation": {"next_requests": {"activate": activate}}}
+    convene = {"operation": "COMMITTEE_OPEN", "update_task_id": "u1"}
+    door.evidence = {"review": {"items": 1}, "coverage": {"issuers": 1}}
+    door.evidence |= {
+        "next_action": "CONVENE_THE_COMMITTEE",
+        "next_requests": {"committee": convene},
+    }
     args = SimpleNamespace(bundle_root=tmp_path / "cro", cro_root=None, max_wait=None)
     args.strategy_package_id = other
     answer = client._continue_steps(cast(Any, door), args)
     assert "road_inputs" not in door.sent[0], door.sent[0]  # located by the folder alone
+    read = next(each for each in door.sent if each["operation"] == "EVIDENCE_CRO")
+    hashes = (read["update_task_id"], read["review_publication_hash"])
+    assert hashes == ("u1", "blake3:review"), read
     assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
-    assert answer["next_action"] == "OFFER_ACTIVATION", answer
-    assert answer["next_requests"] == {"activate": activate}, answer
+    assert answer["status"] == "REVIEW_PUBLISHED", answer
+    assert answer["evidence"] == {"review": {"items": 1}, "coverage": {"issuers": 1}}, answer
+    assert answer["next_requests"] == {"committee": convene, "activate": activate}, answer
+    assert answer["next_action"] == "CONVENE_THE_COMMITTEE", answer
+    assert answer["receipts"] == [{"bundle_directory": "cro"}], answer
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("ended", ["CANCELLED", "ENDED"])
+def test_review_continue_answers_a_cancelled_roads_end_and_hands_a_completed_one_to_the_review(
+    tmp_path: Path, ended: str
+) -> None:
+    """On a folder whose road was cancelled, `review continue` answers that road's end and sends
+    nothing on; on one whose road completed, the review's own continue answers."""
+    root = tmp_path / "analysts"
+    door = _RoadDoor(root, {"status": "ENDED", "outcome": ended, "road_id": "r1"}, ended=ended)
+    for folder in door.awaited:
+        folder.mkdir(parents=True)
+        (folder / "answer.json").write_text("{}", encoding="utf-8")
+    args = SimpleNamespace(bundle_root=root, cro_root=None, strategy_package_id=None)
+    args.max_wait = None
+    try:
+        answer = client._continue_steps(cast(Any, door), args)
+    except client.LocalResearchClientError as error:  # the review's own continue, standalone
+        answer = {"status": "REFUSED", "detail": str(error)}
+    operations = [each["operation"] for each in door.sent]
+    if ended == "CANCELLED":
+        assert operations == ["ROAD_PROPOSE", "ROAD_RUN"], operations  # its end, nothing filed
+        assert answer["outcome"] == "CANCELLED", answer
+    else:
+        assert "ROAD_RUN" not in operations, operations  # the review's own continue answers
