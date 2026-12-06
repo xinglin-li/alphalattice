@@ -227,7 +227,7 @@ const c={window:{ALPHA_PRODUCT:true},document:{body:{dataset:{page:'alpha'}}},ap
   Window:{render(){}},LiveResearch:{ready(){}},replaceHash(){},render(){},
   LiveViews:{studyFacts:()=>({}),inputState:()=>({})},patchMain(){repaints++;},
   fetch:async(path)=>{const body=await answer(path);
-    return {ok:true,status:200,text:async()=>JSON.stringify(body)};}};
+    return {ok:true,status:200,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify(body)};}};
 library.context(c);
 vm.runInContext(fs.readFileSync(require('node:path').join(_appDir,'data.js'),'utf8')+';globalThis.data=Data;',c);
 const settle=()=>new Promise(r=>setImmediate(r));

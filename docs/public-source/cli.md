@@ -135,6 +135,10 @@ answer, including its continuation. A refusal that already has an HTTP error
 status keeps that status. Requests without this opt-in, successful Task reads,
 and accepted cancellation requests use the ordinary JSON response.
 
+The Workbench opts in and uses the original refusal's wording and next steps.
+If a mutation is refused because its session is stale, the Workbench renews
+the session and asks you to confirm again before sending it.
+
 ## Saved answers and live continuations
 
 `--output` saves the full owner answer as JSON or YAML in either view. Its fields
