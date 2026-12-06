@@ -2266,10 +2266,19 @@ class _RoadHost(_FirstUseHost):
         self.review = _ScriptedHost(workspace)
         self.held = False
         self.packages = ["pkg"]
+        self.evidence_stops: list[dict[str, Any]] = []
+        """The Evidence preview's stops before it is ready, each answered once."""
+        self.consent: dict[str, Any] = {"status": "CONSENT_SET"}
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         task = {"status": "ADMITTED", "lifecycle": "QUEUED"}
         match document["operation"]:
+            case "EVIDENCE_PREVIEW" if self.evidence_stops:
+                answer = self.evidence_stops.pop(0)
+            case "EVIDENCE_INSTALL":
+                answer = {**task, "task_id": "t-install"}
+            case "EVIDENCE_CONSENT_SET":
+                answer = self.consent
             case "RESEARCH_STRATEGY_CONTROLS":
                 plan = {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": {}}
                 answer = {"status": "CONTROLS", "next_requests": {"plan": plan}}
@@ -2304,12 +2313,30 @@ class _RoadHost(_FirstUseHost):
         return answer
 
 
+_EVIDENCE_INSTALL = {"operation": "EVIDENCE_INSTALL", "evidence_setup": "--acquire-sec --install"}
+_EVIDENCE_MISSING = {
+    "status": "EVIDENCE_PREREQUISITES_MISSING",
+    "next_requests": {"install": _EVIDENCE_INSTALL},
+    "delegation": "first-use-goal:g",  # the caller's current first-use delegation, the Host's
+    "setup": {"pack": {"present": True}},  # a directory check: the installer still decides
+}
+_CONSENT_SHORT = {
+    "status": "REFUSED",
+    "failure_code": "evidence.consent_required",
+    "source_ways": {"next_requests": {"consent": {"operation": "EVIDENCE_CONSENT_SET"}}},
+}
+
+
 @pytest.mark.proves("local_application.first_use_carries_the_road")
 def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
-    tmp_path: Path, setup_done: dict[str, str], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    setup_done: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
-    questions once as it opens, and carries the road to the review's preparation."""
+    questions once as it opens, and carries the road to the review's preparation, taking the
+    Evidence steps its delegation gives."""
     host = _RoadHost(tmp_path / "workspace")
     host.packages = ["pkg", "pkg-2"]  # the installed two: the road takes the first listed
     answer = _first_use(host, bundle_root=tmp_path / "analysts")
@@ -2375,6 +2402,47 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
     assert "confirm:c1:retain" in stopped["next_requests"]
+
+    # Under the delegation the Host names, the road takes the Evidence install the preview
+    # offers, after its packs, then the default consent, each once, and answers the review
+    # prepared; an offer met again, or a step refused, is its answer. An install offered with
+    # no delegation stays the person's. Every install hands its packs to their installer, which
+    # decides what verifies: here, where the setup reads its pack folders present, its store
+    # boundary refuses a store inside a workspace before any download. The other cases' packs
+    # are a stand-in installer's, which answers installed.
+    held = tmp_path / "held-workspace"
+    held.mkdir()
+    (held / "research-workspace.json").write_bytes(b"{}")
+    monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(held / "models"))
+    (tmp_path / "packs_installed.py").write_bytes(b'print(\'{"status": "INSTALLED"}\')\n')
+    undelegated = {k: v for k, v in _EVIDENCE_MISSING.items() if k != "delegation"}
+    evidence = {"EVIDENCE_PREVIEW", "EVIDENCE_INSTALL", "EVIDENCE_CONSENT_SET"}
+    installer = client_module.RETRIEVAL_PACK_SETUP
+    answers = {}
+    for case, stops, consent, packs in (
+        ("offered", [_EVIDENCE_MISSING, _CONSENT_SHORT], {"status": "CONSENT_SET"}, None),
+        ("met again", [_EVIDENCE_MISSING, _EVIDENCE_MISSING], {"status": "CONSENT_SET"}, None),
+        ("refused", [_CONSENT_SHORT], {"status": "REFUSED", "failure_code": "consent"}, None),
+        ("undelegated", [undelegated], {"status": "CONSENT_SET"}, None),
+        ("packs refused", [_EVIDENCE_MISSING], {"status": "CONSENT_SET"}, installer),
+    ):
+        monkeypatch.setattr(client_module, "RETRIEVAL_PACK_SETUP", packs or "packs_installed")
+        host = _RoadHost(tmp_path / case)
+        host.evidence_stops, host.consent = list(stops), consent
+        answer = _first_use(host, bundle_root=tmp_path / f"{case}-analysts")
+        sent = [d["operation"] for d in host.sent if d["operation"] in evidence]
+        answers[case] = (answer["status"], answer.get("failure_code"), sent)
+
+    preview, install, consent = "EVIDENCE_PREVIEW", "EVIDENCE_INSTALL", "EVIDENCE_CONSENT_SET"
+    ready = [preview, preview]  # the ready preview, then its admitted preparation's units
+    assert answers == {
+        "offered": ("BOOK_REVIEW_READY", None, [preview, install, preview, consent, *ready]),
+        "met again": ("EVIDENCE_PREREQUISITES_MISSING", None, [preview, install, preview]),
+        "refused": ("REFUSED", "consent", [preview, consent]),
+        "undelegated": ("EVIDENCE_PREREQUISITES_MISSING", None, [preview]),
+        "packs refused": ("REFUSED", "model_store.store_inside_workspace", [preview]),
+    }
+    assert not (held / "models").exists()  # refused before the store is written
 
 
 def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_record(

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import deque
@@ -2922,12 +2923,30 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
     return road_run(client, document, deadline, wake_thread=thread)
 
 
-def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
-    """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles."""
+def _reviewed(
+    chain: _Chain, args: argparse.Namespace, package: str, root: Path, *, delegated: bool = False
+) -> dict[str, Any]:
+    """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles.
+
+    Under the first use's delegation (`delegated`, the first use's road) a preparation that
+    stops on an Evidence step the Host offers the agent takes it and prepares again, each step
+    once: the install the Host's current first-use delegation names, after its retrieval packs,
+    then the default consent the delegation gives. A step refused, or one the
+    Host does not offer the agent, is the answer, as it is to the agent.
+    """
     found = review_subject(chain, args, package)
     if isinstance(found, dict):
         return found
     ready = review_preparation(chain, args, found)
+    taken: set[str] = set()
+    while delegated and isinstance(ready, dict):
+        offer = _evidence_offer(ready)
+        if offer is None or offer[0] in taken:
+            break
+        taken.add(offer[0])
+        if (ended := _evidence_step(chain, *offer)) is not None:
+            return ended
+        ready = review_preparation(chain, args, found)
     if isinstance(ready, dict):
         return ready
     return review_prepared(
@@ -2942,6 +2961,91 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
         prepared=ready.prepared,
         resuming=ready.resuming,
     )
+
+
+def _evidence_offer(stopped: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The Evidence step a stopped preparation offers the agent: the authority's install (its
+    issuers named by the Host) where the Host names the caller's current first-use delegation
+    beside it, else the default consent its source ways offer only under that delegation. An
+    install offered without one stays the person's."""
+    install = (stopped.get("next_requests") or {}).get("install")
+    if (
+        isinstance(install, dict)
+        and install.get("operation") == "EVIDENCE_INSTALL"
+        and stopped.get("delegation")
+    ):
+        return "evidence_install", install
+    consent = ((stopped.get("source_ways") or {}).get("next_requests") or {}).get("consent")
+    if isinstance(consent, dict) and consent.get("operation") == "EVIDENCE_CONSENT_SET":
+        return "evidence_consent", consent
+    return None
+
+
+def _evidence_step(chain: _Chain, step: str, request: dict[str, Any]) -> dict[str, Any] | None:
+    """Send an offered Evidence step, an install after its packs and followed to its Task's
+    end; None when it succeeded, else the stop."""
+    if step == "evidence_install" and (refused := _retrieval_packs(chain, request)) is not None:
+        return refused
+    sent = chain.send(step, request)
+    ended = chain.followed(step, sent)
+    chain.followed_answer = None
+    return ended
+
+
+RETRIEVAL_PACK_SETUP: Final = "alphalattice.control.product_host.composition.retrieval_pack_setup"
+"""The retrieval packs' installer, the setup's `pack` step: its store boundary and refusals."""
+
+
+def _retrieval_packs(chain: _Chain, install: dict[str, Any]) -> dict[str, Any] | None:
+    """The retrieval store's packs an install binds, by their installer's own command within
+    the road's allowance; None when installed, else its refusal, with its way on, as the stop.
+
+    The installer decides which packs verify: a verified pack returns with no download, and a
+    missing or altered file is fetched again.
+
+    The download is the setup's, which the delegation that names the install lets the agent
+    take. Its child is stopped at the road's deadline, which ends the call as any request's
+    does; every file already verified is kept, so the next call continues it.
+    """
+    from alphalattice.capabilities.domain_contracts import spawn  # lazy: an Evidence install
+    from alphalattice.capabilities.knowledge.model_store import RETRIEVAL_STORE  # lazy: its recipe
+
+    command = [
+        sys.executable,
+        "-m",
+        RETRIEVAL_PACK_SETUP,
+        "--install",
+        RETRIEVAL_STORE,
+        "--network",
+    ]
+    try:
+        done = spawn.run(
+            command,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_flow_allowance(chain.deadline, install),
+        )
+    except subprocess.TimeoutExpired as error:
+        expired = LocalResearchClientError("local_client.flow_deadline")
+        expired.transport_request = install
+        raise expired from error
+    printed = "\n" + done.stdout  # its progress lines, then its answer's object
+    try:
+        answer = json.loads(printed[printed.index("\n{") :])
+    except ValueError:
+        answer = {
+            "status": "REFUSED",
+            "failure_code": f"model_store.install_interrupted:exit_{done.returncode}",
+        }
+    chain.steps.append(
+        {
+            "step": "retrieval_packs",
+            "sent": None,
+            "outcome": "OK" if done.returncode == 0 else "REFUSED",
+        }
+    )
+    return None if done.returncode == 0 else chain.stop("retrieval_packs", answer)
 
 
 @dataclass(frozen=True, slots=True)
@@ -3659,7 +3763,7 @@ def _booked(
     if (ended := chain.followed("update", run)) is not None:
         return ended
     _bundle_output(root, {})
-    return _reviewed(chain, args, package, root)
+    return _reviewed(chain, args, package, root, delegated=True)
 
 
 _ROUNDS: Final = 4

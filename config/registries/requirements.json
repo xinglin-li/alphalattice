@@ -2674,7 +2674,7 @@
       "lower_layer": "The span crosses the real CLI, a live Host and its history's SQLite log."
     },
     "local_application.first_use_carries_the_road": {
-      "description": "One first-use call goes on from its preparation to the review's preparation, building, running, activating and following the date's update as an agent would, and says the person's questions once as its goal opens.",
+      "description": "One first-use call carries its preparation to the review's preparation as an agent would, through the build, book, activation, the date's update and its delegated Evidence install and consent, asking the person's questions once.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 10,

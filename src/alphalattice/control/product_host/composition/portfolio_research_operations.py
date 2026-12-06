@@ -757,6 +757,7 @@ class PortfolioResearchOperations:
         review.network_delegation = lambda caller: self.goals.network_delegation(
             REQUEST_PROVENANCE.get(), caller
         )
+        review.install_delegation = self._install_delegation
         if self.application is not None:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages
@@ -2621,6 +2622,24 @@ class PortfolioResearchOperations:
             self._packages = {package.strategy_id: package for package in packages.values()}
             self._hold_activation(admitted.manifest)
         return answer
+
+    def _install_delegation(self, setup: str, caller: str) -> str | None:
+        """The first-use delegation an agent's offered install is admitted under now, by the
+        install's own admission (`install_refusal`, as `_install_evidence` admits it: the
+        person's step, delegated); None where it would be refused, the person's stop included."""
+        from .evidence_authority_setup import (  # lazy: this dependency belongs to the route.
+            install_refusal,
+            read_setup,
+        )
+
+        delegation = self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
+        workspace = self.workspace_session.workspace
+        read = None if delegation is None else read_setup(setup, workspace)
+        if read is None or isinstance(read, dict):
+            return None
+        argv, arguments = read
+        refused = install_refusal(arguments, argv, "HUMAN", True, workspace, self.review)
+        return None if refused else delegation
 
     def _install_evidence(self, setup: str, caller: str) -> dict[str, object]:
         """A preflight answers at once, offering its install; `install_refusal` admits a Task."""

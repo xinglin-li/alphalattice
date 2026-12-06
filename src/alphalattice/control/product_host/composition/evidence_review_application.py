@@ -1138,6 +1138,9 @@ class EvidenceReviewApplication:
     source."""
     network_delegation: Callable[[str], str | None] = lambda _caller: None
     """Validated authority supplied by the goal owner; never inferred from source consent."""
+    install_delegation: Callable[[str, str], str | None] = lambda _setup, _caller: None
+    """The delegation an offered install's setup is admitted under now for this caller, by the
+    install's own admission (its owner supplies it); None where that install would be refused."""
     _unit_obligation_cache: dict[
         tuple[str, datetime],
         dict[tuple[str, ...], tuple[str, AlternativeEvidenceResearchObligation]],
@@ -1960,6 +1963,17 @@ class EvidenceReviewApplication:
         ]
         return source_offered_installs(self.workspace, self.opened(book), book, quiet)
 
+    def _delegated_install(self, answer: dict[str, object], caller: str) -> dict[str, object]:
+        """The answer, with the caller's first-use delegation named beside its offered install
+        only where the Host would admit that exact install under it now (`install_delegation`):
+        never past the person's stop or their consent, and never once the goal no longer
+        delegates. The road downloads packs on that name."""
+        offered = cast(dict[str, Any], answer.get("next_requests") or {}).get("install")
+        if not isinstance(offered, dict):
+            return answer
+        delegation = self.install_delegation(str(offered["evidence_setup"]), caller)
+        return answer if delegation is None else {**answer, "delegation": delegation}
+
     def next_install(self, way: dict[str, Any], task_id: UUID, code: str) -> dict[str, Any]:
         """A stopped install's way on, the next issuers where it found none filed."""
         if not code.startswith(QUIET_INSTALL):
@@ -1997,7 +2011,7 @@ class EvidenceReviewApplication:
         if isinstance(chosen, ReviewOutcome):
             book = self.default_selector(selector)
             opened = self.opened(book) if chosen.disposition == SOURCE_MISSING else None
-            return prerequisites_missing(
+            missing = prerequisites_missing(
                 self.workspace,
                 chosen.disposition,
                 chosen.detail,
@@ -2007,9 +2021,11 @@ class EvidenceReviewApplication:
                 listings=None if opened is None else book_listing_count(opened),
                 scope=self._acquisition_scope,
             )
+            return self._delegated_install(missing, caller)
         adapter = self.evidence_task_adapter
         if adapter is None or self.evidence_publications is None:
-            return adapter_absent(self.workspace, chosen, self.opened(chosen))
+            absent = adapter_absent(self.workspace, chosen, self.opened(chosen))
+            return self._delegated_install(absent, caller)
         if matter_selection_retired(self.evidence_policy.matter_selection):
             return {
                 "status": "EVIDENCE_PREREQUISITES_MISSING",
