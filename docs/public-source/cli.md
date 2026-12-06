@@ -107,6 +107,16 @@ output paths are protected, except a saved JSON/YAML refusal without an admitted
 Task: a retry replaces it and prints `output_note`. HTML is a report, not a
 continuation file.
 
+### Local Host HTTP refusals
+
+HTTP clients can send `Accept: application/problem+json` to receive registered
+refusals as [RFC 9457 problems](https://www.rfc-editor.org/rfc/rfc9457.html).
+The problem's numeric `status` matches the HTTP response. Its `category` and
+`reason` name the refusal, and `legacy_answer` contains the complete original
+answer, including its continuation. A refusal that already has an HTTP error
+status keeps that status. Requests without this opt-in, successful Task reads,
+and accepted cancellation requests use the ordinary JSON response.
+
 ## Saved answers and live continuations
 
 `--output` saves the full owner answer as JSON or YAML in either view. Its fields

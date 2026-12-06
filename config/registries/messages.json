@@ -1687,6 +1687,15 @@
         "zh-CN": "本次启动无法持有附属子进程，因此未留下运行中的宿主。请在另一个终端执行 terminal_command。"
       }
     },
+    "protocol.problem.title": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Request could not be completed",
+        "zh-CN": "请求未能完成"
+      }
+    },
     "protocol.error.summary": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

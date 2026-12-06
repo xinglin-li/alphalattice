@@ -17,7 +17,7 @@ import urllib.request
 from collections import Counter
 from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPMessage
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import connect
@@ -191,18 +191,25 @@ def test_no_asset_reaches_outside_the_machine(read_only_live: LocalPortfolioWebS
 @pytest.mark.parametrize(
     ("label", "kwargs", "expected"),
     [
-        ("bad host", {"host": "evil.example"}, "host_not_allowed"),
-        ("bad origin", {"origin": "http://evil.example"}, "origin_not_allowed"),
-        ("absent origin", {"omit_origin": True}, "origin_absent_on_mutation"),
-        (
+        pytest.param("bad host", {"host": "evil.example"}, "host_not_allowed", id="bad-host"),
+        pytest.param(
+            "bad origin", {"origin": "http://evil.example"}, "origin_not_allowed", id="bad-origin"
+        ),
+        pytest.param(
+            "absent origin", {"omit_origin": True}, "origin_absent_on_mutation", id="absent-origin"
+        ),
+        pytest.param(
             "form content type",
             {"content_type": "application/x-www-form-urlencoded"},
             "content_type_not_json",
+            id="form-body",
         ),
-        ("absent token", {"token": None}, "session_token_absent"),
-        ("absent cookie", {"cookie": None}, "session_token_absent"),
-        ("wrong token", {"token": "0" * 43}, "session_token_invalid"),
-        ("wrong cookie", {"cookie": "0" * 43}, "session_token_invalid"),
+        pytest.param("absent token", {"token": None}, "session_token_absent", id="absent-token"),
+        pytest.param("absent cookie", {"cookie": None}, "session_token_absent", id="absent-cookie"),
+        pytest.param("wrong token", {"token": "0" * 43}, "session_token_invalid", id="wrong-token"),
+        pytest.param(
+            "wrong cookie", {"cookie": "0" * 43}, "session_token_invalid", id="wrong-cookie"
+        ),
     ],
 )
 def test_a_mutation_is_refused_before_any_application_work(
@@ -210,13 +217,23 @@ def test_a_mutation_is_refused_before_any_application_work(
 ) -> None:
     "Eight ways to be unauthorised, and no task admitted by any of them."
     admissions_before = read_only_live.dispatcher.admissions
-    del label
     before = len(_json(read_only_live, "/api/tasks")["tasks"])
-    status, _headers, body = _request(
+    status, legacy_headers, body = _request(
         read_only_live, "/api/run", method="POST", payload={}, **kwargs
     )
     assert status == 403, (status, body[:300])
     assert expected in json.loads(body)["refused"]
+    if label == "absent token":
+        opted_status, headers, opted_body = _request(
+            read_only_live,
+            "/api/run",
+            method="POST",
+            payload={},
+            accept="application/problem+json",
+            **kwargs,
+        )
+        assert opted_status == status and opted_body == body
+        assert headers["Content-Type"] == legacy_headers["Content-Type"]
     assert read_only_live.dispatcher.admissions == admissions_before
     assert len(_json(read_only_live, "/api/tasks")["tasks"]) == before
 
@@ -884,6 +901,69 @@ def test_a_full_queue_refuses_a_run_before_its_plan(
     assert "person" not in answer["detail"]
     capacity = answer["next_requests"]["capacity"]
     assert capacity == {"operation": "CPU_BUDGET_SHOW"} and continuation_problem(answer) is None
+    status, headers, encoded = _request(live, "/api/run", method="POST", payload={})
+    assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
+    legacy = json.loads(encoded)
+    assert legacy["failure_code"] == key
+    for accept in (
+        "application/json",
+        "application/*, */*",
+        "application/problem+json;q=0, application/json",
+        'application/json;note="text, application/problem+json"',
+        'application/json;note="text, application/problem+json',
+        'application/problem+json;note="text\\";q=1";q=0',
+        'application/json, application/problem+json;profile="urn:client:other";q=0.8',
+        'application/json, Application/Problem+Json;note="text\\";q=0";q=0.8',
+    ):
+        default_status, default_headers, default_body = _request(
+            live, "/api/run", method="POST", payload={}, accept=accept
+        )
+        assert default_status == status
+        assert default_headers["Content-Type"] == headers["Content-Type"]
+        assert default_body == encoded
+    status, headers, encoded_problem = _request(
+        live,
+        "/api/run",
+        method="POST",
+        payload={},
+        accept="application/json, Application/Problem+Json;q=0.8",
+    )
+    assert status == 429 and headers["Content-Type"] == "application/problem+json"
+    error = legacy["error_info"]
+    assert json.loads(encoded_problem) == {
+        "type": "urn:alphalattice:problem:RESOURCE_EXHAUSTED",
+        "title": "Request could not be completed",
+        "status": status,
+        "detail": error["message"],
+        "category": "RESOURCE_EXHAUSTED",
+        "reason": key,
+        "field_violations": error["field_violations"],
+        "next_action": legacy["next_action"],
+        "next_requests": legacy["next_requests"],
+        "legacy_answer": legacy,
+    }
+
+    ok_status, ok_headers, ok_body = _request(
+        live, "/api/controls", accept="application/problem+json"
+    )
+    assert ok_status == 200 and ok_headers["Content-Type"] == "application/json; charset=utf-8"
+    assert "legacy_answer" not in json.loads(ok_body)
+
+    def transport_full(_operations: object, _request: object) -> None:
+        full()
+
+    with monkeypatch.context() as transport:
+        transport.setattr(type(live.operations), "execute", transport_full)
+        transport_status, _, transport_body = _request(live, "/api/controls")
+        opted_status, opted_headers, opted_body = _request(
+            live, "/api/controls", accept="application/problem+json"
+        )
+    assert transport_status == opted_status == 400
+    assert opted_headers["Content-Type"] == "application/problem+json"
+    transport_problem = json.loads(opted_body)
+    assert transport_problem["status"] == opted_status
+    assert transport_problem["category"] == "RESOURCE_EXHAUSTED"
+    assert transport_problem["legacy_answer"] == json.loads(transport_body)
     shown = _agent(live, PortfolioResearchAgentRequest(**capacity))
     assert shown["status"] == "CPU_BUDGET"
     changed = _agent(
@@ -904,9 +984,14 @@ def test_cancellation_is_requested_not_enacted(
     cancellations = []
 
     def cancel_before_claim(runner, *, expected_task_id=None, expected_task_hash=None):
-        cancellations.append(
-            _json(live, "/api/cancel", method="POST", payload={"task_id": str(expected_task_id)})
+        status, headers, body = _request(
+            live,
+            "/api/cancel",
+            method="POST",
+            payload={"task_id": str(expected_task_id)},
+            accept="application/problem+json" if unexpected_error else None,
         )
+        cancellations.append((status, headers["Content-Type"], json.loads(body)))
         if unexpected_error:
             raise ValueError("unrelated_worker_defect")
         return run_next(
@@ -916,13 +1001,41 @@ def test_cancellation_is_requested_not_enacted(
     monkeypatch.setattr(TaskControlRunner, "run_next", cancel_before_claim)
     admitted = _json(live, "/api/run", method="POST", payload={})
     live.dispatcher.drain_for_tests()
-    assert len(cancellations) == 1 and cancellations[0]["cancel_requested"] is True
-    assert cancellations[0]["task_id"] == admitted["task_id"]
-    final = _json(live, f"/api/status?task_id={admitted['task_id']}")
+    assert len(cancellations) == 1
+    status, content_type, cancelled = cancellations[0]
+    assert status == 200 and content_type == "application/json; charset=utf-8"
+    assert cancelled["cancel_requested"] is True and cancelled["task_id"] == admitted["task_id"]
+    status, headers, encoded = _request(
+        live, f"/api/status?task_id={admitted['task_id']}", accept="application/problem+json"
+    )
+    assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
+    final = json.loads(encoded)
     assert final["lifecycle"] == "CANCELLED"
     assert final["worker_failure"] == (
         "ValueError: unrelated_worker_defect" if unexpected_error else None
     )
+    if unexpected_error:
+        assert live.operations is not None
+        failure = "storage.managed_capacity_exceeded"
+        projection = {
+            **final,
+            "lifecycle": "BLOCKED",
+            "status": "REFUSED",
+            "failure_code": failure,
+            "latest_failure_code": failure,
+        }
+
+        def blocked(_operations: object, task_id: UUID, *, wait_seconds=None) -> dict[str, Any]:
+            assert str(task_id) == admitted["task_id"] and wait_seconds is None
+            return projection
+
+        monkeypatch.setattr(type(live.operations), "status", blocked)
+        status, headers, encoded = _request(
+            live, f"/api/status?task_id={admitted['task_id']}", accept="application/problem+json"
+        )
+        assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
+        stopped = json.loads(encoded)
+        assert stopped["lifecycle"] == "BLOCKED" and stopped["failure_code"] == failure
 
 
 @pytest.mark.parametrize("failure", ["socket", "upgrade-verify", "upgrade-backup", "timer-start"])
@@ -1303,7 +1416,14 @@ def test_shutdown_drains_current_request_without_admitting_keepalive_followups()
         assert service.stop(timeout=5)
 
 
-@pytest.mark.parametrize("failure", [BrokenPipeError, ConnectionResetError, ConnectionAbortedError])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(BrokenPipeError, id="BrokenPipeError"),
+        pytest.param(ConnectionResetError, id="ConnectionResetError"),
+        pytest.param(ConnectionAbortedError, id="ConnectionAbortedError"),
+    ],
+)
 def test_disconnected_response_closes_transport_without_retrying_or_masking_application_errors(
     failure, monkeypatch
 ):
@@ -1328,7 +1448,7 @@ def test_disconnected_response_closes_transport_without_retrying_or_masking_appl
     handler = object.__new__(_Handler)
     handler.server = SimpleNamespace(application=application, stopping=threading.Event())
     handler.close_connection = False
-    handler.path, handler.headers, handler.rfile = ("/", {}, BytesIO())
+    handler.path, handler.headers, handler.rfile = ("/", HTTPMessage(), BytesIO())
     handler.send_response = lambda *_: None
     handler.send_header = lambda *_: None
     handler.end_headers = lambda: None
