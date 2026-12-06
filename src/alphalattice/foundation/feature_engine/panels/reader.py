@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from datetime import date
 from typing import cast
@@ -324,13 +324,19 @@ class FeaturePanelReader:
         return cast(dict[str, object], self.resolver.load_feature_panel_manifest(manifest_ref))
 
     def identity_batches(
-        self, manifest_ref: str, *, include_row_hash: bool = True
+        self,
+        manifest_ref: str,
+        *,
+        include_row_hash: bool = True,
+        chunk_hashes: Collection[str] | None = None,
     ) -> Iterator[pa.RecordBatch]:
         """Read only session/listing/row-hash identity for a one-time semantic index.
 
         Args:
             manifest_ref: Immutable snapshot to admit and verify.
             include_row_hash: Include each row's digest beside its session and listing.
+            chunk_hashes: When given, only these chunks are opened and verified; a semantic
+                index keeps what an earlier one read of every other chunk.
 
         Yields:
             Batches of identity columns from qualified snapshot chunks.
@@ -355,13 +361,15 @@ class FeaturePanelReader:
         self.admitted_manifest(manifest_ref, consumer="semantic index")
         self._validate_request_identity(manifest, request)
         columns = ["session_date", "listing_id", *(["row_hash"] if include_row_hash else [])]
-        for part in self._qualified_parts(manifest, request):
+        for part in self._qualified_parts(manifest, request, chunk_hashes=chunk_hashes):
             yield from part.batches(columns)
 
     def _qualified_parts(
         self,
         manifest: dict[str, object],
         request: FeaturePanelReadRequest,
+        *,
+        chunk_hashes: Collection[str] | None = None,
     ) -> list[PanelPart]:
         raw_chunks = manifest.get("chunks")
         if not isinstance(raw_chunks, list):
@@ -373,6 +381,8 @@ class FeaturePanelReader:
             first = date.fromisoformat(str(item["first_session"]))
             last = date.fromisoformat(str(item["last_session"]))
             if last < request.start_session or first > request.end_session:
+                continue
+            if chunk_hashes is not None and item.get("chunk_hash") not in chunk_hashes:
                 continue
             entries.append(item)
         parts = open_panel_manifest_parts(self.resolver, entries)

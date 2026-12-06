@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:7f6140aadf6a12c77c628b743fa030f96323657493f1d304fe92467c57a78ddf",
+   "successor": "blake3:7f57ad8a14fe4e26b0eb08a6a76f5c22cc91d9dbe7e7809e5f52e1ae0f86a00f",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:2a22a583975abc858062f42c27359b6517488df6c5581bf43a6ca230ffd889a8",
+   "successor": "blake3:3bb1cb9a0a83753ccc213463f1b1a3cfad554c47b4a7fc2c0f3ec2a73943052b",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:ef8659be7ab97886c4495501e0799748e7cd24026847c1a62009044d143a96c1",
+   "successor": "blake3:3b121896081f568a72ae891fe3001a3c6a45079a4850a9d41366162af3438eab",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:f972bf90386a9280c7875fa2ddb6482004ae8bf24c93d06bed6119c3791b106e",
+   "successor": "blake3:3a9a15ab9dd9f012c7a76fef904b01065da7e374e897f351b3314c26335e1a69",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0dd179fb9ee41fa9ae7ed9feddcf5b9f6be2a3c4a446c0d0b8c055d040ba20d4",
+   "successor": "blake3:012847733e9dae0f83089782055f0551dde1f27ca1f976bec24b2029fdfc4052",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:267bed8287b56ed6e08bb6e9e4a95ba5fc663a9fd8652b2a1cbbf03e5fe02357",
+   "successor": "blake3:2b64212cd46c0ce166897c63fe25124af4f76271aa6e6db8ab6c69fc4ecc23fb",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:637c8cdc08cc908c524a218132d0f192426f189d1d6605631f6ac3065441884f",
+   "successor": "blake3:2d156a93a135abf38dcf941bb64be3904b5a1583a60a5c67d2c2cd90997ad0e6",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:7455985b421c9efcf54a16b82a02f3d25345952c6ed712331413bd5ca51131bd",
+   "successor": "blake3:d10bc78d535a700fcef11425657619923af5feb29efd120fca88fa6a52c13a85",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:5aa5c2f920e804af56c8691d8b9a26f623a48a70f330c3a5f81cbf0df3081922",
+   "successor": "blake3:50abb5e99328b02828e230ef3f43b4a500178fb30bd962d9a1810ad3b2587215",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:65a2805cc207eda335b35fe4c3f2d378d2edfb24c00ca6e7962b1cbcfb3dc4b5",
+   "successor": "blake3:1aa3264ab4dac74a463deea4034a3ea9661b48b69f5782be6b06ecdd47113da8",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:e4fed8cf8c745713b2d10f0fdbecc6d96c77f21eb06306f2f1361be58ced5010",
+   "successor": "blake3:5659520bbbd23f084767c1194629622bd4d19b5fe3508e7b99ae6596159ce698",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:c22ba35065f783c7cce5ab1e1725d288fb26878d0c3614f370686ce7ee38e07e",
+   "successor": "blake3:ffaab1c16d321bf1bc3b8beca310d219f3d244989b09c15ac2556bbf23963ca7",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:1af692e7da824c8246ca68774286a66e9cfc3fe4f2031769d93e337bfe33e2c1",
+   "successor": "blake3:50be26e04cc1eace721202e63e1d061f0665a14672914185462c1a4e38d5e8a6",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:99a74bc745f928eb8c5aee27feb47eaeddcc849f2774bc323b009b6b2d35b449",
+   "successor": "blake3:b7792fc5efd56bdb62d7d8141e52a71a51658c31dd6231c54b79cb5a29928534",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:f9b347ca9a1d59a6598e4faa8b087ff0d862a2e7e98c25e3db02fac829172252",
+   "successor": "blake3:fd3695eb9ba7f79607bc8f403bef2225e215d96995e48ea28c314143147f723d",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:887cd95381781da22eda5dca44d2ef525457c82480f529af8ea8ba76f427d326",
+   "successor": "blake3:22e4a3da208b26b75520a9c69555b754a9b0e4d4d439a1a60041112766d0cf06",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:887cd95381781da22eda5dca44d2ef525457c82480f529af8ea8ba76f427d326",
+   "successor": "blake3:22e4a3da208b26b75520a9c69555b754a9b0e4d4d439a1a60041112766d0cf06",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:ea899b794481e0195288cab44580ad9f8279228578297ce059daa491582705ab",
+   "successor": "blake3:1ce6a35a98ead3eaf8674e856ccabb9cf3338828fea29982f65375d756ce55df",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:76e44e25a2ccb2413490a586d7b66d1ef9daf859d7e6bcdde8ab2b47fcf00d29",
+   "successor": "blake3:a996973e2fc1bacd297395adff8774f0eaafbefb3113c0ffdefa085c071cbfd8",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:e1e981ae982bafd1ff2731b0bc3c751bc5abf0422d8238dbba6584fd9d9de49b",
+   "successor": "blake3:e69afa90479f67db558d82e85fb00e2e3962a54cdf90093ac86c6d36d95109e5",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:4ec11b8f6bf7aab674d0e1cbbcb084501ebcbf697ac236f5e8d6b9f84d306a6f",
+   "successor": "blake3:ecb399bc262e0c040b319c88e3881bdb92cb6ac9028ae566f0d04e74afab575c",
+   "change": "A new day's Daily rebuilds only the Panel index parts that changed",
+   "reason": "The Daily's semantic index extends with new days instead of being rebuilt, reusing a chunk only under the same verified manifest and metadata claim; results are unchanged and the development replay reads every record equal"
+  }
+ ]
+}

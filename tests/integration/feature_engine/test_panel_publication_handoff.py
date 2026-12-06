@@ -1076,6 +1076,7 @@ def test_the_semantic_index_orders_each_sessions_row_hashes_by_listing_as_before
         "listing_set_hash": _hash("listings"),
         "active_listing_count": 3,
         "safe_summary": {"lineage": {"catalog_hash": _hash("catalog")}},
+        "chunks": [{"chunk_hash": _hash("chunk")}],
     }
     published: dict[str, object] = {}
 
@@ -1086,12 +1087,15 @@ def test_the_semantic_index_orders_each_sessions_row_hashes_by_listing_as_before
         def find_feature_panel_semantic_index(self, **_: object) -> None:
             return None
 
+        def feature_panel_semantic_indices(self) -> list[object]:
+            return []
+
         def publish_feature_panel_semantic_index(self, *, payload: object, index_hash: str):
             published[index_hash] = payload
             return type("Descriptor", (), {"uri": index_hash})()
 
     class _Reader:
-        def identity_batches(self, _ref: str):
+        def identity_batches(self, _ref: str, *, chunk_hashes: object):
             return iter(batches)
 
     service = FeaturePanelSemanticIndexService(cast(ArtifactResolver, _Resolver()))

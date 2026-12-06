@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -770,21 +770,27 @@ class ArtifactResolver:
             raise ValueError("feature panel semantic index content is invalid")
         return payload
 
-    def find_feature_panel_semantic_index(
-        self, *, panel_snapshot_hash: str
-    ) -> tuple[dict[str, object], str] | None:
-        """Find the unique immutable index for one panel snapshot."""
-        self._require_hash(panel_snapshot_hash)
+    def feature_panel_semantic_indices(self) -> Iterator[tuple[dict[str, object], str]]:
+        """Each published semantic index, verified as it is read, with its URI, in file-name
+        order: a caller keeps only the ones it needs."""
         root = self._root / self._FEATURE_PANEL_ROOT / "semantic-index"
-        matches: list[tuple[dict[str, object], str]] = []
         for path in sorted(root.glob("*.json")) if root.is_dir() else ():
             index_hash = blake3_from_filename(path.stem)
             if index_hash is None:
                 continue
             uri = self.feature_panel_semantic_index_uri(index_hash)
-            payload = self.load_feature_panel_semantic_index(uri)
-            if payload.get("panel_snapshot_hash") == panel_snapshot_hash:
-                matches.append((payload, uri))
+            yield self.load_feature_panel_semantic_index(uri), uri
+
+    def find_feature_panel_semantic_index(
+        self, *, panel_snapshot_hash: str
+    ) -> tuple[dict[str, object], str] | None:
+        """Find the unique immutable index for one panel snapshot."""
+        self._require_hash(panel_snapshot_hash)
+        matches = [
+            (payload, uri)
+            for payload, uri in self.feature_panel_semantic_indices()
+            if payload.get("panel_snapshot_hash") == panel_snapshot_hash
+        ]
         if len(matches) > 1:
             raise ValueError("panel snapshot has multiple semantic indices")
         return matches[0] if matches else None

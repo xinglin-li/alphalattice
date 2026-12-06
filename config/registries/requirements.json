@@ -2420,6 +2420,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.panel_semantic_index_extends_by_changed_chunks": {
+      "description": "A next day's Panel semantic index opens only its changed chunks, keeps the rest by their chunk hash, and equals a cold rebuild.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.panel_writes_keep_the_instance_memory_limit": {
       "description": "If the panel writes set DuckDB's instance-wide memory limit, every later connection to the workspace database would work under it, and a first use's selection index would fail to seal.",
       "owner": "alphalattice.foundation.feature_engine",
