@@ -18,6 +18,7 @@ import duckdb
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     number_deciding_closure,
@@ -32,6 +33,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     remember_verified_request_proofs,
     verified_array_read_scope,
 )
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import catalog_table_files
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage import world
@@ -79,7 +81,10 @@ from alphalattice.investment.risk_research.experiments.verification import RiskE
 from alphalattice.investment.risk_research.experiments.window import (
     resolve_development_input_binding,
 )
-from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
+from alphalattice.investment.risk_research.surfaces.artifacts import (
+    RiskArtifactError,
+    RiskArtifactStore,
+)
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
@@ -210,13 +215,30 @@ def _check_scope_after_chunk_replacement(
     catalog = root / "machine" / "catalog.sqlite"
     before = catalog_table_files(catalog)
     first = surface.chunks[0]
-    listings = surface.chunk_listing_ids(first)
-    second = store.publish_covariance_chunk(
+    original_axis = surface.chunk_listing_ids(first)
+    listings = tuple(reversed(original_axis))
+    values = np.arange(len(listings), dtype=np.float64) + 0.25
+    distinct = np.outer(values, values)
+    arguments = dict(
         formation_sessions=(first.formation_sessions[-1] + timedelta(days=1),),
-        matrices=(np.eye(len(listings)),),
+        matrices=(distinct,),
         matrix_hashes=(first.matrix_hashes[0],),
         ordered_listing_ids=listings,
     )
+    port = history.store()
+    assert port is not None
+
+    def interrupt(_rows):
+        raise DataError("catalog write interrupted", code="data_layer.history_unavailable")
+
+    with monkeypatch.context() as fixture:
+        fixture.setattr(port, "publish_results", interrupt)
+        with pytest.raises(RiskArtifactError, match=r"^data_layer\.history_unavailable$"):
+            store.publish_covariance_chunk(**arguments)
+    second = store.publish_covariance_chunk(**arguments)
+    packed = store.catalog_covariance(second, listings)
+    assert packed is not None
+    np.testing.assert_array_equal(packed.reshape(-1), distinct[np.tril_indices(len(listings))])
     after = catalog_table_files(catalog)
     (name,) = [
         path
@@ -239,7 +261,7 @@ def _check_scope_after_chunk_replacement(
     with monkeypatch.context() as fixture:
         fixture.setattr(verified_facts, "wall_time_ns", lambda: stable_clock)
         fixture.setattr(store, "packed_covariance", read)
-        chunks = ((first, listings), (second, listings))
+        chunks = ((first, original_axis), (second, listings))
         with full_content_proof():
             store.verify_covariances(chunks)
             proofs = completed_request_proofs()

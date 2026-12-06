@@ -37,10 +37,10 @@ from .artifacts import (
 )
 from .compile import (
     ExecutionOpens,
+    ListingExecutionSchedule,
     _action_dividends,
     _schema,
     derive_causal_execution_row,
-    derive_listing_execution_rows,
     derive_observed_execution_rows,
 )
 from .contracts import (
@@ -640,8 +640,9 @@ def read_local_qa_execution_rows(
     )
     start = axis[max(0, axis.index(sessions[0]) - 20)]
     bars: dict[tuple[date, str], CapturedMarketBar] = {}
-    rows: list[dict[str, object]] = []
+    rows: list[pa.Table] = []
     windows = ExecutionDividendWindows(recipe=method, ordered_sessions=axis, points=points)
+    schedule = ListingExecutionSchedule(points)
     bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
@@ -650,17 +651,17 @@ def read_local_qa_execution_rows(
         dividends = _action_dividends(actions_by_listing[listing], through=through)
         for bar in _captured_market_bars(table):
             bars[bar.session_date, listing] = bar
-        rows.extend(
-            derive_listing_execution_rows(
+        rows.append(
+            schedule.derive(
                 listing_id=listing,
                 symbol=listing,
-                points=points,
                 windows=windows,
                 bars=observations,
                 dividends=dividends,
             )
         )
-    return pa.Table.from_pylist(rows, schema=_schema()), bars, axis
+    table = pa.concat_tables(rows).combine_chunks() if rows else _schema().empty_table()
+    return table, bars, axis
 
 
 def _rows_for_sessions(

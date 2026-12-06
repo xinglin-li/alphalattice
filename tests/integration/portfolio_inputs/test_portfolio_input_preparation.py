@@ -362,7 +362,7 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
     from alphalattice.capabilities.portfolio_inputs.tradability import surface
 
     sessions = tuple(date(2020, 1, 1) + timedelta(days=i) for i in range(60))
-    formations = sessions[19:29] + sessions[51:53]
+    formations = sessions[19:41] + sessions[51:53]
     listings = ("A", "B", "C")
     bars: list[RawDailyBar] = []
     for index, session in enumerate(sessions):
@@ -420,6 +420,11 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
         sessions,
     )
     builder = HistoricalTradabilityBuilder(market_store=market, artifact_root=tmp_path)
+    parquet_before = set(tmp_path.rglob("*.parquet"))
+    cancellation = iter((False, True))
+    with pytest.raises(surface.TradabilityBuildCancelled):
+        builder.build(market_inputs=inputs, should_cancel=lambda: next(cancellation))
+    assert set(tmp_path.rglob("*.parquet")) == parquet_before
     published = builder.build(market_inputs=inputs)
     positions = {session: index for index, session in enumerate(sessions)}
     bar_map = {(bar.session_date, bar.listing_id): bar for bar in bars}
@@ -428,9 +433,11 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
         ("DECISION", published.decision.chunks),
         ("EXECUTION", published.execution.chunks),
     ):
+        coordinates = []
         for chunk in chunks:
             for row in builder.artifacts.read_chunk(chunk).to_pylist():
                 formation = row["formation_session"]
+                coordinates.append((formation, row["listing_id"]))
                 execution = sessions[positions[formation] + 1]
                 if kind == "DECISION":
                     expected = _decision_row(
@@ -449,6 +456,9 @@ def test_a_built_surface_states_every_row_as_the_cell_rule_states_it(
                     )
                 assert row == expected, (kind, row["listing_id"], formation)
                 compared += 1
+        assert coordinates == [
+            (formation, listing) for formation in formations for listing in listings
+        ]
     assert compared == 2 * len(formations) * len(listings)
     statuses = {
         (row["listing_id"], row["formation_session"]): row["reason_code"]

@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/foundation/data_layer/risk_history.py::<module>._covariance_orders::risk-covariance-order": {
+      "owner": "alphalattice.foundation.data_layer",
+      "defined_by": [
+        "src/alphalattice/foundation/data_layer/risk_history.py::_covariance_orders"
+      ],
+      "definition_line": 54,
+      "key": "Exact tuple of listing IDs in original matrix order",
+      "dependency_coverage": "The ordinal lower-triangle positions and UTF-8 sort order of the same listing IDs",
+      "invalidation_rule": "A different ordered listing axis misses and a process restart discards the entries",
+      "size_bound": "8 MiB",
+      "bound_scope": "Per process, also limited to eight axes",
+      "eviction": "Least recently used at the byte or entry bound",
+      "safe_to_drop": "Yes. Recompute the packed-coordinate permutation from its original axis.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory _covariance_orders under the Risk writer lock"
+      },
+      "description": "Keeps only coordinate permutations and ranks shared by chunks with the same axis."
+    },
     "src/alphalattice/evidence/live_evidence/online_sources.py::<module>._LAYOUTS::evidence-unit-layouts": {
       "owner": "alphalattice.evidence.live_evidence",
       "defined_by": [

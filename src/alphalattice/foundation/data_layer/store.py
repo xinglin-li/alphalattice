@@ -2286,12 +2286,46 @@ def _ordered_results(table: str, rows: Any) -> Any:
 
     key = _admission_key(table, None, False)
     data = _admission_batch(table, None, rows, key)
-    numbers = _number_keys(data.select(list(key)), ascending=True)
+    keys = data.select(list(key))
+    if table in {"risk_covariance_cell", "risk_covariance_order"} and _ordered_risk_keys(keys):
+        return data
+    numbers = _number_keys(keys, ascending=True)
     order = np.argsort(numbers)
     sorted_numbers = numbers[order]
     if (sorted_numbers[1:] == sorted_numbers[:-1]).any():
         _check_repeated(table, data, key, None)  # names the first repeat in input order
     return data.take(order)
+
+
+def _ordered_risk_keys(keys: Any) -> bool:
+    """Prove strict key order using sorted dictionaries and native coordinate indices."""
+    import numpy as np  # lazy: the optional data extra, as Arrow
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+    import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
+
+    if keys.num_rows <= 1:
+        return False
+    equal = np.ones(keys.num_rows - 1, dtype=np.bool_)
+    for column in keys.columns:
+        if column.num_chunks != 1 or column.null_count:
+            return False
+        values = column.chunk(0)
+        if pa.types.is_dictionary(values.type):
+            names = values.dictionary
+            if not pa.types.is_string(names.type) or names.null_count:
+                return False
+            if len(names) > 1:
+                increasing = pc.less(names.slice(0, len(names) - 1), names.slice(1))
+                if not np.all(increasing.to_numpy(zero_copy_only=False)):
+                    return False
+            values = values.indices
+        elif not pa.types.is_integer(values.type):
+            return False
+        rank = values.to_numpy()
+        if np.any(equal & (rank[1:] < rank[:-1])):
+            return False
+        equal &= rank[1:] == rank[:-1]
+    return not bool(equal.any())
 
 
 class _BatchAdmission:

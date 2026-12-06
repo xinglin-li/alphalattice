@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import catalog_archive_sources
@@ -16,9 +18,70 @@ from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel.identity import FileDigestTrust, Stamp
 
+if TYPE_CHECKING:
+    import numpy as np
+    import pyarrow as pa
+    from numpy.typing import NDArray
+
 _RISK_FORMATION = "risk_covariance_formation"
 _COVARIANCE_TABLES = ("results.risk_covariance_cell", "results.risk_covariance_order")
+_COVARIANCE_ORDER_CACHE_ENTRIES = 8
+_COVARIANCE_ORDER_CACHE_BYTES = 8_388_608
 _writing = Lock()
+
+
+@dataclass(frozen=True, slots=True)
+class _CovarianceOrder:
+    names: pa.Array
+    original_listing_ranks: NDArray[np.int32]
+    packed_positions: NDArray[np.intp]
+    row_ranks: NDArray[np.int32]
+    column_ranks: NDArray[np.int32]
+
+    @property
+    def retained_bytes(self) -> int:
+        return int(self.names.nbytes) + sum(
+            column.nbytes
+            for column in (
+                self.original_listing_ranks,
+                self.packed_positions,
+                self.row_ranks,
+                self.column_ranks,
+            )
+        )
+
+
+_covariance_orders = BoundedMemo[tuple[str, ...], _CovarianceOrder](
+    capacity=_COVARIANCE_ORDER_CACHE_ENTRIES,
+    byte_capacity=_COVARIANCE_ORDER_CACHE_BYTES,
+    retained_size_estimate=lambda axis, order: (
+        order.retained_bytes + axis.__sizeof__() + sum(name.__sizeof__() for name in axis)
+    ),
+)
+
+
+def _covariance_order(listings: tuple[str, ...]) -> _CovarianceOrder:
+    """Order original packed coordinates against the exact UUID strings once per axis."""
+    import numpy as np  # lazy: Risk admission needs the optional data extra
+    import pyarrow as pa  # lazy: only catalog admission builds the Arrow rows
+
+    if (held := _covariance_orders.get(listings)) is not None:
+        return held
+    names = sorted(range(len(listings)), key=listings.__getitem__)
+    ranks = np.empty(len(listings), dtype=np.int32)
+    ranks[names] = np.arange(len(listings), dtype=np.int32)
+    row, column = np.tril_indices(len(listings))
+    row_ranks, column_ranks = ranks[row], ranks[column]
+    positions = np.lexsort((column_ranks, row_ranks))
+    order = _CovarianceOrder(
+        names=pa.array([listings[index] for index in names], pa.string()),
+        original_listing_ranks=ranks,
+        packed_positions=positions,
+        row_ranks=row_ranks[positions],
+        column_ranks=column_ranks[positions],
+    )
+    _covariance_orders[listings] = order
+    return order
 
 
 def covariance_chunk_versions(
@@ -343,31 +406,39 @@ def write_risk_covariance(
                         code="risk_research.covariance_chunk_identity_invalid",
                     )
                 held.add(identity)
-        pending = [index for index, identity in enumerate(identities) if identity not in held]
+        pending = sorted(
+            (index for index, identity in enumerate(identities) if identity not in held),
+            key=identities.__getitem__,
+        )
         if not pending:
             return
-        names = pa.array(listings, type=pa.string())
-        row, col = np.tril_indices(len(listings))
+        coordinates = _covariance_order(tuple(listings))
+        if coordinates.packed_positions.size != width:
+            raise pa.ArrowInvalid("Risk covariance width does not match its listing axis")
         ids = pa.array([identities[index] for index in pending], type=pa.string())
         groups = np.arange(len(pending), dtype=np.int32)
-        values = packed if len(pending) == len(identities) else packed[pending]
+        values = packed[np.asarray(pending, dtype=np.intp)[:, None], coordinates.packed_positions]
         cells = pa.table(
             {
                 "artifact_id": pa.DictionaryArray.from_arrays(np.repeat(groups, width), ids),
                 "listing_i": pa.DictionaryArray.from_arrays(
-                    np.tile(row.astype(np.int32), len(pending)), names
+                    np.tile(coordinates.row_ranks, len(pending)), coordinates.names
                 ),
                 "listing_j": pa.DictionaryArray.from_arrays(
-                    np.tile(col.astype(np.int32), len(pending)), names
+                    np.tile(coordinates.column_ranks, len(pending)), coordinates.names
                 ),
                 "value": values.ravel(),
             }
         )
         order = pa.table(
             {
-                "artifact_id": ids.take(np.repeat(groups, len(listings))),
+                "artifact_id": pa.DictionaryArray.from_arrays(
+                    np.repeat(groups, len(listings)), ids
+                ),
                 "position": np.tile(np.arange(len(listings), dtype=np.int32), len(pending)),
-                "listing_id": names.take(np.tile(np.arange(len(listings)), len(pending))),
+                "listing_id": coordinates.names.take(
+                    np.tile(coordinates.original_listing_ranks, len(pending))
+                ),
             }
         )
         port.publish_results({"risk_covariance_cell": cells, "risk_covariance_order": order})

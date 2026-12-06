@@ -38,7 +38,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged_blake3
+from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
 
 from .artifacts import (
@@ -483,8 +483,7 @@ class CausalExecutionOutcomePublisher:
             # in listing order, dropping each listing's bindings after its contribution.
             if consumed:
                 source_rows_digest.update(b",")
-            encoded = canonical_json(derived.source_row_bindings).encode("ascii")
-            source_rows_digest.update(memoryview(encoded)[1:-1])
+            source_rows_digest.update(memoryview(derived.source_row_bindings)[1:-1])
             consumed += 1
             self._publish_progress(
                 operation_id=schedule_hash,

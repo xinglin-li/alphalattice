@@ -428,12 +428,18 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     from alphalattice.capabilities.domain_contracts.environment import numerical_thread_counts
     from alphalattice.control.task_control import child
     from alphalattice.foundation.causal_outcomes.execution import publication as owner
-    from alphalattice.foundation.causal_outcomes.execution.compile import ListingRowDerivation
+    from alphalattice.foundation.causal_outcomes.execution.compile import (
+        ExecutionOpens,
+        ListingRowDerivation,
+        derive_listing_execution_rows,
+    )
     from alphalattice.foundation.causal_outcomes.execution.methods import (
+        ExecutionDividendWindows,
         build_one_session_recipe,
         resolve_schedule_points,
     )
     from alphalattice.kernel.execution import child_process
+    from alphalattice.kernel.identity import canonical_json
     from alphalattice.kernel.resources import (
         NATIVE_THREAD_VARIABLES,
         ResourceAmounts,
@@ -509,6 +515,32 @@ def test_parallel_derivation_publishes_the_identical_snapshot_and_bytes(
     here = derivation.derive(
         listing_id=listing.listing_id, symbol=listing.symbol, bars=bars, actions=actions
     )
+    assert all(action.action_kind != "CASH_DIVIDEND" for action in actions)
+    expected_rows = list(
+        derive_listing_execution_rows(
+            points=points,
+            listing_id=listing.listing_id,
+            symbol=listing.symbol,
+            bars=ExecutionOpens(bars),
+            windows=ExecutionDividendWindows(
+                recipe=recipe, ordered_sessions=sessions, points=points
+            ),
+            dividends={},
+        )
+    )
+    table = pa.concat_tables(list(here.tables.values()))
+    assert table.equals(pa.Table.from_pylist(expected_rows, schema=table.schema))
+    assert here.source_row_bindings == canonical_json(
+        [
+            (
+                listing.listing_id,
+                str(row["formation_session"]),
+                row["entry_source_row_hash"],
+                row["holding_end_source_row_hash"],
+            )
+            for row in expected_rows
+        ]
+    ).encode("ascii")
     for name in NATIVE_THREAD_VARIABLES:
         monkeypatch.setenv(name, "4")
     grant = ResourceLease("causal-derivation", ResourceAmounts(cpu=2, workers=2))

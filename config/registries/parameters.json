@@ -1,5 +1,15 @@
 {
 "entries": {
+"src/alphalattice/foundation/data_layer/risk_history.py::_COVARIANCE_ORDER_CACHE_ENTRIES::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "Retain coordinate permutations for at most eight exact ordered Risk axes."
+},
+"src/alphalattice/foundation/data_layer/risk_history.py::_COVARIANCE_ORDER_CACHE_BYTES::8388608": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound retained Risk coordinate permutations and their keys to eight MiB in each process."
+},
 "src/alphalattice/capabilities/domain_contracts/bounded_memo.py::_CANONICAL_CONTENT_STAGE_BYTES::16777216": {
 "class": "LIMIT",
 "count": 1,

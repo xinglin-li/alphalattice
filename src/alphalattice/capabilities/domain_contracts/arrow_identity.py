@@ -294,9 +294,9 @@ def _row_lists_json(table: pa.Table) -> bytes | None:
     return b"[" + _joined(rows) + b"]"
 
 
-def canonical_utf8_row_list_wire(table: pa.Table) -> bytes:
+def canonical_utf8_row_list_wire(table: pa.Table, *, ensure_ascii: bool = False) -> bytes:
     """A canonical UTF-8 JSON list of positional rows from supported Arrow columns."""
-    rows = _row_lists(table, ensure_ascii=False)
+    rows = _row_lists(table, ensure_ascii=ensure_ascii)
     if rows is None:
         raise ValueError("arrow_identity.column_has_no_utf8_row_encoder")
     return b"[" + _joined(rows, encoding="utf-8") + b"]"

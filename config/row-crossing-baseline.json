@@ -7,7 +7,6 @@
     "src/alphalattice/capabilities/domain_contracts/arrow_identity.py::row-crossing[to_pylist]": 8,
     "src/alphalattice/capabilities/portfolio_inputs/benchmark.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/capabilities/portfolio_inputs/signed_score/execution_events.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/control/data_platform/maintenance/coordinator.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/control/data_platform/maintenance/registry.py::row-crossing[fetchall]": 7,
     "src/alphalattice/control/data_platform/preflight.py::row-crossing[to_pylist]": 1,

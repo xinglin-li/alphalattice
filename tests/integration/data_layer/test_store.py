@@ -1440,6 +1440,28 @@ def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
             "risk_covariance_cell": 2,
             "risk_covariance_order": 2,
         }
+        if dictionary:
+            ordered = pa.table(
+                {
+                    "artifact_id": pa.DictionaryArray.from_arrays([0, 0], ["risk-b"]),
+                    "listing_i": pa.DictionaryArray.from_arrays([0, 1], [LISTING, MOVED]),
+                    "listing_j": pa.DictionaryArray.from_arrays([0, 0], [LISTING, MOVED]),
+                    "value": [0.3, 0.7],
+                }
+            )
+            duplicate = ordered.take(pa.array([0, 0, 1])).combine_chunks()
+            with pytest.raises(DataError, match="appears twice in one admission"):
+                publish({"risk_covariance_cell": duplicate})
+            assert port.lake.execute(
+                "SELECT max(snapshot_id) FROM lake.snapshots()"
+            ).fetchall() == [(result.snapshot,)]
+            admitted = publish({"risk_covariance_cell": ordered})
+            assert (admitted.snapshot, admitted.rows) == (result.snapshot + 1, 2)
+            assert port.lake.execute(
+                "SELECT listing_i::VARCHAR, listing_j::VARCHAR, value"
+                " FROM lake.results.risk_covariance_cell WHERE artifact_id = 'risk-b'"
+                " ORDER BY listing_i, listing_j"
+            ).fetchall() == [(LISTING, LISTING, 0.3), (MOVED, LISTING, 0.7)]
 
 
 def _check_panel_part_admission_and_workspace_holds(root):
