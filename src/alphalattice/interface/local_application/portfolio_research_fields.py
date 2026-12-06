@@ -11,7 +11,16 @@ data_issue_fields = frozenset(
 requirements = {
     "GOAL_LIST": (
         frozenset(),
-        frozenset({"agent_session", "history_limit", "history_cursor", "task_id"}),
+        frozenset(
+            {
+                "agent_session",
+                "history_limit",
+                "history_cursor",
+                "page_size",
+                "page_token",
+                "task_id",
+            }
+        ),
     ),
     "GOAL_OPEN": (
         frozenset({"goal_declaration"}),

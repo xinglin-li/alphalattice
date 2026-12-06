@@ -411,6 +411,8 @@ class PortfolioResearchOperationRequest:
     road_id: str | None = None
     road_decision: dict[str, Any] | None = None
     road_checkpoint: int | None = None
+    page_size: int | None = None
+    page_token: str | None = None
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""
@@ -636,6 +638,14 @@ class PortfolioResearchOperationRequest:
                 bad = LocalApplicationError(f"portfolio_research.operation_field_{code}:{named}")
                 bad.allowed = sorted(allowed)
                 raise bad
+        if self.page_size is not None and (
+            type(self.page_size) is not int or not 1 <= self.page_size <= 50
+        ):
+            raise LocalApplicationError("goal.page_size_outside_1_50")
+        if (self.page_size is not None or self.page_token is not None) and (
+            self.history_limit is not None or self.history_cursor is not None
+        ):
+            raise LocalApplicationError("goal.pagination_modes_conflict")
 
     @staticmethod
     def field_contract(

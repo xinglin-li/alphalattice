@@ -76,7 +76,7 @@ Exports a goal's verified record, with the book deliveries it names, as JSON, YA
 
 Lists goals newest first, a page at a time, or those of one agent session.
 
-- Optional `--session-id`, `--cursor`, `--limit`, `--task`.
+- Optional `--session-id`, `--cursor`, `--limit`, `--page-size`, `--page-token`, `--task`.
 
 ### goal narrative
 

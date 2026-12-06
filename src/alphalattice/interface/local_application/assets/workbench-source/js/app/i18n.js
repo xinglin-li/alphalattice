@@ -252,6 +252,8 @@ const I18N = (() => {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
     for (const id of ['retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
+      'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
+      'goal.page_token_stale.detail',
       'goal.reference_operation_not_admitted.detail', 'research_workspace.data_root_conflict.detail',
       'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail']) {
       const words = MESSAGE_WORDS[id];

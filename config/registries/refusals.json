@@ -9398,6 +9398,26 @@
 "owner": "goal",
 "category": "INVALID_ARGUMENT"
 },
+"goal.page_size_outside_1_50": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_token_invalid": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_token_scope_mismatch": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_token_stale": {
+"owner": "goal",
+"category": "ABORTED"
+},
+"goal.pagination_modes_conflict": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
 "goal.parent_absent": {
 "owner": "goal",
 "category": "NOT_FOUND"

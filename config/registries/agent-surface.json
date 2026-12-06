@@ -16515,6 +16515,13 @@
         ]
       }
     },
+    "answer:GOAL_LIST.next_page_token": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "string"
+      }
+    },
     "answer:GOAL_LIST.read_request": {
       "required": false,
       "schema": {
@@ -31585,6 +31592,8 @@
         "agent_session",
         "history_cursor",
         "history_limit",
+        "page_size",
+        "page_token",
         "task_id"
       ],
       "required": []
@@ -43427,6 +43436,18 @@
       "nargs": null,
       "required": false,
       "type": "Path"
+    },
+    "option:goal list/--page-size": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:goal list/--page-token": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
     },
     "option:goal list/--request-timeout": {
       "choices": null,
@@ -61379,6 +61400,11 @@
     "refusal:goal.identity_mismatch": {},
     "refusal:goal.not_found": {},
     "refusal:goal.operation_not_supported": {},
+    "refusal:goal.page_size_outside_1_50": {},
+    "refusal:goal.page_token_invalid": {},
+    "refusal:goal.page_token_scope_mismatch": {},
+    "refusal:goal.page_token_stale": {},
+    "refusal:goal.pagination_modes_conflict": {},
     "refusal:goal.parent_absent": {},
     "refusal:goal.reference_absent": {},
     "refusal:goal.reference_changed_reattach_explicitly": {},
@@ -65733,6 +65759,36 @@
         "anyOf": [
           {
             "format": "uuid",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.page_size": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.page_token": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
             "type": "string"
           },
           {

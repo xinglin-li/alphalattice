@@ -1397,6 +1397,8 @@ class GoalApplication:
                 cursor=request.history_cursor,
                 agent_session=request.agent_session,
                 task_id=request.task_id,
+                page_size=request.page_size,
+                page_token=request.page_token,
             )
         if request.operation == "GOAL_OPEN":
             return self._open(request, caller, provenance)

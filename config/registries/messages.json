@@ -1363,6 +1363,33 @@
         "zh-CN": "`--wait-seconds` 指定宿主单次读取的等待时间，最多 20 秒。请用提供的 `--wait` 命令继续跟踪此任务。若要将等待上限设为一小时以内，请设置 `--max-wait`。"
       }
     },
+    "goal.page_token_invalid.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Goal page token is invalid. Start the listing with the same selectors and a page size.",
+        "zh-CN": "目标列表的分页令牌无效。请保留原筛选条件，指定每页条数后从第一页重新读取。"
+      }
+    },
+    "goal.page_token_scope_mismatch.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Goal page token belongs to another workspace, selector set or representation. Start a listing in the requested scope.",
+        "zh-CN": "此分页令牌属于其他工作区、筛选条件或结果格式。请按当前请求的范围从第一页重新读取。"
+      }
+    },
+    "goal.page_token_stale.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Goal listing changed after the previous page. Start the listing again with the same selectors.",
+        "zh-CN": "目标列表在读取上一页后已发生变化。请保留原筛选条件，从第一页重新读取。"
+      }
+    },
     "goal.reference_operation_not_admitted.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

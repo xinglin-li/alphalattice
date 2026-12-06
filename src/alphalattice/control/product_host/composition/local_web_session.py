@@ -2645,6 +2645,9 @@ def _dispatch_routes(
             named = fields.pop("operation", None)
             if named is not None and named != operation:
                 raise LocalWebError(f"local_web.operation_mismatch:{named}")
+            # Goal page tokens are served by the authenticated Agent API Door.
+            if operation == "GOAL_LIST" and fields.keys() & {"page_size", "page_token"}:
+                raise LocalWebError("local_web.operation_fields_invalid")
             for name in (
                 "task_id",
                 "origin_task_id",

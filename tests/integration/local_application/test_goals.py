@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 import time
@@ -11,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
+from shutil import copytree
 from threading import Event, Timer
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -967,6 +969,9 @@ def test_legacy_accepted_goal_context_keeps_an_unknown_packet_without_backfill(
 
 
 def test_goal_request_fields_and_other_operations_remain_distinct():
+    from alphalattice.interface.local_application.cli import request_of, schema
+    from alphalattice.interface.local_application.cli_contract import command_table
+
     installed = {
         "result_hash": fixture_digest("a"),
         "report_hash": fixture_digest("b"),
@@ -978,6 +983,28 @@ def test_goal_request_fields_and_other_operations_remain_distinct():
         operation="GOAL_LIST", history_limit=5
     ).to_operation_request()
     assert request.operation == "GOAL_LIST"
+    assert request.history_limit == 5 and request.page_size is None
+    goal_list = schema("GOAL_LIST")
+    new_fields = {"page_size", "page_token"}
+    assert new_fields <= goal_list["properties"].keys()
+    assert "next_page_token" in goal_list["answer_schema"]["properties"]
+    assert "next_page_token" not in goal_list["answer_schema"]["required"]
+    assert new_fields <= set(command_table()["fields"]["GOAL_LIST"]["allowed"])
+    assert request_of(["goal", "list", "--page-size", "3", "--page-token", "opaque"]) == {
+        "operation": "GOAL_LIST",
+        "page_size": 3,
+        "page_token": "opaque",
+    }
+    for sibling in ("GOAL_SHOW", "TASKS", "DATA_ISSUES", "RESEARCH_HISTORY", "EXPERIENCE_READ"):
+        assert new_fields.isdisjoint(Request.field_contract(sibling)[1])
+        assert new_fields.isdisjoint(command_table()["fields"][sibling]["allowed"])
+        assert new_fields.isdisjoint(schema(sibling)["properties"])
+        with pytest.raises(ValueError, match=r"operation_field_not_allowed:page_size,page_token"):
+            PortfolioResearchRequestDocument(operation=sibling, page_size=1, page_token="opaque")
+    with pytest.raises(ValueError, match=r"^goal\.pagination_modes_conflict$"):
+        Request(operation="GOAL_LIST", page_size=1, history_cursor="old")
+    with pytest.raises(ValueError, match=r"^goal\.page_size_outside_1_50$"):
+        Request(operation="GOAL_LIST", page_size=51)
     with pytest.raises(ValueError, match="not_allowed"):
         PortfolioResearchRequestDocument(
             operation="EXPERIMENT_RUN",
@@ -2365,6 +2392,47 @@ def test_goal_list_keeps_readable_rows_and_scopes_only_provable_head_refusals(go
     assert [row["goal_id"] for row in following_page["goals"]] == [str(UUID(int=1))]
     assert following_page["next_cursor"] is None
 
+    initial = Request(operation="GOAL_LIST", page_size=1)
+    first_token_page = app.operate(initial, "HUMAN")
+    token = first_token_page["next_page_token"]
+    continuation = Request(operation="GOAL_LIST", page_token=token)
+    second_token_page = app.operate(continuation, "HUMAN")
+    assert app.operate(initial, "HUMAN") == first_token_page
+    assert app.operate(continuation, "HUMAN") == second_token_page
+    assert len(first_token_page["goals"]) == 1
+    assert first_token_page["goals"] + second_token_page["goals"] == all_goals["goals"]
+    assert "next_page_token" not in second_token_page
+    for page in (first_token_page, second_token_page):
+        assert {item["goal_id"]: item for item in page["refused"]} == refusals
+        assert page["current_goal"] == all_goals["current_goal"]
+        assert page["next_cursor"] is None
+    assert all(
+        "next_page_token" not in legacy for legacy in (all_goals, refused_page, following_page)
+    )
+
+    representation, binding, revision, anchor = token.split(".")
+    unknown_anchor = fixture_digest("f").replace(":", "_")
+    for supplied, reason in (
+        ("broken", "goal.page_token_invalid"),
+        (f"other-list-v1.{binding}.{revision}.{anchor}", "goal.page_token_scope_mismatch"),
+        (f"{representation}.{binding}.{revision}.{unknown_anchor}", "goal.page_token_invalid"),
+    ):
+        with pytest.raises(ValueError, match=re.escape(reason)):
+            app.operate(Request(operation="GOAL_LIST", page_token=supplied), "HUMAN")
+    task = UUID(int=31)
+    for scope in ({"agent_session": other_session.session}, {"task_id": task}):
+        with pytest.raises(ValueError, match=r"^goal\.page_token_scope_mismatch$"):
+            app.operate(Request(operation="GOAL_LIST", page_token=token, **scope), "HUMAN")
+    copy_artifacts = app.store.content.root.parents[1] / "workspace-copy" / "artifacts"
+    foreign = GoalStore(copy_artifacts, app.store.workspace_id)
+    copytree(app.store.content.root, foreign.content.root)
+    copied_page = foreign.listing(limit=25, cursor=None, page_size=1)
+    assert {k: v for k, v in copied_page.items() if k != "next_page_token"} == {
+        k: v for k, v in first_token_page.items() if k != "next_page_token"
+    }
+    with pytest.raises(ValueError, match=r"^goal\.page_token_scope_mismatch$"):
+        foreign.listing(limit=25, cursor=None, page_token=token)
+
     mine = app.operate(Request(operation="GOAL_LIST", agent_session=SESSION.session), "HUMAN")
     assert mine["goals"] == []
     assert len(mine["refused"]) == 1
@@ -2385,6 +2453,19 @@ def test_goal_list_keeps_readable_rows_and_scopes_only_provable_head_refusals(go
     assert [row["goal_id"] for row in theirs["goals"]] == [str(other_id)]
     assert "refused" not in theirs
     assert theirs["goals"][0]["goal_hash"] == other["goal_hash"]
+
+    app.attribute(
+        app.store.load(other["goal_hash"]),
+        Request(operation="GOAL_SHOW", goal_id=other_id),
+        {"status": "AVAILABLE"},
+        SESSION,
+    )
+    with pytest.raises(ValueError, match=r"^goal\.page_token_stale$"):
+        app.operate(continuation, "HUMAN")
+    updated = app.operate(initial, "HUMAN")
+    open_goal(UUID(int=5), other_session)
+    with pytest.raises(ValueError, match=r"^goal\.page_token_stale$"):
+        app.operate(Request(operation="GOAL_LIST", page_token=updated["next_page_token"]), "HUMAN")
 
 
 def test_dated_goal_lookup_shares_records_and_bounds_rule_disclosure(goal_app):

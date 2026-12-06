@@ -3418,6 +3418,8 @@
             "agent_session",
             "history_cursor",
             "history_limit",
+            "page_size",
+            "page_token",
             "task_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",

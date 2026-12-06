@@ -381,6 +381,20 @@ def goal_refusal(
             ).model_dump(mode="json", exclude_none=True, exclude_defaults=True)
             offers["retry"] = retry
         answer["next_requests"] = offers
+    elif code in {
+        "goal.page_token_invalid",
+        "goal.page_token_scope_mismatch",
+        "goal.page_token_stale",
+    }:
+        restart: dict[str, object] = {
+            "operation": "GOAL_LIST",
+            "page_size": request.page_size or 25,
+        }
+        if request.agent_session is not None:
+            restart["agent_session"] = request.agent_session
+        if request.task_id is not None:
+            restart["task_id"] = str(request.task_id)
+        answer["next_requests"] = {"restart": restart}
     elif code == "goal.reference_operation_not_admitted":
         answer["next_requests"] = {"schema": {"operation": "GOAL_SCHEMA"}}
     elif code == "goal.conclusion_requires_evidence" and isinstance(error, GoalRefusal):

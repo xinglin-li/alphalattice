@@ -57,7 +57,13 @@
     "name": "next_cursor",
     "kind": "string|null",
     "required": true,
-    "meaning": "Where the next page reads on, as `history_cursor`; none on the last page."
+    "meaning": "Where history pagination reads on with `history_cursor`; null when there is no further history page or the request uses token pagination."
+   },
+   {
+    "name": "next_page_token",
+    "kind": "string",
+    "required": false,
+    "meaning": "Continue the same Goal listing revision by passing this opaque value as `page_token` with the same workspace and selectors. Present when token pagination has another page."
    },
    {
     "name": "claim",

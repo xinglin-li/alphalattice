@@ -26,6 +26,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "history_cursor": "data",
     "history_entry_id": "research",
     "history_kind": "research",
+    "page_size": "goals",
+    "page_token": "goals",
     "experience_hypothesis": "research",
     "experience_method": "research",
     "experience_workspace": "research",

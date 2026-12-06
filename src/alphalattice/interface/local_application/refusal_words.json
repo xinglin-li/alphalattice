@@ -581,6 +581,21 @@
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
   "next_action": "READ_THE_GOAL_OR_OPEN_A_FOLLOW_UP"
  },
+ "goal.page_token_invalid": {
+  "message_id": "goal.page_token_invalid.detail",
+  "detail": "The Goal page token is invalid. Start the listing with the same selectors and a page size.",
+  "next_action": "RESTART_GOAL_LIST"
+ },
+ "goal.page_token_scope_mismatch": {
+  "message_id": "goal.page_token_scope_mismatch.detail",
+  "detail": "The Goal page token belongs to another workspace, selector set or representation. Start a listing in the requested scope.",
+  "next_action": "RESTART_GOAL_LIST"
+ },
+ "goal.page_token_stale": {
+  "message_id": "goal.page_token_stale.detail",
+  "detail": "The Goal listing changed after the previous page. Start the listing again with the same selectors.",
+  "next_action": "RESTART_GOAL_LIST"
+ },
  "goal.reference_operation_not_admitted": {
   "message_id": "goal.reference_operation_not_admitted.detail",
   "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
