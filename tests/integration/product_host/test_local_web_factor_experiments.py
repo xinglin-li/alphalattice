@@ -34,6 +34,10 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer import inputs as kept_inputs
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    open_panel_manifest_part,
+)
 from alphalattice.interface.local_application.cli_contract import error_projection
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
@@ -2172,15 +2176,21 @@ def test_input_tamper_refuses_a_replay_without_losing_historical_readback(
         assert old["status"] == "EXPERIMENT_PUBLISHED", old
         binding = session.workspace_manifest.experiment_inputs[0]
         bundle = read_factor_bundle(inputs, binding.binding_hash)
-        chunk_name = next(name for name, _ in bundle.files if name.endswith(".parquet"))
-        chunk = factor_input_paths(inputs, binding.binding_hash)[0] / chunk_name
+        # The binding names its Panel parts by proof; the first part's body is the one Data
+        # resolves for the input's manifest, so the tamper reaches what the replay reads.
+        view = factor_input_paths(inputs, binding.binding_hash)[0] / "artifacts"
+        manifest = next((view / "feature-panel/manifests").glob("*.json"))
+        first = json.loads(manifest.read_text(encoding="utf-8"))["chunks"][0]
+        assert bundle.panel_parts and bundle.panel_parts[0][0] == first["chunk_hash"]
+        chunk = open_panel_manifest_part(PanelArtifactResolver(view), first).path
         original = chunk.read_bytes()
         try:
             chunk.write_bytes(original + b"tampered")
             refused = _json(
                 session, "/api/experiments/replay", method="POST", payload={"task_id": task_id}
             )
-            assert refused["status"] == "REFUSED" and "tampered" in refused["failure_code"]
+            assert refused["status"] == "REFUSED", refused
+            assert refused["failure_code"] == "research_authoring.panel_clock_authority_unverified"
             again = _json(session, f"/api/experiments/readback?task_id={task_id}")
             assert _facts(again) == _facts(old)
         finally:

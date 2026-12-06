@@ -385,6 +385,10 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A file of the research input is not where its binding names it, so nothing was planned. Restore the file, or bind the input again (`alphalattice input plan`, which a person confirms), then plan again.", "zh-CN": "研究输入的某个文件不在其绑定所指的位置，因此没有生成计划。请恢复该文件，或重新绑定输入（`alphalattice input plan`，需由人确认），然后重新规划。"}
     },
+    "research_authoring.panel_clock_authority_unverified": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The research input's feature Panel no longer reads as the installed feature definitions derive it, so its observation dates cannot be vouched for and nothing is planned from it; restore the input's files, or bind the input again (`alphalattice input plan`, which a person confirms) and plan from the new binding.", "zh-CN": "研究输入的特征面板已不再与已安装的特征定义推导出的结果一致，因此无法担保其观测日期，也不会据此规划；请恢复输入的文件，或重新绑定输入（`alphalattice input plan`，需由人确认），并从新的绑定规划。"}
+    },
     "research_experiment.source_changed_during_binding": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A source file changed while the Host was binding the research input, so nothing was bound. Make sure no other program writes the workspace's data, then send the same request again.", "zh-CN": "主机绑定研究输入期间某个源文件发生了变化，因此没有完成绑定。请确认没有其他程序在写入工作区数据，然后再次发送同一请求。"}

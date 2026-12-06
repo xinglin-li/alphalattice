@@ -128,14 +128,16 @@ def test_first_use_continues_after_recoverable_sector_exclusion(tmp_path: Path, 
         assert source_bars.num_rows and bound.raw_bar_tables({listing: None})[listing].equals(
             source_bars
         )
-        # A sealed Parquet body or manifest document is stored once, the binding's. The Panel's
-        # closure is not among them: the workspace keeps it on its log, never as files, and the
-        # binding's publisher writes the snapshot's closure into the binding alone.
+        # A sealed manifest document is stored once, the binding's; its Panel bodies are Data's
+        # parts, which the binding names by proof and never copies. The Panel's closure is not
+        # among them: the workspace keeps it on its log, never as files, and the binding's
+        # publisher writes the snapshot's closure into the binding alone.
+        assert bundle.panel_parts and not any(n.endswith(".parquet") for n, _ in bundle.files)
         kept = factor_input_paths(tmp_path, bundle.binding_hash)[0]
         sealed = [
             n
             for n, _ in bundle.files
-            if re.search(r"(\.parquet|/[0-9a-f]{64}\.json)$", n)
+            if re.search(r"/blake3-[0-9a-f]{64}\.json$", n)
             and not n.startswith("artifacts/feature-panel/closure/")
         ]
         assert sealed and all((tmp_path / name).samefile(kept / name) for name in sealed)

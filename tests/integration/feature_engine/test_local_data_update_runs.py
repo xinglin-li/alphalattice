@@ -1051,7 +1051,7 @@ def _quarantine_review_workspace(seed, tmp_path, monkeypatch, *, anomaly="single
     """Double one day's prices or keep the jump as a standing level shift."""
 
     workspace = tmp_path / "quarantine-workspace"
-    shutil.copytree(seed, workspace)
+    admitted(shutil.copytree(seed, workspace))
     manifest = bind_existing_data_workspace(workspace)
     provider = development_universe.DevelopmentProvider(
         sessions=development_universe.calendar_sessions(),

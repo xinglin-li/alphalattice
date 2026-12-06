@@ -866,6 +866,11 @@
   "detail": "A declaration holds an `experiment` section at its top level; `alphalattice study controls` answers a template that has one.",
   "next_action": "CORRECT_DECLARATION_AND_REPLAN"
  },
+ "research_authoring.panel_clock_authority_unverified": {
+  "message_id": "research_authoring.panel_clock_authority_unverified",
+  "detail": "research_authoring.panel_clock_authority_unverified",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
  "research_experiment.agent_execution_not_admitted": {
   "detail": "An installed agent runs or curates a study only under its execution binding, which this request lacks; send it through the CLI in the agent's own session.",
   "next_action": "SEND_IT_IN_THE_AGENT_SESSION"

@@ -417,9 +417,13 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
 
         with ThreadPoolExecutor(max_workers=1) as reader, monkeypatch.context() as probe:
             metadata = reader.submit(current_thread).result(timeout=30)
+            # A sealed update's full readback is answered by its owner or, once verified, by the
+            # Host's held copy (`readbacks.book`), which every read of it enters; the caller's
+            # read meets the gate there even when its owner is never called again.
             for owner, method in (
                 (operations.activations, "read_review"),
                 (operations.research_updates, "readback"),
+                (operations.readbacks, "book"),
             ):
                 probe.setattr(owner, method, guard(getattr(owner, method)))
             daily = reader.submit(read_metadata)
