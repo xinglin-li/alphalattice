@@ -1,0 +1,104 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:7f57ad8a14fe4e26b0eb08a6a76f5c22cc91d9dbe7e7809e5f52e1ae0f86a00f",
+   "successor": "blake3:7024cce9d22f2cc435e337ecda7feb24760fd0ca6fec6c64ea959cef771fc11d",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:b5b0cf29ceac250844716f12fe1d9ea175a05d441bc35eb0f9f55c678e2ef684",
+   "successor": "blake3:616579b7c01e61c1c3bdd0894f33c3466cfece1bc950ddf5b674911108f971f2",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:77d16b8a8d64a7a6110941e082351419c13c5b30581b0f077ed84d76c84bc8c9",
+   "successor": "blake3:bf611e1d14cd72911aec692cc32d34ea35d3ccfbbbc130369bd020c7b8989a7e",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ad6ed6232ca19564dab741e25e7c05e989fb37689035ad29317b813b6ba9e53a",
+   "successor": "blake3:e2fc80330574a033c15736204e78ff61259d6cbb622393cbf1ad4432f5a5871a",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:2caab4b6ceb09b1aefe3421793db49bd0ec21659a5185adb8ebaaa0449f37f6c",
+   "successor": "blake3:4ceae3dbcc16c206b018fcdb9d69bd8fe65df86bab1b138fb4068cf93444d3e2",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a094f578253521c82522b18e50109328da8404ca50cd6b25a41862531c4e1192",
+   "successor": "blake3:a9e85603b49b1c9cf08fc68797ebbcac700c2258c0efff3863558e0ccc8f1a36",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:c256ea5699a8396ddc80d01a459c2f06d0e0707a3af550fb4e0fb9846d327119",
+   "successor": "blake3:0dd3d81b4bdff0ec2a2716cb25248622389a962661c3d193742f7c6150a80b5e",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:4a7dafe1a7dd78d598d1ea227d4816bd360a919f1efca3b6376824d1a64df407",
+   "successor": "blake3:b12d13488324d3196d8301230127fbba8bfd3515e0b4e881b26eed8a9054d6c4",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:59487ac8d34a82e17ded34ecc15df9b5b0945ba63859bad37938ee7214c4ccc9",
+   "successor": "blake3:d459b7fa6cd7eb2823080fadc98685abdfc10016e6dbe5ae6a74b9abfc9666f7",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:43b2e4a4da6e91ebcccdc17681f4206e40424719092901dfacddb70a0a581f70",
+   "successor": "blake3:a847e7aff192bb6db2b8468a6691d23350145f241894d905120fae6924b7f42c",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:3be6d9d0b88f4191e6e55cbda14e817ba797f57f301357c58565bfc20d370174",
+   "successor": "blake3:1641bade1c4af593176b0a418bd5e1c644ab4b384f10fc99b3b47b183eb67df7",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:3be6d9d0b88f4191e6e55cbda14e817ba797f57f301357c58565bfc20d370174",
+   "successor": "blake3:1641bade1c4af593176b0a418bd5e1c644ab4b384f10fc99b3b47b183eb67df7",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:1ce6a35a98ead3eaf8674e856ccabb9cf3338828fea29982f65375d756ce55df",
+   "successor": "blake3:11e9145d490055dcc5bf47659a8a5b50ae1466bc72306c1834668a0a924e3f91",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:e69afa90479f67db558d82e85fb00e2e3962a54cdf90093ac86c6d36d95109e5",
+   "successor": "blake3:233e2e782c2b9827e2ed6534b3af2540d92552672593a49fb43efed853b7195a",
+   "change": "Alpha publication bodies now use the Data store",
+   "reason": "The composed development replay matched all 47,372 records across first-use preparation and the next-day read."
+  }
+ ]
+}

@@ -1292,7 +1292,7 @@
       "summary": "Alpha qualification programs, candidate registries, qualification evidence and candidate sets",
       "class": "sealed-result",
       "tier": 4,
-      "home": "log trial, selection and artifact",
+      "home": "log trial, selection and artifact, with Sector EMA bodies in results.alpha_sector_ema",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -1315,7 +1315,7 @@
       "summary": "shared Alpha numerical children, registered-model decisions, refit state, formation scores, receipts and markers",
       "class": "sealed-result",
       "tier": 4,
-      "home": "catalog results.alpha_score and log artifact",
+      "home": "catalog results.alpha_score, results.alpha_current_score and log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [

@@ -16,8 +16,9 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_rows
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
     verified_array_read_scope,
@@ -37,6 +38,13 @@ from alphalattice.foundation.data_layer.arrays import (
 from alphalattice.foundation.data_layer.history_alpha_scores import (
     FrozenScoreKeys,
     FrozenScoreRegistrations,
+)
+from alphalattice.foundation.data_layer.history_surfaces import (
+    ALPHA_CANDIDATE_SCORE,
+    ALPHA_CANDIDATE_SNAPSHOT_KIND,
+    ALPHA_SELECTED_SCORE,
+    keep_alpha_publication_chunk,
+    read_alpha_publication_chunk,
 )
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
@@ -1159,18 +1167,26 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             candidate_id: Candidate identity owning these formation scores.
 
         Returns:
-            Chunk reference after persisted Parquet URI/metadata/content verification.
+            Chunk reference after persisted URI, metadata and content verification.
 
         Raises:
             ValueError: Column inventory or row-key order/uniqueness violates publication.
             AlphaCurrentArtifactReadbackError: Persisted chunk readback differs from its
                 declaration.
         """
-        if tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS or table.num_rows < 1:
+        if (
+            tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS
+            or table.num_rows < 1
+            or table.schema.metadata
+        ):
             raise ValueError("Alpha current candidate score chunk schema is invalid")
-        rows = table.to_pylist()
-        keys = tuple((row["formation_session"], row["listing_id"]) for row in rows)
-        if keys != tuple(sorted(keys)) or len(keys) != len(set(keys)):
+        keys = table.select(["formation_session", "listing_id"])
+        order = [(column, "ascending") for column in keys.column_names]
+        if (
+            any(column.null_count for column in keys.columns)
+            or not keys.equals(keys.sort_by(order))
+            or keys.group_by(keys.column_names).aggregate([]).num_rows != keys.num_rows
+        ):
             raise ValueError("Alpha current candidate score rows are not canonical")
         identity = {
             "request_hash": request_hash,
@@ -1182,8 +1198,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             "formation_session": formation_session,
             "ordered_listing_ids_hash": canonical_hash(ordered_listing_ids),
         }
-        content_hash = canonical_hash(
-            {"identity": identity, "schema": str(table.schema), "rows": rows}
+        content_hash = canonical_hash_with_rows(
+            {"identity": identity, "schema": str(table.schema)}, key="rows", table=table
         )
         category = "current-candidate-score-chunks"
         uri = self.uri(f"current/{category}", content_hash)
@@ -1202,14 +1218,20 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             metadata_hash=metadata_hash,
         )
         metadata = {
-            b"alphalattice.snapshot_kind": b"AlphaCurrentCandidateScoreChunk",
+            b"alphalattice.snapshot_kind": ALPHA_CANDIDATE_SNAPSHOT_KIND,
             b"alphalattice.content_hash": content_hash.encode(),
             b"alphalattice.metadata_hash": metadata_hash.encode(),
         }
-        history.keep_alpha_part(
+        layout = "current/" + category
+        keep_alpha_publication_chunk(
+            ALPHA_CANDIDATE_SCORE,
             content_hash,
-            "current/" + category,
-            history.parquet_body(table.replace_schema_metadata(metadata)),
+            table.replace_schema_metadata(metadata),
+            identity=reference.model_dump(
+                mode="json", exclude={"content_hash", "metadata_hash", "uri", "row_count"}
+            ),
+            legacy_path=self._path(layout, content_hash, "parquet"),
+            legacy_layout=layout,
         )
         self.resolve_current_candidate_score_chunk(reference)
         return reference
@@ -1218,7 +1240,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self,
         value: AlphaCurrentCandidateScoreChunkRef,
     ) -> pa.Table:
-        """Resolve and verify the exact candidate current-score Parquet content.
+        """Resolve and verify the exact candidate current-score content.
 
         Args:
             value: Declared chunk reference with lineage, URI, content/metadata identities and row
@@ -1235,22 +1257,22 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         expected_uri = self.uri(f"current/{category}", value.content_hash)
         if value.uri != expected_uri:
             raise AlphaCurrentArtifactReadbackError("Alpha current candidate score URI changed")
-        source = pa.BufferReader(
-            self._score_body(
-                value.content_hash, "current/" + category, "Alpha current candidate score"
-            )
+        table = self._read_current_score_rows(
+            ALPHA_CANDIDATE_SCORE,
+            value.content_hash,
+            "current/" + category,
+            "Alpha current candidate score",
         )
-        parquet = pq.ParquetFile(source)
-        metadata = parquet.schema_arrow.metadata or {}
+        metadata = table.schema.metadata or {}
         if (
-            metadata.get(b"alphalattice.snapshot_kind") != b"AlphaCurrentCandidateScoreChunk"
+            metadata.get(b"alphalattice.snapshot_kind") != ALPHA_CANDIDATE_SNAPSHOT_KIND
             or metadata.get(b"alphalattice.content_hash") != value.content_hash.encode()
             or metadata.get(b"alphalattice.metadata_hash") != value.metadata_hash.encode()
         ):
             raise AlphaCurrentArtifactReadbackError(
                 "Alpha current candidate score metadata changed"
             )
-        table = parquet.read().replace_schema_metadata(None)
+        table = table.replace_schema_metadata(None)
         identity = {
             "request_hash": value.request_hash,
             "foundation_hash": value.foundation_hash,
@@ -1264,8 +1286,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         if (
             tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS
             or table.num_rows != value.row_count
-            or canonical_hash(
-                {"identity": identity, "schema": str(table.schema), "rows": table.to_pylist()}
+            or canonical_hash_with_rows(
+                {"identity": identity, "schema": str(table.schema)}, key="rows", table=table
             )
             != value.content_hash
         ):
@@ -1287,7 +1309,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return str(self._publish("current-candidate-scores", value, "child_hash"))
 
     def load_current_candidate_score(self, value: str) -> AlphaCurrentCandidateScoreChild:
-        """Load a candidate score child and verify its declared Parquet chunk.
+        """Load a candidate score child and verify its declared score chunk.
 
         Args:
             value: Exact candidate score-child identity.
@@ -1312,8 +1334,28 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self.resolve_current_candidate_score_chunk(result.chunk)
         return result
 
+    def _read_current_score_rows(
+        self, kind: str, content_hash: str, layout: str, description: str
+    ) -> pa.Table:
+        try:
+            return cast(
+                pa.Table,
+                read_alpha_publication_chunk(
+                    kind,
+                    content_hash,
+                    legacy_layout=layout,
+                    legacy_path=lambda: self._path(layout, content_hash, "parquet"),
+                ),
+            )
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"{description} is missing") from error
+        except DataError as error:
+            if error.failure.code in {"data_layer.part_missing", "data_layer.surface_missing"}:
+                raise FileNotFoundError(f"{description} is missing") from error
+            raise AlphaCurrentArtifactReadbackError(f"{description} content changed") from error
+
     def resolve_current_score_chunk(self, value: CurrentFormationScoreChunkRef) -> pa.Table:
-        """Resolve and verify the exact selected current-score Parquet content.
+        """Resolve and verify the exact selected current-score content.
 
         Args:
             value: Declared chunk reference with lineage, URI, content/metadata identities and row
@@ -1329,23 +1371,23 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         expected_uri = self.uri("current/current-score-chunks", value.content_hash)
         if value.uri != expected_uri:
             raise AlphaCurrentArtifactReadbackError("current Alpha score URI is invalid")
-        source = pa.BufferReader(
-            self._score_body(
-                value.content_hash, "current/current-score-chunks", "current Alpha score"
-            )
+        table = self._read_current_score_rows(
+            ALPHA_SELECTED_SCORE,
+            value.content_hash,
+            "current/current-score-chunks",
+            "current Alpha score",
         )
-        parquet = pq.ParquetFile(source)
-        metadata = parquet.schema_arrow.metadata or {}
+        metadata = table.schema.metadata or {}
         if (
             metadata.get(b"alphalattice.content_hash") != value.content_hash.encode()
             or metadata.get(b"alphalattice.metadata_hash") != value.metadata_hash.encode()
         ):
             raise AlphaCurrentArtifactReadbackError("current Alpha score metadata changed")
-        table = parquet.read().replace_schema_metadata(None)
+        table = table.replace_schema_metadata(None)
         if (
             tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS
             or table.num_rows != value.row_count
-            or canonical_hash(
+            or canonical_hash_with_rows(
                 {
                     "identity": {
                         "request_hash": value.request_hash,
@@ -1359,8 +1401,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                         "ordered_listing_ids_hash": value.ordered_listing_ids_hash,
                     },
                     "schema": str(table.schema),
-                    "rows": table.to_pylist(),
-                }
+                },
+                key="rows",
+                table=table,
             )
             != value.content_hash
         ):
@@ -1368,7 +1411,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return table
 
     def load_current_score(self, value: str) -> CurrentFormationScoreSnapshot:
-        """Load the selected formation score and verify its declared Parquet chunk.
+        """Load the selected formation score and verify its declared chunk.
 
         Args:
             value: Exact selected score-snapshot identity.

@@ -3823,6 +3823,13 @@
       "seconds": 10,
       "lower_layer": "The proof uses a published Portfolio catalog, its Evidence log, backup and a second data root; the unit layer cannot hold them."
     },
+    "product_host.corrected_feature_t_proves_baseline_bodies_once": {
+      "description": "The corrected Feature-T resolver proves each baseline body once while reading its declared raw and transformed rows.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The census enters the installed Host resolver and exercises both real Parquet body proofs."
+    },
     "product_host.cpu_budget_answers_without_opening_the_review": {
       "description": "Setting and showing the CPU budget answer this process's preparations running and the machine's load without opening the Evidence review.",
       "owner": "alphalattice.control.product_host",

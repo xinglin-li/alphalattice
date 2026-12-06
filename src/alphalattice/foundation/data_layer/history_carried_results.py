@@ -31,8 +31,12 @@ from alphalattice.foundation.data_layer.history_runtime import (
     workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.history_surfaces import (
+    ALPHA_PUBLICATION_KINDS,
     SURFACE_KINDS,
+    prove_alpha_publication_metadata,
     read_surface_chunk,
+    restore_alpha_publication_schema,
+    write_alpha_publication_chunk,
     write_surface_chunk,
 )
 from alphalattice.foundation.data_layer.panel_catalog import (
@@ -120,7 +124,7 @@ def _carry_results(workspace: Path, copy: Path) -> int:
         for kind, digest, artifact, shape in rows:
             if kind == PART_KIND:
                 _carry_panel_part(read, workspace, copy, digest, artifact, shape)
-    for kind, digest, _, _ in rows:
+    for kind, digest, _, shape in rows:
         if kind == PART_KIND:
             continue
         result_table = _CARRIED_TABLES[kind]
@@ -128,6 +132,9 @@ def _carry_results(workspace: Path, copy: Path) -> int:
             profile, table = None, read_execution_outcome(digest)
         elif result_table == "surface":
             profile, table = None, read_surface_chunk(kind, digest)
+            if kind in ALPHA_PUBLICATION_KINDS:
+                profile = json.loads(shape)
+                prove_alpha_publication_metadata(kind, digest, table, profile)
         else:
             profile, table = read_portfolio_result(kind, digest, result_table=result_table)
         target = copy / CARRIED_RESULTS / kind / f"{blake3_filename(digest)}.parquet"
@@ -301,6 +308,7 @@ def _import_carried_results(
     for path in files:
         kind, digest = path.parent.name, blake3_from_filename(path.stem)
         check = checks.get(kind)
+        alpha = kind in ALPHA_PUBLICATION_KINDS
         if (
             kind not in _CARRIED_TABLES
             or path.suffix != ".parquet"
@@ -316,6 +324,9 @@ def _import_carried_results(
         profile = json.loads((table.schema.metadata or {}).get(_CARRIED_PROFILE, b"null"))
         body = table.replace_schema_metadata(None)
         try:
+            if alpha:
+                body = restore_alpha_publication_schema(body, profile)
+                prove_alpha_publication_metadata(kind, digest, body, profile)
             check(folder, digest, profile, body)
         except Exception as error:  # each owner refuses by its own error
             raise DataError(
@@ -325,6 +336,8 @@ def _import_carried_results(
         result_table = _CARRIED_TABLES[kind]
         if result_table is None:
             write_execution_outcome(digest, body)
+        elif alpha:
+            write_alpha_publication_chunk(kind, digest, body, identity=profile["identity"])
         elif result_table == "surface":
             write_surface_chunk(kind, digest, body)
         else:

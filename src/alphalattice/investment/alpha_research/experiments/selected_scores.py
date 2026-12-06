@@ -29,13 +29,12 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_value_group_items
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_alpha_arrays import read_alpha_part_table
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
 type FloatArray = npt.NDArray[np.float64]
@@ -233,13 +232,7 @@ def _resolve_selected_folds(
             raise AlphaSelectedScoreError("alpha_research.selected_scores_trial_not_this_fold")
         content_hash = str(trial["prediction_artifact_hash"])
         try:
-            table = pq.read_table(
-                pa.BufferReader(
-                    history.read_alpha_part(
-                        content_hash, "development/campaign/prediction-surfaces"
-                    )
-                )
-            )
+            table = read_alpha_part_table(content_hash, "development/campaign/prediction-surfaces")
         except FileNotFoundError as error:
             raise AlphaSelectedScoreError(
                 "alpha_research.selected_scores_prediction_missing"

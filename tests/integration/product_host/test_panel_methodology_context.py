@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.product_host.research_authoring import panel_methodology_sources as source
 from alphalattice.control.product_host.research_authoring.panel_methodology_context import (
     PANEL_METHODOLOGY_LOCATION_IDS,
     PanelMethodologyContextError,
@@ -14,10 +21,17 @@ from alphalattice.control.product_host.research_authoring.panel_methodology_cont
     load_panel_methodology_context_manifest,
     render_panel_methodology_context,
 )
+from alphalattice.control.workspace_runtime import verified_facts
 from alphalattice.foundation.feature_engine.panels.development_overlay import (
     DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY,
+    DEVELOPMENT_RAW_FORMULA_SURFACE_CATEGORY,
+    DevelopmentMethodologySurfaceManifest,
+    DevelopmentRawFormulaSurfaceManifest,
 )
+from alphalattice.investment.alpha_research.experiments import dynamic_panel_development as dynamic
 from alphalattice.investment.sector_research.inputs.storage import SectorContextStore
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from alphalattice.kernel.identity.file_facts import FileDigestTrust
 
 
 def _workspace(root: Path, *stores: str) -> Path:
@@ -151,3 +165,178 @@ def test_a_manifest_routes_and_never_carries_identity(tmp_path: Path) -> None:
     )
     with pytest.raises(PanelMethodologyContextError, match="location_absent:panel_artifact_root"):
         load_panel_methodology_context_manifest(path)
+
+
+@pytest.mark.proves("product_host.corrected_feature_t_proves_baseline_bodies_once")
+def test_corrected_feature_t_proves_each_baseline_body_once(tmp_path, monkeypatch) -> None:
+    """Census for the installed corrected Feature-T reader, from entry through projection."""
+    day = date(2025, 1, 2)
+    digest = canonical_hash("baseline")
+    frame = pa.table({"session_date": [day], "listing_id": ["A"], "factor": [-0.0]})
+    fields = dict(
+        base_panel_snapshot_hash=digest,
+        base_panel_binding_hash=digest,
+        source_identity=digest,
+        formula_authority_hash=digest,
+        ordered_session_axis=(day.isoformat(),),
+        ordered_listing_axis=("A",),
+        ordered_factor_axis=("factor",),
+        row_count=1,
+    )
+
+    def publish(model, category, digest_field, **extra):
+        sink = pa.BufferOutputStream()
+        pq.write_table(frame, sink)
+        body = sink.getvalue().to_pybytes()
+        provisional = model.model_construct(
+            **fields, **extra, **{digest_field: blake3_digest(body)}
+        )
+        declaration = provisional.model_dump(mode="json", exclude={"surface_hash"})
+        sealed = model.model_validate({**declaration, "surface_hash": canonical_hash(declaration)})
+        directory = tmp_path / category / blake3_filename(sealed.surface_hash)
+        directory.mkdir(parents=True)
+        (
+            directory / getattr(sealed, "transformed_parquet_relative_path", "raw_values.parquet")
+        ).write_bytes(body)
+        (directory / "manifest.json").write_text(sealed.model_dump_json(), encoding="utf-8")
+        return sealed.surface_hash
+
+    raw_hash = publish(
+        DevelopmentRawFormulaSurfaceManifest,
+        DEVELOPMENT_RAW_FORMULA_SURFACE_CATEGORY,
+        "parquet_digest",
+    )
+    methodology_hash = publish(
+        DevelopmentMethodologySurfaceManifest,
+        DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY,
+        "transformed_parquet_digest",
+        raw_formula_surface_hash=raw_hash,
+        preprocessing_catalog_hash=digest,
+        method_by_factor=(("factor", dynamic.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z, digest, digest),),
+    )
+    roots = source.PanelMethodologySourceRoots(*(tmp_path,) * 6)
+    authority = source.ResolvedResearchAuthority.create(
+        data_snapshot_handle="panel-feature-t-successor",
+        universe_handle="test",
+        panel_snapshot_hash=canonical_hash("corrected"),
+        panel_manifest_ref="playpen://feature-panel/manifest",
+        universe_revision_sha256=digest,
+        ordered_listing_ids=("A",),
+        sessions=(day,),
+        source_watermark_hash=digest,
+    )
+    report = tmp_path / "reports" / "dynamic-panel-score-aggregation.json"
+    report.parent.mkdir()
+    report.write_text(json.dumps({"model_dossier_hash": digest}), encoding="utf-8")
+    checkpoint = {
+        "kind": "CuratedFactorCheckpoint",
+        "deterministic_checkpoint_hash": digest,
+        "campaign_dossier_hash": digest,
+        "curation_decision_hash": digest,
+        "control_factor_ids": ["factor"],
+        "curated_candidate_ids": [],
+        "ordered_factor_ids": ["factor"],
+        "feature_source_hash": methodology_hash,
+        "development_only": True,
+    }
+    checkpoint_hash = canonical_hash(checkpoint)
+    checkpoint_dir = tmp_path / "factor-research" / "campaign" / "curated-checkpoints"
+    checkpoint_dir.mkdir(parents=True)
+    (checkpoint_dir / f"{blake3_filename(checkpoint_hash)}.json").write_text(
+        json.dumps({**checkpoint, "checkpoint_hash": checkpoint_hash}), encoding="utf-8"
+    )
+
+    # Both baseline bodies are decoded and proved by their actual readers.
+    manifest = {
+        "safe_summary": {
+            "lineage": {"sector_revision": digest},
+            "factor_catalog_summary": {"factor": {}},
+        }
+    }
+    resolver = SimpleNamespace(
+        feature_panel_manifest_uri=lambda _value: "panel",
+        load_feature_panel_manifest=lambda _value: manifest,
+    )
+    recipe = SimpleNamespace(
+        snapshot_hash=authority.panel_snapshot_hash,
+        listing_ids=("A",),
+        sessions=(day,),
+        factor_ids=("factor",),
+        recipe_hash=digest,
+        sector_map_hash=digest,
+    )
+    closure_store = SimpleNamespace(
+        files=SimpleNamespace(names=lambda _category: [f"{digest}.json"]),
+        load_model=lambda *, category, **_lookup: recipe if category == "recipes" else None,
+    )
+    dynamic_store = SimpleNamespace(
+        load_model_dossier=lambda _value: SimpleNamespace(program_hash=digest),
+        load_model_program=lambda _value: SimpleNamespace(
+            dynamic_panel_surface_hash=digest,
+            fold_context_manifest_hashes=(),
+        ),
+        load_surface_manifest=lambda _value: SimpleNamespace(
+            relative_surface_hash=methodology_hash,
+            ordered_factor_ids=("factor",),
+            total_return_target_evidence_hash=digest,
+        ),
+    )
+    target = SimpleNamespace(
+        ordered_listing_ids=("A",), formation_sessions=(day,), recipe_binding_hash=digest
+    )
+    targets = pa.table({"formation_session": [day], "listing_id": ["A"]})
+    target_store = SimpleNamespace(
+        load_total_return_target_surface=lambda _value: (target, targets, (), ()),
+        load_total_return_target_binding=lambda _value: None,
+    )
+    monkeypatch.setattr(source, "ArtifactResolver", lambda _root: resolver)
+    monkeypatch.setattr(source, "PanelClosureArtifactStore", lambda _resolver: closure_store)
+    monkeypatch.setattr(source, "recipe_sector_history", lambda _recipe, _map: {"A": "sector"})
+    monkeypatch.setattr(source, "desktop_core_feature_bundle", lambda: recipe)
+    monkeypatch.setattr(
+        source,
+        "ArtifactOnlyPanelRematerializer",
+        lambda **_kwargs: SimpleNamespace(
+            read_base_formula_values=lambda _hash, **_axes: frame,
+        ),
+    )
+    monkeypatch.setattr(source, "DynamicPanelArtifactStore", lambda _path: dynamic_store)
+    monkeypatch.setattr(dynamic, "ArtifactResolver", lambda _root: resolver)
+    monkeypatch.setattr(dynamic, "AlphaDevelopmentArtifactStore", lambda _root: target_store)
+    monkeypatch.setattr(dynamic, "load_sector_history", lambda **_kwargs: {"A": "sector"})
+
+    bodies = Counter()
+    by_path, by_handle = verified_facts.integrity_blake3_path, FileDigestTrust.fresh_digest
+
+    def count_path(path):
+        bodies[path.name] += 1
+        return by_path(path)
+
+    def count_handle(path, **options):
+        bodies[path.name] += 1
+        return by_handle(path, **options)
+
+    monkeypatch.setattr(verified_facts, "integrity_blake3_path", count_path)
+    monkeypatch.setattr(FileDigestTrust, "fresh_digest", staticmethod(count_handle))
+
+    class ProjectionRead(RuntimeError):
+        pass
+
+    read = dynamic.read_development_methodology_rows
+
+    def stop_after_projection(**kwargs):
+        assert read(**kwargs).equals(frame)
+        raise ProjectionRead("baseline projection read")
+
+    monkeypatch.setattr(dynamic, "read_development_methodology_rows", stop_after_projection)
+    with verified_facts.full_content_proof():
+        assert source.resolve_failed_baseline_panel_snapshot_hash(roots=roots) == digest
+        assert bodies == {"raw_values.parquet": 1, "values.parquet": 1}
+        bodies.clear()
+        with pytest.raises(ProjectionRead, match="baseline projection read"):
+            source.resolve_corrected_feature_t_panel_source(
+                roots=roots,
+                authority=authority,
+                input_method_id="FEATURE_T_PANEL_TOTAL_RETURN_INPUTS",
+            )
+    assert bodies == {"raw_values.parquet": 1, "values.parquet": 1}

@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING, Any, Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
@@ -27,6 +29,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
     write_sealed_file,
 )
+from alphalattice.foundation.data_layer.arrays import read_sealed_parquet
 from alphalattice.foundation.feature_engine.catalog.research_values import ResearchFormulaValues
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
@@ -1213,10 +1216,10 @@ def load_development_raw_formula_surface(
     return cast(DevelopmentRawFormulaSurfaceManifest, manifest), pd.read_parquet(path)
 
 
-def load_development_methodology_surface_manifest(
+def load_development_methodology_declaration(
     *, output_root: Path, surface_hash: str
 ) -> DevelopmentMethodologySurfaceManifest:
-    """Load and verify a development methodology surface manifest."""
+    """Read the sealed declaration for callers that prove its bodies when they read their rows."""
     directory = (
         output_root / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY / blake3_filename(surface_hash)
     )
@@ -1226,10 +1229,23 @@ def load_development_methodology_surface_manifest(
     manifest = DevelopmentMethodologySurfaceManifest.model_validate_json(
         path.read_text(encoding="utf-8")
     )
-    if (
-        manifest.surface_hash != surface_hash
-        or verified_file_digest(directory / manifest.transformed_parquet_relative_path)
-        != manifest.transformed_parquet_digest
+    if manifest.surface_hash != surface_hash:
+        raise ValueError("FEATURE_METHODOLOGY_SURFACE_TAMPERED")
+    return cast(DevelopmentMethodologySurfaceManifest, manifest)
+
+
+def load_development_methodology_surface_manifest(
+    *, output_root: Path, surface_hash: str
+) -> DevelopmentMethodologySurfaceManifest:
+    """Load a development methodology manifest and verify its transformed and raw bodies."""
+    manifest = load_development_methodology_declaration(
+        output_root=output_root, surface_hash=surface_hash
+    )
+    directory = (
+        output_root / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY / blake3_filename(surface_hash)
+    )
+    if verified_file_digest(directory / manifest.transformed_parquet_relative_path) != (
+        manifest.transformed_parquet_digest
     ):
         raise ValueError("FEATURE_METHODOLOGY_SURFACE_TAMPERED")
     raw_surface, _rows = load_development_raw_formula_surface(
@@ -1237,7 +1253,33 @@ def load_development_methodology_surface_manifest(
     )
     if raw_surface.formula_authority_hash != manifest.formula_authority_hash:
         raise ValueError("FEATURE_METHODOLOGY_RAW_FORMULA_AUTHORITY_MISMATCH")
-    return cast(DevelopmentMethodologySurfaceManifest, manifest)
+    return manifest
+
+
+def read_development_methodology_rows(
+    *,
+    output_root: Path,
+    manifest: DevelopmentMethodologySurfaceManifest,
+    factor_columns: Sequence[str],
+    exact_sessions: Sequence[date],
+) -> pa.Table:
+    """Project the requested sessions and factors of an exact methodology surface."""
+    path = (
+        output_root
+        / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY
+        / blake3_filename(manifest.surface_hash)
+        / manifest.transformed_parquet_relative_path
+    )
+    try:
+        table = read_sealed_parquet(
+            path,
+            manifest.transformed_parquet_digest,
+            columns=["session_date", "listing_id", *factor_columns],
+        )
+    except DataError as error:
+        raise ValueError("FEATURE_METHODOLOGY_SURFACE_TAMPERED") from error
+    dates = pc.cast(table["session_date"], pa.date32())
+    return table.filter(pc.is_in(dates, value_set=pa.array(exact_sessions, type=pa.date32())))
 
 
 __all__ = [
@@ -1247,8 +1289,10 @@ __all__ = [
     "DevelopmentRawFormulaSurfaceManifest",
     "NoAdmittedCandidatesReceipt",
     "load_development_feature_overlay_manifest",
+    "load_development_methodology_declaration",
     "load_development_methodology_surface_manifest",
     "load_development_raw_formula_surface",
+    "read_development_methodology_rows",
     "read_prepared_feature_overlay_admission",
     "read_raw_development_feature_overlay",
 ]

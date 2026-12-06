@@ -290,6 +290,46 @@ def read_alpha_part(content_hash: str, layout: str) -> memoryview:
     return kept[1]
 
 
+def read_alpha_part_table(
+    content_hash: str, layout: str, *, legacy_path: Callable[[], Path] | None = None
+) -> Any:
+    """Decode a held legacy Parquet part in its original row and column order."""
+    import pyarrow as pa  # lazy: the Host's data extra
+    import pyarrow.parquet as pq  # lazy: as above
+
+    kept = kept_alpha_part(content_hash, layout)
+    if kept is not None:
+        return pq.read_table(pa.BufferReader(kept[1]))
+    if legacy_path is not None:
+        with mapped_body(legacy_path()) as body:
+            return body.read()
+    raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+
+
+def hold_alpha_part(content_hash: str, layout: str) -> bool:
+    """Hold an already-linked Alpha body for the publishing workspace without encoding it."""
+    with _once, _held_log() as found:
+        if found is None:
+            return False
+        log, workspace, root = found
+        return _link(log, root, workspace, content_hash, layout, durable=True) is not None
+
+
+def read_alpha_observation_part(
+    content_hash: str, layout: str, *, legacy_path: Callable[[], Path]
+) -> tuple[tuple[int, int], dict[str, Any]]:
+    """Read the linked observation part or its original in-place legacy body."""
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy and Parquet
+
+    kept = kept_alpha_part(content_hash, layout)
+    try:
+        return arrays.read_observation_columns(
+            legacy_path() if kept is None else kept[1], content_hash
+        )
+    except FileNotFoundError as error:
+        raise DataError("the Alpha part is missing", code="data_layer.part_missing") from error
+
+
 def alpha_part_body_digest(content_hash: str, layout: str) -> str | None:
     """The packed-body digest linked to a content and layout pair, if upgraded."""
     staged = _collected_alpha_part(content_hash, layout)

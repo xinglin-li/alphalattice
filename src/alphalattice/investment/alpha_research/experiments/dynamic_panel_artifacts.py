@@ -8,11 +8,11 @@ from typing import Literal, Self, cast
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer.arrays import read_sealed_parquet
 from alphalattice.investment.alpha_research.inputs.dynamic_panel import (
     DynamicPanelFoldDossier,
     DynamicPanelScaleReceipt,
@@ -164,6 +164,20 @@ def _table_values(table: pa.Table, feature_ids: tuple[str, ...]) -> np.ndarray:
     return np.ascontiguousarray(values, dtype=np.float64)
 
 
+def _block_values(directory: Path, artifact: DynamicPanelBlockArtifact, refusal: str) -> np.ndarray:
+    assert artifact.parquet_relative_path is not None
+    assert artifact.parquet_digest is not None
+    try:
+        table = read_sealed_parquet(
+            directory / artifact.parquet_relative_path,
+            artifact.parquet_digest,
+            columns=artifact.ordered_feature_ids,
+        )
+    except (DataError, FileNotFoundError, NotADirectoryError, IsADirectoryError) as error:
+        raise DynamicPanelArtifactError(refusal) from error
+    return _table_values(table, artifact.ordered_feature_ids)
+
+
 class DynamicPanelArtifactStore:
     """Marker-last publication and exact readback for Dynamic Panel evidence."""
 
@@ -241,15 +255,9 @@ class DynamicPanelArtifactStore:
         for artifact in manifest.ordered_blocks:
             if artifact.storage_mode == "SOURCE_REFERENCE":
                 continue
-            assert artifact.parquet_relative_path is not None
-            assert artifact.parquet_digest is not None
-            parquet = directory / artifact.parquet_relative_path
-            if not parquet.is_file() or verified_file_digest(parquet) != artifact.parquet_digest:
-                raise DynamicPanelArtifactError(
-                    "alpha_research.dynamic_panel_block_parquet_invalid"
-                )
-            table = pq.read_table(parquet)
-            values = _table_values(table, artifact.ordered_feature_ids).reshape(
+            values = _block_values(
+                directory, artifact, "alpha_research.dynamic_panel_block_parquet_invalid"
+            ).reshape(
                 len(manifest.formation_sessions),
                 len(manifest.ordered_listing_ids),
                 len(artifact.ordered_feature_ids),
@@ -277,14 +285,9 @@ class DynamicPanelArtifactStore:
         session_count = len(manifest.training_sessions) + len(manifest.validation_sessions)
         surface = self.load_surface_manifest(manifest.surface_manifest_hash)
         for artifact in manifest.ordered_context_blocks:
-            assert artifact.parquet_relative_path is not None
-            assert artifact.parquet_digest is not None
-            parquet = directory / artifact.parquet_relative_path
-            if not parquet.is_file() or verified_file_digest(parquet) != artifact.parquet_digest:
-                raise DynamicPanelArtifactError(
-                    "alpha_research.dynamic_panel_fold_context_parquet_invalid"
-                )
-            values = _table_values(pq.read_table(parquet), artifact.ordered_feature_ids).reshape(
+            values = _block_values(
+                directory, artifact, "alpha_research.dynamic_panel_fold_context_parquet_invalid"
+            ).reshape(
                 session_count,
                 len(surface.ordered_listing_ids),
                 len(artifact.ordered_feature_ids),

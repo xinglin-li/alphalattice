@@ -14,7 +14,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -24,6 +23,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.history_alpha_arrays import read_alpha_observation_part
 from alphalattice.foundation.market_data_ops.storage.rebase import PRICES
 from alphalattice.foundation.market_data_ops.storage.rebase import apply as apply_rebase
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
@@ -383,33 +383,16 @@ class _WorkspaceObservationHistoryStore:
         expected_shape = (part.stop - part.start, len(head.ordered_listing_ids))
         category = _part_category(head.column_names, expected_shape)
         self._require_hash(part.content_hash)
+        key = f"{category}/{part.content_hash}"
+        if key in verified:
+            return verified[key]
         try:
-            key = f"{category}/{part.content_hash}"
-            payload = history.read_alpha_part(part.content_hash, category)
-            parquet = pq.ParquetFile(pa.BufferReader(payload))
-            metadata = parquet.metadata
-            if key not in verified:
-                # A single Arrow worker cannot parallelize these column reads.
-                table = parquet.read(use_threads=pa.cpu_count() > 1)
-                verified[key] = {
-                    name: np.ascontiguousarray(table.column(name).to_numpy())
-                    for name in table.column_names
-                }
-            columns = verified[key]
-            shape = json.loads((metadata.metadata or {})[b"shape"])
-            row_count = metadata.num_rows
-            if (
-                shape != list(expected_shape)
-                or any(type(value) is not int for value in shape)
-                or row_count != expected_shape[0] * expected_shape[1]
-                or tuple(columns) != head.column_names
-                or arrays.digest(columns) != part.content_hash
-                or any(
-                    values.dtype != np.dtype("float64")
-                    or values.shape != (expected_shape[0] * expected_shape[1],)
-                    for values in columns.values()
-                )
-            ):
+            shape, columns = read_alpha_observation_part(
+                part.content_hash,
+                category,
+                legacy_path=lambda: self._path(category, part.content_hash, "parquet"),
+            )
+            if shape != expected_shape or tuple(columns) != head.column_names:
                 raise self.error(_INVALID)
         except ContentAddressedStoreError as error:
             code = (
@@ -421,6 +404,7 @@ class _WorkspaceObservationHistoryStore:
             raise self.error(code) from error
         except (OSError, pa.ArrowException, KeyError, TypeError, json.JSONDecodeError) as error:
             raise self.error(_INVALID) from error
+        verified[key] = columns
         return columns
 
     def _columns(
@@ -759,26 +743,12 @@ class _WorkspaceObservationHistoryStore:
                 else:
                     protected.add(path)  # the old files stay as the upgrade's input
                     try:
-                        metadata = pq.read_metadata(path)
-                        shape = json.loads((metadata.metadata or {})[b"shape"])
-                        values = self.content.load_columns(
-                            category=f"{_PARTS}/{path.parent.name}",
-                            content_hash=digest,
-                            array_port=arrays,
-                        )
-                        if (
-                            not isinstance(shape, list)
-                            or len(shape) != 2
-                            or any(type(v) is not int or v < 1 for v in shape)
-                            or metadata.num_rows != shape[0] * shape[1]
-                            or tuple(values) != tuple(sorted(values))
-                            or not values
-                            or any(v.dtype != np.dtype("float64") for v in values.values())
-                            or f"{_PARTS}/{path.parent.name}"
-                            != _part_category(tuple(values), (shape[0], shape[1]))
-                        ):
+                        shape, values = arrays.read_observation_columns(path, digest)
+                        if tuple(values) != tuple(
+                            sorted(values)
+                        ) or f"{_PARTS}/{path.parent.name}" != _part_category(tuple(values), shape):
                             raise self.error(_INVALID)
-                    except ContentAddressedStoreError as error:
+                    except DataError as error:
                         raise self.error(_INVALID) from error
                     except (
                         OSError,

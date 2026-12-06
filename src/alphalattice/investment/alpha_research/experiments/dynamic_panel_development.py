@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Self, cast
 
 import numpy as np
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -17,9 +16,9 @@ from alphalattice.foundation.factor_research.experiments.campaign import (
     FactorCampaignArtifactReader,
 )
 from alphalattice.foundation.feature_engine.panels.development_overlay import (
-    DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY,
-    load_development_methodology_surface_manifest,
+    load_development_methodology_declaration,
     load_development_raw_formula_surface,
+    read_development_methodology_rows,
 )
 from alphalattice.foundation.feature_engine.producers.preprocessing.catalog import (
     JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z,
@@ -30,7 +29,7 @@ from alphalattice.investment.alpha_research.inputs.dynamic_panel import (
 from alphalattice.investment.alpha_research.inputs.workspace import (
     load_sector_history,
 )
-from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
+from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from .development_artifacts import AlphaDevelopmentArtifactStore
 
@@ -151,7 +150,7 @@ class DynamicPanelAlphaDevelopmentService:
         import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
         checkpoint = self._curated_checkpoint(request.curated_factor_checkpoint_hash)
-        methodology = load_development_methodology_surface_manifest(
+        methodology = load_development_methodology_declaration(
             output_root=self._feature_artifact_root,
             surface_hash=request.methodology_surface_hash,
         )
@@ -167,6 +166,8 @@ class DynamicPanelAlphaDevelopmentService:
             output_root=self._feature_artifact_root,
             surface_hash=methodology.raw_formula_surface_hash,
         )
+        if raw_manifest.formula_authority_hash != methodology.formula_authority_hash:
+            raise ValueError("FEATURE_METHODOLOGY_RAW_FORMULA_AUTHORITY_MISMATCH")
         if (
             raw_manifest.ordered_factor_axis != methodology.ordered_factor_axis
             or raw_manifest.ordered_session_axis != methodology.ordered_session_axis
@@ -219,26 +220,15 @@ class DynamicPanelAlphaDevelopmentService:
             raise DynamicPanelDevelopmentError(
                 "alpha_research.dynamic_panel_relative_axis_unavailable"
             )
-        methodology_path = (
-            self._feature_artifact_root
-            / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY
-            / blake3_filename(methodology.surface_hash)
-            / methodology.transformed_parquet_relative_path
-        )
         relative_frame = self._ordered_frame(
-            pq.read_table(
-                methodology_path,
-                columns=[
-                    "session_date",
-                    "listing_id",
-                    *relative_factor_ids,
-                ],
+            read_development_methodology_rows(
+                output_root=self._feature_artifact_root,
+                manifest=methodology,
+                factor_columns=relative_factor_ids,
+                exact_sessions=sessions,
             ).to_pandas(),
             session_column="session_date",
         )
-        relative_frame = relative_frame.loc[
-            relative_frame["session_date"].isin(session_set)
-        ].reset_index(drop=True)
         raw_frame = self._ordered_frame(raw_rows, session_column="session_date")
         raw_frame = raw_frame.loc[
             raw_frame["session_date"].isin(session_set),

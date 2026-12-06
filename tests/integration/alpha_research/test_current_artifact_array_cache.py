@@ -29,7 +29,10 @@ from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
     AlphaCurrentArtifactStore,
 )
-from alphalattice.investment.alpha_research.publication.contracts import FrozenFeaturePreparation
+from alphalattice.investment.alpha_research.publication.contracts import (
+    CurrentFormationScoreChunkRef,
+    FrozenFeaturePreparation,
+)
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     verified_lifecycle_admissions,
 )
@@ -421,16 +424,24 @@ def _check_frozen_bytes(tmp_path):
 
 
 def _check_candidate_score(tmp_path):
-    """A nullable score and its listing identity read back from the door and the typed relation."""
-    from alphalattice.foundation.data_layer import arrays, history
+    """The typed body is kept once, and its older workspace representation opens read-only."""
+    import pyarrow.parquet as pq
 
-    store = AlphaCurrentArtifactStore(tmp_path / "artifacts")
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.history_surfaces import (
+        ALPHA_CANDIDATE_SCORE,
+        read_surface_chunk,
+    )
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True)
+    store = AlphaCurrentArtifactStore(workspace / "artifacts")
     session = date(2026, 1, 2)
     table = pa.table(
         {
             "formation_session": pa.array([session, session], type=pa.date32()),
             "listing_id": ["QA-A", "QA-B"],
-            "score": pa.array([1.0, None], type=pa.float64()),
+            "score": pa.array([-0.0, None], type=pa.float64()),
             "availability": ["SCORED", "FEATURE_INCOMPLETE"],
         }
     )
@@ -444,13 +455,71 @@ def _check_candidate_score(tmp_path):
         formation_session=session,
         ordered_listing_ids=("QA-A", "QA-B"),
     )
-    new = store.publish_current_candidate_score_chunk(table, **args)
-    assert store.resolve_current_candidate_score_chunk(new).equals(table)
-    packed = history.read_alpha_part(new.content_hash, "current/current-candidate-score-chunks")
-    digest = arrays.packed_digest(packed)
-    assert digest != new.content_hash
-    assert history.array_profile(digest)["kind"] == "packed"
-    assert store.publish_current_candidate_score_chunk(table, **args) == new
+    layout = "current/current-candidate-score-chunks"
+    old_store = AlphaCurrentArtifactStore(tmp_path / "old-artifacts")
+    history.open_history("current-alpha-score", "current-alpha-score", workspace)
+    try:
+        new = store.publish_current_candidate_score_chunk(table, **args)
+        assert store.resolve_current_candidate_score_chunk(new).equals(table, check_metadata=True)
+        body = read_surface_chunk(ALPHA_CANDIDATE_SCORE, new.content_hash)
+        assert body.replace_schema_metadata(None).equals(table, check_metadata=True)
+        assert np.signbit(body["score"][0].as_py())
+        assert history.alpha_part_body_digest(new.content_hash, layout) is None
+        assert store.publish_current_candidate_score_chunk(table, **args) == new
+        port = history.store()
+        assert port.lake.execute(
+            "SELECT count(DISTINCT artifact_id), count(*) FROM lake.results.alpha_current_score"
+        ).fetchall() == [(1, table.num_rows)]
+        _check_selected_score(store, table, new)
+        old_path = old_store._path(layout, new.content_hash, "parquet")
+        old_path.parent.mkdir(parents=True)
+        pq.write_table(body, old_path)
+        original = old_path.read_bytes()
+        port.lake.execute("DELETE FROM lake.results.alpha_current_score").complete()
+        with pytest.raises(FileNotFoundError, match="Alpha current candidate score is missing"):
+            old_store.resolve_current_candidate_score_chunk(new)
+    finally:
+        history.close_history()
+    empty_root = tmp_path / "unopened-data"
+    with history.own_root(empty_root):
+        assert old_store.resolve_current_candidate_score_chunk(new).equals(
+            table, check_metadata=True
+        )
+    assert not empty_root.exists()
+    assert old_path.read_bytes() == original
+
+
+def _check_selected_score(store, table, candidate):
+    """The selected body keeps its own decision and estimator lineage in the shared table."""
+    from alphalattice.foundation.data_layer.history_surfaces import (
+        ALPHA_SELECTED_SCORE,
+        write_alpha_publication_chunk,
+    )
+
+    identity = candidate.model_dump(
+        mode="json", exclude={"content_hash", "metadata_hash", "uri", "row_count", "candidate_id"}
+    ) | {
+        "selected_candidate_id": candidate.candidate_id,
+        "decision_hash": fixture_digest("decision"),
+    }
+    digest = canonical_hash(
+        {"identity": identity, "schema": str(table.schema), "rows": table.to_pylist()}
+    )
+    fields = identity | {"content_hash": digest, "row_count": table.num_rows}
+    metadata_hash = canonical_hash(fields)
+    selected = CurrentFormationScoreChunkRef(
+        **fields,
+        metadata_hash=metadata_hash,
+        uri=store.uri("current/current-score-chunks", digest),
+    )
+    body = table.replace_schema_metadata(
+        {
+            b"alphalattice.content_hash": digest.encode(),
+            b"alphalattice.metadata_hash": metadata_hash.encode(),
+        }
+    )
+    write_alpha_publication_chunk(ALPHA_SELECTED_SCORE, digest, body, identity=identity)
+    assert store.resolve_current_score_chunk(selected).equals(table, check_metadata=True)
 
 
 def _check_array_doors(tmp_path):
@@ -469,7 +538,7 @@ def _check_array_doors(tmp_path):
     family = alpha_array_upgrade_family(lambda _workspace: None)
     assert not family.holds(tmp_path / "new-workspace")
     workspace = tmp_path / "upgrade-workspace"
-    folder = workspace / "alpha-research" / "current" / "current-candidate-score-chunks"
+    folder = workspace / "alpha-research" / "current" / "development-score-chunks"
     folder.mkdir(parents=True)
     old = folder / f"{blake3_filename(fixture_digest('loose-score-part'))}.parquet"
     pq.write_table(pa.table({"row_id": ["2026-01-02|QA-A"], "value": [1.5]}), old)
@@ -492,35 +561,6 @@ def _check_array_doors(tmp_path):
         columns=history_values,
         capacity=lambda _size: None,
     )
-    session = date(2026, 1, 2)
-    table = pa.table(
-        {
-            "formation_session": pa.array([session], type=pa.date32()),
-            "listing_id": ["QA-A"],
-            "score": pa.array([None], type=pa.float64()),
-            "availability": ["FEATURE_INCOMPLETE"],
-        }
-    )
-    score = store.publish_current_candidate_score_chunk(
-        table,
-        request_hash=fixture_digest("request"),
-        foundation_hash=fixture_digest("foundation"),
-        logical_panel_hash=fixture_digest("logical-panel"),
-        candidate_id="candidate",
-        estimator_state_hash=fixture_digest("estimator-state"),
-        stability_assessment_hash=fixture_digest("stability-assessment"),
-        formation_session=session,
-        ordered_listing_ids=("QA-A",),
-    )
-    assert store.resolve_current_candidate_score_chunk(score).equals(table)
-    assert (
-        store.load_frozen_observations(observation.snapshot_hash).source_binding_hash
-        == observation.snapshot_hash
-    )
-    loaded_head, loaded = store.load_workspace_observation_history(canonical_hash("slot"))
-    assert loaded_head == history_head
-    np.testing.assert_array_equal(loaded["open"], history_values["open"])
-    assert store.resolve_current_candidate_score_chunk(score).equals(table)
     assert (
         store.load_frozen_observations(observation.snapshot_hash).source_binding_hash
         == observation.snapshot_hash

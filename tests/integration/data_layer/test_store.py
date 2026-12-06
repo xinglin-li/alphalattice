@@ -32,7 +32,7 @@ from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
-from alphalattice.foundation.data_layer.history_surfaces import SURFACE_KINDS
+from alphalattice.foundation.data_layer.history_surfaces import SURFACE_TABLES
 from alphalattice.foundation.data_layer.log import HostLog, envelope
 from alphalattice.foundation.data_layer.store import (
     RESULTS_KEYS,
@@ -2283,7 +2283,7 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
     kept = ("superseded", "rewritten")  # the versions' own records, keyed by no fact
     assert sorted(WORLD_KEYS) == [table for table in schemas["world"] if table not in kept]
     # The surface and Panel result tables are installed by their first admission.
-    made_later = set(SURFACE_KINDS) | {"panel_body", "panel_part"}
+    made_later = set(SURFACE_TABLES) | {"panel_body", "panel_part"}
     assert set(RESULTS_KEYS) - made_later <= set(schemas["results"])
     assert made_later <= set(RESULTS_KEYS) and not made_later & set(schemas["results"])
     at = "TIMESTAMP WITH TIME ZONE"  # 0.2.7's types in its field order; only its doubles are null

@@ -49,8 +49,8 @@ import marshal
 import os
 import threading
 import zipfile
-from collections.abc import Callable, Generator, Iterator, Mapping
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -150,6 +150,18 @@ def proved_array_snapshot(path: Path, digest: str) -> tuple[Stamp, bytes] | None
         if payload is None or FileDigestTrust.version(path) != (True, before):
             return None
         return before, payload
+
+
+def read_sealed_parquet(path: Path, digest: str, *, columns: Sequence[str]) -> pa.Table:
+    """Read a legacy array projection from the same open file that proves its seal."""
+    with storage.outside(path), mapped_body(path) as body:
+        stamp = file_read_stamp(body.handle)
+        if FileDigestTrust.fresh_digest(path, handle=body.handle, mapped=body.view()) != digest:
+            raise _tampered(digest)
+        table: pa.Table = body.read(columns=list(columns))
+        if file_read_stamp(body.handle) != stamp:
+            raise _tampered(digest)
+    return table
 
 
 def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
@@ -898,6 +910,35 @@ def _flat_columns(table: Any) -> dict[str, npt.NDArray[Any]]:
     return {
         name: np.ascontiguousarray(table.column(name).to_numpy()) for name in table.column_names
     }
+
+
+def read_observation_columns(
+    body: Path | memoryview, content_digest: str
+) -> tuple[tuple[int, int], dict[str, npt.NDArray[Any]]]:
+    """Read a sealed observation matrix over its original two axes and ordered lanes."""
+    file_backed = isinstance(body, Path)
+    with ExitStack() as stack:
+        if isinstance(body, Path):
+            reader = stack.enter_context(mapped_body(body)).parquet()
+        else:
+            reader = stack.enter_context(closing(pq.ParquetFile(pa.BufferReader(body))))
+        metadata = reader.metadata
+        shape = json.loads((metadata.metadata or {})[b"shape"])
+        if (
+            not isinstance(shape, list)
+            or len(shape) != 2
+            or any(type(value) is not int or value < 1 for value in shape)
+            or metadata.num_rows != shape[0] * shape[1]
+        ):
+            raise _tampered(content_digest)
+        columns = _flat_columns(reader.read(use_threads=not file_backed and pa.cpu_count() > 1))
+    if (
+        not columns
+        or any(values.dtype != np.dtype("float64") for values in columns.values())
+        or digest(columns) != content_digest
+    ):
+        raise _tampered(content_digest)
+    return (shape[0], shape[1]), columns
 
 
 def read_column_file(path: Path, body: MappedBody | None = None) -> dict[str, npt.NDArray[Any]]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import socket
 import sqlite3
@@ -852,6 +853,88 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
         history.close_history()
 
 
+def _check_carried_alpha_publication(tmp_path: Path, *, bad_candidate_kind: bool) -> None:
+    from datetime import date
+
+    import pyarrow.parquet as pq
+
+    from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+    from alphalattice.control.product_host.composition.application_session import (
+        carried_result_checks,
+    )
+    from alphalattice.foundation.data_layer.history_surfaces import (
+        ALPHA_CANDIDATE_SCORE,
+        ALPHA_SELECTED_SCORE,
+        read_surface_chunk,
+        write_alpha_publication_chunk,
+    )
+
+    table = pa.table(
+        {
+            "formation_session": pa.array([date(2025, 1, 2)], type=pa.date32()),
+            "listing_id": ["copy-listing"],
+            "score": pa.array([None], type=pa.float64()),
+            "availability": ["FEATURE_INCOMPLETE"],
+        }
+    )
+    identity = {"decision_hash": fixture_digest("alpha decision")}
+    digest = canonical_hash(
+        {"schema": str(table.schema), "rows": table.to_pylist(), "identity": identity}
+    )
+    metadata_hash = canonical_hash(identity | {"content_hash": digest, "row_count": table.num_rows})
+    metadata = {
+        b"alphalattice.content_hash": digest.encode(),
+        b"alphalattice.metadata_hash": metadata_hash.encode(),
+    }
+    kind = ALPHA_SELECTED_SCORE
+    if bad_candidate_kind:
+        kind = ALPHA_CANDIDATE_SCORE
+        metadata[b"alphalattice.snapshot_kind"] = b"AlphaCurrentCandidateScoreChunk"
+    body = table.replace_schema_metadata(metadata)
+    workspace, source = tmp_path / "original", tmp_path / "original-root"
+    copy, target = tmp_path / "copy", tmp_path / "copy-root"
+    workspace.mkdir()
+    copy.mkdir()
+    history.open_history("original", "original", workspace, source)
+    try:
+        write_alpha_publication_chunk(kind, digest, body, identity=identity)
+    finally:
+        history.close_history()
+    assert history.carry_results(workspace, copy, root=source) == 1
+    if bad_candidate_kind:
+        (path,) = history.carried_result_files(copy)
+        carried = pq.read_table(path)
+        profile_key = b"alphalattice.profile"
+        profile = json.loads(carried.schema.metadata[profile_key])
+        metadata[b"alphalattice.snapshot_kind"] = b"AnotherSnapshotKind"
+        wrong_schema = body.schema.with_metadata(metadata)
+        profile["schema"] = base64.b64encode(wrong_schema.serialize().to_pybytes()).decode()
+        pq.write_table(
+            carried.replace_schema_metadata({profile_key: json.dumps(profile).encode()}), path
+        )
+        try:
+            with pytest.raises(
+                DataError, match="the Alpha publication body differs from its seal"
+            ) as refusal:
+                history.open_history(
+                    "copy", "copy", copy, target, carried_checks=carried_result_checks()
+                )
+            assert refusal.value.failure.code == "data_layer.carried_result_invalid"
+        finally:
+            history.close_history()
+        assert history.carried_result_files(copy) == [path]
+        with history.own_root(target):
+            assert read_surface_chunk(kind, digest) is None
+        return
+    history.open_history("copy", "copy", copy, target, carried_checks=carried_result_checks())
+    try:
+        restored = read_surface_chunk(kind, digest)
+        assert restored.equals(body, check_metadata=True)
+        assert history.carried_result_files(copy) == []
+    finally:
+        history.close_history()
+
+
 @pytest.mark.proves("data_layer.copy_carries_its_catalog_results")
 @pytest.mark.parametrize(
     "path",
@@ -864,6 +947,8 @@ def _check_carried_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenar
         "panel-legacy",
         "panel-same",
         "panel-conflict",
+        "alpha-publication",
+        "alpha-publication-bad-kind",
     ],
 )
 def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
@@ -873,6 +958,9 @@ def test_a_copy_carries_its_outcomes_and_portfolio_results_to_another_root(
     goes, and a refusal releases only the refusing opening's history."""
     if path == "panel-legacy":
         _check_carried_legacy_panel(tmp_path, monkeypatch)
+        return
+    if path.startswith("alpha-publication"):
+        _check_carried_alpha_publication(tmp_path, bad_candidate_kind=path.endswith("bad-kind"))
         return
     if path.startswith("panel-"):
         _check_carried_panel(tmp_path, monkeypatch, path)

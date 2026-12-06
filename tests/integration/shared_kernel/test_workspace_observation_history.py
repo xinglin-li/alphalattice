@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, history_alpha_arrays
 from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
     AlphaCurrentArtifactStore,
@@ -324,24 +324,23 @@ def test_part_schema_is_verified_even_when_packed_value_digest_matches(
     head = _publish(store, _columns(2), stable=2)
     part = head.parts[0]
     layout = _part_layout(head, part)
-    read = history.read_alpha_part
-    table = pq.read_table(pa.BufferReader(read(part.content_hash, layout)))
+    read = history_alpha_arrays.kept_alpha_part
+    packed_digest, body = read(part.content_hash, layout)
+    table = pq.read_table(pa.BufferReader(body))
     if change == "names":
         table = table.rename_columns(["wrong", "open"])
     else:
         table = table.replace_schema_metadata({"shape": json.dumps([1, 4])})
     output = pa.BufferOutputStream()
     pq.write_table(table, output, use_dictionary=False)
-    changed = output.getvalue().to_pybytes()
-    monkeypatch.setattr(
-        history,
-        "read_alpha_part",
-        lambda content, category: (
-            changed
-            if (content, category) == (part.content_hash, layout)
-            else read(content, category)
-        ),
-    )
+    changed = memoryview(output.getvalue())
+
+    def read_with_wrong_schema(content, category):
+        if (content, category) == (part.content_hash, layout):
+            return packed_digest, changed
+        return read(content, category)
+
+    monkeypatch.setattr(history_alpha_arrays, "kept_alpha_part", read_with_wrong_schema)
     with pytest.raises(AlphaCurrentArtifactReadbackError, match="history_invalid"):
         store.load_workspace_observation_history(canonical_hash("slot"))
 

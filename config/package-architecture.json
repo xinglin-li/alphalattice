@@ -834,6 +834,7 @@
     "alphalattice.control.workspace_runtime.artifacts": "Resolve the workspace artifact store in the Sector publication command.",
     "alphalattice.control.workspace_runtime.database": "Hand a held market database off to a child process only when a call goes to one; task control imports no DuckDB otherwise.",
     "alphalattice.control.workspace_runtime.storage.footprint": "Load the file-ownership registry when a storage status read needs its categories.",
+    "alphalattice.investment.sector_research.models.legacy_excess_ema": "Verify the original EMA seal when a workspace copy carries a Sector result.",
     "alphalattice.investment.sector_research.experiments.service": "Load the Sector experiment and its numerical adapters only for the publication command.",
     "alphalattice.capabilities.domain_contracts.spawn": "Load process supervision only when locating a CLI executable outside PATH.",
     "alphalattice.foundation.data_layer.upgrade": "Load migration composition only when a verified first-start family is requested; ordinary Portfolio reads do not run an upgrade.",
@@ -1383,14 +1384,6 @@
       "count": 2,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
     },
-    "src/alphalattice/investment/alpha_research/candidates/artifacts.py::AlphaGoalResearchArtifactStore.load_sector_ema_manifest::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/candidates/artifacts.py::AlphaGoalResearchArtifactStore.publish_sector_ema_surface::lake-file": {
-      "count": 2,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._frozen_payload_with_identity::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1446,38 +1439,6 @@
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.resolve_validation_chunk::lake-file": {
       "count": 1,
       "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_artifacts.py::DynamicPanelArtifactStore.load_fold_context_manifest::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_artifacts.py::DynamicPanelArtifactStore.load_surface_manifest::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_development.py::DynamicPanelAlphaDevelopmentService.resolve_source::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/selected_scores.py::_resolve_selected_folds::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.resolve_current_candidate_score_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.resolve_current_score_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/workspace_history.py::_WorkspaceObservationHistoryStore._part::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/workspace_history.py::_WorkspaceObservationHistoryStore.retention::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
     },
     "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
       "count": 1,

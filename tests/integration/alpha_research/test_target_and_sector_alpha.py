@@ -197,21 +197,57 @@ def _sector_ema_surface() -> SectorEmaAlphaSurface:
 
 
 def test_sector_ema_artifact_readback_rejects_tampered_table(tmp_path) -> None:
-    surface = _sector_ema_surface()
-    store = AlphaGoalResearchArtifactStore(tmp_path)
-    store.publish_sector_ema_surface(surface)
-    assert store.load_sector_ema_manifest(surface.manifest.manifest_hash) == surface.manifest
+    import pyarrow.parquet as pq
 
-    table_path = (
-        tmp_path
-        / "alpha-research"
-        / "goal-driven"
-        / "sector-ema-surfaces"
-        / f"{blake3_filename(surface.manifest.manifest_hash)}.parquet"
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.history_surfaces import (
+        ALPHA_SECTOR_EMA,
+        read_surface_chunk,
     )
-    table_path.write_bytes(b"tampered")
-    with pytest.raises(pa.ArrowInvalid):
-        store.load_sector_ema_manifest(surface.manifest.manifest_hash)
+
+    surface = _sector_ema_surface()
+    # The seal binds the original row order, even where it differs from the catalog key.
+    table = surface.table.take(pa.array([1, 0]))
+    body = surface.manifest.model_dump(mode="python", exclude={"manifest_hash"})
+    body["table_content_hash"] = sector_ema_table_content_hash(table)
+    manifest = SectorEmaAlphaManifest(**body, manifest_hash=canonical_hash(body))
+    surface = SectorEmaAlphaSurface(table=table, manifest=manifest)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    store = AlphaGoalResearchArtifactStore(workspace / "artifacts")
+    history.open_history("sector-ema", "sector-ema", workspace)
+    try:
+        store.publish_sector_ema_surface(surface)
+        assert store.load_sector_ema_manifest(manifest.manifest_hash) == manifest
+        rows = read_surface_chunk(ALPHA_SECTOR_EMA, manifest.table_content_hash)
+        assert rows.equals(table, check_metadata=True)
+        assert not store._legacy_sector_ema_path(manifest.manifest_hash).exists()
+        history.store().lake.execute(
+            "UPDATE lake.results.alpha_sector_ema SET ordinal_sector_score = 42"
+        ).complete()
+        with pytest.raises(
+            ValueError, match=r"alpha_research\.sector_ema_surface_readback_mismatch"
+        ):
+            store.load_sector_ema_manifest(manifest.manifest_hash)
+    finally:
+        history.close_history()
+
+    old = AlphaGoalResearchArtifactStore(tmp_path / "legacy")
+    table_path = old._legacy_sector_ema_path(manifest.manifest_hash)
+    table_path.parent.mkdir(parents=True)
+    pq.write_table(table, table_path)
+    old._publish("sector-ema-manifests", manifest.manifest_hash, manifest)
+    original = table_path.read_bytes()
+    empty_root = tmp_path / "unopened-data"
+    with history.own_root(empty_root):
+        assert old.load_sector_ema_manifest(manifest.manifest_hash) == manifest
+        assert table_path.read_bytes() == original
+        pq.write_table(surface.table.slice(0, 1), table_path)
+        with pytest.raises(
+            ValueError, match=r"alpha_research\.sector_ema_surface_readback_mismatch"
+        ):
+            old.load_sector_ema_manifest(manifest.manifest_hash)
+    assert not empty_root.exists()
 
 
 def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path) -> None:

@@ -81,7 +81,7 @@
     "src/alphalattice/investment/alpha_research/experiments/execution.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/investment/alpha_research/experiments/score_rows.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/investment/alpha_research/experiments/selected_scores.py::row-crossing[to_pylist]": 1,
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::row-crossing[to_pylist]": 8,
+    "src/alphalattice/investment/alpha_research/publication/artifacts.py::row-crossing[to_pylist]": 5,
     "src/alphalattice/investment/alpha_research/simple_signal/materialization.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/investment/alpha_research/targets/canonical.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/investment/alpha_research/targets/execution_outcome.py::row-crossing[to_pylist]": 2,

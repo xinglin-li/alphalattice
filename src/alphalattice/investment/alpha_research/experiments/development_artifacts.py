@@ -3007,15 +3007,12 @@ _ALPHA_PACKED = frozenset(
 _ALPHA_LANES = frozenset({FIXED_ALPHA_ROW_AXIS_LANE_CATEGORY, SIMPLE_SCORE_VALUE_PAYLOAD_CATEGORY})
 _ALPHA_SCORES = frozenset(
     {
-        "current/current-candidate-score-chunks",
-        "current/current-score-chunks",
         "current/development-score-chunks",
         "current/numerical-development-score-chunks",
         "development/campaign/prediction-surfaces",
         ALPHA_SCORE_AGGREGATION_SURFACE_CATEGORY,
     }
 )
-_ALPHA_HISTORY = "current/workspace-observation-history/parts/"
 
 
 def alpha_array_files(workspace: Path) -> list[tuple[Path, str]]:
@@ -3043,10 +3040,8 @@ def alpha_array_files(workspace: Path) -> list[tuple[Path, str]]:
             for name in files:
                 path = Path(part, name)
                 score = directory in _ALPHA_SCORES and path.suffix == ".parquet"
-                lane = (
-                    (directory in _ALPHA_PACKED and path.suffix == ".bin")
-                    or (directory in _ALPHA_LANES and path.suffix in {".bin", ".parquet"})
-                    or (directory.startswith(_ALPHA_HISTORY) and path.suffix == ".parquet")
+                lane = (directory in _ALPHA_PACKED and path.suffix == ".bin") or (
+                    directory in _ALPHA_LANES and path.suffix in {".bin", ".parquet"}
                 )
                 if score or lane:
                     if blake3_from_filename(path.stem) is None or path.is_symlink():

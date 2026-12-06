@@ -10,7 +10,7 @@ The returned numerical lanes are assembled only by the Alpha input owner.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -79,7 +79,9 @@ from alphalattice.foundation.feature_engine.panels.development_input import (
 )
 from alphalattice.foundation.feature_engine.panels.development_overlay import (
     DevelopmentFeatureOverlayService,
+    DevelopmentMethodologySurfaceManifest,
     load_development_feature_overlay_manifest,
+    load_development_methodology_declaration,
     load_development_methodology_surface_manifest,
     read_raw_development_feature_overlay,
 )
@@ -490,7 +492,7 @@ def _resolve_failed_baseline_independent_source(
         )
     except (KeyError, ValueError, FileNotFoundError) as error:
         raise AuthoringError("alpha_research.failed_baseline_graph_unavailable") from error
-    methodology = load_development_methodology_surface_manifest(
+    methodology = load_development_methodology_declaration(
         output_root=roots.feature_artifact_root,
         surface_hash=surface.relative_surface_hash,
     )
@@ -1877,7 +1879,9 @@ def resolve_corrected_feature_t_panel_source(
         .reshape(len(authority.sessions), len(authority.ordered_listing_ids), len(factor_ids))
     )
 
-    legacy_snapshot = resolve_failed_baseline_panel_snapshot_hash(roots=roots)
+    legacy_snapshot = _failed_baseline_methodology(
+        roots=roots, load_methodology=load_development_methodology_declaration
+    ).base_panel_snapshot_hash
     legacy_authority = ResolvedResearchAuthority.create(
         data_snapshot_handle="panel-remediation-baseline",
         universe_handle=authority.universe_handle,
@@ -2062,21 +2066,30 @@ def resolve_installed_panel_methodology_source(
     )
 
 
-def resolve_failed_baseline_panel_snapshot_hash(*, roots: PanelMethodologySourceRoots) -> str:
-    """Resolve the immutable Panel identity behind the historical baseline handle."""
+def _failed_baseline_methodology(
+    *,
+    roots: PanelMethodologySourceRoots,
+    load_methodology: Callable[..., DevelopmentMethodologySurfaceManifest],
+) -> DevelopmentMethodologySurfaceManifest:
     report, _report_hash = _read_baseline_report(roots.failed_baseline_workspace.resolve())
     store = DynamicPanelArtifactStore(roots.failed_baseline_workspace.resolve() / "artifacts")
     try:
         dossier = store.load_model_dossier(str(report["model_dossier_hash"]))
         program = store.load_model_program(dossier.program_hash)
         surface = store.load_surface_manifest(program.dynamic_panel_surface_hash)
-        methodology = load_development_methodology_surface_manifest(
+        return load_methodology(
             output_root=roots.feature_artifact_root,
             surface_hash=surface.relative_surface_hash,
         )
     except (KeyError, ValueError, FileNotFoundError) as error:
         raise AuthoringError("alpha_research.failed_baseline_graph_unavailable") from error
-    return str(methodology.base_panel_snapshot_hash)
+
+
+def resolve_failed_baseline_panel_snapshot_hash(*, roots: PanelMethodologySourceRoots) -> str:
+    """Resolve the immutable Panel identity behind the fully verified baseline handle."""
+    return _failed_baseline_methodology(
+        roots=roots, load_methodology=load_development_methodology_surface_manifest
+    ).base_panel_snapshot_hash
 
 
 def resolve_corrected_panel_snapshot_hash(*, roots: PanelMethodologySourceRoots) -> str:

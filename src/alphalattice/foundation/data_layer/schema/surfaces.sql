@@ -57,3 +57,22 @@ CREATE TABLE IF NOT EXISTS lake.results.session_mark (
   action_set_hash VARCHAR NOT NULL,
   row_hash VARCHAR NOT NULL
 );
+
+-- Current candidate and selected scores share their shape and keep separate artifact kinds.
+CREATE TABLE IF NOT EXISTS lake.results.alpha_current_score (
+  artifact_id VARCHAR NOT NULL,
+  body_ordinal BIGINT NOT NULL,
+  formation_session DATE NOT NULL,
+  listing_id VARCHAR NOT NULL,
+  score DOUBLE,
+  availability VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lake.results.alpha_sector_ema (
+  artifact_id VARCHAR NOT NULL,
+  body_ordinal BIGINT NOT NULL,
+  formation_session DATE NOT NULL,
+  sector_id VARCHAR NOT NULL,
+  ema_excess_log_return DOUBLE,
+  ordinal_sector_score DOUBLE
+);
