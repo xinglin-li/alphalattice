@@ -137,9 +137,10 @@ class PanelChunkFile:
         self, columns: list[str], read: PanelPartRead = _DEFAULT_PANEL_PART_READ
     ) -> Iterator[pa.RecordBatch]:
         """Scan the exact legacy body in order with a bounded, filtered Arrow projection."""
-        import pyarrow.dataset as ds  # lazy: only the projected Parquet reader needs a scanner
+        import pyarrow.dataset as ds  # lazy: only a filtered read builds an Arrow expression
 
-        predicates = []
+        predicates: list[ds.Expression] = []
+        filtered: list[str] = []
         session = ds.field("session_date")
         if read.start_session is not None:
             predicates.append(session >= pa.scalar(read.start_session))
@@ -147,7 +148,10 @@ class PanelChunkFile:
             predicates.append(session <= pa.scalar(read.end_session))
         if read.sessions is not None:
             predicates.append(session.isin(pa.array(read.sessions, type=pa.date32())))
+        if predicates:
+            filtered.append("session_date")
         if read.listings is not None:
+            filtered.append("listing_id")
             predicates.append(
                 ds.field("listing_id").isin(pa.array(read.listings, type=pa.string()))
             )
@@ -155,7 +159,12 @@ class PanelChunkFile:
         for term in predicates:
             predicate = term if predicate is None else predicate & term
         with self._held_body() as body:
-            yield from body.batches(columns=columns, filter=predicate, batch_size=read.batch_size)
+            yield from body.batches(
+                columns,
+                filter=predicate,
+                filter_columns=filtered,
+                batch_size=read.batch_size,
+            )
 
     @property
     def raw_digest(self) -> str:

@@ -150,6 +150,7 @@
 "data_layer.surface_collected": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A collected surface chunk body cannot be read or kept as present."},
 "data_layer.surface_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The recorded surface chunk's catalog body is incomplete, or its digest names more than one artifact."},
 "data_layer.surface_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The surface chunk's artifact is recorded but its rows are not in the catalog; restore the data root from its backup."},
+"data_layer.scan_released": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A body's scan is read only while its read holds the mapping; scan the body again inside a new read."},
 "data_layer.sector_result_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The requested Sector result has no present catalog body."},
 "data_layer.sector_result_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A Sector result's identity, descriptor or body does not match its recorded profile."},
 "data_layer.array_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "An array is one or more columns of one shape."},

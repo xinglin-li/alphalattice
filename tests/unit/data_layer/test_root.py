@@ -351,27 +351,71 @@ def test_a_body_is_decoded_from_its_mapping_with_no_copy_and_released_after_the_
 
 
 @pytest.mark.proves("data_layer.a_body_is_read_from_one_mapping_released_after_it")
-@pytest.mark.parametrize("ending", ["returns", "fails"])
+@pytest.mark.parametrize(
+    "ending", ["returns", "fails", "leaves its scan unfinished", "reads its scan to the end"]
+)
 def test_a_read_has_released_its_mapping_however_it_ends(tmp_path: Path, ending: str) -> None:
-    """requirement: a body's read, decoded on its reader's thread, has unmapped the file when it
-    returns, and when it fails while its error is still held, so the file is replaced at once
-    (Windows refuses to replace a mapped file)."""
+    """requirement: a body's read has unmapped its file however it ends: returning, failing
+    with its error held, its scan left unfinished, or its scan read to the end, every time."""
     path, replacement = tmp_path / "body.parquet", tmp_path / "replacement"
     pq.write_table(pa.table({"value": np.arange(1000.0)}), path)
     if ending == "fails":
         written = path.read_bytes()
         path.write_bytes(written[:-12] + bytes(8) + written[-4:])  # a footer no reader opens
     held: Exception | None = None
+    scan: Any = None
     try:
         with root.mapped_body(path) as body:
-            assert body.read().num_rows == 1000
+            if ending == "leaves its scan unfinished":
+                scan = body.batches(columns=["value"], batch_size=100)
+                assert next(scan).num_rows == 100
+            elif ending != "reads its scan to the end":
+                assert body.read().num_rows == 1000
+        for _ in range(200 if ending == "reads its scan to the end" else 0):  # released at once
+            with root.mapped_body(path) as body:
+                assert (
+                    sum(batch.num_rows for batch in body.batches(columns=["value"], batch_size=100))
+                    == 1000
+                )
     except (pa.ArrowException, OSError) as error:
         held = error
 
-    assert (held is None) == (ending == "returns")
+    assert (held is None) == (ending != "fails")
+    if scan is not None:  # held past the read, and read again: refused by name
+        with pytest.raises(ValueError, match=r"data_layer.scan_released"):
+            next(scan)
     replacement.write_bytes(b"replaced")
     os.replace(replacement, path)
     assert path.read_bytes() == b"replaced"
+
+
+@pytest.mark.proves("data_layer.a_body_is_read_from_one_mapping_released_after_it")
+def test_a_filtered_scan_reads_only_the_row_groups_its_footer_allows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: a filtered scan of a body reads only the row groups whose footer statistics
+    may hold a matching row, and yields exactly the matching rows, in order."""
+    path = tmp_path / "body.parquet"
+    days = np.repeat(np.arange(10, dtype=np.int32), 100)  # one row group a day
+    pq.write_table(pa.table({"day": days, "value": np.arange(1000.0)}), path, row_group_size=100)
+    asked: list[Any] = []
+    iter_batches = pq.ParquetFile.iter_batches
+
+    def recorded(reader: Any, *args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("row_groups"))
+        return iter_batches(reader, *args, **kwargs)
+
+    monkeypatch.setattr(pq.ParquetFile, "iter_batches", recorded)
+    with root.mapped_body(path) as body:
+        late = pa.compute.field("day") >= 7
+        scanned = list(
+            body.batches(columns=["value"], filter=late, filter_columns=["day"], batch_size=50)
+        )
+
+    assert asked == [[7, 8, 9]]
+    assert pa.Table.from_batches(scanned).column("value").to_pylist() == list(
+        np.arange(700.0, 1000.0)
+    )
 
 
 @pytest.mark.proves("data_layer.a_body_is_read_from_one_mapping_released_after_it")

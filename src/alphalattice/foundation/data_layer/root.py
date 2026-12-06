@@ -23,7 +23,7 @@ import re
 import shutil
 import sqlite3
 import traceback
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
@@ -305,9 +305,12 @@ class MappedBody:
     columns. The mapping is the file's own (`handle`), so a path replaced meanwhile never lends it
     other bytes. Every decode runs on the calling thread, with no read-ahead: a thread of Arrow's
     pools drops its task after the read returns, so a pooled decode could still hold the mapping
-    when the read ends, where Windows refuses to delete or replace a mapped file."""
+    when the read ends, where Windows refuses to delete or replace a mapped file. A scan is read
+    from this body's own Parquet reader on the calling thread, with no dataset scanner, whose I/O
+    work could outlive the read; this body closes each scan when the read ends, so a scan its
+    caller still holds, finished or not, holds no view of the mapping past it."""
 
-    __slots__ = ("_buffer", "_fragment", "_handle", "_map", "_parquet")
+    __slots__ = ("_buffer", "_handle", "_map", "_parquet", "_scans")
 
     def __init__(self, handle: BinaryIO) -> None:
         """Map the open file `handle` names, or an empty view of an empty file."""
@@ -318,7 +321,7 @@ class MappedBody:
         self._map = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) if size else None
         self._buffer: Any = pa.py_buffer(self._map if self._map is not None else b"")
         self._parquet: Any = None
-        self._fragment: Any = None
+        self._scans: list[Any] = []
 
     @property
     def handle(self) -> BinaryIO:
@@ -342,23 +345,61 @@ class MappedBody:
         """The body's table, or its `columns`, decoded on this thread."""
         return self.parquet().read(columns=columns, use_threads=False)
 
-    def batches(self, **scan: Any) -> Iterator[Any]:
-        """The body scanned as one Arrow dataset fragment on this thread, filtered and projected
-        as `scan` names (``Fragment.to_batches``)."""
-        if self._fragment is None:
-            import pyarrow as pa  # lazy: only a body read needs Arrow
-            import pyarrow.dataset as ds  # lazy: only a projected scan needs a fragment
+    def batches(
+        self,
+        columns: list[str] | None = None,
+        *,
+        filter: Any = None,
+        filter_columns: Sequence[str] = (),
+        batch_size: int,
+    ) -> Iterator[Any]:
+        """The body's `columns` in order, `batch_size` rows at a time, read from this body's
+        Parquet reader on this thread and filtered batch by batch by `filter` (an Arrow
+        expression over `filter_columns`). The row groups read are only those the footer's
+        column statistics leave possible under `filter` (``ParquetFileFragment.subset``, a
+        footer read only). This body closes the scan when the read ends; a scan read again after
+        it is refused by name (`data_layer.scan_released`)."""
+        groups = None if filter is None else self._possible_groups(filter)
+        named = None if columns is None else list(dict.fromkeys([*columns, *filter_columns]))
+        source = self.parquet().iter_batches(
+            batch_size=batch_size, row_groups=groups, columns=named, use_threads=False
+        )
+        self._scans.append(source)
+        return self._scanned(source, filter, columns)
 
-            options = ds.ParquetFragmentScanOptions(pre_buffer=False)
-            parquet = ds.ParquetFileFormat(default_fragment_scan_options=options)
-            self._fragment = parquet.make_fragment(pa.BufferReader(self._buffer))
-        return iter(self._fragment.to_batches(**scan, use_threads=False))
+    def _possible_groups(self, predicate: Any) -> list[int]:
+        """The row groups whose footer statistics may satisfy `predicate`, in file order."""
+        import pyarrow as pa  # lazy: only a body read needs Arrow
+        import pyarrow.dataset as ds  # lazy: only a filtered scan prunes its row groups
+
+        fragment = ds.ParquetFileFormat().make_fragment(pa.BufferReader(self._buffer))
+        try:
+            return [group.id for group in fragment.subset(predicate).row_groups]
+        finally:
+            del fragment  # a footer read: nothing of it outlives the choice
+
+    def _scanned(self, source: Iterator[Any], predicate: Any, columns: list[str] | None) -> Any:
+        """The batches of one scan's `source`, each read only while this body is mapped: the
+        release closes the source and drops the mapping, after which a read is refused."""
+        while self._buffer is not None:
+            batch = next(source, None)
+            if batch is None:
+                return
+            if predicate is not None:
+                batch = batch.filter(predicate)
+            yield batch if columns is None else batch.select(columns)
+        raise ValueError("data_layer.scan_released")
 
     def _release(self) -> None:
-        """Drop this body's views and unmap it. Nothing else may hold one when its read ends."""
+        """Drop this body's views and unmap it. Nothing else may hold one when its read ends: each
+        scan's source is closed first, which ends the scan a caller may still hold, then the
+        Parquet reader."""
+        for source in self._scans:
+            source.close()
+        self._scans.clear()
         if self._parquet is not None:
             self._parquet.close()
-        self._parquet = self._fragment = self._buffer = None
+        self._parquet = self._buffer = None
         mapped, self._map = self._map, None
         if mapped is not None:
             mapped.close()
