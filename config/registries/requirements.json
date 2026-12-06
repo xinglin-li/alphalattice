@@ -770,6 +770,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "data_layer.a_body_is_read_from_one_mapping_released_after_it": {
+      "description": "Each Data body read decodes from one mapping of its open file, copying none of the file into memory, and releases the mapping when the read ends.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_brief_budget_is_bounded": {
       "description": "If a brief took any budget, an agent could ask for none of the brief, or for more than its context holds.",
       "owner": "alphalattice.foundation.data_layer",

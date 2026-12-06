@@ -1030,18 +1030,22 @@ def verified_file_digest(
     *,
     handle: BinaryIO | None = None,
     kept: list[bytes] | None = None,
+    mapped: Buffer | None = None,
 ) -> str:
     """The file's BLAKE3 through the trust record, read off `handle` when the caller holds the
-    file open; a hash taken of it reads its content into `kept` when given. A writer records its
-    own digest as it writes (``write_sealed_file``). Inside ``full_content_proof()`` a read hashes
-    the bytes, answering nothing kept before."""
+    file open; a hash taken of it reads its content into `kept` when given, or hashes `mapped`,
+    the caller's read-only mapping of `handle`'s file, which it then decodes with no copy. A
+    writer records its own digest as it writes (``write_sealed_file``). Inside
+    ``full_content_proof()`` a read hashes the bytes, answering nothing kept before."""
     if full_proof():
         with span("hash", "full_proof"):
             if handle is None:
                 with storage.outside(path):
                     return integrity_blake3_path(path)
-            return whole_digest(handle, kept)
-    return _verified(path) if handle is None else _DIGEST_TRUST.verified(path, handle, kept=kept)[0]
+            return whole_digest(handle, kept, mapped=mapped)
+    if handle is None:
+        return _verified(path)
+    return _DIGEST_TRUST.verified(path, handle, kept=kept, mapped=mapped)[0]
 
 
 @contextmanager

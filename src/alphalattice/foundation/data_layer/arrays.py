@@ -50,7 +50,7 @@ import os
 import threading
 import zipfile
 from collections.abc import Callable, Generator, Iterator, Mapping
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -74,8 +74,10 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import (
+    MappedBody,
     copy_body,
     make_body_directory,
+    mapped_body,
     publish_body,
     sync_body,
 )
@@ -126,6 +128,10 @@ _writing = threading.Lock()
 _unplaced: dict[Path, Path] = {}
 """This process's bodies whose profiles wait in the log's open batch, by their place: each is
 staged until its profile commits."""
+
+_placing = threading.Lock()
+"""Orders a staged body's read before or after its placement (`_current_body`, `_settled`):
+Windows refuses to rename a file that an open mapping holds."""
 
 
 def proved_array_bytes(path: Path, digest: str) -> bytes | None:
@@ -380,40 +386,45 @@ def verify(
         raise _tampered(content_digest)
     _require_present(known, content_digest)
     target = root / "blobs" / artifact_id
-    _verify_saved_body(known, content_digest, body or _unplaced.get(target, target))
+    opened = _current_body(target) if body is None else mapped_body(body)
+    _verify_saved_body(known, content_digest, opened)
 
 
-def _verify_saved_body(known: dict[str, Any], content_digest: str, path: Path) -> None:
-    """Hash the sealed column bytes in their original column-major order."""
-    found = integrity_blake3()
+def _verify_saved_body(
+    known: dict[str, Any], content_digest: str, opened: AbstractContextManager[MappedBody]
+) -> None:
+    """Hash the sealed column bytes in their original column-major order, decoded from the
+    body's mapping (`opened`) one column batch at a time."""
     try:
-        with path.open("rb") as source, closing(pq.ParquetFile(source, pre_buffer=False)) as reader:
-            if known["kind"] == PACKED:
-                found.update(
-                    _packed_bytes(known, _packed_batch(reader, content_digest), content_digest)
-                )
-            else:
-                schema = reader.schema_arrow
-                _column_shape(known, schema, reader.metadata.num_rows, content_digest)
-                for name, dtype in known["columns"]:
-                    field = schema.field(name).type
-                    empty = pa.array([], type=field).to_numpy(zero_copy_only=False)
-                    if empty.dtype.str != dtype:
-                        raise _mismatch(content_digest, f"the dtype of {name}")
-                    # The hash is over entire columns in order. Read one column in small batches.
-                    batch_rows = max(1, VERIFY_BATCH_BYTES // empty.dtype.itemsize)
-                    for batch in reader.iter_batches(
-                        batch_size=batch_rows, columns=[name], use_threads=False
-                    ):
-                        values = batch.column(0).to_numpy(zero_copy_only=False)
-                        if values.dtype.str != dtype:
-                            raise _mismatch(content_digest, f"the dtype of {name}")
-                        found.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+        with opened as body:
+            found = _saved_column_digest(known, content_digest, body.parquet())
     except FileNotFoundError as error:
         raise _missing_body(content_digest) from error
     except (OSError, pa.ArrowException) as error:
         raise _tampered(content_digest) from error
-    _prove(known, found.digest(), content_digest, require_content=True)
+    _prove(known, found, content_digest, require_content=True)
+
+
+def _saved_column_digest(known: dict[str, Any], content_digest: str, reader: Any) -> bytes:
+    found = integrity_blake3()
+    if known["kind"] == PACKED:
+        found.update(_packed_bytes(known, _packed_batch(reader, content_digest), content_digest))
+        return found.digest()
+    schema = reader.schema_arrow
+    _column_shape(known, schema, reader.metadata.num_rows, content_digest)
+    for name, dtype in known["columns"]:
+        field = schema.field(name).type
+        empty = pa.array([], type=field).to_numpy(zero_copy_only=False)
+        if empty.dtype.str != dtype:
+            raise _mismatch(content_digest, f"the dtype of {name}")
+        # The hash is over entire columns in order. Read one column in small batches.
+        batch_rows = max(1, VERIFY_BATCH_BYTES // empty.dtype.itemsize)
+        for batch in reader.iter_batches(batch_size=batch_rows, columns=[name], use_threads=False):
+            values = batch.column(0).to_numpy(zero_copy_only=False)
+            if values.dtype.str != dtype:
+                raise _mismatch(content_digest, f"the dtype of {name}")
+            found.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+    return found.digest()
 
 
 def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, list[str]]:
@@ -459,10 +470,22 @@ def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, 
 def keep_file(
     root: Path, log: HostLog, path: Path, *, workspace: str | None, durable: bool = True
 ) -> str:
-    """Keep a carried lane after proving the digest named by its file."""
+    """Keep a carried lane after proving the digest named by its file: a packed lane is kept
+    from its mapping, with no copy read first."""
     expected = _carried_digest(path)
-    found = _decoded(path)
-    array = describe_packed(found) if isinstance(found, bytes) else describe(found)
+    with mapped_body(path) as body:
+        return _keep_carried(root, log, expected, _decoded(body, path), workspace, durable)
+
+
+def _keep_carried(
+    root: Path,
+    log: HostLog,
+    expected: str,
+    found: dict[str, npt.NDArray[Any]] | memoryview,
+    workspace: str | None,
+    durable: bool,
+) -> str:
+    array = describe_packed(found) if isinstance(found, memoryview) else describe(found)
     if array.content_digest != expected:
         raise _tampered(expected)
     return _keep(root, log, array, workspace, durable)
@@ -471,7 +494,8 @@ def keep_file(
 def read_file(path: Path) -> dict[str, npt.NDArray[Any]] | bytes:
     """Prove a carried Parquet table or packed lane against its filename."""
     expected = _carried_digest(path)
-    found = _decoded(path)
+    with mapped_body(path) as body:
+        found = _owned(_decoded(body, path))
     cited = _cited([memoryview(found)]) if isinstance(found, bytes) else digest(found)
     if cited != expected:
         raise _tampered(expected)
@@ -488,15 +512,23 @@ def _carried_digest(path: Path) -> str:
     return digest
 
 
-def _decoded(path: Path) -> dict[str, npt.NDArray[Any]] | bytes:
+def _decoded(body: MappedBody, path: Path) -> dict[str, npt.NDArray[Any]] | memoryview:
+    """A carried lane from its mapping: a packed lane as a view of it, a table decoded."""
     if path.suffix == ".bin":
-        return path.read_bytes()
+        return memoryview(body.view()).toreadonly()
     try:
-        table = pq.ParquetFile(path).read()
+        table = body.read()
         shape = json.loads((table.schema.metadata or {}).get(b"shape", b"null"))
         return {name: array.reshape(shape) for name, array in _flat_columns(table).items()}
     except (OSError, ValueError, TypeError, pa.ArrowException) as error:
         raise _tampered(path.stem) from error
+
+
+def _owned(
+    found: dict[str, npt.NDArray[Any]] | memoryview,
+) -> dict[str, npt.NDArray[Any]] | bytes:
+    """A lane that outlives its mapping: a packed one's bytes, the returned value itself."""
+    return found.tobytes() if isinstance(found, memoryview) else found
 
 
 def carry(read: Read, root: Path, workspace: str, copy: Path) -> int:
@@ -646,7 +678,7 @@ def _restore(
         with log.unit():
             settle_body: Callable[[bool], None] | None = None
             if target.is_file():
-                _verify_saved_body(known, array.content_digest, target)
+                _verify_saved_body(known, array.content_digest, mapped_body(target))
             else:
                 recorded = log.read(
                     "SELECT size_bytes FROM artifact WHERE artifact_id = ?", (artifact,)
@@ -747,15 +779,16 @@ def _settled(target: Path, staged: Path, *, seal: str | Sealed, committed: bool)
     """A body into place once its profile has committed. A body whose event rolled back, or whose
     rename failed, is this process's no longer: it stays staged for start's `settle`, which
     collects it without a profile and places it with one, and a later keep places it too."""
-    try:
-        if committed:
-            if isinstance(seal, Sealed):
-                publish_body(staged, target, sealed=seal, whole_file=False, synced=True)
-            else:
-                publish_body(staged, target, synced=True)
-                record_sealed(target, seal)
-    finally:
-        del _unplaced[target]
+    with _placing:
+        try:
+            if committed:
+                if isinstance(seal, Sealed):
+                    publish_body(staged, target, sealed=seal, whole_file=False, synced=True)
+                else:
+                    publish_body(staged, target, synced=True)
+                    record_sealed(target, seal)
+        finally:
+            del _unplaced[target]
 
 
 def _artifact_seal(artifact_id: str) -> str:
@@ -766,16 +799,30 @@ def _artifact_seal(artifact_id: str) -> str:
     return tagged_blake3(seal)
 
 
-def _read(root: Path, artifact: str) -> bytes:
-    """An array's body: where it is staged while its profile waits to commit, else in place."""
-    target = root / "blobs" / artifact
-    staged = _unplaced.get(target)
-    if staged is None:
-        return target.read_bytes()
-    try:
-        return staged.read_bytes()
-    except FileNotFoundError:  # its batch committed meanwhile: placed
-        return target.read_bytes()
+def _staged_table(root: Path, artifact: str, packed: bool, content_digest: str) -> Any:
+    """An array's body decoded where it is staged while its profile waits to commit, else in
+    place."""
+    with _current_body(root / "blobs" / artifact) as body:
+        return _body_table(body, packed, content_digest)
+
+
+@contextmanager
+def _current_body(target: Path) -> Iterator[MappedBody]:
+    """`target`'s body mapped where it stands: staged while its profile waits to commit, read
+    under `_placing`, which its placement takes too, else in place."""
+    with _placing:
+        staged = _unplaced.get(target)
+        if staged is not None:
+            with mapped_body(staged) as body:
+                yield body
+            return
+    with mapped_body(target) as body:
+        yield body
+
+
+def _body_table(body: MappedBody, packed: bool, content_digest: str) -> Any:
+    """The body's table, decoded from its mapping: a packed body's one value, else every column."""
+    return _packed_batch(body.parquet(), content_digest) if packed else body.read()
 
 
 def _place(target: Path, payload: bytes | memoryview) -> None:
@@ -853,26 +900,31 @@ def _flat_columns(table: Any) -> dict[str, npt.NDArray[Any]]:
     }
 
 
-def read_column_file(path: Path) -> dict[str, npt.NDArray[Any]]:
-    """Read the legacy addressed table's columns flat, keeping the two format checks."""
+def read_column_file(path: Path, body: MappedBody | None = None) -> dict[str, npt.NDArray[Any]]:
+    """Read the legacy addressed table's columns flat from its mapping, `body` when the caller
+    holds one, keeping the two format checks."""
+    if body is None:
+        with mapped_body(path) as mapped:
+            return read_column_file(path, mapped)
     try:
         with span("read", "columns"):
-            with path.open("rb") as handle:
-                magic = b"PAR1"
-                if handle.read(len(magic)) != magic:
-                    raise _tampered(path.stem)
-            return _flat_columns(pq.read_table(path))
+            if body.view()[:4].to_pybytes() != b"PAR1":
+                raise _tampered(path.stem)
+            return _flat_columns(body.read())
     except pa.ArrowException as error:
         raise _tampered(path.stem) from error
 
 
 def _stable_columns(path: Path) -> tuple[dict[str, npt.NDArray[Any]], str]:
-    """Bind the decoded table to its bytes without keeping a changed read as a proof."""
-    before = FileDigestTrust.fresh_digest(path)
-    columns = read_column_file(path)
-    if FileDigestTrust.fresh_digest(path) != before:
-        raise _tampered(path.stem)
-    return columns, before
+    """Bind the decoded table to the bytes proved: one mapping of one open file, hashed afresh
+    and decoded, with no changed read kept as a proof (its stamp moved during the read)."""
+    with mapped_body(path) as body:
+        stamp = file_read_stamp(body.handle)
+        proved = FileDigestTrust.fresh_digest(path, handle=body.handle, mapped=body.view())
+        columns = read_column_file(path, body)
+        if file_read_stamp(body.handle) != stamp:
+            raise _tampered(path.stem)
+    return columns, proved
 
 
 _INSTALLED_COLUMN_PROOF = (digest, _cited, read_column_file, _flat_columns, _stable_columns)
@@ -988,7 +1040,8 @@ def _body(
     root: Path, read: Read, content_digest: str
 ) -> Iterator[tuple[dict[str, Any], Any, _Prove]]:
     """The profile the digest names, the body's table, and its proof, taken while the file the
-    table was read from is still open. The bytes are proved unless the trust record holds the
+    table was read from is still open; the table is decoded from the file's mapping, released
+    once it is decoded. The bytes are proved unless the trust record holds the
     array's seal for the stamp observed before the read and the stamp stays unchanged.
     A proof of bytes read under such an unchanged stamp records the seal, so the next read
     trusts it. A staged body is always proved and records nothing."""
@@ -1003,15 +1056,12 @@ def _body(
     held, opened, racy = False, None, False
     try:
         if target in _unplaced:
-            with closing(
-                pq.ParquetFile(pa.BufferReader(_read(root, known["artifact_id"])))
-            ) as reader:
-                table = _packed_batch(reader, content_digest) if packed else reader.read()
+            table = _staged_table(root, known["artifact_id"], packed, content_digest)
         else:
             source = target.open("rb")
             held, opened, racy = seal_read(target, seal, source)
-            with closing(pq.ParquetFile(source, pre_buffer=not packed)) as reader:
-                table = _packed_batch(reader, content_digest) if packed else reader.read()
+            with mapped_body(source) as body:
+                table = _body_table(body, packed, content_digest)
     except (OSError, pa.ArrowException, DataError) as error:
         if source is not None:
             source.close()

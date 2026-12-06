@@ -17,16 +17,18 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import mmap
 import os
 import re
 import shutil
 import sqlite3
+import traceback
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any, Final, Literal
+from typing import Any, BinaryIO, Final, Literal
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -292,6 +294,107 @@ def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | No
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
+
+
+class MappedBody:
+    """One sealed body mapped read-only from one open file, for one read (`mapped_body`).
+
+    The OS reads the body once into the page cache: the center proves the mapping (`view`, passed
+    as ``verified_file_digest``'s `mapped`) and Parquet decodes the same mapping (`read`,
+    `batches`), so no copy of the file is read into memory first; the decode still allocates its
+    columns. The mapping is the file's own (`handle`), so a path replaced meanwhile never lends it
+    other bytes. Every decode runs on the calling thread, with no read-ahead: a thread of Arrow's
+    pools drops its task after the read returns, so a pooled decode could still hold the mapping
+    when the read ends, where Windows refuses to delete or replace a mapped file."""
+
+    __slots__ = ("_buffer", "_fragment", "_handle", "_map", "_parquet")
+
+    def __init__(self, handle: BinaryIO) -> None:
+        """Map the open file `handle` names, or an empty view of an empty file."""
+        import pyarrow as pa  # lazy: only a body read needs Arrow
+
+        self._handle = handle
+        size = os.fstat(handle.fileno()).st_size
+        self._map = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) if size else None
+        self._buffer: Any = pa.py_buffer(self._map if self._map is not None else b"")
+        self._parquet: Any = None
+        self._fragment: Any = None
+
+    @property
+    def handle(self) -> BinaryIO:
+        """The open file mapped, for its stamps and seals."""
+        return self._handle
+
+    def view(self) -> Any:
+        """The whole body as one zero-copy Arrow buffer over the mapping."""
+        return self._buffer
+
+    def parquet(self) -> Any:
+        """The body's Parquet reader over the mapping, opened once, for its schema and footer."""
+        if self._parquet is None:
+            import pyarrow as pa  # lazy: only a body read needs Arrow
+            import pyarrow.parquet as pq  # lazy: the body format
+
+            self._parquet = pq.ParquetFile(pa.BufferReader(self._buffer), pre_buffer=False)
+        return self._parquet
+
+    def read(self, columns: list[str] | None = None) -> Any:
+        """The body's table, or its `columns`, decoded on this thread."""
+        return self.parquet().read(columns=columns, use_threads=False)
+
+    def batches(self, **scan: Any) -> Iterator[Any]:
+        """The body scanned as one Arrow dataset fragment on this thread, filtered and projected
+        as `scan` names (``Fragment.to_batches``)."""
+        if self._fragment is None:
+            import pyarrow as pa  # lazy: only a body read needs Arrow
+            import pyarrow.dataset as ds  # lazy: only a projected scan needs a fragment
+
+            options = ds.ParquetFragmentScanOptions(pre_buffer=False)
+            parquet = ds.ParquetFileFormat(default_fragment_scan_options=options)
+            self._fragment = parquet.make_fragment(pa.BufferReader(self._buffer))
+        return iter(self._fragment.to_batches(**scan, use_threads=False))
+
+    def _release(self) -> None:
+        """Drop this body's views and unmap it. Nothing else may hold one when its read ends."""
+        if self._parquet is not None:
+            self._parquet.close()
+        self._parquet = self._fragment = self._buffer = None
+        mapped, self._map = self._map, None
+        if mapped is not None:
+            mapped.close()
+
+
+@contextmanager
+def mapped_body(source: Path | BinaryIO) -> Iterator[MappedBody]:
+    """Map a body for one read and unmap it when the read ends, on every path, before anything
+    that deletes, replaces or retains the file can touch it. `source` is the body's path, or the
+    file the caller already holds open for its stamps (``seal_read``), which stays open after.
+    A failing read's traceback, and those of the errors it was raised from, keep their frames'
+    names, not their values: a finished frame's reader would otherwise hold the mapping for as
+    long as the error is held."""
+    opened = source.open("rb") if isinstance(source, Path) else nullcontext(source)
+    with opened as handle:
+        body = MappedBody(handle)
+        try:
+            yield body
+        except BaseException as error:
+            _clear_frames(error)
+            raise
+        finally:
+            body._release()
+
+
+def _clear_frames(error: BaseException) -> None:
+    """Drop the values of each finished frame `error` and the errors it chains were raised in."""
+    seen: set[int] = set()
+    chain: list[BaseException | None] = [error]
+    while chain:
+        link = chain.pop()
+        if link is None or id(link) in seen:
+            continue
+        seen.add(id(link))
+        traceback.clear_frames(link.__traceback__)
+        chain += (link.__cause__, link.__context__)
 
 
 def link_body(

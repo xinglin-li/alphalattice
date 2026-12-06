@@ -16,9 +16,6 @@ import pyarrow.ipc as ipc
 from pydantic import BaseModel
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import (
-    sealed_file_holds,
-)
 from alphalattice.foundation.data_layer.panel_catalog import CLOSURE_PROOF_KIND
 from alphalattice.foundation.data_layer.panel_storage import (
     admit_panel_closure,
@@ -269,7 +266,6 @@ class PanelClosureArtifactStore:
             digest=reference.physical_digest,
             byte_count=reference.byte_count,
             row_count=reference.row_count,
-            sealed=sealed_file_holds,
         )
 
     def physical_path(self, *, category: str, reference: ClosureArtifactRef) -> Path:

@@ -379,11 +379,11 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
         def __init__(self, source: Any, **options: Any) -> None:
             self.reader = opened(source, **options)
 
-        def read(self) -> Any:
-            table = self.reader.read()
+        def read(self, **options: Any) -> Any:
+            table = self.reader.read(**options)
             if rewrites:
                 rewrites.pop()
-                _rewritten(path, path.read_bytes())
+                _rewritten(path, path.read_bytes(), mapped=True)
                 center.settle(path)
             return table
 
@@ -393,11 +393,17 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
     monkeypatch.setattr(arrays.pq, "ParquetFile", Rewritten)
 
 
-def _rewritten(path: Path, body: bytes) -> None:
+def _rewritten(path: Path, body: bytes, *, mapped: bool = False) -> None:
     """`body` written in place, its stamp moved past the last one: a rewrite inside one clock
-    tick keeps the file's mtime on Windows, and a case tests a stamp change, not the clock."""
+    tick keeps the file's mtime on Windows, and a case tests a stamp change, not the clock. A
+    body read through its mapping is written over its bytes (`mapped`), since Windows refuses
+    to truncate a mapped file."""
     before = path.stat().st_mtime_ns
-    path.write_bytes(body)
+    if mapped:
+        with path.open("r+b") as stream:
+            stream.write(body)
+    else:
+        path.write_bytes(body)
     os.utime(path, ns=(before, before + 10**9))
 
 

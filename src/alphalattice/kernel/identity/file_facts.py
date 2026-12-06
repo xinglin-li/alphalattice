@@ -62,9 +62,20 @@ def fold_file(hasher: Blake3Digest, path: Path) -> None:
     hasher.update_mmap(path)
 
 
-def whole_digest(handle: BinaryIO, kept: list[bytes] | None = None) -> str:
+MAPPED_THREADS_FROM = 1 << 17
+"""From this many mapped bytes BLAKE3 hashes on every core; below it one thread is faster."""
+
+
+def whole_digest(
+    handle: BinaryIO, kept: list[bytes] | None = None, *, mapped: Buffer | None = None
+) -> str:
     """The BLAKE3 of the open file's whole content. With `kept`, the content is read into it and
-    the digest taken of those very bytes, so a caller that needs both reads the file once."""
+    the digest taken of those very bytes, so a caller that needs both reads the file once. With
+    `mapped`, a read-only mapping of `handle`'s own file, the digest is taken of the mapping: the
+    bytes its caller decodes from that mapping are the bytes proved, and none is copied."""
+    if mapped is not None:
+        view = memoryview(mapped)
+        return tagged_blake3(integrity_blake3(view, threaded=view.nbytes >= MAPPED_THREADS_FROM))
     handle.seek(0)
     if kept is not None:
         kept.append(handle.read())
@@ -522,9 +533,15 @@ class FileDigestTrust:
         return file_stamp(path) if handle is None else handle_stamp(handle)
 
     @staticmethod
-    def fresh_digest(path: Path, *, handle: BinaryIO | None = None) -> str:
-        """Prove bytes from the file itself instead of answering a stored digest."""
-        return integrity_blake3_path(path) if handle is None else whole_digest(handle)
+    def fresh_digest(
+        path: Path, *, handle: BinaryIO | None = None, mapped: Buffer | None = None
+    ) -> str:
+        """Prove bytes from the file itself instead of answering a stored digest: `handle`'s,
+        or `mapped`, the caller's read-only mapping of it (``whole_digest``)."""
+        if handle is None:
+            with path.open("rb") as opened:
+                return whole_digest(opened)
+        return whole_digest(handle, mapped=mapped)
 
     @staticmethod
     def proven_bytes(path: Path, digest: str) -> bytes | None:
@@ -698,13 +715,15 @@ class FileDigestTrust:
         handle: BinaryIO | None = None,
         *,
         kept: list[bytes] | None = None,
+        mapped: Buffer | None = None,
     ) -> tuple[str, bool]:
         """The file's digest, and whether its stamp was settled and held so the digest is kept.
 
         The stamps and the hash are read off one open file: `handle`, one the caller holds, or the
         path opened once here, so a path replaced meanwhile never lends its stamp to other bytes.
         A miss hashes the content read into `kept` when given (``whole_digest``), so a caller
-        that also needs the bytes reads the file once.
+        that also needs the bytes reads the file once, or `mapped`, the caller's read-only mapping
+        of `handle`'s file, so the bytes it decodes are the ones proved and none is copied.
         """
         absolute = str(Path(os.path.abspath(path)))
         with self._lock:
@@ -714,18 +733,18 @@ class FileDigestTrust:
                 self._digest_locks[absolute] = gate
         with gate:
             if handle is not None:
-                return self._read_digest(path, handle, kept)
+                return self._read_digest(path, handle, kept, mapped)
             with path.open("rb") as opened:
-                return self._read_digest(path, opened, kept)
+                return self._read_digest(path, opened, kept, None)
 
     def _read_digest(
-        self, path: Path, handle: BinaryIO, kept: list[bytes] | None
+        self, path: Path, handle: BinaryIO, kept: list[bytes] | None, mapped: Buffer | None
     ) -> tuple[str, bool]:
         try:
             before = self._observed_stamp(path, handle)
         except OSError:
             with self._span("hash", "file_stamp_unavailable"):
-                return whole_digest(handle, kept), False
+                return whole_digest(handle, kept, mapped=mapped), False
         settled = self._settled(before)
         trusting = self._trusting()
         entries, key = self._store.place(path)
@@ -750,10 +769,10 @@ class FileDigestTrust:
                     kept.append(handle.read())
                 return body[2], False
             with self._span("hash", "file_digest"):
-                digest = whole_digest(handle, kept)
+                digest = whole_digest(handle, kept, mapped=mapped)
         else:
             with self._span("hash", "file_trust_off"):  # the switch's mode, where readers look
-                digest = whole_digest(handle, kept)
+                digest = whole_digest(handle, kept, mapped=mapped)
         try:
             after = handle_stamp(handle)
         except OSError:

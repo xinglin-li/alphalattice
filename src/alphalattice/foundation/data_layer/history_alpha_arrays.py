@@ -19,7 +19,9 @@ from alphalattice.foundation.data_layer.history_runtime import (
 )
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import (
+    MappedBody,
     data_root,
+    mapped_body,
 )
 from alphalattice.kernel.identity import is_blake3
 
@@ -96,12 +98,13 @@ def _collected_alpha_part(content_hash: str, layout: str) -> tuple[str, Path] | 
 def keep_collected_alpha_parts(parts: AlphaParts) -> None:
     """The Host keeps a successful child's parts through the ordinary array door."""
     for (content_hash, layout), (digest, path) in parts.items():
-        kept = keep_alpha_part(
-            content_hash,
-            layout,
-            lambda digest=digest, path=path: _read_collected_alpha_part(digest, path),
-            durable=False,
-        )
+        with mapped_body(path) as body:  # held while the part is kept, and no longer
+            kept = keep_alpha_part(
+                content_hash,
+                layout,
+                lambda digest=digest, body=body: _proved_alpha_part(digest, body),
+                durable=False,
+            )
         if kept != digest:
             raise DataError(
                 "the Alpha part changed during the child call", code="data_layer.part_invalid"
@@ -111,12 +114,19 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
 
 
 def _read_collected_alpha_part(digest: str, path: Path) -> memoryview:
+    """A staged part's bytes, proved from its mapping, as a value of their own."""
+    with mapped_body(path) as body:
+        return memoryview(_proved_alpha_part(digest, body).tobytes())
+
+
+def _proved_alpha_part(digest: str, body: MappedBody) -> memoryview:
+    """A staged part's bytes as a view of its mapping, once they prove its recorded digest."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    payload = path.read_bytes()
+    payload = memoryview(body.view()).toreadonly()
     if arrays.packed_digest(payload) != digest:
         raise DataError("the staged Alpha part body changed", code="data_layer.part_invalid")
-    return memoryview(payload)
+    return payload
 
 
 def _collect_alpha_part(

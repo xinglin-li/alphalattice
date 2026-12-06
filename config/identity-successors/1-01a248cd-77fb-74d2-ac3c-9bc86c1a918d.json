@@ -1,0 +1,111 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:dfa5a4f5e1c43a6c3971e28d7d6c163c385a99f0b62307978baf45d75a2ff336",
+   "successor": "blake3:3a3e75b49ae6179811e500e7bee993ba7ea6abac4b9eaf8ae2f994fbc377350a",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c0a0c2218e2dffc38e66b76a183238627b54df2b408a3f4f853791428e2f6941",
+   "successor": "blake3:118ea0de93a61ec5839870e47b3550c21cd43663a863d92fe5f2c3c9e2ed2f5f",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:5b5492edfcc8388f434b321126c10f5069e804d66d0f685db93e65e6cabf47cc",
+   "successor": "blake3:45b855b2c4186fe84990b0a0dee66177db701ff69b01ef995a94eadbe97ba3ae",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:ddbd453bb1d572d837a1ed1fae158f7a38a38c07a74c6974289e9fbcb013e307",
+   "successor": "blake3:f009322132dc1ee01123e49adc0b21b410343ccafe848693939c77143b951817",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:ba001763fd0ea5fcd0f874a4d4dd808ac2c386992c7585c96244dd99378c0478",
+   "successor": "blake3:2c4049b4802d805495ad0148d04f01a3a65ed85e62960042616d902a636e037e",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:a95c0ade1c69e9cb6a927cde91df074546f7939b30d99e21218dc74eda360edd",
+   "successor": "blake3:eebe0e0a83fd2f21b96c2345c87602fa3ea20d06471bed6af23061ecf93db2a7",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:55e8b6a1f1e28976ba6d4b076256e48189e37c5be56ae6f553acd0c10c847cda",
+   "successor": "blake3:d98fffa9ca34ad269efbff1fcd9bed50b1c8d705fcbf4179124e54f016006056",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:e899a81909b17f6701d7d1650b62cb181d4fb842b5b87803144e8af8c284216f",
+   "successor": "blake3:858fda0b613b37427bc30bc2fe0028c962212faa26f9c50c4efbbce4ae9c95e5",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:4ed2a39eb1e79363c8dc1154f6b6f6f2715178540577bc8088dea307e76dd524",
+   "successor": "blake3:40c3694273c21c5869611a3aae173cd1aeddc7e07fcec081d77e0cfc65bb0789",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3baff12a9b085e45c16879a75a1104db1150c646cd9310aae89161136c92486d",
+   "successor": "blake3:a234562876728a461b53179ee40d7d063b1d67acea2d4153d359d00bcd15e07a",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:176b0286c15cf73b45a554a915a53a78fcd32e39d25f9663dd96497c770e547d",
+   "successor": "blake3:fa6d67b29bb7930546ff7116f45ff42a9e698a8d952f168ac6928bc938c36c58",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:176b0286c15cf73b45a554a915a53a78fcd32e39d25f9663dd96497c770e547d",
+   "successor": "blake3:fa6d67b29bb7930546ff7116f45ff42a9e698a8d952f168ac6928bc938c36c58",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:9d9c34cbf51462727234a02eee555156e3c30dae2fb919ff4ac61733c98dda73",
+   "successor": "blake3:5bbbf0e0d7d422e6608f78ea82cc9a4db7b914a54788663eba8a194fcc639c4d",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:0d7093cb0d38533a8e90844a171ec161002aecc7c027d3d6944bb2189acb5bfa",
+   "successor": "blake3:6507211462406652fb438bed82b623183265133dba085dcf115fa3babb36bb38",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:f622e88232fde06f3f7ff1d463c331e46ce51f50167cdfdfa6b4481c44f02ec0",
+   "successor": "blake3:08c38cac154b18132c62c55548dd430aa7b0172f7531983562647db9286d9622",
+   "change": "Data reads decode each file from a memory mapping instead of a copy",
+   "reason": "Data bodies are decoded from one mapping of the open file, proved once and released when the read ends; each owner's results are unchanged and the development replay reads all records equal"
+  }
+ ]
+}

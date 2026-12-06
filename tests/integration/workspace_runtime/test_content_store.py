@@ -472,7 +472,7 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
     pq.write_table(table, sink, use_dictionary=False, compression="none")  # as the writer encodes
     replacement = sink.getvalue().to_pybytes()
     assert len(replacement) == len(written)
-    original_read = pq.read_table
+    original_read = array_door.read_column_file
 
     calls = []
     original_digest = array_door.digest
@@ -523,14 +523,13 @@ def test_a_changed_or_missing_lane_is_refused_by_name(tmp_path: Path, monkeypatc
             changing.setattr(array_door, "recorded_environment", changed_environment)
             assert array_door._column_kind() != original_kind
 
-        def move_during_read(target):
-            result = original_read(target)
-            path.write_bytes(replacement)
-            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        def change_during_read(target, body=None):
+            result = original_read(target, body)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))  # changed meanwhile
             return result
 
         with monkeypatch.context() as changing:
-            changing.setattr(pq, "read_table", move_during_read)
+            changing.setattr(array_door, "read_column_file", change_during_read)
             with pytest.raises(
                 ContentAddressedStoreError, match=r"content_store\.artifact_tampered"
             ):

@@ -12,7 +12,7 @@ from datetime import date
 from operator import itemgetter
 from pathlib import Path
 from sys import getsizeof
-from typing import Any, BinaryIO
+from typing import Any
 from uuid import uuid4
 
 import pyarrow as pa
@@ -62,6 +62,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     require_panel_files,
     verify_panel_body,
 )
+from alphalattice.foundation.data_layer.root import MappedBody, mapped_body
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
     Stamp,
@@ -74,7 +75,8 @@ from alphalattice.kernel.identity import (
 
 @dataclass(frozen=True, slots=True)
 class PanelPartRead:
-    """An ordered projection of one held part, with native legacy scan controls."""
+    """An ordered projection of one held part. A legacy body is scanned on the calling thread
+    from its mapping (``MappedBody.batches``), whatever its read-ahead and thread controls say."""
 
     start_session: date | None = None
     end_session: date | None = None
@@ -99,15 +101,16 @@ class PanelChunkFile:
     _admission: PanelFileSeal | None
 
     @contextmanager
-    def _held_stream(self) -> Iterator[BinaryIO]:
-        with self.path.open("rb") as stream:
+    def _held_body(self) -> Iterator[MappedBody]:
+        """The admitted body mapped once: proved from the mapping, then decoded from it."""
+        with mapped_body(self.path) as body:
             if self._admission is None:
-                yield stream
+                yield body
                 return
-            stamp = file_read_stamp(stream)
-            _require_panel_digest(self.path, self._admission, handle=stream)
-            yield stream
-            if file_read_stamp(stream) != stamp:
+            stamp = file_read_stamp(body.handle)
+            _require_panel_digest(self.path, self._admission, body=body)
+            yield body
+            if file_read_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
 
     @contextmanager
@@ -115,16 +118,20 @@ class PanelChunkFile:
         self,
     ) -> Iterator[tuple[Stamp | None, Callable[[list[str] | None], pa.Table]]]:
         """Share one verified body between row-identity and value checks."""
-        with self._held_stream() as stream, closing(pq.ParquetFile(stream)) as body:
-            stamp = file_value_reuse_stamp(stream)
-            yield stamp, body.read
-            if stamp is not None and file_value_reuse_stamp(stream) != stamp:
+        with self._held_body() as body:
+            stamp = file_value_reuse_stamp(body.handle)
+
+            def read(columns: list[str] | None) -> pa.Table:
+                return body.read(columns)
+
+            yield stamp, read
+            if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
 
     def rows(self, columns: list[str] | None = None) -> pa.Table:
         """Read the requested columns from the exact compatibility body that was admitted."""
-        with self._held_stream() as stream, closing(pq.ParquetFile(stream)) as body:
-            return body.read(columns=columns)
+        with self._held_body() as body:
+            return body.read(columns)
 
     def batches(
         self, columns: list[str], read: PanelPartRead = _DEFAULT_PANEL_PART_READ
@@ -147,17 +154,8 @@ class PanelChunkFile:
         predicate = None
         for term in predicates:
             predicate = term if predicate is None else predicate & term
-        with self._held_stream() as stream:
-            native = pa.PythonFile(stream)
-            fragment = ds.ParquetFileFormat().make_fragment(native)
-            yield from fragment.to_batches(
-                columns=columns,
-                filter=predicate,
-                batch_size=read.batch_size,
-                batch_readahead=read.batch_readahead,
-                fragment_readahead=read.fragment_readahead,
-                use_threads=read.use_threads,
-            )
+        with self._held_body() as body:
+            yield from body.batches(columns=columns, filter=predicate, batch_size=read.batch_size)
 
     @property
     def raw_digest(self) -> str:
@@ -198,9 +196,12 @@ class PanelChunkFile:
 
 
 def _require_panel_digest(
-    path: Path, admission: PanelFileSeal, *, handle: BinaryIO | None = None
+    path: Path, admission: PanelFileSeal, *, body: MappedBody | None = None
 ) -> None:
-    if verified_file_digest(path, handle=handle) != admission.body_digest:
+    """Refuse a body whose bytes are not its admitted seal: proved from its mapping when the
+    caller holds one, so the bytes proved are the bytes it decodes."""
+    held = (None, None) if body is None else (body.handle, body.view())
+    if verified_file_digest(path, handle=held[0], mapped=held[1]) != admission.body_digest:
         raise ValueError("feature_panel.chunk_commitment_conflict")
 
 
@@ -215,14 +216,15 @@ def open_panel_chunk_file(
 
     if not path.is_file():
         raise FileNotFoundError("content-addressed feature panel chunk is missing")
-    with path.open("rb") as stream:
+    with mapped_body(path) as body:
         digest = admission.body_digest if admission is not None else expected_digest
-        stamp = file_read_stamp(stream) if digest is not None else None
-        if digest is not None and verified_file_digest(path, handle=stream) != digest:
+        stamp = file_read_stamp(body.handle) if digest is not None else None
+        if digest is not None and (
+            verified_file_digest(path, handle=body.handle, mapped=body.view()) != digest
+        ):
             raise ValueError("feature_panel.chunk_commitment_conflict")
-        with closing(pq.ParquetFile(stream)) as body:
-            schema, footer = body.schema_arrow, body.metadata
-        if stamp is not None and file_read_stamp(stream) != stamp:
+        schema, footer = body.parquet().schema_arrow, body.parquet().metadata
+        if stamp is not None and file_read_stamp(body.handle) != stamp:
             raise ValueError("feature_panel.chunk_commitment_conflict")
         if admission is not None and (
             footer.num_rows != admission.row_count
@@ -289,24 +291,20 @@ def panel_closure_digest(data: bytes | memoryview) -> str:
     return tagged_blake3(integrity_blake3(data))
 
 
-def _closure_source(
-    source: Path | bytes | memoryview, content_hash: str, kind: str
-) -> tuple[Path | pa.BufferReader, pa.Schema]:
-
-    held = source if isinstance(source, Path) else pa.BufferReader(source)
-    with closing(pq.ParquetFile(held)) as parquet:
-        schema = parquet.schema_arrow
+def _closure_schema(schema: pa.Schema, content_hash: str, kind: str) -> pa.Schema:
+    """Refuse a closure body whose metadata names another content hash or kind."""
     metadata = schema.metadata or {}
     if metadata.get(b"alphalattice.content_hash", b"").decode("ascii") != content_hash:
         raise ValueError("closure Parquet content hash metadata is invalid")
     if metadata.get(b"alphalattice.closure_kind", b"").decode("utf-8") != kind:
         raise ValueError("closure Parquet kind metadata is invalid")
-    return held, schema
+    return schema
 
 
 def verify_panel_closure(source: bytes | memoryview, *, content_hash: str, kind: str) -> pa.Schema:
     """Return the exact schema under the compatibility body's logical commitment."""
-    return _closure_source(source, content_hash, kind)[1]
+    with closing(pq.ParquetFile(pa.BufferReader(source))) as parquet:
+        return _closure_schema(parquet.schema_arrow, content_hash, kind)
 
 
 def read_panel_closure(
@@ -317,25 +315,29 @@ def read_panel_closure(
     digest: str,
     byte_count: int,
     row_count: int,
-    sealed: Callable[[Path, str], bool],
 ) -> pa.Table:
-    """Read exactly the rows of a proved compatibility closure body."""
+    """Read exactly the rows of a proved compatibility closure body: a file's from its mapping,
+    proved by the center on the open file and the mapping decoded, as its writer recorded or
+    hashed afresh."""
 
     if isinstance(source, Path):
         if not source.is_file():
             raise FileNotFoundError("closure Parquet artifact is missing")
-        held, _ = _closure_source(source, content_hash, kind)
-        valid, size = sealed(source, digest), source.stat().st_size
+        with mapped_body(source) as body:
+            _closure_schema(body.parquet().schema_arrow, content_hash, kind)
+            if verified_file_digest(source, handle=body.handle, mapped=body.view()) != digest:
+                raise ValueError("closure Parquet physical hash does not match its reference")
+            if body.view().size != byte_count:
+                raise ValueError("closure Parquet byte count does not match its reference")
+            result = body.read()
     else:
-        valid, size = panel_closure_digest(source) == digest, len(source)
-        if not valid:
+        if panel_closure_digest(source) != digest:
             raise ValueError("closure Parquet physical hash does not match its reference")
-        held, _ = _closure_source(source, content_hash, kind)
-    if not valid:
-        raise ValueError("closure Parquet physical hash does not match its reference")
-    if size != byte_count:
-        raise ValueError("closure Parquet byte count does not match its reference")
-    result = pq.read_table(held)
+        with closing(pq.ParquetFile(pa.BufferReader(source))) as parquet:
+            _closure_schema(parquet.schema_arrow, content_hash, kind)
+            if len(source) != byte_count:
+                raise ValueError("closure Parquet byte count does not match its reference")
+            result = parquet.read()
     if result.num_rows != row_count:
         raise ValueError("closure Parquet row count does not match its reference")
     return result

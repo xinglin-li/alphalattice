@@ -47,6 +47,7 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
     duckdb_session,
     make_body_directory,
+    mapped_body,
     publish_body,
 )
 from alphalattice.kernel.identity import (
@@ -192,7 +193,6 @@ def import_carried_panel_parts(root: Path, log: HostLog, folder: Path, *, worksp
 
 def _admit_carried_panel_part(port: StorePort, path: Path, *, workspace: str) -> None:
     import pyarrow as pa  # lazy: carries read the exact registered Arrow schema
-    import pyarrow.parquet as pq  # lazy: the carried result format
 
     digest = blake3_from_filename(path.stem)
     if digest is None or path.suffix != ".parquet":
@@ -200,7 +200,8 @@ def _admit_carried_panel_part(port: StorePort, path: Path, *, workspace: str) ->
             f"Invalid carried Panel part {path.name}", code="data_layer.carried_result_invalid"
         )
     try:
-        table = pq.read_table(path)
+        with mapped_body(path) as body:  # released before the carry's files go
+            table = body.read()
         profile = json.loads((table.schema.metadata or {})[_CARRIED_PROFILE])
         schema = pa.ipc.read_schema(
             pa.BufferReader(base64.b64decode(profile["schema"], validate=True))
@@ -242,8 +243,6 @@ def _import_carried_results(
     files = carried_result_files(folder)
     if not files:
         return
-    import pyarrow.parquet as pq  # lazy: the data extra
-
     for path in files:
         kind, digest = path.parent.name, blake3_from_filename(path.stem)
         check = checks.get(kind)
@@ -257,7 +256,8 @@ def _import_carried_results(
                 f"the copy carries {path.name} under {kind}, which no result here is",
                 code="data_layer.carried_result_invalid",
             )
-        table = pq.read_table(path)
+        with mapped_body(path) as body:  # released before the carry's files go
+            table = body.read()
         profile = json.loads((table.schema.metadata or {}).get(_CARRIED_PROFILE, b"null"))
         body = table.replace_schema_metadata(None)
         try:
