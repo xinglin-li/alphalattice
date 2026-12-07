@@ -273,8 +273,18 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
                         completed_budget(ledger)
             return plan
 
+        from alphalattice.investment.alpha_research.publication.artifacts import (
+            AlphaCurrentArtifactStore,
+        )
+
+        def decoded_all(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("activation decoded every observation value to bind its grant")
+
         with monkeypatch.context() as counted:
             counted.setattr(operations.research_updates, "plan", counted_plan)
+            # Activation proves each observation part once, in its admission's check; the grant
+            # binds the ids the observations' snapshot names.
+            counted.setattr(AlphaCurrentArtifactStore, "load_frozen_observations", decoded_all)
             activated = _json(
                 live,
                 "/api/strategy/activate",
