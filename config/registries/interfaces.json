@@ -5684,7 +5684,7 @@
           "open_threads(self, name: str, *, workers: int, host_lifetime: bool=False) -> ThreadWork",
           "close_work_pools(self, *, deadline: float) -> None",
           "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
-          "kept_worker_admission(self) -> KeptWorkerAdmission | None",
+          "kept_worker_admission(self, *, minimum: int=2) -> KeptWorkerAdmission | None",
           "close_idle_loky(self, *, deadline: float | None=None) -> None"
         ],
         "KeptCallFactory": [

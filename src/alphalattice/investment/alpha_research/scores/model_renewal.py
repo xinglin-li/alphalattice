@@ -1953,7 +1953,11 @@ class AdmittedRenewingInference:
         """Fit independent vintages already admitted for the sealed study in first-use order."""
         authority = self.authority
         budget = authority.refit_budget(self.store)
-        if (admission := execution_port().kept_worker_admission()) is not None:
+        admit = execution_port().kept_worker_admission
+        admission = (
+            admit(minimum=1) if authority.component.component_id == "G2_R0_TREND" else admit()
+        )
+        if admission is not None:
             missing = authority.planned_refits(self.store, formations)
             authority._spread_refits(
                 self.store, formations, missing, budget, admission, cancelled=cancelled

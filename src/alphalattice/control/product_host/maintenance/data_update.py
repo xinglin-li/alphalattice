@@ -458,15 +458,11 @@ def _read_workspace_inputs(
     gate = build_workspace_readiness(market, profile_path=PROFILE)
     local = gate._ready_or_blocked(readiness) if readiness.status == "RESEARCH_READY" else None
     input_status = local.status.value if local else readiness.status
-    if (
-        input_status == "RESEARCH_READY"
-        and panels.feature_input_quality_disclosure(result_manifest_revision=revision).get(
-            "gateway_qualified"
-        )
-        is not True
-    ):
+    readiness_inputs = _readiness_inputs(market, panels, readiness, revision)
+    _, _, gateway_qualified, has_incident = readiness_inputs
+    if input_status == "RESEARCH_READY" and gateway_qualified is not True:
         input_status = "FEATURE_BUILDING"
-    if panels.has_unresolved_feature_input(revision):
+    if has_incident:
         input_status = "DATA_REVIEW_PENDING"
     foundation_hash = foundation_panel = None
     disposition = "MISSING"
@@ -526,7 +522,7 @@ def _read_workspace_inputs(
         readiness,
         manifest,
         listing_ids,
-        _readiness_inputs(market, panels, readiness, revision),
+        readiness_inputs,
         _score_source(status),
     )
 

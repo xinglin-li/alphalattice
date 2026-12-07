@@ -817,14 +817,14 @@ def resident_memory_pressure() -> bool:
     return available < _system_memory_reserve(total)
 
 
-def worker_processes(cores: int) -> int:
+def worker_processes(cores: int, *, inline_if_full: bool = False) -> int:
     """How many kept workers work given `cores` may use: one core stays with the caller.
 
     An execution parameter, never an identity: work spread over them answers what one worker
     answers, which the owner that spreads it proves. The cores are the CPU budget's for the Task
     (the operator's); one stays with the process that hands the work out and
-    writes what comes back, never fewer than one worker. Memory admits as many workers of this
-    process's current size as fit in the share of available memory a runtime plan admits by
+    writes what comes back. Callers that can run inline may take zero workers. Memory admits
+    as many workers of this process's current size as fit in the share a runtime plan admits by
     default: a worker imports what its parent imported, so the parent's size is a cautious
     measure of one. However many cores, no more than `maximum_kept_workers` (a 32-thread
     machine kept 21 idle processes for the Host's life).
@@ -833,7 +833,7 @@ def worker_processes(cores: int) -> int:
     request = RuntimeCapacityRequest()
     admitted = int(available * request.maximum_memory_fraction)
     fit = admitted // max(1, private_bytes() or 0)
-    return max(1, min(cores - 1, request.maximum_kept_workers, fit))
+    return max(int(not inline_if_full), min(cores - 1, request.maximum_kept_workers, fit))
 
 
 def resolve_runtime_capacity_plan(

@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:bbbd10889a71720830058101ec80e48b497608966fbf2378ad19d22e0d6219bd",
+   "successor": "blake3:2757a174fb662335ddd8257b4b1a5ba15c12fdaa1bcda9d7c59681d9cbf856c5",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d91e95d1eb4d1ebecf2be6a5ee8dd2235d716a52d8bbe3515e5550450a0b9c54",
+   "successor": "blake3:de6b688fe9a0a898d3c71d6d39f50fb0d0b1432dbad2d746165c1f7a4204c908",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:4a4a954cf71600a759a7347a94ac18e3559847823c0a5f49f34cf5dbc4da1fec",
+   "successor": "blake3:143bb23793232b879e8ee4e1210a420040b916c492dfa71b124d7090641c47e2",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:09de71ca6e4bd96ef4b9ef01840c37cad05768f9b4b76f498846703f056301da",
+   "successor": "blake3:f75c05207afda19431909eec14b8783841872b2431e0919b79b15453781c1be3",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:080c4283dcbfe45c9461f54aaba68126590809faaf92e6a75f1da48578fc23ec",
+   "successor": "blake3:f765feeeb96e288c4c8643a29b0b2f97773906c16788e2f4c21b0da15e43c2e2",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5cdb28f49be583b9485010911bcbfcb7ed402c23c9dc747d089e049a88c1f2f9",
+   "successor": "blake3:fc046ffb63da96f114a0f252a9599fcb78804e250f25883cacd386d1e8b7bd73",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f1f0574de5f59dc84fdef1558e22a91cffb3b1cebb22833b0267bc5cf960d5b4",
+   "successor": "blake3:943de481a0387913b8f67baef9140a4d6cf14c3d7d5722e7c4ce1c99aea5abda",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:9dd7e8142d41bbaa3994da472841045b5d14c632087b986a935c89e7224fc3ab",
+   "successor": "blake3:605631db48fe104056f004f71943cbd1ed31b1ff69896a48aac4b9ad44f8467e",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:9dd7e8142d41bbaa3994da472841045b5d14c632087b986a935c89e7224fc3ab",
+   "successor": "blake3:605631db48fe104056f004f71943cbd1ed31b1ff69896a48aac4b9ad44f8467e",
+   "change": "Allow trend fits on one worker and reuse training readiness facts",
+   "reason": "The built-in G2 study keeps one admitted fit worker and training preparation reads its readiness facts once; the nine roles move by source fingerprint only, and the canonical replay reads all equal over 47,373 records and eleven listing families, so stored results are unchanged (carried across composition on 94a79647b819dd51ac2187d66044bacee3c8b10f)"
+  }
+ ]
+}

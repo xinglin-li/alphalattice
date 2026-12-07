@@ -110,11 +110,14 @@ _DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
 _TASK_READER_POLICY = Lock()
 
 
-def _admit_kept_workers() -> KeptWorkerAdmission | None:
+def _admit_kept_workers(minimum: int = 2) -> KeptWorkerAdmission | None:
     if current_resource_lease() is None:
         return None
-    width = worker_width(worker_processes(cpu_width()))
-    return KeptWorkerAdmission(width, child_calls) if width > 1 else None
+    capacity = worker_processes(cpu_width(), inline_if_full=minimum == 1)
+    if capacity == 0:
+        return None
+    width = worker_width(capacity)
+    return KeptWorkerAdmission(width, child_calls) if width >= minimum else None
 
 
 def install_task_worker_admission() -> None:
