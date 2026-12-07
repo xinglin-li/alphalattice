@@ -33012,6 +33012,12 @@
       "required": false,
       "type": null
     },
+    "option:analyst-reads set/--question-id": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
     "option:analyst-reads set/--repeat": {
       "choices": null,
       "nargs": null,
@@ -67032,6 +67038,21 @@
       "schema": {
         "anyOf": [
           {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request/PersonConfirmation.question_id": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
             "type": "string"
           },
           {

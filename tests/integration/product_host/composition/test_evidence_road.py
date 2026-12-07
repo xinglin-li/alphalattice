@@ -11,6 +11,7 @@ import contextvars
 import json
 import os
 import re
+import shlex
 import threading
 import time
 from collections.abc import Iterator
@@ -166,21 +167,19 @@ def test_two_decisions_sent_at_once_for_one_checkpoint_bind_one(host: Any) -> No
 
 @pytest.mark.proves("product_host.a_road_prepared_bundle_opens_its_thread")
 def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
-    host: Any, monkeypatch: pytest.MonkeyPatch
+    host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A lead's road, walked on the Host's wake thread, prepares each Analyst's bundle as the
     lead's own prepare would: under the lead's Session and goal, so each opens its thread; a
     member's keyed answer, accepted on that thread and resent keyless, is the road's to file."""
     from alphalattice.control.product_host.composition import committee, evidence_review_bundles
-    from alphalattice.interface.local_application.portfolio_research import (
-        PersonConfirmation,
-        decision_hash,
-    )
-    from alphalattice.kernel.door.decisions import question_key
     from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
     # The real Analyst offer is needed even for the fixture's single bundle.
     monkeypatch.setattr(evidence_review_bundles, "ANALYST_SESSION_BYTES", 0)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     service = host()
     operations = service.session.operations
     store = operations.goals.store
@@ -261,43 +260,40 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         answer = _run(service, road_id=road_id)
         assert (answer["status"], answer["step"]) == ("PERSON_DECISION", "briefs"), repr(answer)
         (question,) = answer["checkpoint"]["person_questions"]
+        checkpoint_seq = answer["checkpoint_seq"]
+        explicit = [*_run_line(answer), "--decision", '{"read":"IN_SESSION"}']
+        still_held = _lead(service, capsys, *explicit)
+        assert (still_held["status"], still_held["checkpoint_seq"]) == (
+            "PERSON_DECISION",
+            checkpoint_seq,
+        )
+        assert roads.ledger.read(road_id).decisions == {}
         unbound = contextvars.Context().run(_run, service, **_inputs(service, "unbound-analysts"))
         assert unbound.get("failure_code") == "person_confirmation.session_required", repr(unbound)
-        selection = {
-            "operation": "ANALYST_READS_SET",
-            "analyst_reads_mode": "SUBAGENTS",
-            "analyst_reads_bundles": question["analyst_reads_bundles"],
-        }
-        confirmation = PersonConfirmation(
-            question=question["words"],
-            question_code=question["code"],
-            words="Yes, use subagents.",
-            decision_hash=decision_hash(selection),
-        )
-        accepted = _execute(service, **selection, person_confirmation=confirmation)
+        words = shlex.split(answer["checkpoint"]["ask_now"][-1])
+        relay = words[words.index("analyst-reads") :]
+        assert relay[relay.index("--asked") + 1] == question["words"]
+        relay[relay.index("--person-said") + 1] = "Yes, use subagents."
+        accepted = _lead(service, capsys, *relay)
         assert accepted.get("analyst_reads") == "SUBAGENTS", accepted
-        assert (
-            store.decisions.pending_question(
-                question_key(question["code"], "", ""), "ANALYST_READS"
-            )
-            is None
+        later = PortfolioResearchOperationRequest(
+            operation="ANALYST_READS_SET",
+            analyst_reads_mode="IN_SESSION",
+            analyst_reads_bundles=question["analyst_reads_bundles"],
         )
-        answer = _run(
-            service,
-            road_id=answer["road_id"],
-            road_checkpoint=answer["checkpoint_seq"],
-            road_decision={"read": "SUBAGENTS"},
-        )
+        assert operations.execute(later, caller="HUMAN")["analyst_reads"] == "IN_SESSION"
+        answer = _lead(service, capsys, *explicit)
     finally:
         REQUEST_PROVENANCE.reset(token)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    assert answer["checkpoint"]["analyst_reads"] == "SUBAGENTS"
     for bundle in answer["checkpoint"]["analyst_bundles"]:
         reference = bundle_slot(str(bundle["bundle_directory"]))
         thread = committee.thread_of(store, committee.thread_id(reference))
         assert thread is not None, bundle  # red before: the wake thread's prepare had no Session
         assert thread.opened["session"] == ["codex", "lead-thread"], thread.opened
         assert [m["kind"] for m in thread.messages] == ["ISSUE"], thread.messages
-    folder = _answer_the_briefs(service, answer["checkpoint"])[0]
+    folder, *others = _answer_the_briefs(service, answer["checkpoint"])
 
     def as_lead() -> dict[str, Any]:  # the lead's keyless send of the folder's answer
         token = REQUEST_PROVENANCE.set(lead)
@@ -313,6 +309,21 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     resent = as_lead()  # the thread's accepted answer, resent as `review continue` does
     assert resent["status"] == "ACCEPTED", resent
     assert _received(service, answer["road_id"]) == 1
+    for index, other in enumerate(others, 2):
+        assert _member_submits(service, other, f"member-thread-{index}")["status"] == "ACCEPTED"
+    cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent))
+    assert (cro["road_id"], cro["step"]) == (road_id, "analyses"), cro
+    assert Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"]).is_dir(), cro
+    stale = _lead(service, capsys, *relay, exits=None)
+    assert stale["failure_code"] == "person_confirmation.analyst_offer_changed", stale
+    state = roads.ledger.read(road_id)
+    assert state.decisions == {
+        checkpoint_seq: {
+            "question_id": question["question_id"],
+            "analyst_reads": ["SUBAGENTS", question["analyst_reads_bundles"]],
+        },
+    }
+    assert state.checkpoint[0] == cro["checkpoint_seq"]
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")

@@ -29,8 +29,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Callable, Mapping
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,8 +97,16 @@ def declared_sender() -> dict[str, str]:
     return {key: sent[key] for key in _SUBMITTER if key in sent}
 
 
-ROAD_STEP: Final[ContextVar[bool]] = ContextVar("road_step", default=False)
-"""The Host is issuing a road step, whose person questions need a goal and session."""
+@dataclass(frozen=True, slots=True)
+class RoadStepContext:
+    """The road and the Analyst choice recorded for its own question."""
+
+    road_id: str
+    analyst_reads: tuple[str, int] | None
+
+
+ROAD_STEP: Final[ContextVar[RoadStepContext | None]] = ContextVar("road_step", default=None)
+"""The road issuing this step, whose person questions need a goal and session."""
 
 FILING: Final[ContextVar[bool]] = ContextVar("road_filing", default=False)
 """Set while a road files its inbox's answers through the owners' own submission: such a submit
@@ -232,6 +240,8 @@ class RoadState:
     ended_refs: dict[str, Any] | None = None
     decisions: dict[int, Any] = field(default_factory=dict)
     """Each decision recorded, by the seq of the checkpoint it answers."""
+    analyst_reads: tuple[str, int] | None = None
+    """The reading method and count accepted for this road."""
     inbox: dict[str, str] = field(default_factory=dict)
     """Each answer received, its folder to the content digest last received for it."""
     received: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -381,10 +391,18 @@ class RoadLedger:
                 state["advancing"] = False
             elif kind == "road.decided":
                 bound = int(attrs["checkpoint_seq"])
-                state.setdefault("decisions", {})[bound] = (
-                    None if text is None else json.loads(text)
-                )
-                if (state.get("checkpoint") or (None,))[0] == bound:
+                decision = None if text is None else json.loads(text)
+                state.setdefault("decisions", {})[bound] = decision
+                held = state.get("checkpoint")
+                if held is not None and held[0] == bound:
+                    if (
+                        (question_id := _person_question_id(held)) is not None
+                        and isinstance(decision, dict)
+                        and decision.get("question_id") == question_id
+                        and (choice := decision.get("analyst_reads")) is not None
+                    ):
+                        mode, count = choice
+                        state["analyst_reads"] = mode, count
                     state["checkpoint"] = None
                 if attrs.get("advancing"):
                     state["requester"] = {key: attrs[key] for key in _SUBMITTER if key in attrs}
@@ -416,6 +434,7 @@ class RoadLedger:
             ended=state.get("ended"),
             ended_refs=state.get("ended_refs"),
             decisions=state.get("decisions", {}),
+            analyst_reads=state.get("analyst_reads"),
             inbox=state.get("inbox", {}),
             received=state.get("received", {}),
             submitters=state.get("submitters", {}),
@@ -642,6 +661,22 @@ class Roads:
                 return self._ended(state)
             if past is not None and state.checkpoint and state.checkpoint[0] > past:
                 return _answer(state, state.checkpoint)  # already past it: no wake to hold
+            if (held := _person_question(state)) is not None and (
+                decision is None or checkpoint == held[0]
+            ):
+                checkpoint, question_id = held
+                settled = self.operations.goals.store.decisions.question_by_id(
+                    question_id, "ANALYST_READS", settled=True
+                )
+                question = settled[1] if settled is not None else {}
+                if (choice := question.get("choice")) is None:
+                    assert state.checkpoint is not None
+                    return _answer(state, state.checkpoint)
+                decision = {
+                    "question_id": question_id,
+                    "analyst_reads": [choice, question["analyst_reads_bundles"]],
+                }
+                requester = state.requester
             new_decision = decision is not None and checkpoint not in state.decisions
             if decision is not None:
                 if (stopped := self._decide(state, checkpoint, decision, requester)) is not None:
@@ -650,7 +685,7 @@ class Roads:
                 registered = self.specs.get(state.road)
                 if registered is None or _resumes(registered, state) is None:
                     return _answer(state, held_at)
-            held_now = state.checkpoint if self._holds(state) else None
+            held_now = state.checkpoint if not new_decision and self._holds(state) else None
             if wake and decision is None and past is None and held_now is not None:
                 return _answer(state, held_now)  # held now: the wake is for the next one
             retry = (
@@ -880,7 +915,11 @@ class Roads:
                 submitters=state.submitters,
                 take=lambda key: self.take(road_id, key),
             )
-            final = _walk_steps(spec, walk, start or 0)
+            token = ROAD_STEP.set(RoadStepContext(road_id, state.analyst_reads))
+            try:
+                final = _walk_steps(spec, walk, start or 0)
+            finally:
+                ROAD_STEP.reset(token)
             if final.get("status") == WAITING:
                 if final.get("waiting_task_id") is None:  # its inbox waits: an answer moves it
                     # Nothing runs for it: a call is answered its checkpoint at once.
@@ -964,6 +1003,14 @@ class Roads:
             return refused("road.checkpoint_moved")
         self.ledger.decided(state.road_id, checkpoint, decision, requester)
         return None
+
+    @contextmanager
+    def hold_person_question(self, road_id: str, question_id: str) -> Iterator[bool]:
+        """Keep the checkpoint current while its relayed answer is written and committed."""
+        with self._lock:
+            state = self.ledger.read(road_id)
+            held = _person_question(state) if state is not None else None
+            yield held is not None and held[1] == question_id
 
     def _awaited(
         self, road_id: str, seen: int, ticket: int | None, deadline: float, past: int | None = None
@@ -1063,6 +1110,25 @@ def _walk_steps(spec: RoadSpec, walk: RoadWalk, start: int = 0) -> dict[str, Any
         if (final := step.run(walk)) is not None:
             return final
     return {"status": "REFUSED", "failure_code": "road.no_answer"}
+
+
+def _person_question(state: RoadState) -> tuple[int, str] | None:
+    """The question this road can still take an answer to."""
+    held = state.checkpoint
+    if state.ended is not None or state.advancing or held is None:
+        return None
+    question_id = _person_question_id(held)
+    return (held[0], question_id) if question_id is not None else None
+
+
+def _person_question_id(held: tuple[int, str, str, dict[str, Any] | None]) -> str | None:
+    """The exact question named by a person-decision checkpoint."""
+    if held[1] != "PERSON_DECISION":
+        return None
+    questions = (held[3] or {}).get("person_questions") or ()
+    if len(questions) != 1 or not (question_id := questions[0].get("question_id")):
+        return None
+    return str(question_id)
 
 
 def _resumes(spec: RoadSpec, state: RoadState) -> int | None:

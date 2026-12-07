@@ -856,6 +856,8 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             )
         if "person_confirmation" in others:
             _person_confirmation_options(child)
+            if operations == ("ANALYST_READS_SET",):
+                child.add_argument("--question-id", help="The id of the road's offered question.")
         child.add_argument(
             "--from",
             dest="from_answer",
@@ -2662,6 +2664,9 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     said, asked = given.pop("person_confirmation", None), getattr(args, "person_asked", None)
     repeat = getattr(args, "person_repeat", None)
     question_code = getattr(args, "person_question_code", None)
+    question_id = getattr(args, "question_id", None)
+    if question_id is not None and said is None:
+        parser.error("--question-id requires --person-said")
     asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
 
     def document() -> dict[str, Any]:
@@ -2720,6 +2725,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
                 "words": said,
                 "decision_hash": decision_hash(line),
                 **({"question_code": question_code} if question_code is not None else {}),
+                **({"question_id": question_id} if question_id is not None else {}),
                 **({"nonce": repeat} if repeat else {}),
             },
         }

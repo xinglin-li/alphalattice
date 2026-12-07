@@ -347,25 +347,56 @@ class Decisions:
         request: dict[str, Any] | None = None if row is None else json.loads(row[0])
         return request
 
+    def question_by_id(
+        self, question_id: str, operation: str, *, settled: bool
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Read the exact queued road question in the requested state."""
+        from sqlite3 import Error, connect  # lazy: most workspaces never read a road question
+
+        if not self._has_database(operation):
+            return None
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                row = connection.execute(
+                    "SELECT external_key, request FROM decision WHERE id = ? AND kind = "
+                    "'question' AND operation = ? AND consumed = ? "
+                    "AND (answer IS NOT NULL) = ?",
+                    (question_id, operation, settled, settled),
+                ).fetchone()
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        return None if row is None else (row[0], json.loads(row[1]))
+
     def settle_question(
-        self, key: str, operation: str, answer: str, *, asked: str | None = None
+        self,
+        key: str,
+        operation: str,
+        answer: str,
+        *,
+        asked: str | None = None,
+        choice: str | None = None,
     ) -> None:
         """Complete the question a checked confirmation answered in its own session."""
         if not self.path.is_file():
             return
         with self._writing(operation) as connection:
             connection.execute(
-                "UPDATE decision SET answer = ?, consumed = 1 "
+                "UPDATE decision SET answer = ?, consumed = 1, request = CASE WHEN ? IS NULL "
+                "THEN request ELSE json_set(request, '$.choice', ?) END "
                 "WHERE kind = 'question' AND external_key = ? AND answer IS NULL "
                 "AND (? IS NULL OR ? IN (json_extract(request, '$.words'), "
                 "json_extract(request, '$.words_zh')))",
-                (answer, key, asked, asked),
+                (answer, choice, choice, key, asked, asked),
             )
 
 
-def question_key(code: str, goal: str, session: str) -> str:
+def question_key(code: str, goal: str, session: str, *, road: str | None = None) -> str:
     """One pending catalog question for a particular goal and session."""
-    return json.dumps(("question", code, goal, session), separators=(",", ":"))
+    return json.dumps(
+        ("question", code, goal, session, *((road,) if road else ())), separators=(",", ":")
+    )
 
 
 def _plugin_request_words(name: str, request: Mapping[str, Any]) -> str:

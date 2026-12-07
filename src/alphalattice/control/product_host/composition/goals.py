@@ -1049,11 +1049,24 @@ class GoalApplication:
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
         assert session is not None
+        road_binding: dict[str, object] = {}
         if confirmation.question_code == ANALYST_READS_QUESTION:
-            question = self.store.decisions.pending_question(
-                question_key(ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id),
-                request.operation,
-            )
+            parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
+            if confirmation.question_id is None:
+                question = self.store.decisions.pending_question(
+                    question_key(*parts), request.operation
+                )
+            else:
+                selected = self.store.decisions.question_by_id(
+                    confirmation.question_id, "ANALYST_READS", settled=False
+                )
+                if selected is None:
+                    raise ValueError("person_confirmation.analyst_offer_changed")
+                queued_key, question = selected
+                road = question.get("road_id")
+                if not road or queued_key != question_key(*parts, road=road):
+                    raise ValueError("person_confirmation.analyst_offer_changed")
+                road_binding = {"road_id": road, "question_key": queued_key}
             if (
                 question is None
                 or confirmation.question not in (question["words"], question["words_zh"])
@@ -1065,9 +1078,10 @@ class GoalApplication:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
-        key = canonical_hash(
-            [decision, confirmation.words, confirmation.question, confirmation.nonce]
-        )
+        binding = [decision, confirmation.words, confirmation.question, confirmation.nonce]
+        if road_binding:
+            binding.append(confirmation.question_id)
+        key = canonical_hash(binding)
         record: dict[str, object] = {
             "question": confirmation.question,
             "words": confirmation.words,
@@ -1081,7 +1095,7 @@ class GoalApplication:
         used = self.store.reserve_relay(key, record, operation=request.operation)
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
-        return {**record, "key": key}
+        return {**record, "key": key, **road_binding}
 
     def attribute(
         self,

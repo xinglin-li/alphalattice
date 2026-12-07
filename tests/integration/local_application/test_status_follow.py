@@ -2466,6 +2466,8 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
     ]
     assert answer["next_action"] == "BUILD_THE_STRATEGY"
     assert answer["next_command"] == road[1]["command"]
+    launch = answer.get("next_command_launch", "")
+    assert "run_in_background" in launch and "--notify codex-queue" in launch
     # regression (a fresh-folder first use): read again later, the road names the step the
     # workspace reached, an installed package's book run or the book it already holds.
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)

@@ -743,6 +743,8 @@ def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
         f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
         f"--question-code {ANALYST_READS_QUESTION}"
     )
+    if question_id := question.get("question_id"):
+        relay += f" --question-id {question_id}"
     return {
         "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
         "person_questions": [question],
@@ -767,7 +769,12 @@ def analyst_reads_answer(
         Its standing, the count it covers and the request that turns it; with more than one
         bundle and no answer covering them, `ask_now` and the coded question.
     """
-    kept = analyst_reads(workspace)
+    step = ROAD_STEP.get()
+    kept = (
+        step.analyst_reads
+        if bundles is not None and step is not None and step.analyst_reads is not None
+        else analyst_reads(workspace)
+    )
     mode, count = kept or ("UNANSWERED", None)
     answer: dict[str, object] = {
         "status": "ANALYST_READS",
@@ -793,12 +800,12 @@ def analyst_reads_answer(
     ):
         return answer
     provenance = REQUEST_PROVENANCE.get()
-    if ROAD_STEP.get() and not (provenance and provenance.goal_id and provenance.session):
+    if step and not (provenance and provenance.goal_id and provenance.session):
         return refused("person_confirmation.session_required")
     question = _analyst_question(bundles, bundle_bytes, modes)
     if bundle_directory is not None:
         question["bundle_directory"] = bundle_directory
-    return answer | analyst_reads_offer(question)
+    return answer | ({"person_questions": [question]} if step else analyst_reads_offer(question))
 
 
 def set_analyst_reads(

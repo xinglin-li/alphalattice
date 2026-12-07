@@ -1407,15 +1407,26 @@ class PortfolioResearchOperations:
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
         for question in asked_questions(request.operation, proposed):
+            road_id = None
+            if question["code"] == ANALYST_READS_QUESTION:
+                from .roads import ROAD_STEP  # lazy: only a review can ask this question
+
+                if road_step := ROAD_STEP.get():
+                    road_id = road_step.road_id
             attributed = answer.get("attributed_goal_id")
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
                 (provenance.session or "") if provenance else "",
+                road=road_id,
             )
             try:
-                self.goals.store.decisions.ask(
-                    "question", request.operation, question, attended=attended, key=key
+                offered = self.goals.store.decisions.ask(
+                    "question",
+                    request.operation,
+                    {**question, "road_id": road_id} if road_id else question,
+                    attended=attended,
+                    key=key,
                 )
             except DoorRefusal as error:
                 if not attended:
@@ -1423,6 +1434,13 @@ class PortfolioResearchOperations:
                 if refusal_code(answer) is None:
                     raise
                 return answer
+            if road_id:
+                from .evidence_review_bundles import analyst_reads_offer  # lazy: a review offer
+
+                return {
+                    **answer,
+                    **analyst_reads_offer({**question, "question_id": str(offered.id)}),
+                }
         return answer
 
     def _execute_request(
@@ -1513,35 +1531,50 @@ class PortfolioResearchOperations:
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
+        confirmation = request.person_confirmation
+        road_id = relayed.get("road_id") if relayed is not None else None
+        question_id = confirmation.question_id if confirmation else None
+        held_question = (
+            self.roads.hold_person_question(str(road_id), question_id)
+            if road_id and question_id
+            else nullcontext(True)
+        )
         try:
-            # The observer records the actual executor; delegation supplies authority only
-            # when the existing dispatcher checks the person's step.
-            body = self._execute_observed(
-                request,
-                caller=caller,
-                agent_execution=agent_execution,
-            )
+            with held_question as current:
+                if not current:
+                    body = refused("person_confirmation.analyst_offer_changed")
+                else:
+                    # The observer records the actual executor; delegation supplies authority
+                    # only when the existing dispatcher checks the person's step.
+                    body = self._execute_observed(
+                        request,
+                        caller=caller,
+                        agent_execution=agent_execution,
+                    )
+                if (
+                    relayed is not None
+                    and refusal_code(body) is None
+                    and confirmation is not None
+                    and confirmation.question_code is not None
+                ):
+                    assert provenance is not None
+                    key = relayed.get("question_key") or question_key(
+                        confirmation.question_code, str(goal.goal_id), provenance.session or ""
+                    )
+                    self.goals.store.decisions.settle_question(
+                        str(key),
+                        request.operation,
+                        confirmation.words,
+                        asked=confirmation.question
+                        if request.operation == "ANALYST_READS_SET"
+                        else None,
+                        choice=request.analyst_reads_mode if road_id else None,
+                    )
         finally:
             REQUEST_PROVENANCE.reset(scope)
             if relayed is not None and refusal_code(body) is not None:
                 # A refused decision did not use the person's yes.
                 self.goals.store.release_relay(str(relayed["key"]))
-        confirmation = request.person_confirmation
-        if (
-            relayed is not None
-            and refusal_code(body) is None
-            and confirmation is not None
-            and confirmation.question_code is not None
-        ):
-            assert provenance is not None
-            self.goals.store.decisions.settle_question(
-                question_key(
-                    confirmation.question_code, str(goal.goal_id), provenance.session or ""
-                ),
-                request.operation,
-                confirmation.words,
-                asked=confirmation.question if request.operation == "ANALYST_READS_SET" else None,
-            )
         self._observe(
             lambda: self.goals.attribute(
                 goal, request, body, provenance, delegation=delegation, relayed=relayed

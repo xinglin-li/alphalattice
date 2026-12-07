@@ -26,7 +26,6 @@ from pydantic import ValidationError
 
 from alphalattice.control.product_host.composition.roads import (
     FILING,
-    ROAD_STEP,
     WAITING,
     RoadSpec,
     RoadStep,
@@ -121,11 +120,9 @@ class _HostChain(_Chain):
             else None
         )
         token = REQUEST_PROVENANCE.set(provenance)
-        road_step = ROAD_STEP.set(True)
         try:
             yield
         finally:
-            ROAD_STEP.reset(road_step)
             REQUEST_PROVENANCE.reset(token)
 
     def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:

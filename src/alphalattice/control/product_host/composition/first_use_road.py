@@ -26,6 +26,7 @@ from alphalattice.interface.local_application.cli_contract import (
     shell,
 )
 from alphalattice.interface.local_application.goals import (
+    FIRST_USE_BACKGROUND,
     NEW_RESEARCH_SCOPE,
     GoalDeclaration,
     target_sessions,
@@ -160,5 +161,6 @@ def undated(workspace: Path, declaration: GoalDeclaration, now: datetime) -> dic
         "target_date": dated["target_date"],
         "nearest_date": dated["nearest_date"],
         "next_command": first_use_command(workspace, declaration.objective, nearest),
+        "next_command_launch": FIRST_USE_BACKGROUND,
         **refusal_words(str(code) + ":" + nearest),
     }

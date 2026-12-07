@@ -3595,6 +3595,7 @@ _NOT_RECORDED: Final = (
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
+        FIRST_USE_BACKGROUND,
         delegated_network,
         first_use_asks,
         target_sessions,
@@ -3680,7 +3681,13 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             ]
             ended = _forward(chain, args, chosen[0], Path(root).resolve(), others)
             if ended is not None:
-                return {**ended, chain.name: {**answer[chain.name], **ended.get(chain.name, {})}}
+                answer = {
+                    **ended,
+                    chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
+                }
+                if "next_command" in answer:
+                    answer["next_command_launch"] = FIRST_USE_BACKGROUND
+                return answer
         forward: dict[str, Any] = forwards[0] if forwards else {}
         package = forward.get("strategy_package_id")
         if package and forward.get("status") != "NO_BOOK_YET":
@@ -3691,6 +3698,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             answer["next_command"] = road[2 if package else 1]["command"].replace(
                 "<package>", str(package)
             )
+    if "next_command" in answer:
+        answer["next_command_launch"] = FIRST_USE_BACKGROUND
     return answer
 
 

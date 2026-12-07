@@ -234,8 +234,10 @@ before a second first use (`local_client.first_use_completed`), names the worksp
 and offers `research-update plan`. Only retry with `--new-research` when the person
 asks for separate research in one line.
 
-Start it in the workspace you serve, with the person's exact sentence and the date it names
-for the positions (today's when it names none), as you read it:
+Start first use in the background with the exact sentence and date (today if omitted).
+On Claude Code, use Bash `run_in_background: true` for launch, continuations and waits.
+On Codex, add `--notify codex-queue` if no goal is active. With a goal, start with a short
+shell yield and keep the session for the result.
 
 ```powershell
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"

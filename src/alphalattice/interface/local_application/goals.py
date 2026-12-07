@@ -176,6 +176,14 @@ def delegated_network(
     return {}
 
 
+FIRST_USE_BACKGROUND: Final = (
+    "Run the command in the background. On Claude Code, set the Bash tool's run_in_background "
+    "to true and read your saved output on completion. On Codex, start the shell call with "
+    "a short yield and keep its session for the result. For first-use prepare without an "
+    "active Codex goal, use --notify codex-queue so the Host wakes you."
+)
+
+
 def first_use_asks(
     link: str | None,
     prefix: Sequence[str],
@@ -188,7 +196,11 @@ def first_use_asks(
     relays = [join([*prefix, *words], selected_shell) for words in DAILY_NETWORK_RELAY]
     return {
         "road": [
-            {"step": step, "command": join([*prefix, *words], selected_shell), "does": does}
+            {
+                "step": step,
+                "command": join([*prefix, *words], selected_shell),
+                "does": f"{does} {FIRST_USE_BACKGROUND}" if step == "prepare" else does,
+            }
             for step, words, does in road
         ],
         "ask_now": [WATCH_IN_WORKBENCH.format(link=link), *FIRST_USE_ASK_NOW, *relays]
