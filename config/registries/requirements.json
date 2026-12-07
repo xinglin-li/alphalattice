@@ -2204,6 +2204,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.provider_tape_requires_sealed_observation": {
+      "description": "An evaluation Host replays the exact sealed observation and refuses a missing request without calling a live provider.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.release_gates_run_as_one_inspect_task": {
       "description": "The native release gates run as one Inspect AI task over each host's one prepared leg, with every gate's verdict and the scenario person's questions in its log.",
       "owner": "devtools.evaluation",
