@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c9e9a9e6bf19c5d9f58370024fe7bfd7acbe3f8f5e47357683874f3419b2c413",
+   "successor": "blake3:5b09a2bab89c7b98310b8b1f9637713a27fded470a4f0a905131a55a4479fb32",
+   "change": "Commit cold Feature writes once per stage when memory allows",
+   "reason": "Feature preparation commits once per stage within the Host's memory budget instead of per eight listings; its replay and the 518-listing pairs in both orders keep every Factor row, the schema, the axes and the manifest revision equal, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:1aa3264ab4dac74a463deea4034a3ea9661b48b69f5782be6b06ecdd47113da8",
+   "successor": "blake3:8930ea0003f95725ff146586527d1d89acc04e0a62c41af2a0bd571982e8a6cf",
+   "change": "Commit cold Feature writes once per stage when memory allows",
+   "reason": "Feature preparation commits once per stage within the Host's memory budget instead of per eight listings; its replay and the 518-listing pairs in both orders keep every Factor row, the schema, the axes and the manifest revision equal, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:69151653cac87dadd57933408ab513b03e68d53f14d33786c880acab66e6af7a",
+   "successor": "blake3:ae51ccd0e53498ad078b155202639ff3ab1418a39e660875a2978f9787812c44",
+   "change": "Commit cold Feature writes once per stage when memory allows",
+   "reason": "Feature preparation commits once per stage within the Host's memory budget instead of per eight listings; its replay and the 518-listing pairs in both orders keep every Factor row, the schema, the axes and the manifest revision equal, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:fd3695eb9ba7f79607bc8f403bef2225e215d96995e48ea28c314143147f723d",
+   "successor": "blake3:071a1e9de4d2fbbb7c0e7845e7cf58f4d40f4845462ee2889fe2108abc79aee9",
+   "change": "Commit cold Feature writes once per stage when memory allows",
+   "reason": "Feature preparation commits once per stage within the Host's memory budget instead of per eight listings; its replay and the 518-listing pairs in both orders keep every Factor row, the schema, the axes and the manifest revision equal, so stored results are unchanged"
+  }
+ ]
+}

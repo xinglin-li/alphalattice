@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from typing import Literal, Protocol
 
 import duckdb
 
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.workspace_runtime.reader_threads import MEMORY_LIMIT_BYTES
 from alphalattice.foundation.feature_engine.storage.contracts import FeatureMaterializationWrite
+from alphalattice.kernel import storage
 
 FeaturePersistenceTimingSink = Callable[[str, float], None]
 """Where an implementation reports one persistence stage and its duration.
@@ -105,6 +109,44 @@ def group_admitted(writes: Sequence[FeatureMaterializationWrite], factor_count: 
         return True
     cells = _held_cells(writes, factor_count)
     return sum(cells) - max(cells) < _ADMITTED_CELLS
+
+
+class ColdFeatureWrites:
+    """Join bounded first-load batches in the stage's writer transaction."""
+
+    def __init__(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        scope: ExitStack,
+    ) -> None:
+        self._connection = connection
+        self._scope = scope
+        self._open = False
+
+    @contextmanager
+    def batch(self, *, retain: bool) -> Iterator[None]:
+        """Join cold batches only while the Host can admit retained DuckDB work."""
+        reservation = None
+        if retain and spawn.held_memory() is not None:
+            # The next batch can use the writer instance's existing memory allowance.
+            reservation = spawn.reserve_host_tree_memory(MEMORY_LIMIT_BYTES, on_close=lambda: None)
+            retain = reservation is not None
+        try:
+            if not retain:
+                # Leave this batch to the bounded writer's own transaction.
+                self.commit()
+            elif not self._open:
+                self._scope.enter_context(storage.transaction(self._connection))
+                self._open = True
+            yield
+        finally:
+            if reservation is not None:
+                reservation.close()
+
+    def commit(self) -> None:
+        """Commit the held cold batches before the closure publishes its head."""
+        self._scope.close()
+        self._open = False
 
 
 class FeatureMaterializationPersistence(Protocol):

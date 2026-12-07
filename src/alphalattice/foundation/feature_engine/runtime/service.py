@@ -28,7 +28,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
     source_syntax_proofs,
 )
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
-from alphalattice.control.observation_runtime.telemetry.process_metrics import worker_processes
+from alphalattice.control.observation_runtime.telemetry import process_metrics
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.task_control.child import (
     ChildStartFailed,
@@ -124,6 +124,7 @@ from alphalattice.foundation.feature_engine.producers.reference_data import (
     SectorTransportPolicy,
 )
 from alphalattice.foundation.feature_engine.publication.persistence import (
+    ColdFeatureWrites,
     FeatureMaterializationPersistence,
     group_complete,
 )
@@ -618,20 +619,6 @@ class FeatureFoundationService:
 
             sector_future = sector_executor.submit(carry_resource_lease(acquire_sector))
 
-        def flush_feature_writes(base_connection, catalog_hash: str) -> None:
-            writes = pending_writes[catalog_hash]
-            if not writes:
-                return
-            with span("write", "feature_rows"):
-                receipts.extend(
-                    self.feature_persistence.persist_batch(
-                        tuple(writes),
-                        connection=base_connection,
-                        timing_sink=self.persistence_timing_sink,
-                    )
-                )
-            writes.clear()
-
         # The calculation axis: every listing some session of the history
         # holds, not only the manifest's current members. Base Formula values
         # are kept for all of them, so a session before a listing's exit
@@ -698,7 +685,7 @@ class FeatureFoundationService:
             workers = 1
         else:
             budget = worker_width() if task_has_parallel_policy() else cpu_width()
-            workers = worker_width(worker_processes(budget))
+            workers = worker_width(process_metrics.worker_processes(budget))
         kernel_capability = self.base.kernel_registry.installed_capability_hash
         # The shipped kernels are rebuilt in the worker, since their functions do not
         # pickle; a registry this build was given crosses as itself.
@@ -744,7 +731,9 @@ class FeatureFoundationService:
                 self.mutation_gate.hold(),
                 self.feature_state.feature_build_connection() as base_connection,
                 ExitStack() as listing_calls,
+                ExitStack() as cold_scope,
             ):
+                cold_writes = ColdFeatureWrites(base_connection, cold_scope)
                 calls = listing_calls.enter_context(
                     child_calls(
                         _LISTING_ROWS,
@@ -787,6 +776,26 @@ class FeatureFoundationService:
                     observed_at=now,
                     connection=base_connection,
                 )
+
+                def flush_feature_writes(catalog_hash: str) -> None:
+                    writes = pending_writes[catalog_hash]
+                    if not writes:
+                        return
+                    with (
+                        span("write", "feature_rows"),
+                        cold_writes.batch(
+                            retain=catalog_hash in first_loads
+                            and not process_metrics.resident_memory_pressure()
+                        ),
+                    ):
+                        receipts.extend(
+                            self.feature_persistence.persist_batch(
+                                tuple(writes),
+                                connection=base_connection,
+                                timing_sink=self.persistence_timing_sink,
+                            )
+                        )
+                    writes.clear()
 
                 with span("read", "listing_inputs"):
                     raw_calendars = self.market_data.raw_bar_sessions_by_listing(
@@ -1123,7 +1132,7 @@ class FeatureFoundationService:
                             if group_complete(
                                 pending_writes[part_hash], len(part_work.catalog.factor_ids)
                             ):
-                                flush_feature_writes(base_connection, part_hash)
+                                flush_feature_writes(part_hash)
                     if work.computed or work.reports_progress:
                         self._publish_progress(
                             operation_id=request.request_hash,
@@ -1142,8 +1151,9 @@ class FeatureFoundationService:
                 if not in_host:
                     stop_task_workers()
                 for catalog_hash in pending_writes:
-                    flush_feature_writes(base_connection, catalog_hash)
+                    flush_feature_writes(catalog_hash)
                 with span("write", "feature_finalize"):
+                    cold_writes.commit()
                     self.feature_persistence.complete_first_loads(
                         first_loads, connection=base_connection
                     )
