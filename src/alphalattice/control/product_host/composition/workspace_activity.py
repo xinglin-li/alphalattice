@@ -767,6 +767,11 @@ class WorkspaceActivity:
         """
         self._isolated(lambda: self._record_command_return(command_kind, task_id, failure))
         self._wake_changed(task_id)
+        with self._wake_lock:  # the first use's book run starts its Evidence install
+            if self._wake_sender is not None and (operations := self._operations) is not None:
+                self._wake_sender.submit(
+                    self._isolated, lambda: operations.first_use_task_returned(task_id)
+                )
 
     def _record_command_return(self, command_kind: str, task_id: UUID, failure: str | None) -> None:
         dispatcher = self._dispatcher

@@ -856,6 +856,7 @@
     "alphalattice.control.observation_runtime.telemetry.progress": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.committee": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.evidence_review_delivery": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
+    "alphalattice.control.product_host.composition.first_use_evidence": "Admit the first use's Evidence install at its book run, or read the install it admitted, only under a first use.",
     "alphalattice.control.product_host.composition.first_use_road": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.foundation_summary": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.control.product_host.composition.local_web_session": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",

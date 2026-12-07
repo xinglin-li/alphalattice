@@ -586,7 +586,7 @@ Lists the Risk reports linked to a Portfolio book, each with its export request.
 Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.
 
 - Required `<task>`.
-- Optional `--person-said`.
+- Optional `--dir`, `--person-said`.
 
 ### strategy controls
 

@@ -4959,6 +4959,7 @@
         "answer": "alphalattice.interface.local_application.answers.StrategyActivateAnswer",
         "request": {
           "allowed": [
+            "bundle_directory",
             "person_confirmation",
             "task_id"
           ],

@@ -455,8 +455,9 @@ requirements = {
     "WORKSPACE_BACKUP": (frozenset(), frozenset({"backup_generations_kept"})),
     "MODEL_ACTIVATE": (frozenset({"model_id"}), frozenset({"model_id"})),
     "MODEL_DEACTIVATE": (frozenset({"model_id"}), frozenset({"model_id"})),
-    # A person runs a reviewed research book's strategy forward, or stops it (LS1).
-    "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id"})),
+    # A person runs a reviewed research book's strategy forward, or stops it (LS1); a first
+    # use's activation may name the folder its review road prepares.
+    "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEACTIVATE": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id"}),

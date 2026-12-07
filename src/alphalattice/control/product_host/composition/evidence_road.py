@@ -43,8 +43,8 @@ from alphalattice.interface.local_application.client import (
     ReviewPreparation,
     ReviewSubject,
     _Chain,
+    delegated_preparation,
     review_continue,
-    review_preparation,
     review_subject,
 )
 from alphalattice.interface.local_application.failure_codes import (
@@ -55,7 +55,10 @@ from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     validate_request_document,
 )
-from alphalattice.interface.local_application.review_evidence import review_prepared
+from alphalattice.interface.local_application.review_evidence import (
+    analyst_shares,
+    review_prepared,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.client import LocalResearchClient
@@ -290,7 +293,27 @@ def _refused(error: LocalResearchClientError) -> dict[str, Any]:
     return {"status": "REFUSED", "failure_code": str(error).partition(":")[0], "detail": str(error)}
 
 
+def _evidence(walk: RoadWalk) -> dict[str, Any] | None:
+    """The Evidence install the Host admitted for the first use at its book run (`evidence_install`,
+    a Task id), waited on while it runs; the road starts no install, child or download of its
+    own. A road given none, or whose install has ended, goes on at once: the preparation reads
+    what it left, and refuses with its offer when Evidence is still not installed."""
+    install = walk.late("evidence_install")
+    if not install:
+        return None
+    status = walk.chain.send("evidence_install", {"operation": "STATUS", "task_id": str(install)})
+    if outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS:
+        return {"status": WAITING, "waiting_task_id": str(install)}
+    return None
+
+
 def _book(walk: RoadWalk) -> dict[str, Any] | None:
+    """The reviewed subject; a date's update still running holds the road on its Task, so the
+    review reads the positions only once their publication is committed."""
+    if update := walk.inputs.get("update_task_id"):
+        status = walk.chain.send("update_task", {"operation": "STATUS", "task_id": str(update)})
+        if outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS:
+            return {"status": WAITING, "waiting_task_id": str(update)}
     found = review_subject(walk.chain, _arguments(walk.inputs), walk.inputs["strategy_package_id"])
     if isinstance(found, dict):
         return found
@@ -301,7 +324,7 @@ def _book(walk: RoadWalk) -> dict[str, Any] | None:
 def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
     found: ReviewSubject = walk.state["found"]
     try:
-        ready = review_preparation(walk.chain, _arguments(walk.inputs), found)
+        ready = delegated_preparation(walk.chain, _arguments(walk.inputs), found, packs=False)
     except LocalResearchClientError as error:
         return _refused(error)
     if isinstance(ready, dict):
@@ -388,6 +411,7 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
             for bundle in bundles
         ]
         refs["answer_folders"] = [str(b.get("bundle_directory")) for b in bundles]
+        refs["analyst_shares"] = analyst_shares(refs["answer_folders"])
     if isinstance(cro := final.get("cro_bundle"), dict):
         refs["cro_bundle"] = {
             key: cro[key]
@@ -416,10 +440,18 @@ EVIDENCE_REVIEW = RoadSpec(
         "evidence_as_of",
         "preparation_binding_hash",
         "cro_directory",
+        "evidence_install",
     ),
     required=("strategy_package_id", "bundle_directory"),
     steps=(
-        RoadStep("book", "task", ("CONTROLS", "RUN", "RESULTS", "REPORT"), _book),
+        RoadStep("evidence", "task", ("STATUS",), _evidence),
+        RoadStep(
+            "book",
+            "task",
+            ("STATUS", "RESEARCH_UPDATE_READBACK", "CONTROLS", "RUN", "RESULTS", "REPORT"),
+            _book,
+            after=("evidence",),
+        ),
         RoadStep(
             "preparation",
             "task",
@@ -462,6 +494,6 @@ EVIDENCE_REVIEW = RoadSpec(
     },
     walk=_chain,
     refs=_refs,
-    late={"cro_directory": "analyses"},
+    late={"cro_directory": "analyses", "evidence_install": "evidence"},
 )
 """The review as a road: its preparation, the Analysts' answers, the CRO's and the publication."""

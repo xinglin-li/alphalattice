@@ -2303,6 +2303,9 @@ class _RoadHost(_FirstUseHost):
                 plan = {"status": "HELD" if self.held else "PLANNED"}
                 update = {"plan": plan, **({} if self.held else {"run": {**task, "task_id": "u"}})}
                 answer = {"status": "ACTIVE", "strategy_package_id": "pkg", "update": update}
+            case "ROAD_RUN":  # the Host's review road on the date's update, at its briefs
+                checkpoint = {"next_action": "DISPATCH_ANALYSTS", "analyst_shares": [["a"]]}
+                answer = {"status": "JUDGEMENT", "road_id": "r-1", "checkpoint": checkpoint}
             case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
                 answer = self.review.request(document, timeout)
             case operation if operation.startswith("EVIDENCE_"):
@@ -2332,25 +2335,30 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     tmp_path: Path,
     setup_done: dict[str, str],
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
-    questions once as it opens, and carries the road to the review's preparation, taking the
-    Evidence steps its delegation gives."""
+    questions once as it opens, and carries the road to the review road the Host started on the
+    date's update, joined at its next checkpoint."""
     host = _RoadHost(tmp_path / "workspace")
     host.packages = ["pkg", "pkg-2"]  # the installed two: the road takes the first listed
     answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
-    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "RESEARCH_UPDATE_READBACK")
+    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "ROAD_RUN")
     assert [sent.index(operation) for operation in road] == sorted(
         sent.index(operation) for operation in road
     )
     assert sent.index("WORKSPACE_PREPARE_CONFIRM") < sent.index("RESEARCH_STRATEGY_CONTROLS")
     statuses = {d["task_id"] for d in host.sent if d["operation"] == "STATUS"}
-    assert {"t-resumed", "t-strategy", "t-book", "u", "t-evidence"} <= statuses
-    assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
-    assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u1", "u2"]
+    assert {"t-resumed", "t-strategy", "t-book", "u"} <= statuses
+    joined = next(d for d in host.sent if d["operation"] == "ROAD_RUN")
+    named = str((tmp_path / "analysts").resolve())  # `--dir`, named in the activation and the join
+    assert {k: v for k, v in joined.items() if k != "wait_seconds"} == (
+        client_module.first_use_review("pkg", "u", named)
+    )
+    activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE")
+    assert activated["bundle_directory"] == named
+    assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
@@ -2371,7 +2379,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     woken = _first_use(
         host, bundle_root=tmp_path / "woken-analysts", strategy_package_id="pkg", update_task_id="u"
     )
-    assert woken["status"] == "BOOK_REVIEW_READY", woken
+    assert woken["status"] == "JUDGEMENT", woken
     again = {d["operation"] for d in host.sent[sent_before:]}
     assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE"}, again
     assert woken["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
@@ -2393,7 +2401,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert (
         held["first_use"]["stopped_at"] == "activate" and held["update"]["plan"]["status"] == "HELD"
     )
-    assert not any(d["operation"] == "RESEARCH_UPDATE_READBACK" for d in host.sent)
+    assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
@@ -2403,13 +2411,22 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert stopped["first_use"]["stopped_at"] == "issues"
     assert "confirm:c1:retain" in stopped["next_requests"]
 
-    # Under the delegation the Host names, the road takes the Evidence install the preview
+
+@pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")
+def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement (no agent step): the review's preparation, as the Host's road runs it, takes
+    each Evidence step the first use's delegation gives, once, and an undelegated one stays the
+    person's."""
+    # Under the delegation the Host names, the preparation takes the Evidence install the preview
     # offers, after its packs, then the default consent, each once, and answers the review
     # prepared; an offer met again, or a step refused, is its answer. An install offered with
     # no delegation stays the person's. Every install hands its packs to their installer, which
     # decides what verifies: here, where the setup reads its pack folders present, its store
     # boundary refuses a store inside a workspace before any download. The other cases' packs
     # are a stand-in installer's, which answers installed.
+    monkeypatch.chdir(tmp_path)  # where the stand-in installer below is found
     held = tmp_path / "held-workspace"
     held.mkdir()
     (held / "research-workspace.json").write_bytes(b"{}")
@@ -2429,14 +2446,19 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         monkeypatch.setattr(client_module, "RETRIEVAL_PACK_SETUP", packs or "packs_installed")
         host = _RoadHost(tmp_path / case)
         host.evidence_stops, host.consent = list(stops), consent
-        answer = _first_use(host, bundle_root=tmp_path / f"{case}-analysts")
+        args = _review_args(tmp_path / f"{case}-analysts", update="u")
+        chain = client_module._chain(host, args, "evidence_review")  # type: ignore[arg-type]
+        found = client_module.review_subject(chain, args, "pkg")
+        assert isinstance(found, client_module.ReviewSubject)
+        ready = client_module.delegated_preparation(chain, args, found)
+        answer = ready if isinstance(ready, dict) else {"status": "PREPARED"}
         sent = [d["operation"] for d in host.sent if d["operation"] in evidence]
         answers[case] = (answer["status"], answer.get("failure_code"), sent)
 
     preview, install, consent = "EVIDENCE_PREVIEW", "EVIDENCE_INSTALL", "EVIDENCE_CONSENT_SET"
     ready = [preview, preview]  # the ready preview, then its admitted preparation's units
     assert answers == {
-        "offered": ("BOOK_REVIEW_READY", None, [preview, install, preview, consent, *ready]),
+        "offered": ("PREPARED", None, [preview, install, preview, consent, *ready]),
         "met again": ("EVIDENCE_PREREQUISITES_MISSING", None, [preview, install, preview]),
         "refused": ("REFUSED", "consent", [preview, consent]),
         "undelegated": ("EVIDENCE_PREREQUISITES_MISSING", None, [preview]),

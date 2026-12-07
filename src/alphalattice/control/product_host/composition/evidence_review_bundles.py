@@ -654,7 +654,8 @@ ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
 ANALYST_SESSION_BYTES: Final = 300_000
 """Conservative fit from the observed 1.27 MB review taking about four session windows."""
 ANALYST_READS_WORDS: Final = {
-    "SUBAGENTS": "Each Analyst bundle is read by its own subagent, started from its shipped role.",
+    "SUBAGENTS": "At most three Analyst subagents read the bundles, each its share, started from "
+    "its shipped role.",
     "IN_SESSION": "The lead session reads each Analyst bundle itself, one after another.",
     "UNANSWERED": "Never answered: a review that hands out more than one bundle asks the person.",
 }

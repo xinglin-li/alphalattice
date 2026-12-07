@@ -2983,30 +2983,51 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
     }
 
 
-def _reviewed(
-    chain: _Chain, args: argparse.Namespace, package: str, root: Path, *, delegated: bool = False
-) -> dict[str, Any]:
-    """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles.
+FIRST_USE_REVIEW: Final = "output/first-use/review"
+"""The first use's review folder, under its workspace: the Host's own road names it, so the
+agent's run of the same road joins it."""
 
-    Under the first use's delegation (`delegated`, the first use's road) a preparation that
-    stops on an Evidence step the Host offers the agent takes it and prepares again, each step
-    once: the install the Host's current first-use delegation names, after its retrieval packs,
-    then the default consent the delegation gives. A step refused, or one the
-    Host does not offer the agent, is the answer, as it is to the agent.
-    """
+
+def first_use_review(package: str, update: str, folder: str | None = None) -> dict[str, Any]:
+    """The first use's review road on the date's update: the request the Host approves once the
+    update is admitted, and the one the first use's own chain joins. Its bundles go to the folder
+    the activation named (`first-use prepare --dir`), else to the first use's own."""
+    inputs = {
+        "strategy_package_id": package,
+        "bundle_directory": folder or FIRST_USE_REVIEW,
+        "update_task_id": update,
+    }
+    return {"operation": "ROAD_RUN", "road": _EVIDENCE_ROAD, "road_inputs": inputs}
+
+
+def delegated_preparation(
+    chain: _Chain, args: argparse.Namespace, found: ReviewSubject, *, packs: bool = True
+) -> ReviewPreparation | dict[str, Any]:
+    """The review's preparation, taking each Evidence step the Host offers under the first use's
+    delegation and preparing again, each step once: the install the delegation names, then the
+    default consent it gives. Outside a delegation the Host offers neither, so the preparation's
+    stop is the answer, as it is to the agent. With `packs`, an install downloads its retrieval
+    packs first (the agent's own process); the Host's road passes False, since its walk runs no
+    child: its install waits on its Task and refuses by name if a pack is missing."""
+    ready = review_preparation(chain, args, found)
+    taken: set[str] = set()
+    while isinstance(ready, dict):
+        offer = evidence_offer(ready)
+        if offer is None or offer[0] in taken:
+            break
+        taken.add(offer[0])
+        if (ended := evidence_step(chain, *offer, packs=packs)) is not None:
+            return ended
+        ready = review_preparation(chain, args, found)
+    return ready
+
+
+def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
+    """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles."""
     found = review_subject(chain, args, package)
     if isinstance(found, dict):
         return found
     ready = review_preparation(chain, args, found)
-    taken: set[str] = set()
-    while delegated and isinstance(ready, dict):
-        offer = _evidence_offer(ready)
-        if offer is None or offer[0] in taken:
-            break
-        taken.add(offer[0])
-        if (ended := _evidence_step(chain, *offer)) is not None:
-            return ended
-        ready = review_preparation(chain, args, found)
     if isinstance(ready, dict):
         return ready
     return review_prepared(
@@ -3023,7 +3044,7 @@ def _reviewed(
     )
 
 
-def _evidence_offer(stopped: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+def evidence_offer(stopped: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """The Evidence step a stopped preparation offers the agent: the authority's install (its
     issuers named by the Host) where the Host names the caller's current first-use delegation
     beside it, else the default consent its source ways offer only under that delegation. An
@@ -3041,10 +3062,12 @@ def _evidence_offer(stopped: dict[str, Any]) -> tuple[str, dict[str, Any]] | Non
     return None
 
 
-def _evidence_step(chain: _Chain, step: str, request: dict[str, Any]) -> dict[str, Any] | None:
-    """Send an offered Evidence step, an install after its packs and followed to its Task's
-    end; None when it succeeded, else the stop."""
-    if step == "evidence_install" and (refused := _retrieval_packs(chain, request)) is not None:
+def evidence_step(
+    chain: _Chain, step: str, request: dict[str, Any], *, packs: bool = True
+) -> dict[str, Any] | None:
+    """Send an offered Evidence step, an install after its packs (`packs`) and followed to its
+    Task's end; None when it succeeded, else the stop."""
+    if step == "evidence_install" and packs and (refused := _retrieval_packs(chain, request)):
         return refused
     sent = chain.send(step, request)
     ended = chain.followed(step, sent)
@@ -3539,28 +3562,20 @@ _FIRST_USE_ROAD: Final = (
     ),
     (
         "review",
-        (
-            *("strategy-book", "review", "--package", "<package>"),
-            *("--dir", "<workspace>/output/<session>/analysts", "--update", "<update-task>"),
-        ),
-        "Prepares Evidence on the date's published positions and writes each Analyst's bundle; "
-        "start one Evidence Analyst per bundle.",
+        ("road", "run", "--road-id", "<review-road>"),
+        "The Host started the review road on the date's update when activation admitted it "
+        "(`next_requests.review`), and it prepares Evidence on the date's published positions "
+        "in `--dir` once they publish: run it in the background to its next checkpoint, then "
+        "start at most three Evidence Analysts, each on its share of the bundles.",
     ),
     (
         "cro",
-        (
-            "review",
-            "continue",
-            "--dir",
-            "<workspace>/output/<session>/analysts",
-            "--cro-dir",
-            "<workspace>/output/<session>/cro",
-        ),
+        ("review", "continue", "--dir", "<dir>"),
         "Reads the Analysts' accepted answers and writes the CRO's bundle; start the CRO.",
     ),
     (
         "publish",
-        ("review", "continue", "--dir", "<workspace>/output/<session>/cro"),
+        ("review", "continue", "--dir", "<dir>-cro"),
         "Publishes the review of the date's positions.",
     ),
     (
@@ -3672,8 +3687,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         package = getattr(args, "strategy_package_id", None)  # the road's own, across a wake
         chosen = [i for i in forwards if package in (None, i.get("strategy_package_id"))]
         if root is not None and note is None and client.goal and len(chosen) == 1:
-            # Named the review's folder, the goal delegates the road: it goes on to the review's
-            # preparation. Without it, a first use ends at its prepared data, as it always has.
+            # Named the review's folder, the goal delegates the road: it goes on to the review
+            # the Host starts on the date's update, its bundles in that folder. Without it, a
+            # first use ends at its prepared data.
             others = [
                 str(i["strategy_package_id"])
                 for i in forwards
@@ -3784,7 +3800,8 @@ def _forward(
     """The first use's road past its preparation, under its goal's delegation, from where the
     workspace stands (`forward`, its one RUN_FORWARD intent): the strategy built on its
     defaults, its book run, activated as the goal carries the person's yes, the date's first
-    update followed to its end, then the review's preparation into `root` (`--dir`).
+    update followed to its end, then the review road the Host started on that update in `root`
+    (`--dir`), joined to its next checkpoint.
 
     Each step is the request the agent sends by hand, under the same caller; the first stop or
     the review's person question is the answer. An installation serving several packages goes
@@ -3820,9 +3837,11 @@ def _booked(
     chain: _Chain, args: argparse.Namespace, package: str, status: object, root: Path
 ) -> dict[str, Any] | None:
     """The road from `package`'s book: run when it has none yet, activated under the goal's
-    delegation, the date's update followed to its end, then the review's preparation."""
+    delegation with the review's folder named, the date's update followed to its end, then the
+    Host's review road on it, which prepares in `root`."""
     update = getattr(args, "update_task_id", None)
     if update is None:
+        _bundle_output(root, {})  # a folder the review cannot take is refused before activation
         if status == "NO_BOOK_YET":
             book = {"operation": "RUN", "spec": {"strategy_package_id": package}}
             if (ended := chain.followed("book", chain.send("book", book))) is not None:
@@ -3836,7 +3855,7 @@ def _booked(
         activate = chain.offered(activation, "activate")
         if activate is None:
             return chain.stop("activation", controls)
-        activated = chain.send("activate", activate)
+        activated = chain.send("activate", {**activate, "bundle_directory": str(root)})
         run = (activated.get("update") or {}).get("run") or {}
         if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
             return chain.stop("activate", activated)  # refused, or its date's update held
@@ -3849,8 +3868,8 @@ def _booked(
     chain.followed_answer = None
     if (ended := chain.followed("update", run)) is not None:
         return ended
-    _bundle_output(root, {})
-    return _reviewed(chain, args, package, root, delegated=True)
+    # The Host started the date's review road when it admitted the update: join it.
+    return road_run(chain.client, first_use_review(package, update, str(root)), chain.deadline)
 
 
 _ROUNDS: Final = 4

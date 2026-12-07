@@ -2382,6 +2382,7 @@
   },
   "STRATEGY_ACTIVATE": {
    "allowed": [
+    "bundle_directory",
     "person_confirmation",
     "task_id"
    ],

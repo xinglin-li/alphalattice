@@ -135,6 +135,9 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     assert twin["road_id"] == answer["road_id"]
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
     assert answer["checkpoint"]["analyst_bundles"], answer
+    folders = [b["bundle_directory"] for b in answer["checkpoint"]["analyst_bundles"]]
+    shares = answer["checkpoint"]["analyst_shares"]  # at most three Analysts, each folder once
+    assert 0 < len(shares) <= 3 and sorted(f for s in shares for f in s) == sorted(folders), shares
     assert answer["checkpoint"]["evidence"]["prepared_task_id"], answer  # the owner's reference
     assert admitted == [_BOOK, _PREPARATION]
     service.session.operations.observer.drain_wakes()

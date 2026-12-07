@@ -553,6 +553,8 @@ class Roads:
         """Each road's last ticket an answered walk covers: a walk that started after a ticket
         was issued read that call's write, so its answer is that call's answer."""
         self._taken: dict[str, dict[str, int]] = {}
+        self._cancel_after: set[str] = set()
+        """Each road whose cancel waits for the walk that holds it to let go."""
         """Each road's late inputs its walk took, each with the checkpoint it took it after."""
 
     # ------------------------------------------------------------ the calls
@@ -756,8 +758,10 @@ class Roads:
             self.advance(road_id)
 
     def cancel(self, road_id: str) -> dict[str, Any]:
-        """End the road CANCELLED and ask the Task it waits on to stop at its safe point. Under
-        the road's lock: an advance under way finishes its step first, and none starts after."""
+        """End the road CANCELLED and ask the Task it waits on to stop at its safe point, unless
+        the road was given that Task as an input (a date's update it reviews), which is not the
+        road's to stop. Under the road's lock: an advance under way finishes its step first, and
+        none starts after."""
         with self._road_lock(road_id), self._lock:  # the end: one read and one append
             state = self.ledger.read(road_id)
             if state is None:
@@ -765,6 +769,8 @@ class Roads:
             if state.ended is None:
                 self.ledger.ended(road_id, "CANCELLED", actor="agent")
             task = self._waiting.pop(road_id, None)
+            if task in state.inputs.values():
+                task = None
             self._placeless.discard(road_id)
         cancelled = task is not None and self.operations.dispatcher.request_cancel(UUID(task))
         return {
@@ -773,6 +779,25 @@ class Roads:
             "road": state.road,
             "cancelled_task_id": task if cancelled else None,
         }
+
+    def cancel_when_free(self, road_id: str) -> None:
+        """End the road CANCELLED once no walk holds it: at once when none does, else by the
+        walk that holds it, as it lets go. A stop issued from inside that walk (a goal one of its
+        steps settled) never waits on the walk's own lock, and none waits on a walk."""
+        with self._lock:
+            self._cancel_after.add(road_id)
+        lock = self._road_lock(road_id)
+        if lock.acquire(blocking=False):
+            lock.release()
+            self._cancel_deferred(road_id)
+
+    def _cancel_deferred(self, road_id: str) -> None:
+        """The deferred cancel, once: whoever takes it from the set cancels."""
+        with self._lock:
+            if road_id not in self._cancel_after:
+                return
+            self._cancel_after.discard(road_id)
+        self.cancel(road_id)
 
     def task_moved(self, task_id: str | None) -> None:
         """Advance each road the Task's event lets go on: the roads stopped at it once it ended,
@@ -876,16 +901,20 @@ class Roads:
 
     def advance(self, road_id: str) -> dict[str, Any] | None:
         """Walk the road under its lock until it answers, or stops at a running Task or a full
-        queue (None): the wake thread's walk, after a Task event, a start or the Host's start."""
-        with self._road_lock(road_id):
-            with self._lock:  # every call whose ticket is issued by now: this walk reads its write
-                covers = self._issued.get(road_id, 0)
-            answer = self._advanced(road_id)
-            if answer is not None:  # a walk stopped at a Task or a full queue answers no call
-                with self._lock:
-                    self._walked[road_id] = max(self._walked.get(road_id, 0), covers)
-                EVENTS.publish((_SUBJECT, road_id))
-            return answer
+        queue (None): the wake thread's walk, after a Task event, a start or the Host's start.
+        A cancel asked while it walked ends the road once it lets go."""
+        try:
+            with self._road_lock(road_id):
+                with self._lock:  # every call whose ticket is issued by now: this walk reads it
+                    covers = self._issued.get(road_id, 0)
+                answer = self._advanced(road_id)
+                if answer is not None:  # a walk stopped at a Task or a full queue answers no call
+                    with self._lock:
+                        self._walked[road_id] = max(self._walked.get(road_id, 0), covers)
+                    EVENTS.publish((_SUBJECT, road_id))
+                return answer
+        finally:
+            self._cancel_deferred(road_id)
 
     def _advanced(self, road_id: str) -> dict[str, Any] | None:
         """The walk, under the road's lock. A road already stopped at a Task that still runs is

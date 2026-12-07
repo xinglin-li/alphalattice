@@ -355,9 +355,10 @@ road: it reads the update's published positions, bound by their publication, pre
 Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
 each command answers at the next one:
 
-- `JUDGEMENT`: start one Evidence Analyst per folder in `checkpoint.analyst_bundles` (role
-  rule above), all in one message; each submits its own answer and takes the Host's
-  corrections. Then run the answer's run request (the second command) once: it answers
+- `JUDGEMENT`: start one Evidence Analyst per share in `checkpoint.analyst_shares` (role
+  rule above), all in one message; each submits its folders in turn and takes the Host's
+  corrections. Say one progress line (`reviewing 9 bundles (3/9)`). Then run the answer's
+  run request (the second command) once: it answers
   with the CRO's bundle (`checkpoint.cro_bundle`). Start the CRO the same way and run the
   new answer's run request: it answers `ENDED` once the review is published.
 - `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay

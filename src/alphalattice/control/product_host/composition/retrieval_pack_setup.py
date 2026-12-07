@@ -39,17 +39,14 @@ from alphalattice.interface.local_application.read_views import emit_owner
 PLAYPEN = resolve_playpen_root(Path(__file__))
 
 
-def _outside_checkout_and_workspaces(store: Path) -> Path:
+def outside_checkout_and_workspaces(store: Path) -> Path:
     """The store, refused by name when it lies in the checkout or in a workspace.
 
     Packs stay outside both: the checkout is code, a workspace binds a pack by a link to the
     store. A store named by `--store` or `ALPHALATTICE_MODEL_STORE` keeps that boundary as the
     default one does.
     """
-    # The workspace's owner names its manifest; imported here, so `--status` stays quick.
-    from alphalattice.control.product_host.composition.research_workspace import (
-        RESEARCH_WORKSPACE_MANIFEST_NAME,
-    )
+    from .research_workspace import RESEARCH_WORKSPACE_MANIFEST_NAME  # lazy: quick `--status`
 
     if store.is_relative_to(PLAYPEN):
         raise model_store.ModelStoreError("model_store.store_inside_checkout")
@@ -304,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         store = (arguments.store or model_store.default_store_root()).resolve()
         if arguments.install:
             payload = _install(
-                _outside_checkout_and_workspaces(store),
+                outside_checkout_and_workspaces(store),
                 arguments.install,
                 network=arguments.network,
                 source=None,
@@ -313,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
             if arguments.source is None:
                 raise SystemExit("--import needs --from <directory>")
             payload = _install(
-                _outside_checkout_and_workspaces(store),
+                outside_checkout_and_workspaces(store),
                 arguments.import_recipe,
                 network=False,
                 source=arguments.source,

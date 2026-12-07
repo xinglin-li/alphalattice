@@ -26,6 +26,7 @@
     "src/alphalattice/control/product_host/composition/feature_trials.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/first_start.py": {"kind": "COMPOSITION", "description": "Composes the first 0.2.8 start: discovers old workspaces, names the backups, and runs the declared upgrade families once acknowledged."},
     "src/alphalattice/control/product_host/composition/evidence_road.py": {"kind": "COMPOSITION", "description": "Composes the review's own steps as the evidence-review road, issued to the Host's operations in process."},
+    "src/alphalattice/control/product_host/composition/first_use_evidence.py": {"kind": "COMPOSITION", "description": "Admits the first use's Evidence install from its book run's committed handoff, under its delegation."},
     "src/alphalattice/control/product_host/composition/first_use_road.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/foundation_summary.py": "COMPOSITION",
     "src/alphalattice/control/product_host/composition/goal_case_routes.py": "COMPOSITION",

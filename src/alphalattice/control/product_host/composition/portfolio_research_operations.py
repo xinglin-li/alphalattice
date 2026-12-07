@@ -1094,6 +1094,13 @@ class PortfolioResearchOperations:
                     )
         return self._evidence_install
 
+    def first_use_task_returned(self, task_id: UUID) -> None:
+        """A Task's command returned: the first use's book run, ended with its result committed,
+        has the Host admit its Evidence install from that handoff (`install_at_book`)."""
+        from .first_use_evidence import install_at_book  # lazy: a first use's Task event
+
+        install_at_book(self, task_id)
+
     @property
     def sweep(self) -> StudyVerificationSweep:
         """Open saved-study verification when due or requested."""
@@ -1760,6 +1767,10 @@ class PortfolioResearchOperations:
         """
         if goal is None or goal.declaration.kind != "FIRST_USE" or self.goals.first_use_open(goal):
             return
+        # The review road the Host started for it stops with it; an ended road stays as it ended.
+        for entry in self.goals.store.attributed(goal.goal_id):
+            if road := entry.get("review_road"):
+                self.roads.cancel_when_free(str(road))
         workspace = self.workspace_session.workspace
         if evidence_source_consent(workspace).actor == f"first-use-goal:{goal.goal_id}":
             record_evidence_source_consent(workspace, DEFAULT_SOURCE_CONSENT)
@@ -2818,7 +2829,8 @@ class PortfolioResearchOperations:
             first_update,
         )
 
-        return {**activated, **first_update(self, activated, provenance)}
+        named = {"bundle_directory": request.bundle_directory} if request.bundle_directory else {}
+        return {**activated, **first_update(self, {**activated, **named}, provenance)}
 
     def _committee(
         self, request: PortfolioResearchOperationRequest, caller: str

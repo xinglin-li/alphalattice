@@ -2640,6 +2640,12 @@
       "layer": "integration",
       "seconds": 1
     },
+    "local_application.at_most_three_analysts": {
+      "description": "A review's Analyst bundles go to at most three Analysts, each a contiguous share as even as the bundles divide.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.checkout_retrieval_setup_builds_beside_its_lock": {
       "description": "An editable checkout builds its retrieval environment beside its lock: its own locked sync, then the pinned retrieval lock.",
       "owner": "alphalattice.interface.local_application",
@@ -2697,6 +2703,13 @@
       "seconds": 5,
       "lower_layer": "An isolated Python import proves the process import closure without sharing previously loaded modules."
     },
+    "local_application.delegated_preparation_takes_offered_evidence_steps": {
+      "description": "The review's preparation takes each Evidence step a first use's delegation gives, the install after its retrieval packs and then the default consent, each once; an undelegated install stays the person's.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The preparation is the client's requests against a scripted Host answering as each owner does, with the packs' real installer child; no unit owns a request sequence."
+    },
     "local_application.doctor_names_windows_long_path_setting": {
       "description": "The doctor and no-Host refusal identify authenticated project Hosts; the Windows doctor reports long-path support and a packaged shell's potentially redirected model store.",
       "owner": "alphalattice.interface.local_application",
@@ -2711,7 +2724,7 @@
       "lower_layer": "The span crosses the real CLI, a live Host and its history's SQLite log."
     },
     "local_application.first_use_carries_the_road": {
-      "description": "One first-use call carries its preparation to the review's preparation as an agent would, through the build, book, activation, the date's update and its delegated Evidence install and consent, asking the person's questions once.",
+      "description": "One first-use call carries its preparation as an agent would, through the build, book, activation and the date's update, to the review road the Host started on that update, joined at its next checkpoint, asking the person's questions once.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 10,
@@ -3902,6 +3915,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
+    },
+    "product_host.first_day_review_starts_beside_first_use": {
+      "description": "Activation under a first use's delegation starts the date's review road, installing Evidence while the update runs and reading the positions only once it publishes.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The timeline crosses the Host's real roads owner and its log and the packs' installer child; the order of a walk's requests across a Task's end is no unit's."
     },
     "product_host.first_start_asks_a_clean_workspace_once": {
       "description": "A start asks the upgrade families once of a workspace folder holding no old data; its next start asks nothing, and another folder or a changed declaration is asked again.",

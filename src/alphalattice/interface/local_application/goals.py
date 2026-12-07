@@ -33,6 +33,7 @@ from alphalattice.capabilities.domain_contracts.sealing import (
     seal_scoped_model,
 )
 from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PersonConfirmation,
     decision_hash,
@@ -57,15 +58,7 @@ DAILY_NETWORK_ASK: Final = str(person_question("network.daily_updates")["words"]
 false`; the delegation ends with its goal and never answers it."""
 
 FIRST_USE_ASK_NOW: Final = (
-    "Unless this workspace's Evidence is set up already, the review of the date's positions "
-    "acquires recent SEC filings within the default budget under the first use's delegation, and "
-    "downloads the retrieval model at the size its setup states; the agent also installs "
-    "the locked retrieval packages under this consent without another question: "
-    "say so in one line now. Then "
-    "ask the person once, in these words, and carry on without waiting for the answer. "
-    "On their yes, run each command after the "
-    "question once, their words verbatim in place of `<their words>`; the delegation never "
-    "answers it:",
+    catalog_words()["first_use.ask_now_delegated"]["en"],
     DAILY_NETWORK_ASK,
 )
 """What a first use answers at its start: its delegated steps, said in one line, and the one

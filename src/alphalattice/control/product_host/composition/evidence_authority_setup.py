@@ -537,6 +537,7 @@ class EvidenceInstall:
                     self.session.task_control_registry.task(task.task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED
                 ),
+                packs=True,
             )
             held[stage] = (
                 {key: answer.get(key) for key in ("authority_hash", "package_id", "installed")}
@@ -1067,17 +1068,34 @@ def _step(
     stage: str,
     held: dict[str, Any],
     cancelled: Callable[[], bool] = lambda: False,
+    *,
+    packs: bool = False,
 ) -> dict[str, Any]:
     """One stage of the setup over the outputs of the stages before it.
 
     A preflight answers in place of the acquisition or the index (its `status`); the
-    publication is the answer.
+    publication is the answer. Only the install Task fetches missing retrieval packs (`packs`):
+    the standalone setup, its preflight included, keeps the model's capability check.
     """
     rebind = bool(getattr(setup.arguments, "rebind_installed", False))
     if stage == "environment":
         return {"recipe": setup.recipe}
     if stage == "model":
-        relative, capability = setup.capability()
+        try:
+            relative, capability = setup.capability()
+        except RuntimeError:  # its packs are not ready: the install Task fetches them
+            if not packs:
+                raise
+            fetched = install_missing_packs(
+                _model_store(setup.arguments),
+                network_consent=bool(getattr(setup.arguments, "network_consent", False)),
+                workspace=setup.workspace,
+                now=setup.clock(),
+                cancelled=cancelled,
+            )
+            if not fetched:
+                raise
+            relative, capability = setup.capability()
         return {"semantic_relative": relative, "capability_hash": capability}
     model = held["model"]
     if stage == "acquisition":
@@ -1204,6 +1222,44 @@ def _installed_recipe(workspace: Path) -> str | None:
     """The installed authority's recipe, read to choose the default; it is verified later."""
     installed = _installed_manifest(workspace)
     return None if installed is None else installed.retrieval_recipe
+
+
+def install_missing_packs(
+    store: Path,
+    *,
+    network_consent: bool,
+    workspace: Path,
+    now: datetime,
+    cancelled: Callable[[], bool],
+) -> bool:
+    """The recipe's retrieval packs not yet verified, fetched into `store` under the install's own
+    network authority: its consent and the workspace's network at `now`, both read as its model
+    stage runs, so a recovery reads them again. A cancel stops the remaining fetches, keeping
+    what verified. Whether any was fetched: without consent, or with none missing, nothing is.
+    """
+    missing = [
+        pack
+        for pack in model_store.RETRIEVAL_STORE_PACKS
+        if model_store.pack_status(store, pack).status != model_store.PACK_INSTALLED
+    ]
+    if not network_consent or not missing:
+        return False
+    if not network_access(workspace, now=now).allowed:
+        raise ValueError("evidence_review.workspace_network_not_allowed")
+    from .retrieval_pack_setup import outside_checkout_and_workspaces  # lazy: a pack download
+
+    outside_checkout_and_workspaces(store)
+    for pack in missing:
+        try:
+            model_store.install_pack(store, pack, model_store.hub_fetcher(), cancelled=cancelled)
+        except model_store.ModelStoreError:
+            if cancelled():
+                raise AlternativeEvidenceTaskCancelled(
+                    "alternative_evidence.current_task_cancelled"
+                ) from None
+            raise
+    model_store.remember_store(store)
+    return True
 
 
 def _model_store(arguments: argparse.Namespace) -> Path:
