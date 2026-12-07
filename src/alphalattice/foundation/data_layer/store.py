@@ -56,9 +56,13 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     read_panel_part,
 )
 from alphalattice.foundation.data_layer.root import (
+    OWED_EVENTS_VERSION,
+    CatalogPartSources,
     catalog_matches,
+    catalog_part_sources,
     configure_read_cache,
     open_writer_catalog,
+    owed_events,
     schema_text,
     sql_path,
     statements,
@@ -70,7 +74,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import interruptible
-from alphalattice.kernel.identity import BLAKE3_TAG
+from alphalattice.kernel.identity import BLAKE3_TAG, FileDigestTrust
 from alphalattice.protocols.plugin_contract import CatalogRead
 
 _GROUPING = threading.Lock()
@@ -273,26 +277,6 @@ class Committed(NamedTuple):
     rewritten: int
 
 
-OWED_EVENTS_VERSION: Final = 2
-"""The version of an admission commit's info: the list of events it owes, one per admission. An
-info written before it is one envelope, which reads as a list of one (`owed_events`)."""
-
-
-def owed_events(info: str) -> list[dict[str, Any]]:
-    """The `admission.committed` envelopes an admission snapshot's commit info carries, in their
-    admissions' order. Refused by name: a version this Host does not read."""
-    carried = json.loads(info)
-    if "event_id" in carried:  # one envelope, as a commit before OWED_EVENTS_VERSION wrote it
-        return [carried]
-    if carried.get("version") != OWED_EVENTS_VERSION:
-        raise DataError(
-            f"an admission snapshot's commit info has version {carried.get('version')}, which"
-            " this Host does not read; open the data root with the release that wrote it",
-            code="data_layer.owed_events_version",
-        )
-    return list(carried["events"])
-
-
 def expirable(
     snapshots: list[tuple[int, datetime, str | None]], held: set[str], now: datetime
 ) -> list[int]:
@@ -346,6 +330,7 @@ class StorePort:
     def __init__(self, root: Path, log: HostLog, lake: Any):
         """Hold the data root, its log and the Host's DuckDB session; `open` makes one."""
         self.root, self.log, self.lake = root, log, lake
+        self.catalog_identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         with log.reading() as con:
             self.table_ids = world_table_ids(con)
         self._writer = threading.RLock()
@@ -406,6 +391,18 @@ class StorePort:
                     error.add_note(f"Closing the failed catalog connection: {cleanup}")
             raise
         return port
+
+    @property
+    def panel_catalog_reader(self) -> Callable[[int], CatalogPartSources] | None:
+        """Lend the existing WAL holder where native catalog connections remain current."""
+        return self._read_panel_catalog_parts if self._held_catalog is not None else None
+
+    def _read_panel_catalog_parts(self, snapshot: int) -> CatalogPartSources:
+        catalog_path = self.root / "machine" / "catalog.sqlite"
+        with self._writer:
+            return catalog_part_sources(
+                catalog_path, "results.panel_part", snapshot, held=self._held_catalog
+            )
 
     def telemetry_batch(self, rows: list[dict[str, Any]]) -> int:
         """Commit one already sanitized native export under the catalog's existing writer.

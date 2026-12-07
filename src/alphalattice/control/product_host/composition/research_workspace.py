@@ -797,6 +797,78 @@ def read_research_workspace_manifest(workspace: Path) -> ResearchWorkspaceManife
         raise ResearchWorkspaceError("research_workspace.manifest_refused:manifest") from error
 
 
+def _workspace_training_admission_path(root: Path, authority_relative_path: str) -> Path | None:
+    path = (root / authority_relative_path).resolve()
+    if not path.is_relative_to(root):
+        raise ResearchWorkspaceError("research_workspace.training_source_outside_workspace")
+    if path.is_file() or (path / "model-lifecycle-admission.json").is_file():
+        return path
+    return None
+
+
+def _bound_training_observations(
+    store: AlphaCurrentArtifactStore,
+    admission: AlphaModelLifecycleAdmission,
+    binding: ResearchWorkspaceModelTrainingInput,
+) -> str:
+    from alphalattice.investment.alpha_research.scores.model_renewal import (  # lazy: Alpha
+        AlphaTrainingObservations,
+    )
+
+    observation = store._load(
+        "lifecycle-training-observations",
+        admission.observations_hash,
+        "content_hash",
+        AlphaTrainingObservations,
+    ).observation_hash
+    snapshot = store.load_frozen_observation_snapshot(observation)
+    if snapshot.source_binding_hash != binding.source_identity_hash:
+        raise ResearchWorkspaceError("research_workspace.training_source_identity_mismatch")
+    return observation
+
+
+def workspace_training_observation_predecessor(
+    workspace: Path,
+    *,
+    store: AlphaCurrentArtifactStore,
+    input_binding_hash: str,
+    source_identity_hash: str,
+) -> str | None:
+    """Resolve published observations as a candidate for exact block comparison.
+
+    Args:
+        workspace: Research Workspace whose manifest owns the admitted binding.
+        store: Artifact store used by the workspace's training publisher.
+        input_binding_hash: Exact accepted factor input binding.
+        source_identity_hash: Exact current training source identity.
+
+    Returns:
+        Sealed observation identity for a matching binding, or None when none is published.
+
+    Raises:
+        ResearchWorkspaceError: A matching published binding is inconsistent.
+    """
+    from alphalattice.investment.alpha_research.scores.model_renewal import (  # lazy: Alpha
+        read_lifecycle_admission,
+    )
+
+    root = workspace.resolve()
+    manifest = read_research_workspace_manifest(root)
+    for binding in manifest.model_training_inputs or ():
+        if (
+            binding.input_binding_hash == input_binding_hash
+            and binding.source_identity_hash == source_identity_hash
+        ):
+            path = _workspace_training_admission_path(root, binding.authority_relative_path)
+            if path is None:
+                raise ResearchWorkspaceError("research_workspace.training_source_unresolved")
+            admission = read_lifecycle_admission(path, expected_hash=binding.authority_hash)
+            if admission.component.component_id != binding.component_id:
+                raise ResearchWorkspaceError("research_workspace.training_source_unresolved")
+            return _bound_training_observations(store, admission, binding)
+    return None
+
+
 def resolve_workspace_model_lifecycle(
     workspace: Path,
     *,
@@ -808,8 +880,7 @@ def resolve_workspace_model_lifecycle(
     from alphalattice.investment.alpha_research.publication.artifacts import (
         AlphaCurrentArtifactStore,
     )
-    from alphalattice.investment.alpha_research.scores.model_renewal import (
-        AlphaTrainingObservations,
+    from alphalattice.investment.alpha_research.scores.model_renewal import (  # lazy: Alpha
         admit_component_inference,
         read_lifecycle_admission,
     )
@@ -831,27 +902,15 @@ def resolve_workspace_model_lifecycle(
         else manifest.score_inputs or ()
     )
     for binding in bindings:
-        directory = (root / binding.authority_relative_path).resolve()
-        if not directory.is_relative_to(root):
-            raise ResearchWorkspaceError("research_workspace.training_source_outside_workspace")
-        if directory.is_file() or (directory / "model-lifecycle-admission.json").is_file():
+        directory = _workspace_training_admission_path(root, binding.authority_relative_path)
+        if directory is not None:
             value = read_lifecycle_admission(directory, expected_hash=binding.authority_hash)
             if value.component.component_id == component_id:
                 if isinstance(binding, ResearchWorkspaceModelTrainingInput):
                     admit_component_inference(
                         directory, store=store, expected_hash=binding.authority_hash
                     )
-                    observations = store._load(
-                        "lifecycle-training-observations",
-                        value.observations_hash,
-                        "content_hash",
-                        AlphaTrainingObservations,
-                    )
-                    snapshot = store.load_frozen_observation_snapshot(observations.observation_hash)
-                    if snapshot.source_binding_hash != binding.source_identity_hash:
-                        raise ResearchWorkspaceError(
-                            "research_workspace.training_source_identity_mismatch"
-                        )
+                    _bound_training_observations(store, value, binding)
                 matches[value.content_hash] = value
     if len(matches) != 1:
         raise ResearchWorkspaceError("research_workspace.training_source_unresolved")

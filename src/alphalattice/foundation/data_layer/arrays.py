@@ -69,6 +69,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
     file_read_stamp,
     record_file_fact,
+    record_sealed_file,
     verified_file_digest,
     write_sealed_file,
 )
@@ -95,6 +96,7 @@ from alphalattice.kernel.identity import (
     integrity_blake3,
     record_sealed,
     seal_bytes,
+    seal_file,
     seal_kept,
     seal_read,
     tagged_blake3,
@@ -788,7 +790,14 @@ def _write_staged(
     return staged, size, sealed
 
 
-def _settled(target: Path, staged: Path, *, seal: str | Sealed, committed: bool) -> None:
+def _settled(
+    target: Path,
+    staged: Path,
+    *,
+    seal: str | Sealed,
+    committed: bool,
+    carried: bool = False,
+) -> None:
     """A body into place once its profile has committed. A body whose event rolled back, or whose
     rename failed, is this process's no longer: it stays staged for start's `settle`, which
     collects it without a profile and places it with one, and a later keep places it too."""
@@ -796,7 +805,19 @@ def _settled(target: Path, staged: Path, *, seal: str | Sealed, committed: bool)
         try:
             if committed:
                 if isinstance(seal, Sealed):
-                    publish_body(staged, target, sealed=seal, whole_file=False, synced=True)
+                    if carried:
+                        if FileDigestTrust.stamp(staged) != seal.stamp:
+                            checked = seal_file(staged)
+                            if checked.digest != seal.digest:
+                                raise DataError(
+                                    f"Invalid kept body {seal.digest}",
+                                    code="data_layer.input_invalid",
+                                )
+                            seal = checked
+                        publish_body(staged, target, synced=True)
+                        record_sealed_file(target, seal, published=True, durable=False)
+                    else:
+                        publish_body(staged, target, sealed=seal, whole_file=False, synced=True)
                 else:
                     publish_body(staged, target, synced=True)
                     record_sealed(target, seal)

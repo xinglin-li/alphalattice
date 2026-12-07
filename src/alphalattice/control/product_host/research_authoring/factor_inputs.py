@@ -44,6 +44,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
     full_proof,
     record_file_fact,
+    verified_bytes,
     verified_file_digest,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
@@ -105,11 +106,13 @@ from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
+    Sealed,
     Stamp,
     blake3_filename,
     blake3_from_filename,
     is_blake3,
     record_sealed,
+    seal_bytes,
 )
 from alphalattice.kernel.resources import current_allowed_logical_processors
 from alphalattice.protocols.research_authoring.contracts import (
@@ -133,9 +136,12 @@ PROFILE = "us-current-index-research"
 _NON_SELECTION_TABLES = frozenset({"onboarding_raw_stage", "onboarding_action_stage"})
 """The pending onboarding feed is never selected. Stored feature values stay: a training read of
 the binding takes its formula rows from them (strategy_score_inputs `_rows_since`)."""
+_PANEL_INPUT_MANIFESTS = "artifacts/feature-panel/manifests/"
+_PANEL_INPUT_INDEXES = "artifacts/feature-panel/semantic-index/"
+_PANEL_INPUT_LIFECYCLE = "artifacts/feature-panel/snapshot-lifecycle.json"
 _SEALED_INPUT_DOCUMENTS = (
-    "artifacts/feature-panel/manifests/",
-    "artifacts/feature-panel/semantic-index/",
+    _PANEL_INPUT_MANIFESTS,
+    _PANEL_INPUT_INDEXES,
     "artifacts/data-operations/execution-outcomes/manifests/",
     "artifacts/data-operations/execution-outcomes/markers/",
     "artifacts/data-operations/execution-outcomes/method-bindings/",
@@ -685,10 +691,7 @@ def _held_market_index(source: Path, snapshot: int) -> tuple[str, str] | None:
 
 
 def _copy_input(workspace: Path, source: Path, target: Path) -> None:
-    """Stage one input file: a workspace-owned immutable Parquet linked where the volume allows,
-    anything else (the mutable database first) copied, read outside the engine (`storage.outside`).
-    The binding is then kept on the data root, which keeps equal bytes once
-    (kernel.data_layer.inputs), so the workspace pools nothing."""
+    """Stage a local immutable Parquet by link where possible; copy mutable and remote inputs."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
@@ -698,6 +701,14 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> None:
         except OSError:  # another volume, or no links: a copy
             pass
     _copy_input_bytes(workspace, source, target)
+
+
+def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
+    """Stage the publisher's verified bytes with its raw digest."""
+    payload, digest = verified_bytes(source)
+    if digest != expected:
+        raise AuthoringError("research_experiment.source_changed_during_binding")
+    return seal_bytes(target, payload, digest)
 
 
 def _copy_input_bytes(workspace: Path, source: Path, target: Path) -> None:
@@ -1210,10 +1221,18 @@ def _seal_factor_inputs(
         require_storage_capacity(workspace, additional_bytes=required)
         with staging_directory(parent, ".binding-") as temporary:
             staged = Path(temporary) / "complete"
+            sealed_documents: dict[Path, Sealed] = {}
             for name, expected in files:
                 src = sources[name]
                 target = confined(staged / "source", name)
                 target.parent.mkdir(parents=True, exist_ok=True)
+                panel_document = (
+                    name.startswith((_PANEL_INPUT_MANIFESTS, _PANEL_INPUT_INDEXES))
+                    or name == _PANEL_INPUT_LIFECYCLE
+                )
+                if panel_document:
+                    sealed_documents[target] = _stage_panel_document(src, target, expected)
+                    continue
                 _copy_input(workspace, src, target)
                 if file_digest(target) != expected:
                     raise AuthoringError("research_experiment.source_changed_during_binding")
@@ -1286,7 +1305,9 @@ def _seal_factor_inputs(
             )
             if not history.research_input_kept(bundle.binding_hash, workspace):
                 history.keep_research_input(
-                    bundle.binding_hash, _kept_files(staged, bundle.binding_hash, bundle)
+                    bundle.binding_hash,
+                    _kept_files(staged, bundle.binding_hash, bundle),
+                    sealed_files=sealed_documents,
                 )
             read_factor_bundle(workspace, bundle.binding_hash)
     history.hold_research_input(bundle.binding_hash)  # kept for another workspace: held here too

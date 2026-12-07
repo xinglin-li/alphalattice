@@ -41,7 +41,10 @@ from alphalattice.capabilities.domain_contracts.persistence import (
 )
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
-from alphalattice.control.workspace_runtime.verified_facts import sealed_file_holds
+from alphalattice.control.workspace_runtime.verified_facts import (
+    held_digest,
+    sealed_file_holds,
+)
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import drop as drop_lock
@@ -57,12 +60,15 @@ from alphalattice.foundation.data_layer.root import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
+    FileDigestTrust,
+    Sealed,
     blake3_digest,
     blake3_filename,
     blake3_from_filename,
     integrity_blake3,
     is_blake3,
     seal_bytes,
+    seal_file,
     tagged_blake3,
 )
 
@@ -151,6 +157,7 @@ def keep_binding(
     workspace: str | None = None,
     durable: bool = True,
     legacy_panel_path: _LegacyPanelPath | None = None,
+    sealed_files: Mapping[Path, Sealed] | None = None,
 ) -> None:
     """Keep each file at its relative path with the binding's manifest and relation; the
     workspace named (its id on the log) holds them all (`hold`), so a copy of it carries the
@@ -166,7 +173,15 @@ def keep_binding(
         _settle_door(log.read, door / "blobs")
     listed = []
     for relative, path in laid_out:
-        digest = _keep(root, log, INPUT, path.stat().st_size, file_digest(path), path, place)
+        private = None if sealed_files is None else sealed_files.get(path)
+        if private is not None and FileDigestTrust.stamp(path) != private.stamp:
+            private = _check_private_input(path, private.digest)
+        digest = (
+            private.digest
+            if private is not None
+            else (held_digest(path, whole_file=True) or file_digest(path))
+        )
+        digest = _keep(root, log, INPUT, path.stat().st_size, digest, path, place, private=private)
         listed.append([relative, digest])
     manifest = canonical(listed)
     # Written beside the views (on the door's volume for a door), never under blobs/, whose
@@ -892,6 +907,7 @@ def _keep(
     place: str | None = None,
     *,
     require_digest: bool = False,
+    private: Sealed | None = None,
 ) -> str:
     """One body at `place`: the artifact its bytes already are there, or a new one placed on
     commit, under the data root's blobs/ or, at a workspace's door, linked from an equal body
@@ -907,19 +923,24 @@ def _keep(
             raise DataError(f"the workspace {place} has no folder", code="data_layer.input_missing")
         if place is not None:
             target.parent.mkdir(parents=True, exist_ok=True)
-            source = _near(log.read, kind, digest, source, root)
+            if private is None:
+                source = _near(log.read, kind, digest, source, root)
         staged = target.with_name(f".{artifact}.{os.getpid()}{STAGED}")
+        seal: str | Sealed = digest
         try:
-            try:
-                # A hard link shares the source's access. A flush needs a writable handle.
-                source.open("r+b", buffering=0).close()
-                os.link(source, staged)
-            except OSError:  # A read-only source or unavailable link gets a writable copy.
-                stage_body_copy(source, staged)
+            if private is not None:
+                seal = _move_private_input(source, staged, private)
             else:
-                sync_body(staged)
-            if require_digest and not sealed_file_holds(staged, digest):
-                raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
+                try:
+                    # A hard link shares the source's access. A flush needs a writable handle.
+                    source.open("r+b", buffering=0).close()
+                    os.link(source, staged)
+                except OSError:  # A read-only source or unavailable link gets a writable copy.
+                    stage_body_copy(source, staged)
+                else:
+                    sync_body(staged)
+                if require_digest and not sealed_file_holds(staged, digest):
+                    raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
         except BaseException:
             staged.unlink(missing_ok=True)
             raise
@@ -941,12 +962,40 @@ def _keep(
                 ("artifact", artifact),
                 attrs,
                 node="host",
-                committed=lambda done: _settled(target, staged, seal=digest, committed=done),
+                committed=lambda done: _settled(
+                    target,
+                    staged,
+                    seal=seal,
+                    committed=done,
+                    carried=private is not None,
+                ),
             )
         except BaseException:
             del _unplaced[target]
             raise
         return digest
+
+
+def _check_private_input(path: Path, digest: str) -> Sealed:
+    seal = seal_file(path)
+    if seal.digest != digest:
+        raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
+    return seal
+
+
+def _move_private_input(source: Path, staged: Path, seal: Sealed) -> Sealed:
+    """Carry the writer's exact private file to the admission's place on its volume."""
+    if FileDigestTrust.stamp(source) != seal.stamp:
+        seal = _check_private_input(source, seal.digest)
+    try:
+        replace_with_retry(source, staged)
+    except OSError:
+        stage_body_copy(source, staged)
+        return _check_private_input(staged, seal.digest)
+    stamp = FileDigestTrust.stamp(staged)
+    if not stamp[1] or stamp[:4] != seal.stamp[:4]:
+        return _check_private_input(staged, seal.digest)
+    return Sealed(seal.digest, stamp)
 
 
 def _panel_refs(document: Path) -> dict[str, Any]:

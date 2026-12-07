@@ -994,7 +994,9 @@ def test_a_successor_proves_its_prefix_by_shared_blocks_and_decodes_only_the_res
     repeated blocks and encodes only the rest into the same snapshot."""
     from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
     from alphalattice.foundation.data_layer import history
+    from alphalattice.kernel.identity import file_facts
 
+    monkeypatch.setattr(file_facts, "RACY_SECONDS", 0)
     store = AlphaCurrentArtifactStore(tmp_path)
     full = _source(220)
 
@@ -1063,28 +1065,56 @@ def test_a_task_holds_each_published_block_and_a_changed_part_is_refused_after_i
         verified_array_read_scope,
         verify_source_checks,
     )
-    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer import arrays, history
+    from alphalattice.investment.alpha_research.experiments import development_artifacts
+    from alphalattice.investment.alpha_research.publication import artifacts
+    from alphalattice.kernel.identity import file_facts
 
+    monkeypatch.setattr(file_facts, "RACY_SECONDS", 0)
     store = AlphaCurrentArtifactStore(tmp_path)
     source = _source(100)
     decoded = _calls(monkeypatch, "immutable_npz_arrays")
     layout = "current/frozen-observation-arrays"
+    packed_proofs = []
+
+    def counted_seal(original):
+        def count(payload, *args, **kwargs):
+            if memoryview(payload)[:4] == b"PK\x03\x04":
+                packed_proofs.append(len(payload))
+            return original(payload, *args, **kwargs)
+
+        return count
+
+    counted_description = counted_seal(arrays.describe_packed)
     with verified_array_read_scope():
-        snapshot = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+        with monkeypatch.context() as patch:
+            patch.setattr(arrays, "describe_packed", counted_description)
+            for owner in (artifacts, development_artifacts):
+                if integrity_blake3 := getattr(owner, "integrity_blake3", None):
+                    patch.setattr(owner, "integrity_blake3", counted_seal(integrity_blake3))
+            snapshot = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+        assert len(packed_proofs) == len(snapshot.array_files)
         held = store.load_frozen_observations(snapshot.snapshot_hash)
         assert len(decoded) == len(snapshot.array_files)  # each body proved where first read
         del decoded[:]
         store.verify_frozen_observations(snapshot.snapshot_hash)
         verify_source_checks([lambda: store.load_frozen_observations(snapshot.snapshot_hash)])
         assert decoded == []
+        with monkeypatch.context() as patch:
+            patch.setattr(arrays, "describe_packed", counted_description)
+            packed_proofs.clear()
+            frozen, projected = store.freeze_workspace_observations(source)
+            assert frozen.array_files == snapshot.array_files
+            assert packed_proofs == []
+            assert np.array_equal(projected.close, held.close)
         target = history.alpha_part_body_path(snapshot.array_files[0], layout)
         original = target.read_bytes()
         try:
             target.write_bytes(
                 history.alpha_part_body_path(snapshot.array_files[1], layout).read_bytes()
             )
-            again = store.load_frozen_observations(snapshot.snapshot_hash)
-            assert np.array_equal(again.close, source.close) and decoded == []
+            with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+                store.load_frozen_observations(snapshot.snapshot_hash)
         except BaseException:
             target.write_bytes(original)
             raise

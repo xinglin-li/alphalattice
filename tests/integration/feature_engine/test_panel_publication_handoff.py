@@ -855,18 +855,24 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
     """Read a real catalog body through its workspace hold and committed extent."""
     import json
     import math
+    import os
+    import sys
 
     import pyarrow as pa
 
+    from alphalattice.capabilities.data.errors import DataError
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
     from alphalattice.control.workspace_runtime.artifacts import (
         artifact_metadata_hash,
         feature_panel_manifest_identity,
     )
+    from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
     from alphalattice.foundation.data_layer import governance, history
     from alphalattice.foundation.data_layer.panel_catalog import (
+        BODY_ROWS,
         PART_ROWS,
         PanelStorageBinding,
+        publish_panel_part,
     )
     from alphalattice.foundation.data_layer.panel_storage import (
         PanelPartRead,
@@ -875,7 +881,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         open_panel_manifest_parts,
         panel_storage_facts,
     )
-    from alphalattice.kernel.identity import blake3_filename
+    from alphalattice.kernel.identity import blake3_filename, file_facts
 
     root, workspace = tmp_path / "data", tmp_path / "workspace"
     workspace.mkdir()
@@ -953,6 +959,121 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
             "CALL ducklake_flush_inlined_data('lake', schema_name => ?, table_name => ?)",
             ("results", "panel_part"),
         ).complete()
+        monkeypatch.setattr(file_facts, "RACY_SECONDS", 0)
+        assert part.rows(["session_date"])["session_date"].to_pylist()[0] == later
+        (carried_digest,) = store.lake.execute(
+            f"SELECT body_digest FROM {BODY_ROWS} WHERE artifact_id = ?", (binding.artifact_id,)
+        ).fetchone()
+        seen = []
+
+        def observe(frame, event, _arg):
+            code = frame.f_code
+            if (
+                event == "call"
+                and code.co_name in {"_panel_files", "_stream_seal"}
+                and Path(code.co_filename).name == "panel_catalog.py"
+            ):
+                seen.append((code.co_name, frame.f_back.f_code.co_name))
+
+        previous = sys.getprofile()
+        sys.setprofile(observe)
+        try:
+            with stage_digests():
+                current = open_panel_manifest_part(resolver, chunk)
+                assert current.rows(["session_date"])["session_date"].to_pylist()[0] == later
+            store.publish_panel_part(
+                rows, content_hash=_hash("another catalog part"), workspace=workspace_id
+            )
+            with stage_digests():
+                (current, _) = open_panel_manifest_parts(resolver, [chunk, chunk])
+                assert current.rows(["session_date"])["session_date"].to_pylist()[0] == later
+                assert (
+                    store.read_panel_part(binding.artifact_id, columns=["session_date"])[
+                        "session_date"
+                    ].to_pylist()[0]
+                    == later
+                )
+                carried = publish_panel_part(
+                    store,
+                    rows,
+                    content_hash=digest,
+                    workspace=workspace_id,
+                    carried_digest=carried_digest,
+                )
+                assert carried.artifact_id == binding.artifact_id
+        finally:
+            sys.setprofile(previous)
+        assert seen == [("_stream_seal", "_array_seal")] * 2
+
+        seen.clear()
+        sys.setprofile(observe)
+        try:
+            with full_content_proof():
+                for _ in range(2):
+                    assert part.rows(["session_date"])["session_date"].to_pylist()[0] == later
+        finally:
+            sys.setprofile(previous)
+        assert seen == [("_stream_seal", "_verify_panel_seal")]
+
+        (filename,) = store.lake.execute(
+            f"SELECT filename FROM {PART_ROWS} WHERE artifact_id = ? LIMIT 1",
+            (binding.artifact_id,),
+        ).fetchone()
+        path = Path(filename)
+        original = path.read_bytes()
+        original_stamp = path.stat()
+        path.write_bytes(original[:-1] + b"!")
+        os.utime(path, ns=(original_stamp.st_atime_ns, original_stamp.st_mtime_ns))
+        try:
+            with pytest.raises(
+                ValueError, match=f"feature_panel.chunk_commitment_conflict: {binding.artifact_id}"
+            ):
+                part.rows(["listing_id"])
+        finally:
+            path.write_bytes(original)
+
+        publish_results = type(store).publish_results
+
+        def publish_different_body(owner, bodies):
+            physical = bodies["panel_part"]
+            date_field = physical.schema.field(physical_date)
+            changed = physical.set_column(
+                physical.schema.get_field_index(physical_date),
+                date_field,
+                pa.repeat(pa.scalar(earlier, type=date_field.type), physical.num_rows),
+            )
+            commit = publish_results(owner, {**bodies, "panel_part": changed})
+            owner.lake.execute(
+                "CALL ducklake_flush_inlined_data('lake', schema_name => ?, table_name => ?)",
+                ("results", "panel_part"),
+            ).complete()
+            return commit
+
+        # The descriptor seals the caller's Arrow values. The committed file has its own bytes.
+        with monkeypatch.context() as publication:
+            publication.setattr(type(store), "publish_results", publish_different_body)
+            publication.setattr(
+                type(store),
+                "panel_catalog_reader",
+                property(lambda owner: owner._read_panel_catalog_parts),
+            )
+            replaced = store.publish_panel_part(
+                rows, content_hash=_hash("different committed body"), workspace=workspace_id
+            )
+            with pytest.raises(DataError, match=r"Panel part commitment conflict") as refused:
+                store.read_panel_part(replaced.artifact_id, columns=["session_date"])
+            assert refused.value.failure.code == "data_layer.panel_commitment_conflict"
+
+        hidden = path.with_suffix(".withheld")
+        path.rename(hidden)
+        try:
+            with pytest.raises(
+                ValueError, match=f"feature_panel.chunk_commitment_conflict: {binding.artifact_id}"
+            ):
+                part.rows(["listing_id"])
+        finally:
+            hidden.rename(path)
+
         with stage_digests():
             assert part.rows(["session_date"])["session_date"].to_pylist()[0] == later
             change_date(date(2026, 1, 7))

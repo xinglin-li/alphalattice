@@ -2771,6 +2771,7 @@
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
+        "product_host.research_authoring.factor_inputs:_stage_panel_document",
         "product_host.research_authoring.input_revisions:ResearchInputRevisions"
       ],
       "readers": [
@@ -3479,7 +3480,7 @@
         "data_layer.backup:verify_data_root",
         "product_host.composition.application_session:verify_upgrade_backups",
         "data_layer.backup:_head",
-        "data_layer.backup:_catalog_paths",
+        "data_layer.root:catalog_paths",
         "data_layer.backup:_owners",
         "data_layer.backup:_file_digest"
       ]
@@ -3923,6 +3924,7 @@
         "data_layer.arrays:_write_staged",
         "data_layer.arrays:_encode_table",
         "data_layer.inputs:_keep",
+        "data_layer.inputs:_move_private_input",
         "data_layer.inputs:keep_binding",
         "data_layer.inputs:view",
         "product_host.composition.local_web_connection:publish_client_connection"
@@ -3948,9 +3950,9 @@
   "not_persisting": {
     "data_layer.backup:verify_data_root": "opens the source log with mode=ro to bind the verified backup to its saved history prefix; it reads seals and objects and never writes a store",
     "data_layer.backup:_consistent": "opens the copied log and attaches the copied catalog with mode=ro to verify snapshot references; SQLite refuses writes",
-    "data_layer.backup:_catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",
-    "data_layer.backup:catalog_table_files": "reads the catalog with mode=ro to attribute retained data files; SQLite refuses writes",
-    "data_layer.backup:catalog_archive_sources": "reads active archive bindings and file references in one mode=ro catalog transaction",
+    "data_layer.root:catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",
+    "data_layer.root:catalog_table_files": "reads the catalog with mode=ro to attribute retained data files; SQLite refuses writes",
+    "data_layer.root:_catalog_archive_sources": "reads active admitted parts and file references in one mode=ro catalog transaction",
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
     "data_layer.history_execution_outcomes:local_qa_ipc": "serializes a table to an in-memory buffer to preserve the Local QA identity",

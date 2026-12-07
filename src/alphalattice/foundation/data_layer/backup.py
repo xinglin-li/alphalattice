@@ -14,14 +14,12 @@ import os
 import shutil
 import sqlite3
 import uuid
-from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Final
 
-from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
@@ -44,7 +42,28 @@ from alphalattice.foundation.data_layer.root import (
     sqlite_read_only_uri,
     sync_body,
 )
-from alphalattice.foundation.data_layer.store import StorePort, owed_events
+from alphalattice.foundation.data_layer.root import (
+    backup_refusal as _refuse,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_archive_sources as catalog_archive_sources,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_files as catalog_files,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_paths as _catalog_paths,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_table_files as catalog_table_files,
+)
+from alphalattice.foundation.data_layer.root import (
+    checked_backup_path as _real,
+)
+from alphalattice.foundation.data_layer.root import (
+    portable_body_handle as _handle,
+)
+from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import FileDigestTrust, is_blake3
@@ -67,31 +86,6 @@ def _valid_digest(value: Any) -> bool:
 def _file_digest(path: Path) -> str:
     """Stream one immutable file once at this boundary; never load a large body into memory."""
     return FileDigestTrust.fresh_digest(_real(path))
-
-
-def _refuse(code: str, message: str) -> DataError:
-    """A named data-layer refusal, without any copied content in its diagnostic."""
-    return DataError(message, code=f"data_layer.{code}")
-
-
-def _real(path: Path) -> Path:
-    """Refuse a file or directory redirected away from its admitted path."""
-    if path.resolve() != path.absolute():
-        raise _refuse("backup_path_aliased", f"{path} is aliased; use its admitted real path")
-    return path
-
-
-def _handle(value: Any) -> bool:
-    """Whether a portable manifest handle names only admitted data or blob storage."""
-    if not isinstance(value, str) or "\\" in value or ":" in value or "\0" in value:
-        return False
-    parts = PurePosixPath(value).parts
-    return bool(
-        len(parts) > 1
-        and parts[0] in {"data", "blobs"}
-        and ".." not in parts
-        and PurePosixPath(value).as_posix() == value
-    )
 
 
 def read_manifest(generation: Path) -> dict[str, Any]:
@@ -274,203 +268,6 @@ def _unreadable(error: OSError) -> None:
         "backup_unreadable",
         f"{error.filename} cannot be read; restore access and take a new backup",
     ) from error
-
-
-_FILE_PARTS: Final = "s.path,s.path_is_relative,t.path,t.path_is_relative,f.path,f.path_is_relative"
-_REFERENCED: Final = (
-    " FROM ducklake_{table} f "
-    "LEFT JOIN ducklake_table t ON t.table_id=f.table_id "
-    "AND t.begin_snapshot<=f.begin_snapshot "
-    "AND (t.end_snapshot IS NULL OR t.end_snapshot>f.begin_snapshot) "
-    "LEFT JOIN ducklake_schema s ON s.schema_id=t.schema_id "
-    "AND s.begin_snapshot<=f.begin_snapshot "
-    "AND (s.end_snapshot IS NULL OR s.end_snapshot>f.begin_snapshot)"
-)
-
-
-def _catalog_data_path(con: sqlite3.Connection, catalog: Path) -> PurePosixPath:
-    bases = con.execute(
-        "SELECT value FROM ducklake_metadata WHERE key='data_path' AND scope IS NULL"
-    ).fetchall()
-    if len(bases) != 1 or not isinstance(bases[0][0], str):
-        raise _refuse(
-            "backup_catalog_invalid", f"{catalog} lacks one data path; use an intact backup"
-        )
-    return PurePosixPath(bases[0][0].replace("\\", "/"))
-
-
-def catalog_table_files(catalog: Path) -> dict[str, tuple[str, ...]]:
-    """Name retained files by their registering table."""
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
-        return _catalog_table_files(con, catalog)
-
-
-def catalog_archive_sources(
-    catalog: Path, tables: tuple[str, ...]
-) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[str, ...]]] | None:
-    """Bind archive artifacts to the files of their committed admissions."""
-    with (
-        closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con,
-        storage.transaction(con, begin="BEGIN"),
-    ):
-        bindings = tuple(
-            con.execute(
-                "SELECT s.schema_id, t.table_id, t.begin_snapshot"
-                " FROM ducklake_table t JOIN ducklake_schema s USING (schema_id)"
-                " WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL"
-                " AND s.schema_name || '.' || t.table_name IN (SELECT value FROM json_each(?))"
-                " ORDER BY s.schema_name, t.table_name",
-                (json.dumps(tables),),
-            )
-        )
-        if len(bindings) != len(tables) or any(
-            _catalog_file_rows(con, catalog, "delete_file", tables)
-        ):
-            return None
-        inlined = con.execute(
-            "SELECT DISTINCT table_name FROM ducklake_inlined_data_tables"
-            " WHERE table_id IN (SELECT value FROM json_each(?))",
-            (json.dumps([table_id for _, table_id, _ in bindings]),),
-        )
-        for (name,) in inlined:
-            if not isinstance(name, str) or not name or "\0" in name:
-                raise _refuse("backup_catalog_invalid", f"{catalog} has an invalid inline table")
-            quoted = name.replace('"', '""')
-            # A registration may name an empty table even when DuckLake inlining is disabled.
-            if con.execute(f'SELECT 1 FROM main."{quoted}" LIMIT 1').fetchmany(1):
-                return None
-        paths: dict[int, set[str]] = {}
-        counts: dict[int, Counter[str]] = {}
-        for name, snapshot, count, path in _catalog_file_rows(con, catalog, "data_file", tables):
-            paths.setdefault(snapshot, set()).add(path)
-            counts.setdefault(snapshot, Counter())[name.removeprefix("results.")] += count
-        rows = con.execute(
-            "SELECT snapshot_id, commit_extra_info FROM ducklake_snapshot_changes"
-            " WHERE commit_message = 'admission' AND commit_extra_info IS NOT NULL"
-            " AND snapshot_id IN (SELECT value FROM json_each(?))",
-            (json.dumps(list(paths)),),
-        )
-        by_artifact: dict[str, set[str]] = {}
-        observed: set[int] = set()
-        for snapshot, info in rows:
-            admitted: Counter[str] = Counter()
-            for event in owed_events(info):
-                attrs = json.loads(event["attrs"])
-                written = attrs.get("tables", {})
-                if counts[snapshot].keys().isdisjoint(written):
-                    continue
-                # The archive writer admits both coordinate tables with the same artifact IDs.
-                if (
-                    event["type"] != "admission.committed"
-                    or written.keys() != counts[snapshot].keys()
-                ):
-                    return None
-                artifacts = attrs.get("artifact_ids")
-                if not artifacts:
-                    return None
-                admitted.update(written)
-                for artifact_id in artifacts:
-                    by_artifact.setdefault(artifact_id, set()).update(paths[snapshot])
-            if admitted != counts[snapshot] or len(admitted) != len(tables):
-                return None
-            observed.add(snapshot)
-        if observed != paths.keys():
-            return None
-    return bindings, {artifact: tuple(sorted(files)) for artifact, files in by_artifact.items()}
-
-
-def _catalog_table_files(
-    con: sqlite3.Connection, catalog: Path, active_tables: tuple[str, ...] = ()
-) -> dict[str, tuple[str, ...]]:
-    tables: dict[str, set[str]] = {}
-    for kind in ("data_file", "delete_file"):
-        for name, _, _, path in _catalog_file_rows(con, catalog, kind, active_tables):
-            tables.setdefault(path, set()).add(name)
-    return {path: tuple(sorted(names)) for path, names in sorted(tables.items())}
-
-
-def _catalog_file_rows(
-    con: sqlite3.Connection, catalog: Path, kind: str, active_tables: tuple[str, ...]
-) -> Iterator[tuple[str, int, int, str]]:
-    """Read the catalog's physical file paths and the snapshots that admitted them."""
-    base = _catalog_data_path(con, catalog)
-    selected = (
-        " WHERE f.end_snapshot IS NULL AND s.schema_name || '.' || t.table_name IN"
-        " (SELECT value FROM json_each(?))"
-        if active_tables
-        else ""
-    )
-    count = "f.record_count" if kind == "data_file" else "f.delete_count"
-    rows = con.execute(
-        f"SELECT s.schema_name,t.table_name,f.begin_snapshot,{count},"
-        + _FILE_PARTS
-        + _REFERENCED.format(table=kind)
-        + selected,
-        (json.dumps(active_tables),) if active_tables else (),
-    )
-    for schema, table, snapshot, records, *parts in rows:
-        found: set[str] = set()
-        if refused := catalog_files((tuple(parts),), base, catalog, found):
-            raise _refuse(*refused)
-        (path,) = found
-        yield f"{schema}.{table}", snapshot, records, path
-
-
-def _catalog_paths(catalog: Path) -> set[str]:
-    """Resolve the copied catalog's paths at each file's creation snapshot, including history.
-
-    A refusal is raised only once the connection and its cursors are closed, so it leaves no
-    open handle on the copied catalog (Windows cannot remove an open file). A file scheduled for
-    deletion outside the data path belongs to the folder the catalog was moved from; it is not
-    one of this root's files and is never followed (``relocate_catalog`` re-roots them)."""
-    found: set[str] = set()
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
-        base = _catalog_data_path(con, catalog)
-        files = "SELECT " + _FILE_PARTS + _REFERENCED
-        refused = catalog_files(
-            con.execute(files.format(table="data_file")), base, catalog, found
-        ) or catalog_files(con.execute(files.format(table="delete_file")), base, catalog, found)
-        scheduled = con.execute(  # the same parts as a file's, each empty one relative
-            "SELECT '',true,'',true,path,path_is_relative"
-            " FROM ducklake_files_scheduled_for_deletion"
-        )
-        refused = refused or catalog_files(scheduled, base, catalog, found, outside=False)
-        del scheduled  # no cursor outlives the connection, so a refusal holds no handle
-    if refused is not None:
-        raise _refuse(*refused)
-    return found
-
-
-def catalog_files(
-    rows: Iterable[tuple[Any, ...]],
-    base: PurePosixPath,
-    catalog: Path,
-    found: set[str],
-    *,
-    outside: bool = True,
-) -> tuple[str, str] | None:
-    """Add each catalog row's file, resolved from its (path, is relative) parts under the data
-    path `base`, to `found` as its backup handle; return the first refusal's code and text
-    instead. A row outside `base` is refused, or passed over when `outside` is False."""
-    for row in rows:
-        if any(value is None for value in row):
-            return (
-                "backup_catalog_invalid",
-                f"{catalog} cannot resolve every referenced file; use an intact backup",
-            )
-        path = base
-        for value, relative in zip(row[::2], row[1::2], strict=True):
-            part = PurePosixPath(value.replace("\\", "/"))
-            path = path / part if relative else part
-        if not path.is_relative_to(base):
-            if outside:
-                return ("backup_path_aliased", f"{catalog} references {path} outside its data root")
-            continue
-        named = "data/" + path.relative_to(base).as_posix()
-        if not _handle(named):
-            return ("backup_manifest_invalid", f"{catalog} references unsafe file {named}")
-        found.add(named)
-    return None
 
 
 def _owners(

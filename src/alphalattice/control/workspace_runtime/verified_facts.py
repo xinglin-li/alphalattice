@@ -414,11 +414,16 @@ def _keep_data_root(absolute: Path) -> None:
     keep_file_facts(root, shared=True)
 
 
-def held_digest(path: Path, *, holding: Callable[[str], bool] | None = None) -> str | None:
+def held_digest(
+    path: Path, *, holding: Callable[[str], bool] | None = None, whole_file: bool = False
+) -> str | None:
     """The digest the trust record holds for `path` while its stamp holds and is settled, of
     either the digest of its raw bytes or its writer's artifact identity. Never a hash.
-    A recorded digest that `holding` refuses answers None before the file is stamped."""
-    return _DIGEST_TRUST.held(path, holding=holding)
+    A recorded digest that `holding` refuses answers None before the file is stamped.
+    A caller asking for the digest of the whole file accepts only a raw proof."""
+    if full_proof():
+        return None
+    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file)
 
 
 def named_digest(path: Path, observed: os.stat_result) -> str | None:
@@ -794,11 +799,18 @@ def sealed_file_holds(path: Path, digest: str) -> bool:
 
 
 def record_sealed_file(
-    path: Path, sealed: Sealed, *, published: bool = False, whole_file: bool = True
+    path: Path,
+    sealed: Sealed,
+    *,
+    published: bool = False,
+    whole_file: bool = True,
+    durable: bool = True,
 ) -> str:
     """Record what the writer sealed on its private file once it has been durably renamed.
     In the publication scope, a format seal must match the exact stamp of the open descriptor."""
-    return _DIGEST_TRUST.written(path, sealed, published=published, whole_file=whole_file)
+    return _DIGEST_TRUST.written(
+        path, sealed, published=published, whole_file=whole_file, durable=durable
+    )
 
 
 def published_body(path: Path) -> None:
@@ -1183,11 +1195,12 @@ def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
     Full proof still reads the bytes. Its caller may keep the completed check at a version
     eligible on both sides of the read.
     """
-    try:
-        with path.open("rb") as handle:
-            return True, _DIGEST_TRUST.reuse_stamp(handle)
-    except (FileNotFoundError, NotADirectoryError):
-        return False, None
+    return _DIGEST_TRUST.reuse_version(path)
+
+
+def file_proof_observation(path: Path) -> tuple[bool, Stamp | None, bool]:
+    """Read the proof owner's stamp and settlement decision without reading bytes."""
+    return _DIGEST_TRUST.proof_observation(path)
 
 
 def verified_bytes(path: Path) -> tuple[bytes, str]:

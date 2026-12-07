@@ -6,18 +6,38 @@ import io
 import json
 import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from sys import getsizeof
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.bounded_memo import open_stage_digests
+from alphalattice.capabilities.domain_contracts.environment import file_trust
+from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.control.workspace_runtime.content_store import (
+    verified_array_read_scope,
+    verified_request_proof,
+    verified_request_value,
+)
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_proof_observation,
+    file_read_stamp,
+    full_proof,
+)
 from alphalattice.foundation.data_layer.log import uuid7
-from alphalattice.foundation.data_layer.root import schema_text, statements
+from alphalattice.foundation.data_layer.root import (
+    CatalogPartSources,
+    catalog_part_sources,
+    require_catalog_attachment,
+    schema_text,
+    statements,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
+    Stamp,
     identity_blake3,
     integrity_blake3,
     is_blake3,
@@ -38,6 +58,10 @@ if TYPE_CHECKING:
 
     class _PanelPort(Protocol):
         @property
+        def root(self) -> Path: ...
+        @property
+        def catalog_identity(self) -> tuple[object, ...] | None: ...
+        @property
         def lake(self) -> Any: ...
         @property
         def log(self) -> HostLog: ...
@@ -50,6 +74,8 @@ if TYPE_CHECKING:
 
         def _catalog_columns(self, target: str) -> dict[str, str]: ...
         def publish_results(self, rows: Mapping[str, Any]) -> _PanelCommit: ...
+        @property
+        def panel_catalog_reader(self) -> Callable[[int], CatalogPartSources] | None: ...
 
 
 PART_KIND = "feature_panel_part"
@@ -550,7 +576,17 @@ def publish_panel_part(
                     code="data_layer.panel_commitment_conflict",
                 )
             if carried_digest is not None:
-                verify_panel_body(port.lake, artifact_id, rows.schema, sealed_digest, sealed_rows)
+                require_catalog_attachment(port.root, port.catalog_identity)
+                verify_panel_body(
+                    port.lake,
+                    artifact_id,
+                    rows.schema,
+                    sealed_digest,
+                    sealed_rows,
+                    root=port.root,
+                    catalog=(port.catalog_identity, port.panel_catalog_reader),
+                )
+                require_catalog_attachment(port.root, port.catalog_identity)
             elif sealed_digest != digest:
                 body_bytes = _kept_panel_body_bytes(port, artifact_id, rows, sealed_digest)
             snapshot = None
@@ -567,7 +603,6 @@ def publish_panel_part(
             ).append_column("row_no", pa.array(np.arange(rows.num_rows, dtype=np.int64)))
             commit = port.publish_results({"panel_body": descriptor, "panel_part": values})
             snapshot = commit.snapshot
-            _remember_panel_body(port.lake, artifact_id, digest, rows.num_rows)
         return _name(
             port,
             artifact_id=artifact_id,
@@ -677,34 +712,39 @@ def panel_part_projection(
     )
 
 
-type _PanelFiles = tuple[tuple[Path, tuple[int, int, int, int, int]], ...]
+type _PanelFiles = tuple[tuple[Path, Stamp], ...]
 
 
-def _catalog_file_version(path: Path) -> tuple[int, int, int, int, int]:
+def _catalog_file_version(path: Path) -> Stamp:
     """The file identity and stat facts for an immutable DuckLake data or delete file."""
-    info = path.stat()
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    with path.open("rb") as handle:
+        return file_read_stamp(handle)
 
 
 def _panel_files(reader: Any, artifact_id: str, row_count: int) -> _PanelFiles | None:
     """Name the exact immutable DuckLake files and delete masks serving a part."""
-    facts = storage.first(
-        reader.execute(
-            "WITH held AS (SELECT filename, count(*) AS extent"
-            f" FROM {PART_ROWS} WHERE artifact_id = ? GROUP BY filename),"
-            " matched AS (SELECT held.extent, f.data_file, f.delete_file FROM held"
-            " LEFT JOIN ducklake_list_files('lake', 'panel_part', schema => 'results') f"
-            " ON f.data_file = held.filename),"
-            " paths AS (SELECT data_file AS path FROM matched WHERE data_file IS NOT NULL"
-            " UNION SELECT delete_file FROM matched WHERE delete_file IS NOT NULL)"
-            " SELECT CASE WHEN sum(extent) = ? AND bool_and(data_file IS NOT NULL)"
-            " THEN (SELECT list(path ORDER BY path) FROM paths) END FROM matched",
-            (artifact_id, row_count),
+    with span("verify", "panel_body_inventory"):
+        facts = storage.first(
+            reader.execute(
+                "WITH held AS (SELECT filename, count(*) AS extent"
+                f" FROM {PART_ROWS} WHERE artifact_id = ? GROUP BY filename),"
+                " matched AS (SELECT held.extent, f.data_file, f.delete_file FROM held"
+                " LEFT JOIN ducklake_list_files('lake', 'panel_part', schema => 'results') f"
+                " ON f.data_file = held.filename),"
+                " paths AS (SELECT data_file AS path FROM matched WHERE data_file IS NOT NULL"
+                " UNION SELECT delete_file FROM matched WHERE delete_file IS NOT NULL)"
+                " SELECT CASE WHEN sum(extent) = ? AND bool_and(data_file IS NOT NULL)"
+                " THEN (SELECT list(path ORDER BY path) FROM paths) END FROM matched",
+                (artifact_id, row_count),
+            )
         )
-    )
-    if facts is None or facts[0] is None:
-        return None  # Inline rows have no immutable file stamp to reuse.
-    return tuple((path, _catalog_file_version(path)) for path in map(Path, facts[0]))
+        # Inline rows have no immutable file stamp to reuse.
+        files = (
+            None
+            if facts is None or facts[0] is None
+            else tuple((path, _catalog_file_version(path)) for path in map(Path, facts[0]))
+        )
+        return files
 
 
 def _body_conflict(artifact_id: str) -> DataError:
@@ -714,38 +754,188 @@ def _body_conflict(artifact_id: str) -> DataError:
     )
 
 
-def _remember_panel_body(reader: Any, artifact_id: str, digest: str, row_count: int) -> None:
-    """Reuse the writer's proof only for the files committed by that admission."""
-    memo = open_stage_digests()
-    if memo is not None and (files := _panel_files(reader, artifact_id, row_count)) is not None:
-        memo["panel-body", artifact_id] = files, digest
-
-
 def require_panel_files(artifact_id: str, files: _PanelFiles | None) -> None:
     """Refuse a physical body that changed while the transaction read it."""
     if files is not None and any(_catalog_file_version(path) != stamp for path, stamp in files):
         raise _body_conflict(artifact_id)
 
 
+type _PanelCatalog = tuple[tuple[object, ...] | None, Callable[[int], CatalogPartSources] | None]
+
+
+def _panel_admissions(
+    reader: Any, root: Path, catalog: _PanelCatalog
+) -> tuple[tuple[object, ...], CatalogPartSources]:
+    """Bind the active Panel files to their exact committed admissions without reading rows."""
+    attachment, read = catalog
+    if attachment is None:
+        return (), ()
+    at = storage.first(reader.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
+    key = (str(root), attachment)
+
+    def admitted() -> CatalogPartSources:
+        with span("verify", "panel_admission_inventory"):
+            if read is not None:
+                return read(at)
+            return catalog_part_sources(
+                root / "machine" / "catalog.sqlite", "results.panel_part", at
+            )
+
+    return key, verified_request_value(
+        ("panel-admission-inventory", *key, at),
+        admitted,
+        nbytes=lambda rows: (
+            getsizeof(rows)
+            + sum(
+                getsizeof(artifact) + getsizeof(paths) + sum(map(getsizeof, paths))
+                for artifact, paths, _ in rows
+            )
+        ),
+        file_snapshot=(str(root),),
+    )
+
+
+def _admitted_panel_paths(
+    parts: CatalogPartSources, artifact_id: str, row_count: int
+) -> tuple[str, ...]:
+    return next(
+        (paths for name, paths, extent in parts if name == artifact_id and extent == row_count),
+        (),
+    )
+
+
+def _observe_panel_body(
+    root: Path, paths: tuple[str, ...]
+) -> tuple[_PanelFiles, bool, Path | None]:
+    files = []
+    complete = True
+    unsettled = None
+    for path in (root / name for name in paths):
+        exists, stamp, settled = file_proof_observation(path)
+        if not exists:
+            raise FileNotFoundError(path)
+        if stamp is None:
+            complete = False
+            stamp = _catalog_file_version(path)
+        elif not settled:
+            unsettled = path
+        files.append((path, stamp))
+    return tuple(files), complete and unsettled is None, unsettled if complete else None
+
+
+def _panel_proof_key(
+    attachment: tuple[object, ...],
+    artifact: str,
+    schema: bytes,
+    digest: str,
+    row_count: int,
+    files: _PanelFiles,
+) -> tuple[object, ...]:
+    return "panel-body", attachment, artifact, digest, row_count, schema, files
+
+
+def require_panel_extents(
+    reader: Any, root: Path, extents: Sequence[tuple[str, int]], catalog: _PanelCatalog
+) -> None:
+    """Verify descriptor extents and retain the immutable file inventory for body readers."""
+    if not extents:
+        return
+    with verified_array_read_scope():
+        _, parts = ((), ()) if full_proof() else _panel_admissions(reader, root, catalog)
+        active = {}
+        for artifact, count in extents:
+            paths = _admitted_panel_paths(parts, artifact, count)
+            if paths:
+                files, _, _ = _observe_panel_body(root, paths)
+                require_panel_files(artifact, files)
+            else:
+                active[artifact] = count
+        if active:
+            invalid = storage.first(
+                reader.execute(
+                    "WITH requested AS (SELECT unnest(?::VARCHAR[]) AS artifact_id,"
+                    " unnest(?::BIGINT[]) AS extent),"
+                    f" observed AS (SELECT artifact_id, count(*) AS extent FROM {PART_ROWS}"
+                    " WHERE artifact_id IN (SELECT artifact_id FROM requested)"
+                    " GROUP BY artifact_id)"
+                    " SELECT r.artifact_id FROM requested r"
+                    " LEFT JOIN observed o USING (artifact_id)"
+                    " WHERE o.extent IS DISTINCT FROM r.extent"
+                    " ORDER BY r.artifact_id LIMIT 1",
+                    (list(active), list(active.values())),
+                )
+            )
+            if invalid is not None:
+                raise ValueError(f"feature_panel.chunk_commitment_conflict: {invalid[0]}")
+
+
 def verify_panel_body(
-    reader: Any, artifact_id: str, schema: pa.Schema, digest: str, row_count: int
+    reader: Any,
+    artifact_id: str,
+    schema: pa.Schema,
+    digest: str,
+    row_count: int,
+    *,
+    root: Path | None = None,
+    catalog: _PanelCatalog | None = None,
 ) -> _PanelFiles | None:
     """Check the ordered catalog values against their seal before a projected read."""
-    files = _panel_files(reader, artifact_id, row_count)
-    memo = open_stage_digests()
-    slot = ("panel-body", artifact_id)
-    if files is not None and memo is not None and memo.get(slot) == (files, digest):
-        return files
+    if root is not None and catalog is not None:
+        # A full proof has its own memo. Its first check still reads the body.
+        with verified_array_read_scope():
+            attachment, admitted = _panel_admissions(reader, root, catalog)
+            paths = _admitted_panel_paths(admitted, artifact_id, row_count)
+            if paths:
+                files, settled, unsettled_file = _observe_panel_body(root, paths)
+
+                def check() -> bool:
+                    _verify_panel_seal(
+                        reader, artifact_id, schema, digest, row_count, inventory=lambda: files
+                    )
+                    return settled
+
+                if file_trust() and all(stamp[1] for _, stamp in files):
+                    with (
+                        span("verify", "file_stamp_unsettled") if unsettled_file else nullcontext()
+                    ):
+                        verified_request_proof(
+                            _panel_proof_key(
+                                attachment,
+                                artifact_id,
+                                schema.serialize().to_pybytes(),
+                                digest,
+                                row_count,
+                                files,
+                            ),
+                            check,
+                        )
+                else:
+                    check()
+                return files
+    return _verify_panel_seal(reader, artifact_id, schema, digest, row_count)
+
+
+def _verify_panel_seal(
+    reader: Any,
+    artifact_id: str,
+    schema: pa.Schema,
+    digest: str,
+    row_count: int,
+    *,
+    inventory: Callable[[], _PanelFiles | None] | None = None,
+) -> _PanelFiles | None:
+    files = _panel_files(reader, artifact_id, row_count) if inventory is None else inventory()
     query, parameters, _ = panel_part_projection(artifact_id, schema)
-    with reader.sql(query, params=parameters).to_arrow_reader(_HASH_BATCH_ROWS) as rows:
+    with (
+        span("verify", "panel_body_seal"),
+        reader.sql(query, params=parameters).to_arrow_reader(_HASH_BATCH_ROWS) as rows,
+    ):
         actual, _, count = _stream_seal(
             schema, (batch.rename_columns(schema.names).cast(schema) for batch in rows)
         )
     if (actual, count) != (digest, row_count):
         raise _body_conflict(artifact_id)
     require_panel_files(artifact_id, files)
-    if files is not None and memo is not None:
-        memo[slot] = files, digest
     return files
 
 
@@ -784,7 +974,16 @@ def read_panel_part(
             )
         raw_schema, row_count, _, _, digest = descriptor
         schema = pa.ipc.read_schema(pa.BufferReader(raw_schema))
-        files = verify_panel_body(port.lake, artifact_id, schema, digest, row_count)
+        require_catalog_attachment(port.root, port.catalog_identity)
+        files = verify_panel_body(
+            port.lake,
+            artifact_id,
+            schema,
+            digest,
+            row_count,
+            root=port.root,
+            catalog=(port.catalog_identity, port.panel_catalog_reader),
+        )
         query, parameters, projected = panel_part_projection(
             artifact_id,
             schema,
@@ -803,4 +1002,5 @@ def read_panel_part(
                 f"Panel part {artifact_id} row count changed", code="data_layer.panel_incomplete"
             )
         require_panel_files(artifact_id, files)
+        require_catalog_attachment(port.root, port.catalog_identity)
         return rows.rename_columns(projected.names).cast(projected)

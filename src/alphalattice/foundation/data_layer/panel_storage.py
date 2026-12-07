@@ -59,6 +59,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     admit_panel_files,
     panel_part_projection,
     panel_reconciliation,
+    require_panel_extents,
     require_panel_files,
     verify_panel_body,
 )
@@ -611,12 +612,19 @@ class PanelCatalogChunk:
 
         artifact = self.binding.artifact_id
         try:
-            with history_runtime.catalog_session(self.root) as cursor:
+            with history_runtime.catalog_session(self.root, verify_attachment=True) as session:
+                cursor, identity, read_parts = session
                 if cursor is None:
                     raise ValueError(f"feature_panel.chunk_unserved: {artifact}")
                 with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
                     files = verify_panel_body(
-                        cursor, artifact, self.schema, self._body_digest, self.row_count
+                        cursor,
+                        artifact,
+                        self.schema,
+                        self._body_digest,
+                        self.row_count,
+                        root=self.root,
+                        catalog=(identity, read_parts),
                     )
                     yield cursor
                     require_panel_files(artifact, files)
@@ -770,25 +778,28 @@ def open_panel_catalog_part(
         )
     artifact = binding.artifact_id
     try:
-        with history_runtime.catalog_projection(
-            "panel_arrow_seal",
-            f"SELECT schema_wire, body_digest, row_count, count(*) OVER (),"
-            f" (SELECT count(*) FROM {PART_ROWS} WHERE artifact_id = ?) FROM {BODY_ROWS}"
-            " WHERE artifact_id = ? AND kind = ? AND content_hash = ? AND storage_form = 'arrow'"
-            " LIMIT 1",
-            (artifact, artifact, PART_KIND, content_hash),
-            root=root,
-        ) as relation:
-            facts = relation.to_arrow_table() if relation is not None else None
-        if facts is None or facts.num_rows != 1:
-            raise ValueError("Panel admission has no body descriptor")
-        row_count = facts[2][0].as_py()
-        if facts[3][0].as_py() != 1 or row_count != facts[4][0].as_py():
-            raise ValueError("Panel admission has an invalid body extent")
+        with history_runtime.catalog_session(root, verify_attachment=True) as session:
+            cursor, identity, read_parts = session
+            if cursor is None:
+                raise ValueError("Panel admission has no body descriptor")
+            with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
+                facts = cursor.sql(
+                    f"SELECT schema_wire, body_digest, row_count, count(*) OVER () FROM {BODY_ROWS}"
+                    " WHERE artifact_id = ? AND kind = ? AND content_hash = ?"
+                    " AND storage_form = 'arrow'"
+                    " LIMIT 1",
+                    params=(artifact, PART_KIND, content_hash),
+                ).to_arrow_table()
+                if facts.num_rows != 1 or facts[3][0].as_py() != 1:
+                    raise ValueError("Panel admission has no unique body descriptor")
+                row_count = facts[2][0].as_py()
+                require_panel_extents(
+                    cursor, root, ((artifact, row_count),), (identity, read_parts)
+                )
         return _catalog_chunk(
             root, binding, facts[0][0].as_py(), facts[1][0].as_py(), row_count, body_bytes
         )
-    except (DuckDBError, pa.ArrowException, ValueError, TypeError) as error:
+    except (DataError, DuckDBError, OSError, pa.ArrowException, ValueError, TypeError) as error:
         raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifact}") from error
 
 
@@ -821,39 +832,43 @@ def _open_panel_catalog_parts(
     artifacts = [artifact for artifact, _ in expected]
     digests = [digest for _, digest in expected]
     try:
-        with history_runtime.catalog_projection(
-            "panel_arrow_seals",
-            "WITH requested AS (SELECT unnest(?::VARCHAR[]) AS artifact_id,"
-            " unnest(?::VARCHAR[]) AS content_hash), observed AS ("
-            f" SELECT artifact_id, count(*) AS extent FROM {PART_ROWS}"
-            " WHERE artifact_id IN (SELECT artifact_id FROM requested) GROUP BY artifact_id)"
-            " SELECT b.artifact_id, b.content_hash, b.schema_wire,"
-            " b.body_digest, b.row_count, o.extent"
-            f" FROM {BODY_ROWS} b JOIN requested r"
-            " ON b.artifact_id = r.artifact_id AND b.content_hash = r.content_hash"
-            " LEFT JOIN observed o ON o.artifact_id = b.artifact_id"
-            " WHERE b.kind = ? AND b.storage_form = 'arrow'",
-            (artifacts, digests, PART_KIND),
-            root=root,
-        ) as relation:
-            facts = None if relation is None else relation.to_arrow_table()
-        result: dict[tuple[str, str], tuple[bytes, str, int]] = {}
-        if facts is not None:
-            columns = [column.to_numpy(zero_copy_only=False) for column in facts.columns]
-            for artifact, digest, schema_wire, body_digest, row_count, extent in zip(
-                *columns, strict=True
-            ):
-                key = artifact, digest
-                if key in result or row_count != extent:
-                    raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifact}")
-                result[key] = schema_wire, body_digest, int(row_count)
+        with history_runtime.catalog_session(root, verify_attachment=True) as session:
+            cursor, identity, read_parts = session
+            if cursor is None:
+                raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifacts}")
+            with storage.transaction(cursor, begin="BEGIN TRANSACTION READ ONLY"):
+                facts = cursor.sql(
+                    "WITH requested AS (SELECT unnest(?::VARCHAR[]) AS artifact_id,"
+                    " unnest(?::VARCHAR[]) AS content_hash)"
+                    " SELECT b.artifact_id, b.content_hash, b.schema_wire,"
+                    " b.body_digest, b.row_count"
+                    f" FROM {BODY_ROWS} b JOIN requested r"
+                    " ON b.artifact_id = r.artifact_id AND b.content_hash = r.content_hash"
+                    " WHERE b.kind = ? AND b.storage_form = 'arrow'",
+                    params=(artifacts, digests, PART_KIND),
+                ).to_arrow_table()
+                columns = [column.to_numpy(zero_copy_only=False) for column in facts.columns]
+                result: dict[tuple[str, str], tuple[bytes, str, int]] = {}
+                for artifact, digest, schema_wire, body_digest, row_count in zip(
+                    *columns, strict=True
+                ):
+                    key = artifact, digest
+                    if key in result:
+                        raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifact}")
+                    result[key] = schema_wire, body_digest, int(row_count)
+                require_panel_extents(
+                    cursor,
+                    root,
+                    [(artifact, result[artifact, digest][2]) for artifact, digest in expected],
+                    (identity, read_parts),
+                )
         return tuple(
             _catalog_chunk(root, binding, *result[binding.artifact_id, digest], body_bytes)
             for binding, body_bytes, digest in authorized
         )
     except KeyError as error:
         raise ValueError(f"feature_panel.chunk_commitment_conflict: {error.args[0][0]}") from error
-    except (DuckDBError, pa.ArrowException, TypeError) as error:
+    except (DataError, DuckDBError, OSError, pa.ArrowException, TypeError) as error:
         raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifacts}") from error
 
 

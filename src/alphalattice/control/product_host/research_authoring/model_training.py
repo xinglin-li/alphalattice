@@ -14,6 +14,7 @@ from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
+    workspace_training_observation_predecessor,
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     read_workspace_component_inputs,
@@ -231,16 +232,26 @@ def prepare_component_training_inputs(
     sessions, listing_ids = source.formation_sessions, source.ordered_listing_ids
     result = []
     rejected_vintages: list[tuple[str, str, str]] = []
-    # Every component reads the same frozen observations: one decode of each block serves all.
     with verified_array_read_scope():
+        predecessor = workspace_training_observation_predecessor(
+            workspace,
+            store=store,
+            input_binding_hash=input_binding_hash,
+            source_identity_hash=source_identity,
+        )
         for component in components:
             if cancelled():
                 raise ValueError("model_training.cancelled_at_safe_checkpoint")
             with span("features", "component_lifecycle"):
                 with span("materialize", "training_observations"):
                     observations = publish_component_training_observations(
-                        store, component=component, source=source, training=training
+                        store,
+                        component=component,
+                        source=source,
+                        training=training,
+                        predecessor=predecessor,
                     )
+                predecessor = observations.observation_hash
                 if component is components[-1]:
                     # The readback uses the sealed artifact. Only its axes are needed here.
                     del source, training

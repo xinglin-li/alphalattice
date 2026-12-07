@@ -91,7 +91,10 @@ def file_stamp(path: Path) -> tuple[int, int, int, int, int]:
 
 def handle_stamp(handle: BinaryIO) -> tuple[int, int, int, int, int]:
     """Read identity, size and both change clocks of the file an open handle names."""
-    fd = handle.fileno()
+    return _descriptor_stamp(handle.fileno())
+
+
+def _descriptor_stamp(fd: int) -> Stamp:
     stat = os.fstat(fd)
     if os.name == "nt":
         basic = _FILE_BASIC_INFO()
@@ -505,7 +508,11 @@ class FileDigestTrust:
         if os.name == "nt":
             # Python's path stat reports creation time as st_ctime on Windows.
             try:
-                stamp = file_stamp(path)
+                descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
+                try:
+                    stamp = _descriptor_stamp(descriptor)
+                finally:
+                    os.close(descriptor)
             except (FileNotFoundError, NotADirectoryError):
                 return False, None
             except OSError:
@@ -517,8 +524,8 @@ class FileDigestTrust:
             return False, None
         if not S_ISREG(facts.st_mode):
             return False, None
-        if not facts.st_ino:
-            return True, None  # without an identity this file cannot support a kept proof
+        if not facts.st_ino or facts.st_ctime_ns <= 0:
+            return True, None
         return True, (
             facts.st_dev,
             facts.st_ino,
@@ -598,6 +605,16 @@ class FileDigestTrust:
         except OSError:
             return None
         return stamp if stamp[1] and self._settled(stamp) else None
+
+    def proof_observation(self, path: Path) -> tuple[bool, Stamp | None, bool]:
+        """Observe a file version and whether its change clocks have settled."""
+        present, stamp = self.version(path)
+        return present, stamp, stamp is not None and self._settled(stamp)
+
+    def reuse_version(self, path: Path) -> tuple[bool, Stamp | None]:
+        """Observe the file at a name without reading its body, reporting only reusable versions."""
+        present, stamp, settled = self.proof_observation(path)
+        return present, stamp if settled and self._trusting() else None
 
     def held(
         self,
@@ -801,6 +818,7 @@ class FileDigestTrust:
         model_seal: tuple[str, str] | None = None,
         published: bool = False,
         whole_file: bool = True,
+        durable: bool = True,
     ) -> str:
         """Record the writer's digest after the durable rename, with no read. A published raw
         digest belongs to the file; a format seal belongs to the writer's exact stamp inside the
@@ -811,7 +829,8 @@ class FileDigestTrust:
         rename keeps all four, and only its change time moves. The entry is kept with the stamp
         the name has now, so any later change refuses it as before. A file replaced or edited
         since the writer closed it, or that cannot be stamped now, keeps no entry: its next read
-        hashes it. With trust off nothing is recorded."""
+        hashes it. A carried digest may keep this name only in the process when its publisher
+        already owns the durable record. With trust off nothing is recorded."""
         if not is_blake3(sealed.digest):
             raise ValueError("identity.blake3_digest_invalid")
         self._forget_observation(path)
@@ -824,12 +843,12 @@ class FileDigestTrust:
         if not stamp[1] or stamp[:4] != sealed.stamp[:4]:
             return sealed.digest
         entries, key = self._store.place(path)
-        self._keep(
-            path,
-            entries,
-            key,
-            TrustEntry(stamp, sealed.digest, whole_file=whole_file, model_seal=model_seal),
-        )
+        entry = TrustEntry(stamp, sealed.digest, whole_file=whole_file, model_seal=model_seal)
+        if durable:
+            self._keep(path, entries, key, entry)
+        else:
+            with self._lock:
+                entries[key] = entry
         if published:
             if whole_file:
                 self.published_body(path, sealed.digest, stamp=stamp)

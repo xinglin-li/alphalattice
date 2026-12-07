@@ -72,6 +72,7 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
     make_body_directory,
     publish_body,
+    require_catalog_attachment,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
@@ -79,7 +80,7 @@ from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
 from alphalattice.kernel.execution import execution_port, interruptible
-from alphalattice.kernel.identity import seal_bytes
+from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
@@ -296,23 +297,34 @@ def catalog_root() -> Path:
 
 
 @contextmanager
-def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
-    """A cursor on the Host catalog or another root's read-only catalog."""
+def catalog_session(
+    root: Path | None = None, *, verify_attachment: bool = False
+) -> Iterator[Any | None]:
+    """A catalog cursor. A verified Panel read also takes its attachment and metadata owner."""
     active = catalog_root()
     where = active if root is None else root.resolve()
     port = store() if where == active else None
     if port is not None:
         cursor = storage.cursor(port.lake)
+        identity = port.catalog_identity
     else:
         with _catalog_lock:
             surface = _catalog_surface(where)
             cursor = None if surface is None else surface.cursor()
+            identity = None if surface is None else surface.catalog_identity
     if cursor is None:
-        yield None
+        yield (None, None, None) if verify_attachment else None
         return
     try:
+        if verify_attachment:
+            require_catalog_attachment(where, identity)
         with interruptible(cursor.interrupt):
-            yield cursor
+            if verify_attachment:
+                yield cursor, identity, None if port is None else port.panel_catalog_reader
+            else:
+                yield cursor
+        if verify_attachment:
+            require_catalog_attachment(where, identity)
     finally:
         cursor.close()
 
@@ -321,12 +333,13 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
     """The process's one current catalog outside a Host, opened under the catalog lock."""
     surface = _catalog_surfaces.get(root)
     if surface is None and (root / "machine" / "catalog.sqlite").is_file():
+        identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         connection = reading_session(root, log=False, owner_lifetime=True)
         if connection is not None:
             for previous in _catalog_surfaces.values():
                 previous.close()
             _catalog_surfaces.clear()
-            surface = _catalog_surfaces[root] = CatalogReader(connection)
+            surface = _catalog_surfaces[root] = CatalogReader(connection, catalog_identity=identity)
     return surface
 
 

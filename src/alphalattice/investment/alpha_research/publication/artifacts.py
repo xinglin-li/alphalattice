@@ -28,6 +28,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_proof,
     verified_source_value,
 )
+from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.arrays import (
     immutable_npz_arrays,
@@ -35,6 +36,7 @@ from alphalattice.foundation.data_layer.arrays import (
     npz_bytes,
     stable_npz_bytes,
 )
+from alphalattice.foundation.data_layer.history_alpha_arrays import keep_packed_alpha_part
 from alphalattice.foundation.data_layer.history_alpha_scores import (
     FrozenScoreKeys,
     FrozenScoreRegistrations,
@@ -56,7 +58,6 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
 from alphalattice.investment.alpha_research.scores.product_replay import (
     HeterogeneousVintageFeatureSurface,
 )
-from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
 
 from ..experiments.contracts import AlphaCandidateRole, AlphaCandidateStatus
 from ..experiments.development_artifacts import (
@@ -139,24 +140,32 @@ class _Earlier:
         self.store, self.source, self.blocks = store, source, cast(tuple[str, ...] | None, None)
         self.kept: list[int] = []
 
+    def matching_snapshot(
+        self, *, allow_equal: bool = False
+    ) -> FrozenScoreObservationSnapshot | None:
+        sessions = self.source.formation_sessions
+        formulas = tuple(sorted(self.source.formula_values))
+        found: FrozenScoreObservationSnapshot | None = None
+        folder = self.store.root / "current/frozen-observation-snapshots"
+        for path in sorted(folder.glob("*.json")):
+            value = FrozenScoreObservationSnapshot.model_validate_json(path.read_text("utf-8"))
+            size = len(value.formation_sessions)
+            if (
+                value.ordered_listing_ids == self.source.ordered_listing_ids
+                and value.ordered_formula_ids == formulas
+                and value.array_blocks is not None
+                and (size < len(sessions) or (allow_equal and size == len(sessions)))
+                and sessions[:size] == value.formation_sessions
+                and (not allow_equal or (not value.rebases and not value.kept_blocks))
+                and (found is None or size > len(found.formation_sessions))
+            ):
+                found = value
+        return found
+
     def block(self, index: int) -> str | None:
         if self.blocks is None:
-            sessions, found = self.source.formation_sessions, None
-            folder = self.store.root / "current/frozen-observation-snapshots"
-            for path in sorted(folder.glob("*.json")):
-                value = FrozenScoreObservationSnapshot.model_validate_json(path.read_text("utf-8"))
-                same = (
-                    value.ordered_listing_ids == self.source.ordered_listing_ids
-                    and value.ordered_formula_ids == tuple(sorted(self.source.formula_values))
-                    and value.array_blocks is not None
-                    and len(value.formation_sessions) < len(sessions)
-                    and sessions[: len(value.formation_sessions)] == value.formation_sessions
-                )
-                if same and (
-                    found is None or len(value.formation_sessions) > len(found.formation_sessions)
-                ):
-                    found = value
-            self.blocks = () if found is None else found.array_blocks
+            found = self.matching_snapshot()
+            self.blocks = () if found is None else (found.array_blocks or ())
         return self.blocks[index] if index < len(self.blocks) else None
 
 
@@ -354,7 +363,14 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self, source: FrozenPriceVolumeInputs
     ) -> tuple[FrozenScoreObservationSnapshot, FrozenPriceVolumeInputs]:
         """Publish workspace observations and hand their sealed values to the current inference."""
-        snapshot, arrays = self._publish_observations(source, "RECORDED_INPUT_QA", project=True)
+        predecessor = None
+        if not source.rebases and not source.kept_rows:
+            found = _Earlier(self, source).matching_snapshot(allow_equal=True)
+            if found is not None:
+                predecessor = found.snapshot_hash
+        snapshot, arrays = self._publish_observations(
+            source, "RECORDED_INPUT_QA", project=True, predecessor=predecessor
+        )
         for name, values in arrays.items():
             if values.flags.writeable:
                 arrays[name] = view = values.view()
@@ -486,23 +502,29 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     ) -> tuple[str, dict[str, npt.NDArray[Any]] | None]:
         """A frozen block's file: the earlier snapshot's at this index when a rebase day's new
         values differ from it only by rounding, with its decoded columns for projection."""
-        packed = stable_npz_bytes(payload)
         category = "current/frozen-observation-arrays"
-        digest = tagged_blake3(integrity_blake3(packed))
-        if earlier is not None and history.alpha_part_body_digest(digest, category) is None:
+        decoded: dict[str, npt.NDArray[Any]] | None = None
+
+        def predecessor() -> str | None:
+            nonlocal decoded
+            assert earlier is not None
             block = earlier.block(index)
             if block is not None:
                 content = self._frozen_payload("frozen-observation-arrays", block)
                 decoded = _close(content, payload, earlier.source.rebase_agreement)
                 if decoded is not None:
                     earlier.kept.append(index)
-                    return (
-                        self._publish_packed_bytes(
-                            category=category, payload=content, durable=False
-                        ),
-                        decoded,
-                    )
-        return self._publish_packed_bytes(category=category, payload=packed, durable=False), None
+                    return block
+            return None
+
+        digest = keep_packed_alpha_part(
+            category,
+            lambda: stable_npz_bytes(payload),
+            capacity=self._packed_capacity,
+            durable=False,
+            prefer_retained=predecessor if earlier is not None else None,
+        )
+        return digest, decoded
 
     def load_frozen_observation_snapshot(self, content_hash: str) -> FrozenScoreObservationSnapshot:
         """Load and validate a frozen observation snapshot by its declared identity.
@@ -684,18 +706,41 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return arrays
 
     def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
-        """A block a join copies out at once: its proved payload, decoded once in its request and
-        held there only, outside the process array cache, which would otherwise hold a second
-        copy of the joined values. The block's content hash names the bytes the array door proved
-        or trusted, so every join and check in the request reads one decode. Its arrays are backed
-        by immutable bytes, as the cached decode's are. A Task that runs as one request
-        (`verified_array_read_scope`) holds it through its stages and its source checks."""
+        """Join a block using the exact physical version verified by the array door.
+
+        Retain decoded values in the existing request scope only. A replaced or unsettled
+        file is examined through the door before its values can be joined.
+        """
+        category = "frozen-observation-arrays"
+        path = self._packed_source_path(category, content_hash)
+        observed = file_proof_version(path)
+        key = _observation_part_key(self.root, content_hash)
+        if observed[1] is None:
+            # The door must prove these bytes again. Their content identity still names
+            # the request's decode once the proof has passed.
+            payload = self._frozen_payload(category, content_hash)
+            kept: _Decoded = verified_request_value(
+                key,
+                partial(self._decoded_observation_part, content_hash, payload),
+                nbytes=_decoded_bytes,
+                _request_only=True,
+            )
+            return dict(kept)
+
+        def decode() -> _Decoded:
+            payload = self._frozen_payload(category, content_hash)
+            if file_proof_version(path) != observed:
+                raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+            return self._decoded_observation_part(content_hash, payload)
+
         kept = verified_request_value(
-            _observation_part_key(self.root, content_hash),
-            partial(self._decoded_observation_part, content_hash),
+            (*key, str(path), observed[1]),
+            decode,
             nbytes=_decoded_bytes,
             _request_only=True,
         )
+        if file_proof_version(path) != observed:
+            raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
         return dict(kept)
 
     def frozen_prefix_unchanged(
@@ -820,12 +865,10 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return block
 
     def _decoded_observation_part(
-        self, content_hash: str
+        self, content_hash: str, payload: bytes | memoryview
     ) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
         """One decode of a block's proved payload; the Work Census counts each (CALL_INPUTS)."""
-        decoded: tuple[tuple[str, npt.NDArray[Any]], ...] = immutable_npz_arrays(
-            self._frozen_payload("frozen-observation-arrays", content_hash)
-        )
+        decoded: _Decoded = immutable_npz_arrays(payload)
         return decoded
 
     @staticmethod

@@ -54,6 +54,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
+from alphalattice.foundation.data_layer.history_alpha_arrays import keep_packed_alpha_part
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.investment.alpha_research.calibration.return_unit import (
@@ -536,19 +537,18 @@ class AlphaDevelopmentArtifactStore:
     def _publish_packed_bytes(
         self, *, category: str, payload: bytes | memoryview, durable: bool = True
     ) -> str:
-        with span("hash", "alpha_packed"):
-            content_hash = tagged_blake3(integrity_blake3(payload))
         if category.startswith("current/") and self._packed_is_door(
             category.removeprefix("current/")
         ):
-            history.keep_alpha_part(
-                content_hash,
+            digest: str = keep_packed_alpha_part(
                 category,
-                lambda: payload,
+                payload,
                 capacity=self._packed_capacity,
                 durable=durable,
             )
-            return content_hash
+            return digest
+        with span("hash", "alpha_packed"):
+            content_hash = tagged_blake3(integrity_blake3(payload))
         target = self._path(category, content_hash, "bin")
         if not target.exists():
             self._packed_capacity(len(payload))

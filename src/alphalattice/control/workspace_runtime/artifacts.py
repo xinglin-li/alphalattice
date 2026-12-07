@@ -22,6 +22,7 @@ from alphalattice.control.workspace_runtime.paths import (
     resolve_workspace_root,
 )
 from alphalattice.control.workspace_runtime.verified_facts import (
+    held_digest,
     record_model_file_seal,
     record_sealed_file,
     verified_bytes,
@@ -973,6 +974,19 @@ class ArtifactResolver:
         payload = {**identity, "projection_hash": projection_hash}
         serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         target = self._feature_panel_lifecycle_path()
+        if target.is_file():
+            content = held_digest(target)
+            if content is not None:
+                with verified_model_file_seal(
+                    target, ArtifactResolver, "projection_hash", projection_hash, content
+                ) as unchanged:
+                    if unchanged and held_digest(target) == content:
+                        return projection_hash
+            try:
+                if target.read_bytes() == serialized:
+                    return projection_hash
+            except FileNotFoundError:
+                pass
         target.parent.mkdir(parents=True, exist_ok=True)
         write_sealed_file(
             target, serialized, model_seal=(ArtifactResolver, "projection_hash", projection_hash)

@@ -344,6 +344,32 @@ def test_a_writer_seals_the_bytes_it_writes_and_reads_none_back(
         now[0] = max(now[0], max(file_stamp(written)[-2:]) + 10**10)  # past the racy tick
         assert facts.verified_file_digest(written) == digest
         assert reads == []  # the writer's record answers the read
+        if case == "a lifecycle projection":
+            previous = file_stamp(written)
+            assert write(facts, target) == written
+            assert file_stamp(written) == previous
+            assert (len(made), reads) == (hashers, [])
+            written.write_bytes(b"changed")
+            assert write(facts, target) == written
+            assert _named(written.read_bytes()) == digest
+        if case == "a panel manifest":
+            staged = target.parent / "private.json"
+            alias = target.parent / "carried.json"
+            payload = written.read_bytes()
+            moved = file_facts.seal_bytes(staged, payload, digest)
+            staged.replace(alias)
+            journal = workspace / facts.FILE_TRUST
+            previous = journal.read_bytes()
+            assert facts.record_sealed_file(alias, moved, published=True, durable=False) == digest
+            after = file_stamp(alias)
+            now[0] = max(now[0], max(after[-2:]) + 10**10)
+            reads.clear()
+            assert facts.verified_file_digest(alias) == digest
+            assert reads == []
+            assert journal.read_bytes() == previous
+            alias.write_bytes(b"other" + payload[5:])
+            os.utime(alias, ns=(alias.stat().st_atime_ns, after[3]))
+            assert facts.verified_file_digest(alias) != digest
     finally:
         facts.release_file_facts(workspace)
 

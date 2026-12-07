@@ -2883,7 +2883,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
 
     def corrupt_copy(src, dst, *args, **kwargs):
         copy2(src, dst, *args, **kwargs)
-        if Path(dst).suffix == ".json" and "feature-panel/manifests" in Path(dst).as_posix():
+        if Path(dst).name == "market-data.duckdb":
             Path(dst).write_bytes(b"{}")
 
     monkeypatch.setattr(owner.shutil, "copy2", corrupt_copy)
@@ -2893,24 +2893,24 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # The source moves after the copies were taken: the final pass refuses.
     lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    staged_copy = "_copy_input"
-    copy_input = getattr(owner, staged_copy)
+    seal_bytes = owner.seal_bytes
     original_bytes = lifecycle.read_bytes()
     original_stat = lifecycle.stat()
 
-    def move_source_after_copy(workspace_, src, target):
-        copy_input(workspace_, src, target)
-        if src.samefile(lifecycle):
+    def move_source_after_copy(target, payload, digest):
+        seal = seal_bytes(target, payload, digest)
+        if target.name == lifecycle.name and target.parent.name == lifecycle.parent.name:
             lifecycle.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
             os.utime(lifecycle, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        return seal
 
-    monkeypatch.setattr(owner, staged_copy, move_source_after_copy)
     try:
-        with pytest.raises(AuthoringError, match="source_changed_during_binding"):
-            bind_factor_inputs(**bind)
+        with monkeypatch.context() as during_copy:
+            during_copy.setattr(owner, "seal_bytes", move_source_after_copy)
+            with pytest.raises(AuthoringError, match="source_changed_during_binding"):
+                bind_factor_inputs(**bind)
     finally:
         lifecycle.write_bytes(original_bytes)
-        monkeypatch.setattr(owner, staged_copy, copy_input)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it.
@@ -2929,6 +2929,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
 
     root = resolved(source)
     staged_names: list[Path] = []
+    copy_input = owner._copy_input
 
     def observed_copy(workspace_, src, target):
         staged_names.append(target)
@@ -2941,7 +2942,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         return stamp(path, handle=handle)
 
     with monkeypatch.context() as counting:
-        counting.setattr(owner, staged_copy, observed_copy)
+        counting.setattr(owner, "_copy_input", observed_copy)
         counting.setattr(owner.FileDigestTrust, "stamp", staticmethod(counted))
         binding = bind_factor_inputs(**bind)
         assert bundle.market_selection is not None

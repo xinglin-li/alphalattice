@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:07d8db7f8b06a83232624f91e38ea6b4321aa1769e89093b1bd725aea6d95889",
+   "successor": "blake3:bbbd10889a71720830058101ec80e48b497608966fbf2378ad19d22e0d6219bd",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:7abd6162291a853755b1a32290a0f85b8dc5b2b855a9b684a15867d0bb9ccd2f",
+   "successor": "blake3:d91e95d1eb4d1ebecf2be6a5ee8dd2235d716a52d8bbe3515e5550450a0b9c54",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:990815f44d6bee048847e087d9eb5c7b2dc05edbec85218030f2dbeebe0b2047",
+   "successor": "blake3:4a4a954cf71600a759a7347a94ac18e3559847823c0a5f49f34cf5dbc4da1fec",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:5a184211c58ef549df3fad4d8ed9e05940108b6ee6ec3a56dd4d461641524dba",
+   "successor": "blake3:09de71ca6e4bd96ef4b9ef01840c37cad05768f9b4b76f498846703f056301da",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:1abebab92fdf1cd9319b3ad14a4f0af354fb7c7e69a19da0441f9ab32e957ee2",
+   "successor": "blake3:37cd5e826844e505809b06aa0f8ef3d441d15b317f4d85edd705477c1df1edb7",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f32a18e33c628f99c38c5920afd136a8844fc835696df85bffd18b2a0231f3c5",
+   "successor": "blake3:080c4283dcbfe45c9461f54aaba68126590809faaf92e6a75f1da48578fc23ec",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8719067d866fa302ab7edb2387175c4081256e260b5fedebe5a5356ec965a53b",
+   "successor": "blake3:5cdb28f49be583b9485010911bcbfcb7ed402c23c9dc747d089e049a88c1f2f9",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:1915560f4b067606582ece930833f052d57082872789ede8af5e92caa837509c",
+   "successor": "blake3:f1f0574de5f59dc84fdef1558e22a91cffb3b1cebb22833b0267bc5cf960d5b4",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:e81aa77b59cb3df6cc03ac569874ec1bc1ed5732c08af801d66e2e84cc6279c6",
+   "successor": "blake3:62b9ae6949ee213ecf29e294491d4d7b4d7b6232f78ec5a88c5bddf0ecd6295a",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:ac56ecdefc634f552f8218b12acff3f34c163ec8c90e460f737a5d10cddba13a",
+   "successor": "blake3:9dd7e8142d41bbaa3994da472841045b5d14c632087b986a935c89e7224fc3ab",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:ac56ecdefc634f552f8218b12acff3f34c163ec8c90e460f737a5d10cddba13a",
+   "successor": "blake3:9dd7e8142d41bbaa3994da472841045b5d14c632087b986a935c89e7224fc3ab",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:3e2cda2870e71ab709cbfb8c562b5e19cb48897428dd29f98ced7cfe23f315d1",
+   "successor": "blake3:54913246655e768a8808be33fbbb6358f5a86a9a4c9d34cacd9dbb981b0ee6bf",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:8b8a5a0beeb7e9d261a42bd434e7b5e29fe6aa20661ddea6891e6600aedf19a2",
+   "successor": "blake3:6546a4c6b758a2754964b9ffeadfffc264c6c0c71bcb531c1ef4eda9ee0be891",
+   "change": "Reuse verified Panel and Alpha inputs across first-use tasks",
+   "reason": "Panel verification binds the exact committed file version to its proof, and Alpha frozen blocks record their digest from their one encode; the development replay on Windows reads all equal over 47,372 records and 11 listing families with the strict verification census passing, so stored results are unchanged while pre-activation Host Tasks fall by 30.3 seconds (carried across composition on 1bc441fca166985aca1a19d3d1e213e70a4e490b)"
+  }
+ ]
+}

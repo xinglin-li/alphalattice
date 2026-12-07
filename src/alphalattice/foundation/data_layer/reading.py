@@ -107,10 +107,17 @@ def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) 
 class CatalogReader:
     """Hold the catalog and one prepared SQL shape per named stage for its lifetime."""
 
-    def __init__(self, connection: Any, *, catalog: str = "lake") -> None:
+    def __init__(
+        self,
+        connection: Any,
+        *,
+        catalog: str = "lake",
+        catalog_identity: tuple[object, ...] | None = None,
+    ) -> None:
         """Take ownership of the catalog connection and its prepared statements."""
         self._connection = connection
         self._catalog = catalog
+        self.catalog_identity = catalog_identity
         self._connection.execute("SET TimeZone = 'UTC'").complete()
         self._lock = Lock()
         self._plans: dict[str, tuple[str, str]] = {}

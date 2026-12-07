@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
+from alphalattice.kernel.identity import Sealed
 
 
 def research_input_root(binding_hash: str, workspace: Path) -> Path:
@@ -63,7 +64,12 @@ def research_input_manifest_held(binding_hash: str, payload: bytes) -> bool:
         return inputs.manifest_held(root, read, binding_hash, payload)
 
 
-def keep_research_input(binding_hash: str, files: Iterable[tuple[str, Path]]) -> None:
+def keep_research_input(
+    binding_hash: str,
+    files: Iterable[tuple[str, Path]],
+    *,
+    sealed_files: Mapping[Path, Sealed] | None = None,
+) -> None:
     """Keep a bound input's files at their paths under `research-inputs/` through the Host's log
     (data_layer.inputs.keep_binding), held by the Host's workspace."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
@@ -79,6 +85,7 @@ def keep_research_input(binding_hash: str, files: Iterable[tuple[str, Path]]) ->
             files,
             workspace=workspace,
             legacy_panel_path=partial(_legacy_panel_path, root, log.read),
+            sealed_files=sealed_files,
         )
 
 

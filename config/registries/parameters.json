@@ -13422,6 +13422,11 @@
 "count": 1,
 "description": "The most threads a lake statement fans out to, past which extra threads cost more than they gain."
 },
+"src/alphalattice/foundation/data_layer/root.py::OWED_EVENTS_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
 "src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::17": {
 "class": "METHOD",
 "count": 1,
@@ -13511,11 +13516,6 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The exclusive upper input size in bytes for the larger merge tier."
-},
-"src/alphalattice/foundation/data_layer/store.py::OWED_EVENTS_VERSION::2": {
-"class": "METHOD",
-"count": 1,
-"description": "The admission commit info version from which its owed events are read as a list, one per admission."
 },
 "src/alphalattice/foundation/data_layer/store.py::REWRITE_BYTES_PER_PASS::33554432": {
 "class": "LIMIT",
