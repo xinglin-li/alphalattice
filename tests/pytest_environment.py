@@ -450,12 +450,13 @@ def with_its_tasks(workspace: Path) -> Path:
     )
 
     root = served_root(workspace)
-    carry_tasks(workspace, workspace, root=root)
-    carry_arrays(workspace, workspace, root=root)
-    carry_research_inputs(workspace, workspace, root=root)
-    carry_knowledge_snapshots(workspace, workspace, root=root)
-    for _ in carry_originals(workspace, workspace, root=root):
-        pass
+    with owning(root):  # the golden's served root, which a carrier may open as its Data root
+        carry_tasks(workspace, workspace, root=root)
+        carry_arrays(workspace, workspace, root=root)
+        carry_research_inputs(workspace, workspace, root=root)
+        carry_knowledge_snapshots(workspace, workspace, root=root)
+        for _ in carry_originals(workspace, workspace, root=root):
+            pass
     return workspace
 
 
