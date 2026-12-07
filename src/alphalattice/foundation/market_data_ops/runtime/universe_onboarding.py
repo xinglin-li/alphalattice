@@ -15,7 +15,9 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
+from threading import Lock
 from typing import Any, Final, Literal, cast
 
 import numpy as np
@@ -939,16 +941,54 @@ class CurrentUniverseOnboarding:
             Future[tuple[HydrationEvidence, float]], CurrentUniverseOnboardingListing
         ] = {}
         ready: list[_Acquired] = []
-        completed = 0
         stopped = False
         pool = execution_port().held_threads("universe-onboarding", workers=width)
+        refill: Future[None] | None = None
+        refill_gate = Lock()
+
+        def stop_refill(applied: Future[None]) -> None:
+            with refill_gate:
+                if not applied.done():
+                    applied.set_result(None)
+
+        def refill_until_applied(applied: Future[None]) -> None:
+            # Leave the caller's slot for an audit fallback. Buffer at most one
+            # chunk of completed evidence beside those fetch slots.
+            fetch_slots = width - 1
+            active = set(pending)
+            while queued and len(pending) < fetch_slots + self.hydration_chunk_size:
+                if applied.done() or stop_reason():
+                    return
+                finished = {future for future in active if future.done()}
+                for future in finished:
+                    if future.cancelled():
+                        return
+                    error = future.exception(timeout=0)
+                    if error is not None and (
+                        not isinstance(error, ProviderFetchError)
+                        or error.code in DEFERRED_PROVIDER_CODES
+                    ):
+                        return
+                active.difference_update(finished)
+                if len(active) < fetch_slots:
+                    with refill_gate:
+                        if applied.done():
+                            return
+                        item = queued.popleft()
+                        future = pool.submit(self._fetch_hydration_timed, item)
+                        pending[future] = item
+                        active.add(future)
+                else:
+                    waiters: tuple[Future[Any], ...] = (*active, applied)
+                    pool.wait_next(waiters)
+
         try:
-            while queued or pending:
-                if not (failures or stopped):
+            while not stopped and (queued or pending):
+                if not failures:
                     while queued and len(pending) < width:
                         item = queued.popleft()
                         pending[pool.submit(self._fetch_hydration_timed, item)] = item
-                if pending and (failures or stopped):
+                if pending and failures:
                     self._hold.release()
                     settling, pending = pending, {}
                     pool.cancel_batch(settling)
@@ -960,23 +1000,41 @@ class CurrentUniverseOnboarding:
                 if not any(future.done() for future in pending):
                     self._hold.release()
                 done = pool.wait_next(pending)
-                self._hold.take()
                 for future in sorted(done, key=lambda value: pending[value].listing_id):
+                    self._hold.take()
                     item = pending.pop(future)
                     self._accept_download(item, future, ready, failures, observed_at=observed_at)
                     if len(ready) == self.hydration_chunk_size:
-                        # This completion frees a slot for the caller's audit fallback.
-                        # Refill only after the batch is applied.
-                        failures.extend(
-                            self._advance_acquired(ready, observed_at=observed_at, timed=True)
+                        applied: Future[None] = Future()
+                        refill = (
+                            pool.submit(refill_until_applied, applied)
+                            if queued and width > 1 and not (failures or stopped)
+                            else None
                         )
+                        try:
+                            failures.extend(
+                                self._advance_acquired(
+                                    ready,
+                                    observed_at=observed_at,
+                                    timed=True,
+                                    on_provider_refusal=partial(stop_refill, applied)
+                                    if refill is not None
+                                    else None,
+                                )
+                            )
+                        finally:
+                            stop_refill(applied)
+                            if refill is not None:
+                                if not refill.done():
+                                    pool.wait_next((refill,))
+                                refill.result(timeout=0)
+                                refill = None
                         ready.clear()
-                completed += len(done)
-                if completed >= self.hydration_chunk_size:
-                    completed = 0
-                    if queued and not (failures or stopped) and checkpoint is not None:
-                        self._hold.release()
-                        stopped = not checkpoint()
+                        if (queued or pending) and not failures and checkpoint is not None:
+                            self._hold.release()
+                            if not checkpoint():
+                                stopped = True
+                                break
             if ready:
                 with self._retained():
                     failures.extend(
@@ -984,6 +1042,8 @@ class CurrentUniverseOnboarding:
                     )
         finally:
             self._hold.release()
+            if refill is not None:
+                pool.cancel_batch((refill,))
             pool.cancel_batch(pending)
         return failures, stopped
 
@@ -1155,6 +1215,7 @@ class CurrentUniverseOnboarding:
         *,
         observed_at: datetime,
         timed: bool = False,
+        on_provider_refusal: Callable[[], None] | None = None,
     ) -> list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]]:
         """Stage a chunk's acquired payloads in one transaction, qualify them in one read, then
         audit those that pass in one transaction; each unit ends where it ends alone. Returns
@@ -1200,7 +1261,9 @@ class CurrentUniverseOnboarding:
         if not qualified:
             return []
         audit_started = time.perf_counter()
-        refused = self._audit_staged(qualified, observed_at=observed_at)
+        refused = self._audit_staged(
+            qualified, observed_at=observed_at, on_provider_refusal=on_provider_refusal
+        )
         if timed:
             self._record_timing("action_audit", audit_started, {"listing_count": len(qualified)})
         return refused
@@ -1773,6 +1836,7 @@ class CurrentUniverseOnboarding:
         staged: Sequence[tuple[CurrentUniverseOnboardingListing, HydrationEvidence | None]],
         *,
         observed_at: datetime,
+        on_provider_refusal: Callable[[], None] | None = None,
     ) -> list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]]:
         """``_audit_feature_admission`` of a chunk's staged units that passed their precheck:
         each unit's evidence first, then every payload and audit published in one transaction,
@@ -1801,7 +1865,13 @@ class CurrentUniverseOnboarding:
             try:
                 observed = hydrated or self._provider_evidence(item, sessions)
             except (ProviderFetchError, ValueError) as exc:
-                self._audit_refused(item, exc, refused, observed_at=observed_at)
+                self._audit_refused(
+                    item,
+                    exc,
+                    refused,
+                    observed_at=observed_at,
+                    on_provider_refusal=on_provider_refusal,
+                )
                 continue
             audited.append(
                 (
@@ -1811,7 +1881,9 @@ class CurrentUniverseOnboarding:
                     self._audit_observation(item, sessions, *observed, observed_at),
                 )
             )
-        audited = self._publish_audits(audited, refused, observed_at=observed_at)
+        audited = self._publish_audits(
+            audited, refused, observed_at=observed_at, on_provider_refusal=on_provider_refusal
+        )
         if not audited:
             return refused
         self._admit_audited(observed_at)
@@ -1851,6 +1923,7 @@ class CurrentUniverseOnboarding:
         refused: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]],
         *,
         observed_at: datetime,
+        on_provider_refusal: Callable[[], None] | None,
     ) -> list[_StagedAudit]:
         """Publish units' staged payloads and audits in one transaction, a refused group by its
         halves: a single unit publishes its prepared observation alone,
@@ -1887,7 +1960,13 @@ class CurrentUniverseOnboarding:
                         )
                     )
             except (ProviderFetchError, ValueError) as exc:
-                self._audit_refused(item, exc, refused, observed_at=observed_at)
+                self._audit_refused(
+                    item,
+                    exc,
+                    refused,
+                    observed_at=observed_at,
+                    on_provider_refusal=on_provider_refusal,
+                )
                 return False
             return True
 
@@ -1909,9 +1988,12 @@ class CurrentUniverseOnboarding:
         refused: list[tuple[CurrentUniverseOnboardingListing, ProviderFetchError]],
         *,
         observed_at: datetime,
+        on_provider_refusal: Callable[[], None] | None,
     ) -> None:
         """Record a unit's audit refusal as ``_audit_feature_admission`` does."""
         if isinstance(exc, ProviderFetchError) and exc.code in DEFERRED_PROVIDER_CODES:
+            if on_provider_refusal is not None:
+                on_provider_refusal()
             refused.append((item, exc))
             return
         self._record_listing_failure(
