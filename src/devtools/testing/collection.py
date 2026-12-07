@@ -11,7 +11,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from math import isfinite
 from pathlib import Path
 from types import CodeType
@@ -47,6 +47,7 @@ OBSERVATION = pytest.StashKey[audit.ResourceObservation | None]()
 OBSERVATION_PHASES = pytest.StashKey[dict[str, float]]()
 OBSERVATION_STREAM = pytest.StashKey[TextIO | None]()
 PHASES = pytest.StashKey[dict[str, float]]()
+CPU = pytest.StashKey[dict[str, float]]()  # a layer test's own CPU seconds by phase
 FAILED = pytest.StashKey[bool]()
 FRAMEWORK = pytest.StashKey[frozenset[CodeType]]()
 BACKENDS = pytest.StashKey[Backends]()
@@ -428,7 +429,8 @@ def pytest_runtest_setup(item: Any) -> Any:
             [f for f in functions if getattr(f, "__code__", None) in framework],
             module_inventory=framework,
         )
-        return (yield)
+        with _own_cpu(item, "setup"):
+            return (yield)
 
 
 @pytest.hookimpl(wrapper=True, trylast=True)  # type: ignore[untyped-decorator]
@@ -440,7 +442,7 @@ def pytest_runtest_call(item: Any) -> Any:
         return (yield)
     contract = item.stash[CONTRACT]
     contract.references(list(item.funcargs.values()))
-    with contract.active():
+    with contract.active(), _own_cpu(item, "call"):
         return (yield)
 
 
@@ -452,11 +454,21 @@ def pytest_runtest_teardown(item: Any) -> Any:
     try:
         if CONTRACT not in item.stash:
             return (yield)
-        with item.stash[CONTRACT].active():
+        with item.stash[CONTRACT].active(), _own_cpu(item, "teardown"):
             return (yield)
     finally:
         if item.stash.get(SIZE_SELECTED, False):
             _measure_factory(item)
+
+
+@contextmanager
+def _own_cpu(item: Any, when: str) -> Iterator[None]:
+    """A layer test's own CPU seconds in one phase: its process's, so its own threads count."""
+    began = time.process_time()
+    try:
+        yield
+    finally:
+        item.stash.setdefault(CPU, {})[when] = time.process_time() - began
 
 
 def _observe_report(item: Any, report: Any) -> None:
@@ -648,17 +660,21 @@ def pytest_runtest_makereport(item: Any, call: Any) -> Any:
     # A library's first import, paid by whichever test triggers it first, is no test's own cost.
     imported = item.stash[CONTRACT].library_import_seconds
     seconds = max(0.0, sum(phases.values()) - imported)
+    imported_cpu = item.stash[CONTRACT].library_import_cpu_seconds
+    cpu = max(0.0, sum(item.stash.get(CPU, {}).values()) - imported_cpu)
     item.user_properties.append(("library_import_seconds", imported))
+    item.user_properties.append(("library_import_cpu_seconds", imported_cpu))
     item.user_properties.append(("unit_own_seconds", seconds))
+    item.user_properties.append(("unit_own_cpu_seconds", cpu))
     report.user_properties = list(item.user_properties)
     held = dict(item.user_properties)  # a unit test's own phases keep to its size's speed budget,
     limit = held.get("speed_budget_seconds") or held["test_timeout_seconds"]  # not its hang guard
-    if seconds <= limit:
+    if cpu <= limit:  # a wall-only overrun is load or a wait: the solo admission judges it
         return
     report.outcome, report.longrepr = (
         "failed",
         (
-            f"testing.layer_contract: unit own phases {seconds:g} s exceed {limit:g} s; "
+            f"testing.layer_contract: unit own phases {cpu:g} CPU s exceed {limit:g} s; "
             "share setup or move the test to integration"
         ),
     )
