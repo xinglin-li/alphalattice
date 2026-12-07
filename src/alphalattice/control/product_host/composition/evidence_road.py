@@ -26,6 +26,7 @@ from pydantic import ValidationError
 
 from alphalattice.control.product_host.composition.roads import (
     FILING,
+    ROAD_STEP,
     WAITING,
     RoadSpec,
     RoadStep,
@@ -108,20 +109,23 @@ class _HostChain(_Chain):
         if FILING.get() and document.get("operation") == "AGENT_ANSWER_SUBMIT":
             folder = os.path.normcase(os.path.abspath(str(document.get("bundle_directory"))))
             sent = self.submitters.get(folder) or {}
-        elif self.requester:
-            sent = self.requester
         else:
-            yield
-            return
-        provenance = RequestProvenance(
-            vendor=sent.get("agent_vendor"),
-            session=sent.get("agent_session"),
-            goal_id=sent.get("goal_id"),
+            sent = self.requester
+        provenance = (
+            RequestProvenance(
+                vendor=sent.get("agent_vendor"),
+                session=sent.get("agent_session"),
+                goal_id=sent.get("goal_id"),
+            )
+            if sent
+            else None
         )
         token = REQUEST_PROVENANCE.set(provenance)
+        road_step = ROAD_STEP.set(True)
         try:
             yield
         finally:
+            ROAD_STEP.reset(road_step)
             REQUEST_PROVENANCE.reset(token)
 
     def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:

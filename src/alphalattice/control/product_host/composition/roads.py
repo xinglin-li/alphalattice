@@ -78,6 +78,7 @@ _EVENTS: Final[
     "road.checkpoint": (("kind", "step"), "optional", False),
     "road.decided": (("checkpoint_seq",), "required", True),
     "road.ended": (("outcome",), "optional", True),
+    "road.settled": ((), "none", True),
     "road.answer": (("folder", "digest"), "none", True),
 }
 """Each road event's required attributes, its text and whether it commits at once: an approval,
@@ -95,6 +96,9 @@ def declared_sender() -> dict[str, str]:
     sent = {} if provenance is None else provenance.subject()
     return {key: sent[key] for key in _SUBMITTER if key in sent}
 
+
+ROAD_STEP: Final[ContextVar[bool]] = ContextVar("road_step", default=False)
+"""The Host is issuing a road step, whose person questions need a goal and session."""
 
 FILING: Final[ContextVar[bool]] = ContextVar("road_filing", default=False)
 """Set while a road files its inbox's answers through the owners' own submission: such a submit
@@ -235,12 +239,13 @@ class RoadState:
     submitters: dict[str, dict[str, str]] = field(default_factory=dict)
     """The submitting Session of each folder's last received answer, by reference."""
     requester: dict[str, str] = field(default_factory=dict)
-    """The Session and goal of the road's latest approval, by reference: the walk runs on the
-    Host's wake thread, and issues its steps as that requester's own requests."""
+    """The Session and goal of the accepted advance, by reference."""
+    advancing: bool = False
+    """The advance has committed its requester and still owes a checkpoint or end."""
 
 
 class RoadLedger:
-    """The four road events in the Host's log, read back by the road's id."""
+    """The road events in the Host's log, read back by the road's id."""
 
     def __init__(self, workspace_id: str, log: Callable[[], HostLog] = held) -> None:
         """Write to and read from the held log, for one workspace."""
@@ -297,12 +302,11 @@ class RoadLedger:
         wake: Mapping[str, Any] | None,
         requester: Mapping[str, str],
         road_id: str | None = None,
+        advancing: bool = False,
     ) -> str:
-        """The unended road approved on these inputs, joined; else a new one. A join that
-        carries a wake records it as the road's latest approval; `road_id` names the exact
-        road a wake is for, which the caller has read unended."""
+        """Approve a road or record its next advance and wake under its existing id."""
         joined = road_id or self.joined(spec, inputs)
-        if joined is not None and not wake:
+        if joined is not None and road_id is None and not wake:
             return joined
         road_id = joined or uuid7()
         attrs = {
@@ -310,16 +314,22 @@ class RoadLedger:
             "version": spec.version,
             "caller": caller,
             **({"wake": dict(wake)} if wake else {}),
+            **({"advancing": True} if advancing else {}),
             **requester,
         }
         self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
         return road_id
 
-    def amended(self, road_id: str, inputs: Mapping[str, Any], *, caller: str) -> None:
+    def amended(self, road_id: str, inputs: Mapping[str, Any]) -> None:
         """Record a late input as the road's latest approval: its inputs as they now stand."""
         state = self.read(road_id)
         assert state is not None
-        attrs = {"road": state.road, "version": state.version, "caller": caller, **state.requester}
+        attrs = {
+            "road": state.road,
+            "version": state.version,
+            "caller": state.caller,
+            **state.requester,
+        }
         self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
 
     def _read(self) -> HostLog | None:
@@ -363,9 +373,12 @@ class RoadLedger:
                     wake=attrs.get("wake", state.get("wake")),
                     requester={key: attrs[key] for key in _SUBMITTER if key in attrs},
                 )
+                if attrs.get("advancing"):
+                    state["advancing"] = True
             elif kind == "road.checkpoint":
                 packet = None if text is None else json.loads(text)
                 state["checkpoint"] = (seq, attrs["kind"], attrs["step"], packet)
+                state["advancing"] = False
             elif kind == "road.decided":
                 bound = int(attrs["checkpoint_seq"])
                 state.setdefault("decisions", {})[bound] = (
@@ -373,7 +386,13 @@ class RoadLedger:
                 )
                 if (state.get("checkpoint") or (None,))[0] == bound:
                     state["checkpoint"] = None
+                if attrs.get("advancing"):
+                    state["requester"] = {key: attrs[key] for key in _SUBMITTER if key in attrs}
+                    state["advancing"] = True
+            elif kind == "road.settled":
+                state["advancing"] = False
             elif kind == "road.ended":
+                state["advancing"] = False
                 state["ended"] = attrs["outcome"]
                 state["ended_refs"] = None if text is None else json.loads(text)
             elif kind == "road.answer":
@@ -401,6 +420,7 @@ class RoadLedger:
             received=state.get("received", {}),
             submitters=state.get("submitters", {}),
             requester=state.get("requester", {}),
+            advancing=state.get("advancing", False),
         )
 
     def located(self, road: str, folder: str) -> str | None:
@@ -457,10 +477,20 @@ class RoadLedger:
         attrs = {"folder": folder, "digest": digest, **submitter}
         self._record("road.answer", road_id, attrs, actor="agent")
 
-    def decided(self, road_id: str, checkpoint_seq: int, decision: Mapping[str, Any]) -> None:
-        """Record the agent's decision at a checkpoint, before the road walks on."""
-        attrs = {"checkpoint_seq": checkpoint_seq}
+    def decided(
+        self,
+        road_id: str,
+        checkpoint_seq: int,
+        decision: Mapping[str, Any],
+        requester: Mapping[str, str],
+    ) -> None:
+        """Settle the checkpoint and accept the decision's advance in one event."""
+        attrs = {"checkpoint_seq": checkpoint_seq, "advancing": True, **requester}
         self._record("road.decided", road_id, attrs, dict(decision), actor="agent")
+
+    def settled(self, road_id: str) -> None:
+        """Settle an advance whose answer matches the checkpoint already recorded."""
+        self._record("road.settled", road_id, {}, actor="host")
 
     def ended(
         self,
@@ -588,6 +618,8 @@ class Roads:
         dispatched a checkpoint's briefs waits in one call for the next."""
         deadline = monotonic() + min(wait_seconds or _WAIT_SECONDS, CEILING)
         past = checkpoint if decision is None else None
+        requester = declared_sender()
+        by_name = road_id is None
         with self._lock:
             fresh, late = False, given
             if road_id is None:  # one approval: a join or a new road, never both for the inputs
@@ -598,10 +630,10 @@ class Roads:
                 road_id = self.ledger.joined(spec, inputs)
                 if fresh := road_id is None:
                     road_id = self.ledger.approve(
-                        spec, inputs, caller=caller, wake=wake, requester=declared_sender()
+                        spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
                     )
                 late = {k: v for k, v in inputs.items() if k in spec.late}  # a join's late ones
-            if not fresh and late and (stopped := self._amend(road_id, late, caller)) is not None:
+            if not fresh and late and (stopped := self._amend(road_id, late)) is not None:
                 return stopped
             state = self.ledger.read(road_id)
             if state is None:
@@ -610,8 +642,9 @@ class Roads:
                 return self._ended(state)
             if past is not None and state.checkpoint and state.checkpoint[0] > past:
                 return _answer(state, state.checkpoint)  # already past it: no wake to hold
+            new_decision = decision is not None and checkpoint not in state.decisions
             if decision is not None:
-                if (stopped := self._decide(state, checkpoint, decision)) is not None:
+                if (stopped := self._decide(state, checkpoint, decision, requester)) is not None:
                     return stopped
             elif (held_at := state.checkpoint) is not None and held_at[1] in _HELD:
                 registered = self.specs.get(state.road)
@@ -620,26 +653,34 @@ class Roads:
             held_now = state.checkpoint if self._holds(state) else None
             if wake and decision is None and past is None and held_now is not None:
                 return _answer(state, held_now)  # held now: the wake is for the next one
-            if wake and not fresh:  # only a call that waits replaces the road's wake
-                spec = self.specs[state.road]
+            retry = (
+                not state.advancing
+                and decision is None
+                and held_now is None
+                and (by_name or state.checkpoint is not None or not state.requester)
+            )
+            if not fresh and (retry or wake):
+                sender = requester if new_decision or retry else state.requester
                 self.ledger.approve(
-                    spec,
+                    self.specs[state.road],
                     state.inputs,
-                    caller=caller,
+                    caller=state.caller,
                     wake=wake,
-                    requester=declared_sender(),
+                    requester=sender,
+                    advancing=retry,
                     road_id=road_id,
                 )
             seen = 0 if state.checkpoint is None else state.checkpoint[0]
-            ticket = self._issued[road_id] = self._issued.get(road_id, 0) + 1
-        self._queue_advance(road_id)
+            ticket = None
+            if fresh or new_decision or not state.advancing:
+                ticket = self._issued[road_id] = self._issued.get(road_id, 0) + 1
+        if ticket is not None:
+            self._queue_advance(road_id)
         if wake:
             return self._still_running(road_id, waked=True, past=past)
         return self._awaited(road_id, seen if past is None else past, ticket, deadline, past)
 
-    def _amend(
-        self, road_id: str, given: Mapping[str, Any], caller: OperationCaller
-    ) -> dict[str, Any] | None:
+    def _amend(self, road_id: str, given: Mapping[str, Any]) -> dict[str, Any] | None:
         """A named road's late inputs, recorded before its walk reads them; under the owner's
         lock. A value its step already read is refused unless it is the one read."""
         state = self.ledger.read(road_id)
@@ -656,7 +697,7 @@ class Roads:
         seq, taken = state.checkpoint[0] if state.checkpoint else 0, self._taken.get(road_id, {})
         if any(reached >= names.index(spec.late[k]) or taken.get(k) == seq for k in changed):
             return refused("road.input_used")
-        self.ledger.amended(road_id, {**state.inputs, **changed}, caller=caller)
+        self.ledger.amended(road_id, {**state.inputs, **changed})
         return None
 
     def take(self, road_id: str, key: str) -> Any:
@@ -876,29 +917,40 @@ class Roads:
         final: dict[str, Any],
         walk: RoadWalk,
         spec: RoadSpec,
-    ) -> dict[str, Any]:
-        """Record the walk's answer as references, wake the agent once, and answer from them."""
-        with self._lock:
-            self._waiting.pop(state.road_id, None)
-            self._placeless.discard(state.road_id)
+    ) -> dict[str, Any] | None:
+        """Commit this walk's answer and wake the agent once."""
         step = str(walk.state["step"])
         refs = {**spec.refs(final), **({"failure_code": code} if code else {})}
-        if kind == "ENDED":
-            with self._lock:  # every write that moves a road, under the owner's lock
-                self.ledger.ended(state.road_id, "ENDED", {"step": step, **refs})
-            self._wake(state, kind)
-            ended = self.ledger.read(state.road_id)
-            return self._ended(ended or state)
         held_at = state.checkpoint
-        if held_at is not None and (held_at[1], held_at[2], held_at[3]) == (kind, step, refs):
-            return _answer(state, held_at)
+        checkpoint = None
         with self._lock:
-            seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
+            if not state.advancing:
+                latest = self.ledger.read(state.road_id)
+                if latest is not None and latest.advancing:
+                    return None  # a retry was accepted after this replay read the road
+            self._waiting.pop(state.road_id, None)
+            self._placeless.discard(state.road_id)
+            if held_at is not None and (held_at[1], held_at[2], held_at[3]) == (kind, step, refs):
+                if state.advancing:
+                    self.ledger.settled(state.road_id)
+                return _answer(state, held_at)
+            if kind == "ENDED":
+                self.ledger.ended(state.road_id, "ENDED", {"step": step, **refs})
+            else:
+                seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
+                checkpoint = (seq, kind, step, refs)
         self._wake(state, kind)
-        return _answer(state, (seq, kind, step, refs))
+        if checkpoint is not None:
+            return _answer(state, checkpoint)
+        ended = self.ledger.read(state.road_id)
+        return self._ended(ended or state)
 
     def _decide(
-        self, state: RoadState, checkpoint: int | None, decision: Mapping[str, Any]
+        self,
+        state: RoadState,
+        checkpoint: int | None,
+        decision: Mapping[str, Any],
+        requester: Mapping[str, str],
     ) -> dict[str, Any] | None:
         """Record the decision against the checkpoint the caller names; the same decision sent
         again is replayed, and one naming a checkpoint the road has moved on from is refused."""
@@ -908,13 +960,13 @@ class Roads:
             same = state.decisions[checkpoint] == dict(decision)
             return None if same else refused("road.checkpoint_moved")
         held_at = state.checkpoint
-        if held_at is None or held_at[0] != checkpoint:
+        if state.advancing or held_at is None or held_at[0] != checkpoint:
             return refused("road.checkpoint_moved")
-        self.ledger.decided(state.road_id, checkpoint, decision)  # under the owner's lock
+        self.ledger.decided(state.road_id, checkpoint, decision, requester)
         return None
 
     def _awaited(
-        self, road_id: str, seen: int, ticket: int, deadline: float, past: int | None = None
+        self, road_id: str, seen: int, ticket: int | None, deadline: float, past: int | None = None
     ) -> dict[str, Any]:
         """Hold the call on the road's own events until it answers past `seen`, or a walk that
         covers the call's `ticket` answers, or the call's deadline. A call that named the
@@ -927,8 +979,13 @@ class Roads:
         def observed() -> tuple[RoadState | None, bool]:
             with self._lock:
                 state = self.ledger.read(road_id)
-                covered = past is None and self._walked.get(road_id, 0) >= ticket
-            return state, covered or _moved_past(state, seen)
+                covered = (
+                    ticket is not None and past is None and self._walked.get(road_id, 0) >= ticket
+                )
+                settled = (
+                    ticket is None and past is None and state is not None and not state.advancing
+                )
+            return state, covered or settled or _moved_past(state, seen)
 
         with EVENTS.subscribed((_SUBJECT, road_id)) as moved:
             heard, (state, done) = 0, observed()

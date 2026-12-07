@@ -165,33 +165,132 @@ def test_two_decisions_sent_at_once_for_one_checkpoint_bind_one(host: Any) -> No
 
 
 @pytest.mark.proves("product_host.a_road_prepared_bundle_opens_its_thread")
-def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(host: Any) -> None:
+def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A lead's road, walked on the Host's wake thread, prepares each Analyst's bundle as the
     lead's own prepare would: under the lead's Session and goal, so each opens its thread; a
     member's keyed answer, accepted on that thread and resent keyless, is the road's to file."""
-    from alphalattice.control.product_host.composition import committee
-    from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.control.product_host.composition import committee, evidence_review_bundles
+    from alphalattice.interface.local_application.portfolio_research import (
+        PersonConfirmation,
+        decision_hash,
+    )
+    from alphalattice.kernel.door.decisions import question_key
     from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
+    # The real Analyst offer is needed even for the fixture's single bundle.
+    monkeypatch.setattr(evidence_review_bundles, "ANALYST_SESSION_BYTES", 0)
     service = host()
-    _sub_agents_read(service)
+    operations = service.session.operations
+    store = operations.goals.store
+    road = _inputs(service, "lead-analysts")
+    roads = operations.roads
+    road_id = roads.ledger.approve(
+        roads.specs[road["road"]],
+        road["road_inputs"],
+        caller="EXTERNAL_AUTOMATION",
+        wake=None,
+        requester={"agent_vendor": "codex", "agent_session": "previous-thread"},
+    )
+    refusal = roads.ledger.checkpoint(
+        road_id, "REFUSED", "preparation", {"failure_code": "road.step_stopped"}
+    )
     declaration = {
         "title": "Review",
         "objective": "The book's Evidence, reviewed.",
         "kind": "RESEARCH",
         "criteria": [{"criterion_id": "review", "text": "The review is published."}],
     }
-    goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
-    lead = RequestProvenance("codex", "lead-thread", goal_id=str(goal["goal_id"]))
+    lead = RequestProvenance("codex", "lead-thread")
     token = REQUEST_PROVENANCE.set(lead)
     try:
-        answer = _run(service, **_inputs(service, "lead-analysts"))
+        goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
+        assert goal["status"] == "GOAL_SAVED", goal
+        observer = operations.observer
+        queued: list[str] = []
+        with monkeypatch.context() as patch:
+            patch.setattr(observer, "queue_road_advance", queued.append)
+            retried = _run(service, wait_seconds=1, **road)
+            assert (retried["road_id"], retried["status"]) == (road_id, "STILL_RUNNING")
+        assert queued == [road_id]
+        owner = roads.ledger.read(road_id).requester
+        assert owner.get("agent_session") == "lead-thread", ("new advance", owner)
+
+        entered, release = threading.Event(), threading.Event()
+        execute_stage = AlternativeEvidenceDocumentTaskAdapter.execute_stage
+
+        def held(adapter: Any, **stage: Any) -> Any:
+            entered.set()
+            assert release.wait(60)
+            return execute_stage(adapter, **stage)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(AlternativeEvidenceDocumentTaskAdapter, "execute_stage", held)
+            try:
+                observer.queue_road_advance(road_id)
+                assert entered.wait(60)
+                observer.drain_wakes()
+                replacement = Roads(operations, tuple(roads.specs.values()), roads._live)
+                rows = (("running preparation", roads), ("replacement before replay", replacement))
+                for case, running in rows:
+                    follower = REQUEST_PROVENANCE.set(
+                        RequestProvenance("codex", "following-thread")
+                    )
+                    try:
+                        following = running.run(
+                            road=None,
+                            given=None,
+                            road_id=road_id,
+                            decision=None,
+                            checkpoint=None,
+                            wake=None,
+                            wait_seconds=1,
+                            caller="EXTERNAL_AUTOMATION",
+                        )
+                    finally:
+                        REQUEST_PROVENANCE.reset(follower)
+                    retained = running.ledger.read(road_id)
+                    assert retained.requester == owner, (case, retained.requester)
+                    assert retained.checkpoint[0] == refusal, (case, retained.checkpoint)
+                    assert following["status"] == "STILL_RUNNING", (case, following)
+                    if running is roads:
+                        assert following.get("running_task_id"), following
+            finally:
+                release.set()
+        answer = _run(service, road_id=road_id)
+        assert (answer["status"], answer["step"]) == ("PERSON_DECISION", "briefs"), repr(answer)
+        (question,) = answer["checkpoint"]["person_questions"]
+        unbound = contextvars.Context().run(_run, service, **_inputs(service, "unbound-analysts"))
+        assert unbound.get("failure_code") == "person_confirmation.session_required", repr(unbound)
+        selection = {
+            "operation": "ANALYST_READS_SET",
+            "analyst_reads_mode": "SUBAGENTS",
+            "analyst_reads_bundles": question["analyst_reads_bundles"],
+        }
+        confirmation = PersonConfirmation(
+            question=question["words"],
+            question_code=question["code"],
+            words="Yes, use subagents.",
+            decision_hash=decision_hash(selection),
+        )
+        accepted = _execute(service, **selection, person_confirmation=confirmation)
+        assert accepted.get("analyst_reads") == "SUBAGENTS", accepted
+        assert (
+            store.decisions.pending_question(
+                question_key(question["code"], "", ""), "ANALYST_READS"
+            )
+            is None
+        )
+        answer = _run(
+            service,
+            road_id=answer["road_id"],
+            road_checkpoint=answer["checkpoint_seq"],
+            road_decision={"read": "SUBAGENTS"},
+        )
     finally:
         REQUEST_PROVENANCE.reset(token)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
-    store = GoalStore(
-        service.session.operations.workspace_session.workspace / "artifacts", "workspace"
-    )
     for bundle in answer["checkpoint"]["analyst_bundles"]:
         reference = bundle_slot(str(bundle["bundle_directory"]))
         thread = committee.thread_of(store, committee.thread_id(reference))

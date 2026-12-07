@@ -29,7 +29,7 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
-from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, join, shell
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
@@ -63,6 +63,8 @@ from alphalattice.protocols.actor_execution.bundles import (
 )
 
 from .evidence_review_application import BUNDLE_CATEGORY, ReviewOutcome, agent_answer_result
+from .plain_refusals import refused
+from .roads import ROAD_STEP
 
 if TYPE_CHECKING:
     from .evidence_review_application import EvidenceReviewApplication
@@ -790,6 +792,9 @@ def analyst_reads_answer(
         bundles == 1 and (fits or bundle_bytes is None)
     ):
         return answer
+    provenance = REQUEST_PROVENANCE.get()
+    if ROAD_STEP.get() and not (provenance and provenance.goal_id and provenance.session):
+        return refused("person_confirmation.session_required")
     question = _analyst_question(bundles, bundle_bytes, modes)
     if bundle_directory is not None:
         question["bundle_directory"] = bundle_directory

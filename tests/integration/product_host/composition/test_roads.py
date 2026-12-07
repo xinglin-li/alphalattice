@@ -104,11 +104,14 @@ def test_a_rerun_answers_with_what_its_own_walk_recorded(
 ) -> None:
     """A rerun answers with the answer its own walk recorded: never with an earlier walk's that
     finished after the rerun was sent, nor with the road as read before its walk recorded."""
-    current = ["road.first"]  # the refusal a walk meets; the earlier walk still meets the first
+    current = ["road.first"]
 
     def step(walk: Any) -> dict[str, Any]:
         earlier = threading.current_thread().name == "road-earlier"
-        return {"status": "REFUSED", "failure_code": "road.first" if earlier else current[0]}
+        return {
+            "status": "REFUSED",
+            "failure_code": "road.earlier_replay" if earlier else current[0],
+        }
 
     spec = RoadSpec(
         "overlap",
