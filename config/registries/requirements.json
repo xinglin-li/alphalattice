@@ -1966,6 +1966,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.work_census_refuses_repeat_work_by_host_and_input": {
+      "description": "A Host's repeated work is keyed by operation and input across Tasks and sites, including database paths normalized across SQLite URI aliases.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.work_census_tags_each_repeat_of_an_input": {
       "description": "If the work census tagged repeats wrongly, a repeat within one Task, a repeat by another Task, a verification at a process boundary and a write nothing reads would be ranked as the wrong lever.",
       "lower_layer": "The tags are read from the rows each process writes to its own file, by DuckDB's JSON reader and window queries, so the proof needs a real file and a real query engine.",

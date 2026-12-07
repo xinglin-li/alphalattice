@@ -56,11 +56,9 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     read_panel_part,
 )
 from alphalattice.foundation.data_layer.root import (
-    attach_catalog,
-    catalog,
     catalog_matches,
     configure_read_cache,
-    hold_catalog,
+    open_writer_catalog,
     schema_text,
     sql_path,
     statements,
@@ -369,10 +367,10 @@ class StorePort:
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
         library closing its descriptor would release the writer's locks on the file."""
         lake = storage.cursor(owner, owner_lifetime=owner_lifetime)
+        held = None
         try:
             configure_read_cache(lake)
-            if not catalog(root, owner=lake, keep_attached=True):
-                attach_catalog(lake, root)
+            held = open_writer_catalog(root, lake)
             lake.execute("SET TimeZone = 'UTC'").complete()
             catalog_matches(lake)  # validate the writer's attachment before using its views
             port = cls(root, log, lake)
@@ -395,12 +393,17 @@ class StorePort:
                 " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
                 " FROM lake.telemetry.event"
             ).complete()
-            port._held_catalog = hold_catalog(root)  # last: a failure before it holds nothing
+            port._held_catalog = held
         except BaseException as error:
             try:
                 lake.close()
             except Exception as cleanup:
                 error.add_note(f"Closing the failed lake session: {cleanup}")
+            if held is not None:
+                try:
+                    held.close()
+                except Exception as cleanup:
+                    error.add_note(f"Closing the failed catalog connection: {cleanup}")
             raise
         return port
 

@@ -24,7 +24,7 @@ import shutil
 import sqlite3
 import traceback
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PureWindowsPath
@@ -634,10 +634,14 @@ def duckdb_session(
     return connection
 
 
-def enable_catalog_wal(root: Path) -> None:
-    """Set the local catalog's journal mode before opening any DuckLake attachment."""
+def enable_catalog_wal(root: Path, *, connection: sqlite3.Connection | None = None) -> None:
+    """Set WAL before any DuckLake attachment, using the writer's handle if supplied."""
     path = root / "machine" / "catalog.sqlite"
-    with closing(sqlite3.connect(path)) as connection:
+    with (
+        closing(sqlite3.connect(path))
+        if connection is None
+        else nullcontext(connection) as connection
+    ):
         if connection.execute("PRAGMA journal_mode = WAL").fetchone() != ("wal",):
             raise DataError(
                 f"the local catalog at {path} could not enable WAL",
@@ -645,7 +649,7 @@ def enable_catalog_wal(root: Path) -> None:
             )
 
 
-def hold_catalog(root: Path) -> sqlite3.Connection | None:
+def hold_catalog(root: Path, *, initialize: bool = False) -> sqlite3.Connection | None:
     """An idle connection that keeps the writable catalog open between its writer's transactions,
     on Windows; None elsewhere. Close it after the writer.
 
@@ -662,6 +666,8 @@ def hold_catalog(root: Path) -> sqlite3.Connection | None:
     # The port's close may run on another thread than its open; the connection is never used.
     held = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     try:
+        if initialize:
+            enable_catalog_wal(root, connection=held)
         held.execute("SELECT count(*) FROM sqlite_master").fetchone()  # opens the WAL index
     except BaseException:
         held.close()
@@ -702,10 +708,23 @@ def attach_catalog(
         ) from error
 
 
-def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bool | None:
-    """Create the SQLite-backed DuckLake catalog at its first use: True when made, False when
-    present, None without the data extra. A writer with an owner can keep a newly created catalog
-    attached instead of reopening it. A backup only needs it created."""
+def open_writer_catalog(root: Path, owner: Any) -> sqlite3.Connection | None:
+    """Attach the writer's catalog and return its held WAL connection on Windows."""
+    kept: list[sqlite3.Connection] = []
+    if not catalog(root, owner=owner, keep_attached=True, kept_wal=kept):
+        attach_catalog(owner, root)
+        return hold_catalog(root)
+    return kept[0] if kept else None
+
+
+def catalog(
+    root: Path,
+    *,
+    owner: Any = None,
+    keep_attached: bool = False,
+    kept_wal: list[sqlite3.Connection] | None = None,
+) -> bool | None:
+    """Create the catalog when absent and hand its initializing WAL handle to its writer."""
     if importlib.util.find_spec("duckdb") is None:
         return None
     path = root / "machine" / "catalog.sqlite"
@@ -714,32 +733,41 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
     connection = duckdb_session(root) if owner is None else storage.cursor(owner)
     if connection is None:
         return None
-    attached = created = False
-    try:
-        enable_catalog_wal(root)
-        attach_catalog(connection, root)
-        attached = True
-        connection.execute("USE lake").complete()
-        # Three commits, each in file order: every schema, then every table, then every option
-        # call. A table made in its schema's own commit is stored at the absolute data path, so a
-        # backup or copy of the root would read the first root's files; made after it, its path
-        # stays relative to the root's. A commit per statement made a catalog in two seconds.
-        written = statements(schema_text("catalog.sql"))
-        runs: dict[str, list[str]] = {"CREATE SCHEMA": [], "": [], "CALL ": []}
-        for statement in written:
-            kind = next((kind for kind in runs if kind and statement.upper().startswith(kind)), "")
-            runs[kind].append(statement)
-        for run in runs.values():
-            with storage.transaction(connection):
-                for statement in run:
-                    connection.execute(statement).complete()
-        created = True
-    finally:
-        connection.close()
-        if owner is not None and attached and not (keep_attached and created):
-            with closing(storage.cursor(owner)) as detach:
-                detach.execute("DETACH lake").complete()
-    return True
+    with ExitStack() as wal:
+        attached = created = False
+        try:
+            held = hold_catalog(root, initialize=True) if kept_wal is not None else None
+            if held is None:
+                enable_catalog_wal(root)
+            else:
+                wal.callback(held.close)
+            attach_catalog(connection, root)
+            attached = True
+            connection.execute("USE lake").complete()
+            # Three commits, each in file order: every schema, then every table, then every option
+            # call. A table in its schema's commit stores the absolute data path. A backup or a
+            # copy then reads the first root's files. A later commit keeps the path relative.
+            written = statements(schema_text("catalog.sql"))
+            runs: dict[str, list[str]] = {"CREATE SCHEMA": [], "": [], "CALL ": []}
+            for statement in written:
+                kind = next(
+                    (kind for kind in runs if kind and statement.upper().startswith(kind)), ""
+                )
+                runs[kind].append(statement)
+            for run in runs.values():
+                with storage.transaction(connection):
+                    for statement in run:
+                        connection.execute(statement).complete()
+            created = True
+        finally:
+            connection.close()
+            if owner is not None and attached and not (keep_attached and created):
+                with closing(storage.cursor(owner)) as detach:
+                    detach.execute("DETACH lake").complete()
+        if held is not None and kept_wal is not None:
+            kept_wal.append(held)
+            wal.pop_all()  # the writer now holds the connection through its own close
+        return True
 
 
 def catalog_matches(lake: Any, *, name: str = "lake") -> None:

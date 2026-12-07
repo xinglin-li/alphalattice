@@ -267,7 +267,7 @@ def test_native_observations_commit_once_and_read_only_their_conversation(root, 
                 assert catalog.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
         else:
             monkeypatch.setattr(
-                catalog_owner, "enable_catalog_wal", lambda root: None, raising=False
+                catalog_owner, "enable_catalog_wal", lambda root, **_: None, raising=False
             )
         driver = """
 import sys
@@ -956,8 +956,7 @@ def _check_failed_stage_removes_partial_write(tmp_path, monkeypatch):
 
 _OPEN_HELPERS = {
     "configure_read_cache": None,
-    "catalog": False,
-    "attach_catalog": None,
+    "open_writer_catalog": None,
     "catalog_matches": None,
     "world_table_ids": (),
     "view_statements": ("CREATE VIEW open_test_view AS SELECT 1",),
@@ -984,7 +983,9 @@ def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
     statement = Mock(spec=["complete"])
     lake.execute.side_effect = lambda sql: fail() if step in sql else statement
     owner = Mock(cursor=Mock(return_value=lake))
-    for name, result in _OPEN_HELPERS.items():
+    held_catalog = Mock(spec=["close"])
+    helpers = _OPEN_HELPERS | {"open_writer_catalog": held_catalog}
+    for name, result in helpers.items():
         monkeypatch.setattr(
             storeport, name, fail if name == step else lambda *a, value=result, **kw: value
         )
@@ -994,6 +995,10 @@ def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
     lake.close.assert_called_once_with()
     owner.cursor.assert_called_once_with()
     owner.close.assert_not_called()
+    if step in ("configure_read_cache", "open_writer_catalog"):
+        held_catalog.close.assert_not_called()
+    else:
+        held_catalog.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize(
@@ -1589,8 +1594,20 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root,
     """StorePort writes each derived partition once, valid for its inputs alone, and keeps it
     while a workspace roots it; parts written together store what each part alone stores; and
     the catalog connection it holds idle is closed when that hold or the writer's close fails."""
+    catalog_path = root / "machine" / "catalog.sqlite"
+    catalog_opens = []
+    connect = sqlite3.connect
+
+    def counted(database, *args, **kwargs):
+        if database == catalog_path:
+            catalog_opens.append(database)
+        return connect(database, *args, **kwargs)
+
     with HostLog.open(root) as log:
-        port = open_store_fixture(root, log)
+        with monkeypatch.context() as observe:
+            observe.setattr(sqlite3, "connect", counted)
+            port = open_store_fixture(root, log)
+        assert catalog_opens == [catalog_path]
         derive = partial(port.derive, FEATURES, recipe_key="r1", compute_ms=5)
         written = [derive(factors("d1", "momentum"), parts=parts("d1"))]
         written.append(derive(factors("d1", "momentum"), parts=parts("d1")))  # held already
