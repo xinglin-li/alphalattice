@@ -1125,6 +1125,53 @@ def test_staged_guard_reads_index_blobs_and_intersects_both_merge_parents(monkey
 
 
 @pytest.mark.proves("testing.the_stage_judges_the_committed_change_as_the_hook_judges_the_index")
+def test_the_hook_judges_a_copy_against_the_cards_base_as_the_stage_does(monkeypatch) -> None:
+    """A commit that completes an eight-line copy the card began is refused at the hook, as the
+    stage refuses the card's whole change: the copied block is new since the card's base."""
+    _mock_ruff(monkeypatch)
+    path = "src/copy.py"
+    rows = [f"    value{index} = {index}\n" for index in range(8)]
+    texts = {":" + path: "def copy():\n" + "".join(rows)}
+    texts["HEAD:" + path] = "def copy():\n" + "".join(rows[:7])  # the card's earlier commit
+    for name in ("package.json", "package-lock.json"):  # the clone tool's locked manifests
+        texts[":scripts/test-shape-tools/" + name] = "{}"
+    fake = _git_backend(texts, [path])
+
+    moved = {"raw": ""}  # the card's change since its base, as a raw diff
+
+    def run(command, **kwargs):
+        if command[1] == "merge-base":  # the card's base, where the file did not yet exist
+            return shape.subprocess.CompletedProcess(command, 0, "cardbase\n")
+        if "cardbase" in command and "--raw" in command:
+            return shape.subprocess.CompletedProcess(command, 0, moved["raw"])
+        return fake(command, **kwargs)
+
+    judged = []
+
+    def clones(copies, corpus, **_tool):
+        judged.extend(copies)
+        return [
+            [f"{copy}:2: copied 8 lines from src/original.py:2; call its owner"]
+            for copy, *_ in copies
+        ]
+
+    monkeypatch.setattr(spawn, "run", run)
+    monkeypatch.setattr(shape, "clone_problems_batch", clones)
+    assert shape.main([]) == 0, "against HEAD only one line is new, so no block is a copy"
+    assert not judged
+    assert shape.main(["--since", "develop"]) == 1
+    assert judged == [(path, None, texts[":" + path])]
+    judged.clear()  # an earlier commit moved src/old.py here, the block with it: nothing new
+    blob, zero = "b" * 40, "0" * 40
+    moved["raw"] = (
+        f":100644 000000 {blob} {zero} D\0src/old.py\0:000000 100644 {zero} {blob} A\0{path}\0"
+    )
+    texts["cardbase:src/old.py"] = texts[":" + path]
+    assert shape.main(["--since", "develop"]) == 0
+    assert not judged
+
+
+@pytest.mark.proves("testing.the_stage_judges_the_committed_change_as_the_hook_judges_the_index")
 def test_the_stage_judges_the_committed_head_against_its_merge_base(monkeypatch) -> None:
     """With a base, the committed head is judged against its merge base, never the index."""
     _mock_ruff(monkeypatch)

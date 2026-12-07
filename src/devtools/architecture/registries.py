@@ -1350,6 +1350,11 @@ def moved_allowances(held: Mapping[str, int], moves: Moves) -> dict[str, int]:
     return carried_rows
 
 
+POLICY_PATHS = ("config/package-architecture.json", "config/import-hygiene.json")
+"""The package policies whose change makes the census read every module's imports, not only the
+changed modules'."""
+
+
 def census_check(
     root: Path,
     *,
@@ -1357,8 +1362,12 @@ def census_check(
     update: bool = False,
     moves: Moves | None = None,
     inputs: CensusInputs | None = None,
+    at_hook: bool = False,
 ) -> list[str]:
-    """Project staged source facts; committed baselines only cap admission."""
+    """Project staged source facts; committed baselines only cap admission. ``at_hook``, the
+    commit hook within its seconds: the changed modules' imports only, even when a package policy
+    changed (the stage reads every module's then, and the hook names that read owed), and no
+    refusal for the generated baseline's lag, which the stage regenerates."""
     legacy_path = "config/import-hygiene.json"
     inputs = inputs or census_inputs(root, baseline)
     baseline, fixed = inputs.baseline, inputs.fixed
@@ -1446,7 +1455,7 @@ def census_check(
         checked = {p for p in facts if p.startswith("src/") and p.endswith(".py")}
         if prefix != stage:
             checked = {k.split("::", 1)[0] for k in legacy}
-        elif not paths & {"config/package-architecture.json", legacy_path}:
+        elif at_hook or not paths & set(POLICY_PATHS):
             checked.intersection_update(paths)
         blobs = inputs.view(prefix + p for p in checked)
         sources = {
@@ -1483,7 +1492,7 @@ def census_check(
             if kind == "nouns/no_owner":
                 form = f"packages[] with package_id and physical_namespace_target={item!r}"
             out.append(f"Unregistered {kind} {item} {gaps[key]}; add {registry} {form}.")
-        if not out and any(data[baseline].get(key) != value for key, value in expected.items()):
+        if not out and not at_hook and any(data[baseline].get(k) != v for k, v in expected.items()):
             if update:
                 (root / baseline).write_text(
                     json.dumps(data[baseline] | expected, indent=2) + "\n", encoding="utf-8"

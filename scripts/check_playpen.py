@@ -32,6 +32,9 @@ COLD_AT_STAGE: dict[str, str] = {"strict-mypy": "1.2 s warm, 27 s cold"}
 one staged change of a test and a source file): a cold one alone would pass the hook's budget.
 The hook runs every other guard step within its 30 seconds (the person, 11-19); a stage runs
 each step the hook did not judge on the same tree and inputs (REUSED_STEPS)."""
+CENSUS_BASELINE = "census/registry-baseline.json"
+"""The registry census's baseline, which the stage's census holds every change to: the hook asks
+its registries step against it too, so each row a change owes is named at its commit."""
 VERDICTS = "alphalattice-guard-verdicts"
 """The hook's passing verdicts, one file per key, in the Git common folder: the card's
 checkouts and its commit stage share it, and no checkout's tree holds it."""
@@ -231,6 +234,50 @@ def runs_at_commit(label: str, *, warm: bool | None = None) -> bool:
     if label not in COLD_AT_STAGE:
         return True
     return mypy_cache_warm() if warm is None else warm
+
+
+RATCHET_INPUTS = ("src/", "scripts/", "config/registries/")
+"""What owes the stage's source ratchets: any file under src/ or scripts/, and a registry edit,
+which holds their admission rows (a public checkout names no private registry by its path)."""
+
+
+def admit(
+    steps: Sequence[tuple[str, Callable[[], object]]], runs: Callable[[str], bool], *, hook: bool
+) -> tuple[list[tuple[str, Callable[[], object]]], list[str]]:
+    """The steps the gate runs and the labels the hook skipped, from one decision per step
+    (``runs``, which reads a cold check's cache once), so the owed notice names what was skipped."""
+    admitted, skipped = [], []
+    for label, check in steps:
+        if not runs(label):
+            skipped.append(label)
+        elif hook or label != "claude-host-materialization":
+            admitted.append((label, check))
+    return admitted, skipped
+
+
+def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]:
+    """What the commit stage judges that the hook did not, each from that check's own selection
+    inputs: each check the hook skipped (``skipped``, its one admission decision), the stage's
+    source ratchets for any file under src/ or scripts/ or a registry edit (RATCHET_INPUTS), its
+    whole structural suite (with the command that asks it now) for a source, script or registry,
+    and its census's read of every module's imports when a package policy changed."""
+    sys.path.insert(0, str(ROOT / "src"))  # the hook's own process, as its steps import devtools
+    try:
+        from devtools.architecture.registries import POLICY_PATHS  # the census's own list
+    finally:
+        sys.path.pop(0)
+
+    paths = set(paths)
+    owed = [
+        f"{label}, skipped here with its cache cold; the stage runs it whole" for label in skipped
+    ]
+    if any(path.startswith(RATCHET_INPUTS) for path in paths):
+        owed.append("the stage's source ratchets on the card's whole change")
+    if any(path.startswith(("src/", "scripts/", "config/")) for path in paths):
+        owed.append("tests/structural, which the stage runs whole: pytest tests/structural -n 4")
+    if changed := sorted(paths & set(POLICY_PATHS)):
+        owed.append(f"the census over every module's imports, since {', '.join(changed)} changed")
+    return owed
 
 
 def commit_scope(*, commit: bool) -> Callable[[str], bool]:
@@ -798,8 +845,11 @@ def shrink_only_growth(
     ]
 
 
-def _check_registries(*, staged: bool, baseline: str | None = None, update: bool = False) -> bool:
-    """Run the canonical registry guards and the staged census ratchet."""
+def _check_registries(
+    *, staged: bool, baseline: str | None = None, update: bool = False, at_hook: bool = False
+) -> bool:
+    """Run the canonical registry guards and the staged census ratchet; the hook's census
+    (``at_hook``) reads only the changed modules and leaves the baseline's lag to the stage."""
 
     paths = _git_lines(
         "diff", "--cached" if staged else "HEAD", "--name-only", "--diff-filter=ACMR"
@@ -878,7 +928,12 @@ def _check_registries(*, staged: bool, baseline: str | None = None, update: bool
         found.append(f"test_size.rule: verify deferred structural declarations: {error}")
     if staged:
         found += census_check(
-            ROOT, baseline=baseline, update=update and not found, moves=moves, inputs=inputs
+            ROOT,
+            baseline=baseline,
+            update=update and not found,
+            moves=moves,
+            inputs=inputs,
+            at_hook=at_hook,
         )  # one pairing read; never publish an update from a refused registry stage
     for line in found:
         print(f"REGISTRY {line}", flush=True)
@@ -1266,7 +1321,7 @@ def _check_test_shape(
     script = [sys.executable, str(ROOT / "scripts" / "check_test_shape.py")]
     if semgrep_only:
         script.append("--semgrep-only")
-    result = _relay(label, script if staged else [*script, "--base", base_ref])
+    result = _relay(label, [*script, "--since" if staged else "--base", base_ref])
     print(f"PLAYPEN_GATE_TIMING {label} {perf_counter() - started:.3f}s", flush=True)
     return result.returncode == 0
 
@@ -1643,6 +1698,9 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
 
     only = args.only is not None  # one step, as a child of the concurrent guard below
     hook = args.hook and args.staged and not only
+    if hook and args.registry_baseline is None and (ROOT / CENSUS_BASELINE).is_file():
+        # its steps' children read it from the environment, as an explicit baseline is read
+        args.registry_baseline = os.environ["ALPHALATTICE_REGISTRY_BASELINE"] = CENSUS_BASELINE
     if hook:  # whole-tree facts (test-budget's holders) kept by blob across this checkout's commits
         common = _quiet_run(
             ("git", "rev-parse", "--path-format=absolute", "--git-common-dir"),
@@ -1720,7 +1778,10 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         (
             "registries",
             lambda: _check_registries(
-                staged=args.staged, baseline=args.registry_baseline, update=args.registry_update
+                staged=args.staged,
+                baseline=args.registry_baseline,
+                update=args.registry_update,
+                at_hook=args.hook,  # the hook's steps run as children with --hook --only
             ),
         ),
         ("boundaries", lambda: _check_boundaries(staged=args.staged, base_ref=args.base)),
@@ -1745,11 +1806,7 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         if not chosen:
             parser.error(f"--only names no step of this gate: {args.only}")
         return 1 if static_refusals(chosen) else 0
-    admitted = [
-        (label, check)
-        for label, check in steps
-        if at_commit(label) and (hook or label != "claude-host-materialization")
-    ]
+    admitted, skipped = admit(steps, at_commit, hook=hook)
     keys = (
         step_keys(
             (label for label, _ in admitted if not (stage and label in SNAPSHOT_STEPS.values())),
@@ -1810,6 +1867,16 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(f"PLAYPEN_GATE_UNMEASURED staged-snapshot: {error}", flush=True)
             refused.append("staged-snapshot")
+    if hook and (
+        owed := unchecked_owed(
+            _git_lines("diff", "--cached", "--name-only"),
+            skipped=skipped,  # the admission's own decision, never a second read
+        )
+    ):
+        print(
+            f"PLAYPEN_GATE_OWED unchecked here, judged by the commit stage: {'; '.join(owed)}",
+            flush=True,
+        )
     if refused:
         print(
             f"PLAYPEN_GATE_REFUSED {len(refused)} static check(s): {', '.join(refused)}. "
