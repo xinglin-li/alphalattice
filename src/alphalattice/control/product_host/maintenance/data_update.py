@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from os.path import lexists
 from pathlib import Path
@@ -131,6 +131,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     YFinanceMarketDataProvider,
     market_provider,
 )
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
     ManifestTransitionRecord,
@@ -269,6 +270,7 @@ class InputStatus:
     source_hash: str | None
     """The status's score source identity, hashed once as it was read; None where the source
     owner refuses one (inputs not ready)."""
+    writer_revision: tuple[str, ...] | None = None
 
     @property
     def source_identity(self) -> str:
@@ -295,12 +297,16 @@ class InputStatus:
                 and panel["snapshot_hash"] == self.status.panel_hash
                 and _readiness_inputs(market, panels, readiness, self.status.manifest_revision)
                 == self.readiness_inputs
-                and market.maintenance_revision_fingerprint(
-                    self.manifest, listing_ids=self.listing_ids
-                )
-                == self.status.data_revision_hash
             ):
-                return self
+                revision = market_snapshots.writer_revision(market.database, profile)
+                if revision is not None and revision == self.writer_revision:
+                    return self
+                if (
+                    revision is None or self.writer_revision is None
+                ) and market.maintenance_revision_fingerprint(
+                    self.manifest, listing_ids=self.listing_ids
+                ) == self.status.data_revision_hash:
+                    return self
         return read_input_status(self.root, self.binding, allow_transition=self.allow_transition)
 
 
@@ -357,7 +363,13 @@ def read_input_status(
     # a write inside is refused, not upgraded. Its byte proofs read the Panel's chunk files, never
     # the store's, so it attaches to a kept writable instance and the update's writer reuses it.
     with market.database.retain(read_only=True, proves_bytes=False):
+        profile = binding.market_profile_id
+        revision = market_snapshots.writer_revision(market.database, profile)
         state = _read_workspace_inputs(root, binding, market, allow_transition=allow_transition)
+        if revision is not None and revision == market_snapshots.writer_revision(
+            market.database, profile
+        ):
+            state = replace(state, writer_revision=revision)
         if through is not None:
             with market.market_reads() as (connection, tables):
                 physical = storage.first(

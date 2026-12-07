@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from datetime import date
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +15,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
-from alphalattice.control.workspace_runtime.database import bind_each_connection
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceDatabase,
+    bind_each_connection,
+    table_columns,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
@@ -161,6 +166,117 @@ def closed_selection(connection: Any, database: Path) -> tuple[int, int] | None:
     return int(anchor[0]), int(anchor[1])
 
 
+def recorded_source_counts(
+    connection: Any, database: Path, listing_ids: Sequence[str], through: date, *, indexed: bool
+) -> tuple[tuple[Any, ...], tuple[Any, ...]] | None:
+    """Read coverage from the selected versions and the writer's unpublished market keys.
+
+    An older store or a repair can leave bodies without journal keys. Check their keys and use
+    the named physical read in that case, since the writer did not record a complete answer.
+    """
+    selected = indexed and _published(connection) is not None
+    has_keys = "row_key" in dict(table_columns(connection, "market_delta"))
+    if not (selected or has_keys):
+        return None
+    published = (
+        f"SELECT world_table, listing_id, provider, day, action_key FROM {VERSIONS}"
+        " WHERE world_table IN ('raw_bar', 'corporate_action')"
+        if selected
+        else "SELECT NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::DATE,"
+        " NULL::VARCHAR WHERE false"
+    )
+    pending = (
+        "SELECT DISTINCT CASE kind WHEN 'bars' THEN 'raw_bar' ELSE 'corporate_action' END,"
+        " listing_id, provider, day, row_key FROM market_delta WHERE row_key IS NOT NULL"
+        if has_keys
+        else "SELECT NULL, NULL, NULL, NULL, NULL WHERE false"
+    )
+    raw = pending_table(database, "raw_daily_bar_current")
+    action = pending_table(database, "corporate_action_current")
+    columns = "world_table, listing_id, provider, day, action_key"
+    unpublished = (
+        not selected
+        or storage.first(
+            connection.execute(
+                f"SELECT EXISTS (FROM {raw}) OR EXISTS (FROM {action}) OR EXISTS ({pending})"
+            )
+        )[0]
+    )
+    if unpublished:
+        sources = f"""
+            WITH published({columns}) AS ({published}), pending({columns}) AS ({pending}),
+                 bodies AS (
+                     SELECT 'raw_bar', listing_id, provider, session_date, '' FROM {raw}
+                     UNION ALL
+                     SELECT 'corporate_action', listing_id, provider, effective_date, action_kind
+                     FROM {action}
+                 ), unrecorded AS (
+                     (FROM bodies EXCEPT FROM pending) UNION ALL (FROM pending EXCEPT FROM bodies)
+                 ), keys AS (
+                     FROM published
+                     UNION ALL FROM pending ANTI JOIN published
+                       USING (world_table, listing_id, provider, day, action_key)
+                 )
+        """
+        unrecorded = "EXISTS (FROM unrecorded)"
+    else:
+        sources = f"WITH keys({columns}) AS ({published})"
+        unrecorded = "false"
+    row = storage.first(
+        connection.execute(
+            f"""
+            {sources}
+            SELECT {unrecorded},
+                   count(*) FILTER (WHERE world_table = 'raw_bar'),
+                   min(day) FILTER (WHERE world_table = 'raw_bar'),
+                   max(day) FILTER (WHERE world_table = 'raw_bar'),
+                   count(DISTINCT listing_id) FILTER (WHERE world_table = 'raw_bar'),
+                   count(*) FILTER (WHERE world_table = 'corporate_action'),
+                   min(day) FILTER (WHERE world_table = 'corporate_action'),
+                   max(day) FILTER (WHERE world_table = 'corporate_action')
+            FROM keys
+            WHERE listing_id IN (SELECT unnest(?)) AND day <= ?
+            """,
+            [list(listing_ids), through],
+        )
+    )
+    return None if row[0] else (row[1:5], row[5:])
+
+
+def source_reapplications(
+    connection: Any, listing_ids: Sequence[str], through: date
+) -> list[tuple[Any, ...]]:
+    """Read the latest writer-reapplied transition in each source key's admitted history."""
+    queries = [
+        f"SELECT '{kind}' AS kind, listing_id, provider, {day} AS day,"
+        f" {action} AS action_kind, revision_id, reapplied_seq FROM {table}"
+        " WHERE reapplied_seq IS NOT NULL"
+        for kind, table, day, action in (
+            ("bar", "bar_revision", "session_date", "''"),
+            ("action", "corporate_action_revision", "effective_date", "action_kind"),
+        )
+        if "reapplied_seq" in dict(table_columns(connection, table))
+    ]
+    if not queries:
+        return []
+    union = " UNION ALL ".join(queries)
+    with records(
+        connection,
+        f"""
+        SELECT kind, listing_id, provider, day, action_kind, revision_id
+        FROM ({union})
+        WHERE listing_id IN (SELECT unnest(?)) AND day <= ?
+        QUALIFY row_number() OVER (
+            PARTITION BY kind, listing_id, provider, day, action_kind ORDER BY reapplied_seq DESC
+        ) = 1
+        ORDER BY ALL
+        """,
+        [listing_ids, through],
+        tuple,
+    ) as selected:
+        return list(selected)
+
+
 def _write_archived_table(connection: Any, target: str, table: pa.Table) -> None:
     """Write a portable relation and remove its link to the published owner."""
     connection.register("selected_universe", table)
@@ -209,6 +325,33 @@ def write_selection_index(
                 ):
                     raise ValueError("market_data_ops.catalog_selection_unavailable")
                 connection.execute("DROP TABLE frozen_selection.universe_manifest_selection")
+            live_columns = {}
+            if "input_revision" in dict(table_columns(connection, "market_profile")):
+                connection.execute(
+                    "ALTER TABLE frozen_selection.market_profile DROP COLUMN input_revision"
+                )
+                live_columns["market_profile"] = "input_revision"
+            if "row_key" in dict(table_columns(connection, "market_delta")):
+                connection.execute("ALTER TABLE frozen_selection.market_delta DROP COLUMN row_key")
+                live_columns["market_delta"] = "row_key"
+            for table, drop in (
+                (
+                    "bar_revision",
+                    "ALTER TABLE frozen_selection.bar_revision DROP COLUMN reapplied_seq",
+                ),
+                (
+                    "corporate_action_revision",
+                    "ALTER TABLE frozen_selection.corporate_action_revision"
+                    " DROP COLUMN reapplied_seq",
+                ),
+            ):
+                if "reapplied_seq" in dict(table_columns(connection, table)) and not storage.first(
+                    connection.execute(
+                        f"SELECT 1 FROM {table} WHERE reapplied_seq IS NOT NULL LIMIT 1"
+                    )
+                ):
+                    connection.execute(drop)
+                    live_columns[table] = "reapplied_seq"
             for name in names:
                 if name == UNIVERSE_SELECTION or name in omit or name in OVERLAYS:
                     continue
@@ -216,6 +359,11 @@ def write_selection_index(
                 target = f"frozen_selection.main.{table}"
                 if name in archive:
                     _write_archived_table(connection, target, archive[name])
+                elif name in live_columns:
+                    connection.execute(
+                        f"INSERT INTO {target} SELECT * EXCLUDE ({live_columns[name]})"
+                        f" FROM {quoted}.main.{table}"
+                    )
                 else:
                     connection.execute(f"INSERT INTO {target} FROM {quoted}.main.{table}")
         return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
@@ -533,6 +681,23 @@ def overlay(pending: str, committed: str, key: str) -> str:
 
 def _published(connection: Any) -> object:
     return storage.first(connection.execute(f"SELECT snapshot_id, cutoff_us FROM {ANCHOR}"))
+
+
+def writer_revision(database: WorkspaceDatabase, market_profile_id: str) -> tuple[str, ...] | None:
+    """The last admitted change and the committed selection it is read with, without a body read."""
+    with database.read_transaction(bind_relations=False) as connection:
+        if "input_revision" not in dict(table_columns(connection, "market_profile")):
+            return None
+        row = storage.first(
+            connection.execute(
+                "SELECT input_revision FROM market_profile WHERE market_profile_id = ?",
+                [market_profile_id],
+            )
+        )
+        if row is None or row[0] is None:
+            return None
+        selected = _published(connection) if enabled(connection) else None
+        return (database.seal_epoch(), str(row[0]), *(str(value) for value in selected or ()))
 
 
 _BODIES = {

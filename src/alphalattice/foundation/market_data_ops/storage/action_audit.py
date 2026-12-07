@@ -28,6 +28,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.kernel import storage
 
 PRECISION_KEPT = "adjusted_precision_kept"
 """The largest relative difference from the provider's re-sent closes that a refresh kept."""
@@ -335,11 +336,10 @@ def adjusted_stage(
 
 def record_series_revisions(
     connection: Any, revisions: Sequence[Any], observed_at: datetime
-) -> None:
-    """Keep refreshes' adjusted-series revisions, observed at `observed_at`, each once by its
-    receipt, in one statement."""
+) -> bool:
+    """Append each adjusted-series receipt once and report whether any rows were added."""
     if not revisions:
-        return
+        return False
     columns = list(
         zip(
             *(
@@ -368,8 +368,9 @@ def record_series_revisions(
             strict=True,
         )
     )
-    connection.execute(
-        """
+    result = storage.first(
+        connection.execute(
+            """
         INSERT INTO provider_adjusted_series_revision
         SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
                unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::DATE[]), unnest(?::DATE[]),
@@ -378,8 +379,10 @@ def record_series_revisions(
                unnest(?::TIMESTAMP[]), unnest(?::VARCHAR[])
         ON CONFLICT (receipt_hash) DO NOTHING
         """,
-        [list(column) for column in columns],
+            [list(column) for column in columns],
+        )
     )
+    return bool(result[0])
 
 
 def closed_years(digests: Mapping[int, str], scope_end: date) -> dict[int, str]:

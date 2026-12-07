@@ -26,7 +26,10 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     select_research_inputs,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
-from alphalattice.control.workspace_runtime.database import release_workspace_database
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceConnection,
+    release_workspace_database,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import digest as text_digest
 from alphalattice.foundation.data_layer.store import KNOWN
@@ -322,6 +325,14 @@ def _universe_records_follow_their_rows(
             f" (SELECT count(*) FROM universe_membership_event),"
             f" (SELECT count(*) FROM {manifests}), (SELECT count(*) FROM {members})"
         ).fetchone()
+        members_first = connection.execute(
+            "SELECT listing_id FROM universe_manifest_listing WHERE manifest_id = ?"
+            " ORDER BY listing_id",
+            [manifest.manifest_id],
+        ).fetchall()
+        assert members_first == sorted((item.listing_id,) for item in manifest.listings), (
+            "the initial membership read must bind the published manifest"
+        )
         assert connection.execute(
             "SELECT listing_count FROM universe_manifest WHERE manifest_id = ?",
             [manifest.manifest_id],
@@ -923,6 +934,7 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         row["revision_id"]: {
             name: value.isoformat() if isinstance(value, date) else value
             for name, value in row.items()
+            if name != "reapplied_seq"  # The workspace writer's private occurrence marker.
         }
         for row in revisions.to_pylist()
     }
@@ -1368,6 +1380,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
         committed = bodies["committed_raw_bars"]
         pending = market_snapshots.pending_table(database, "raw_daily_bar_current")
         assert connection.execute(f"SELECT * FROM {pending} {scoped}", [NEW]).fetchall() == []
+        connection.attach_market_catalog(history.store().root)
         assert (
             connection.execute(f"SELECT * FROM ({committed}) {scoped}", [NEW]).fetchall()
             == connection.execute(f"SELECT * FROM raw_daily_bar_current {scoped}", [NEW]).fetchall()
@@ -1786,7 +1799,41 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
     bars_read = "SELECT * FROM raw_daily_bar_current ORDER BY ALL"
     with store._connect(read_only=True) as connection:
         before = connection.execute(bars_read).fetchall()
-    world.publish_pending(store.path, "w1")
+    with store.database.transaction() as connection:
+        market_snapshots.install(connection)
+    unsealed = store.execution_source_watermark(manifest, through=DAYS[-1])
+    counts = market_snapshots.recorded_source_counts
+    execute = WorkspaceConnection.execute
+    published = False
+
+    def publish_between_reads(*args: Any, **kwargs: Any) -> Any:
+        def interleaved(connection: Any, query: Any, *values: Any, **options: Any) -> Any:
+            nonlocal published
+            result = execute(connection, query, *values, **options)
+            if (
+                not published
+                and connection is args[0]
+                and f"FROM {market_snapshots.ANCHOR}" in str(query)
+            ):
+                published = True
+                world.publish_pending(store.path, "w1")
+            return result
+
+        with monkeypatch.context() as schedule:
+            schedule.setattr(WorkspaceConnection, "execute", interleaved)
+            return counts(*args, **kwargs)
+
+    with store.database.retain(read_only=False), monkeypatch.context() as schedule:
+        schedule.setattr(market_snapshots, "recorded_source_counts", publish_between_reads)
+        crossed = store.execution_source_watermark(manifest, through=DAYS[-1])
+    assert published and crossed == unsealed, "publication must not return an empty watermark"
+
+    def unexpected_selection_read(*args: object, **kwargs: object) -> None:
+        pytest.fail("the writer's watermark opened the Market body selection")
+
+    with monkeypatch.context() as guard:
+        guard.setattr(WorkspaceConnection, "hold_market_selection", unexpected_selection_read)
+        assert store.execution_source_watermark(manifest, through=DAYS[-1]) == unsealed
     held = market_snapshots.pending_table(store.path, "raw_daily_bar_current")
     with store._connect(read_only=True) as connection:
         assert market_snapshots.anchored(connection)
@@ -1863,12 +1910,23 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         ("its revert", act, lambda: action(0.5, 1.7), 1, 1),
         ("repeated after its revert", act, lambda: action(0.6, 1.8), 1, 0),
     )
+    source = store.execution_source_watermark(manifest, through=DAYS[-1])["watermark_hash"]
+    profile = manifest.profile.market_profile_id
+    revision = market_snapshots.writer_revision(store.database, profile)
+    assert revision is not None
     for name, (current, revisions), write, changed, added in sequences:
         before = appended(revisions)
         read.clear()
         write()
         took = (read.get(current, 0), read.get(revisions, 0), appended(revisions) - before)
         assert (name, current, *took) == (name, current, changed, added, added)  # copied: appended
+        after = store.execution_source_watermark(manifest, through=DAYS[-1])["watermark_hash"]
+        assert (after != source) is bool(changed), (name, current)
+        wrote = market_snapshots.writer_revision(store.database, profile)
+        if current == "raw_daily_bar_current":
+            assert (wrote != revision) is bool(changed), (name, current)
+        source, revision = after, wrote
+
     with store.database.read_transaction() as connection:
         corrections = connection.execute(
             "SELECT revision_id, listing_id, provider, session_date, prior_payload_hash,"
@@ -1927,6 +1985,18 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
         DAYS[-1]: us(NOW + timedelta(days=3)),
         NEW: us(NOW + timedelta(days=2)),  # its own bars', never the later corrections'
     }
+
+    revision = market_snapshots.writer_revision(store.database, profile)
+    with store.writing():
+        read.clear()
+        bars(store, manifest, DAYS[:1], 107.0, 11.0)
+        first = market_snapshots.writer_revision(store.database, profile)
+        bars(store, manifest, DAYS[1:2], 108.0, 12.0)
+        second = market_snapshots.writer_revision(store.database, profile)
+        assert first != revision and second != first and not read
+        pending = store.execution_source_watermark(manifest, through=DAYS[-1])
+    assert read["raw_daily_bar_current"] == 4
+    assert store.execution_source_watermark(manifest, through=DAYS[-1]) == pending
 
 
 _FORMS = {  # each form's columns over range(rows), and the digest today's encoder gave them

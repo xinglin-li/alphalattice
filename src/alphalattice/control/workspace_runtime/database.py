@@ -343,9 +343,9 @@ class WorkspaceConnection:
     def bind_on_use(
         self, binds: Mapping[str, Callable[[], None]], *, before_transaction: bool = True
     ) -> None:
-        """Bind a relation on the first statement that names it. A bind that attaches a store
-        must also be tried before a transaction. A temporary relation that can be created
-        inside the transaction is bound only for statements that use it."""
+        """Bind a relation family on the first statement that uses its unqualified name stem.
+        A bind that attaches a store must also be tried before a transaction. A temporary
+        relation that can be created inside the transaction is bound only when used."""
         if binds:
             self._on_use.update((name, (bind, before_transaction)) for name, bind in binds.items())
         else:
@@ -378,13 +378,21 @@ class WorkspaceConnection:
             ]
             now = any(_BEGINS.search(text) for text in texts)
             if not now:
-                names = [name for name in names if any(name in text for text in texts)]
+                names = [
+                    name
+                    for name in names
+                    if any(_uses_local_relation(name, text) for text in texts)
+                ]
         for name in list(names):
             binding = self._on_use.get(name)
             if binding is None:
                 continue
             bind, before_transaction = binding
-            if now and not before_transaction and not any(name in text for text in texts):
+            if (
+                now
+                and not before_transaction
+                and not any(_uses_local_relation(name, text) for text in texts)
+            ):
                 continue
             # A bind's own statement may run another bind.
             del self._on_use[name]
@@ -528,10 +536,11 @@ class WorkspaceConnection:
             _changed(self._path)
 
     @contextmanager
-    def snapshot(self) -> Iterator[WorkspaceConnection]:
+    def snapshot(self, *, bind_relations: bool = True) -> Iterator[WorkspaceConnection]:
         """Read several statements from one consistent snapshot."""
         self._check_owner()
-        self._bind_used((), {}, now=True)
+        if bind_relations:
+            self._bind_used((), {}, now=True)
         if self._guarded:
             self._arm()
             self._pinned = True
@@ -877,6 +886,18 @@ class WorkspaceConnection:
 
 _BEGINS = re.compile(r"\b(?:begin|start\s+transaction)\b")
 """A statement text that opens a transaction (`bind_on_use`)."""
+
+
+def _uses_local_relation(name: str, sql: str) -> bool:
+    """Only an unqualified identifier with this stem can use the lazy relation family."""
+    if name not in sql:
+        return False
+    identifier = re.escape(name) + r"\w*"
+    for mention in re.finditer(rf'(?<![\w"])(?:"{identifier}"|{identifier})(?![\w"])', sql):
+        if not sql[: mention.start()].rstrip().endswith("."):
+            return True
+    return False
+
 
 _SQL_DOORS = frozenset({"execute", "executemany", "sql", "query", "from_query"})
 """The engine's methods that take SQL: text or a statement object, positionally or as ``query=``."""
@@ -2017,11 +2038,13 @@ class WorkspaceDatabase:
             connection.close()
 
     @contextmanager
-    def read_transaction(self) -> Iterator[duckdb.DuckDBPyConnection]:
+    def read_transaction(
+        self, *, bind_relations: bool = True
+    ) -> Iterator[duckdb.DuckDBPyConnection]:
         """One read-only connection whose statements all see one consistent snapshot."""
         connection = self.connect(read_only=True)
         try:
-            with cast(WorkspaceConnection, connection).snapshot():
+            with cast(WorkspaceConnection, connection).snapshot(bind_relations=bind_relations):
                 yield connection
         finally:
             connection.close()

@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from itertools import chain, groupby, pairwise
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
+from uuid import uuid4
 
 import duckdb
 import numpy as np
@@ -33,6 +34,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_canonical_digest,
     stage_digest,
 )
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     WorkspaceDatabase,
@@ -217,9 +219,14 @@ MARKET_DELTA: Final = (
         day DATE,
         scope VARCHAR,
         observed_at TIMESTAMP NOT NULL,
-        revision_id VARCHAR
+        revision_id VARCHAR,
+        row_key VARCHAR
     )
     """,
+    "ALTER TABLE market_delta ADD COLUMN IF NOT EXISTS row_key VARCHAR",
+    "ALTER TABLE market_profile ADD COLUMN IF NOT EXISTS input_revision VARCHAR",
+    "ALTER TABLE bar_revision ADD COLUMN IF NOT EXISTS reapplied_seq BIGINT",
+    "ALTER TABLE corporate_action_revision ADD COLUMN IF NOT EXISTS reapplied_seq BIGINT",
 )
 """The market data writers' journal of what they wrote that world has not published: rows written
 in each write's own transaction, so it holds exactly the committed, unpublished writes. A row
@@ -294,15 +301,22 @@ _BOOTSTRAP_TABLES: Final = (
 
 
 def _ensure_market_journal(connection: duckdb.DuckDBPyConnection) -> None:
-    """Initialize the existing journal and sequence only when the write can see them missing:
-    asked of the catalog once a schema revision (`catalog_answer`)."""
+    """Install the journal and input revision together when a workspace lacks their shape."""
 
     def held() -> bool:
         ready = storage.first(
             connection.execute(
-                "SELECT EXISTS (SELECT 1 FROM duckdb_tables()"
+                "SELECT EXISTS (SELECT 1 FROM duckdb_columns()"
                 " WHERE database_name = current_database() AND schema_name = 'main'"
-                " AND table_name = 'market_delta') AND EXISTS (SELECT 1 FROM duckdb_sequences()"
+                " AND table_name = 'market_delta' AND column_name = 'row_key')"
+                " AND EXISTS (SELECT 1 FROM duckdb_columns()"
+                " WHERE database_name = current_database() AND schema_name = 'main'"
+                " AND table_name = 'market_profile' AND column_name = 'input_revision')"
+                " AND (SELECT count(*) FROM duckdb_columns()"
+                " WHERE database_name = current_database() AND schema_name = 'main'"
+                " AND table_name IN ('bar_revision', 'corporate_action_revision')"
+                " AND column_name = 'reapplied_seq') = 2"
+                " AND EXISTS (SELECT 1 FROM duckdb_sequences()"
                 " WHERE database_name = current_database() AND schema_name = 'main'"
                 " AND sequence_name = 'market_delta_seq')"
             )
@@ -321,17 +335,31 @@ def record_delta(
     rows: str,
     date_column: str,
     observed_at: datetime,
+    *,
+    row_key: str = "NULL",
 ) -> None:
     """Journal (MARKET_DELTA) the market rows a write changed, in the write's open transaction:
     `rows`, a relation of their listing_id, provider and `date_column`, one journal row per
-    distinct key."""
+    distinct key. `row_key` names a raw row with the empty string or an action with its kind.
+    Adjusted closes leave it null because they do not add a raw row to the watermark.
+    """
     _ensure_market_journal(connection)
-    connection.execute(
-        f"INSERT INTO market_delta ({COLUMNS}) SELECT nextval('market_delta_seq'), ?, listing_id,"
-        f" provider, day, NULL, ?, NULL FROM (SELECT DISTINCT listing_id, provider,"
-        f" {date_column} AS day FROM ({rows}))",
-        [kind, _utc_naive(observed_at)],
+    inserted = storage.first(
+        connection.execute(
+            f"INSERT INTO market_delta ({COLUMNS}, row_key)"
+            " SELECT nextval('market_delta_seq'), ?, listing_id, provider, day, NULL, ?, NULL, key"
+            " FROM (SELECT DISTINCT listing_id, provider,"
+            f" {date_column} AS day, {row_key} AS key FROM ({rows}))",
+            [kind, _utc_naive(observed_at)],
+        )
     )
+    if inserted[0]:
+        _record_input_revision(connection)
+
+
+def _record_input_revision(connection: duckdb.DuckDBPyConnection) -> None:
+    """Mark every Market profile that can read these shared source rows in this transaction."""
+    connection.execute("UPDATE market_profile SET input_revision = ?", [uuid4().hex])
 
 
 def record_scope(
@@ -376,6 +404,25 @@ def record_revisions(
         ).complete()
 
 
+def _record_reapplications(
+    connection: duckdb.DuckDBPyConnection,
+    table: str,
+    revision_ids: str,
+    parameters: Sequence[object],
+) -> None:
+    """Record a change that reused an already appended transition instead of adding a revision.
+
+    The original revision keeps its identity and observed time. The journal sequence records
+    which of a key's known transitions its writer reapplied most recently.
+    """
+    _ensure_market_journal(connection)
+    connection.execute(
+        f"UPDATE {table} SET reapplied_seq = nextval('market_delta_seq')"
+        f" WHERE revision_id IN ({revision_ids})",
+        parameters,
+    )
+
+
 def _record_events(
     connection: duckdb.DuckDBPyConnection,
     events: Sequence[CorporateActionEvent],
@@ -392,9 +439,17 @@ def _record_events(
             "listing_id": pa.array([e.listing_id for e in events], pa.string()),
             "provider": pa.array([e.provider for e in events], pa.string()),
             "effective_date": pa.array([e.effective_date for e in events], pa.date32()),
+            "action_kind": pa.array([e.action_kind for e in events], pa.string()),
         },
     ):
-        record_delta(connection, "actions", f"FROM {name}", "effective_date", observed_at)
+        record_delta(
+            connection,
+            "actions",
+            f"FROM {name}",
+            "effective_date",
+            observed_at,
+            row_key="action_kind",
+        )
 
 
 def _action_hash(event: CorporateActionEvent) -> str:
@@ -4553,7 +4608,10 @@ class MarketDataRepository(WorkspaceRepository):
         )
         appended = connection.execute(
             """
-            INSERT INTO corporate_action_revision VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO corporate_action_revision (
+                revision_id, listing_id, provider, effective_date, action_kind,
+                revision_kind, prior_payload_hash, next_payload_hash, observed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING
             RETURNING revision_id
             """,
@@ -4569,9 +4627,16 @@ class MarketDataRepository(WorkspaceRepository):
                 observed_at,
             ],
         )
-        record_revisions(
-            connection, "actions", appended.fetchnumpy()["revision_id"].tolist(), observed_at
-        )
+        written = appended.fetchnumpy()["revision_id"].tolist()
+        if written:
+            record_revisions(connection, "actions", written, observed_at)
+        else:
+            _record_reapplications(
+                connection,
+                "corporate_action_revision",
+                "SELECT ?",
+                [revision_id],
+            )
 
     def _upsert_actions_by_listing(
         self,
@@ -4654,7 +4719,14 @@ class MarketDataRepository(WorkspaceRepository):
                     FROM {stage}
                     """
                 )
-                record_delta(connection, "actions", f"FROM {stage}", "effective_date", observed_at)
+                record_delta(
+                    connection,
+                    "actions",
+                    f"FROM {stage}",
+                    "effective_date",
+                    observed_at,
+                    row_key="action_kind",
+                )
             finally:
                 connection.unregister(stage)
             for event in fresh:
@@ -4790,7 +4862,10 @@ class MarketDataRepository(WorkspaceRepository):
                 with closing(
                     connection.sql(
                         f"""
-                        INSERT INTO corporate_action_revision
+                        INSERT INTO corporate_action_revision (
+                            revision_id, listing_id, provider, effective_date, action_kind,
+                            revision_kind, prior_payload_hash, next_payload_hash, observed_at
+                        )
                         SELECT {retracted_action_revision_sql("retracted")}, listing_id, provider,
                                effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
                                ?::TIMESTAMP
@@ -4809,12 +4884,28 @@ class MarketDataRepository(WorkspaceRepository):
                     appended.column("revision_id"),
                     item.observed_at,
                 )
+                if appended.num_rows < retracted.num_rows:
+                    revision = retracted_action_revision_sql("retracted")
+                    with _staged_rows(
+                        connection,
+                        "new_retractions",
+                        {"revision_id": appended.column("revision_id")},
+                    ) as written:
+                        _record_reapplications(
+                            connection,
+                            "corporate_action_revision",
+                            f"SELECT revision_id FROM (SELECT {revision}"
+                            f" AS revision_id FROM {name} AS retracted)"
+                            f" ANTI JOIN {written} USING (revision_id)",
+                            [],
+                        )
                 record_delta(
                     connection,
                     "actions",
                     f"SELECT * FROM {name}",
                     "effective_date",
                     item.observed_at,
+                    row_key="action_kind",
                 )
             finally:
                 connection.unregister(name)
@@ -5183,7 +5274,10 @@ class MarketDataRepository(WorkspaceRepository):
                         with closing(
                             connection.sql(
                                 f"""
-                                INSERT INTO bar_revision
+                                INSERT INTO bar_revision (
+                                    revision_id, listing_id, provider, session_date,
+                                    prior_payload_hash, next_payload_hash, observed_at, reason
+                                )
                                 SELECT {raw_bar_revision_sql("changed")},
                                        listing_id, provider, session_date, prior_hash, next_hash,
                                        ?::TIMESTAMP, 'provider_fact_correction'
@@ -5199,6 +5293,22 @@ class MarketDataRepository(WorkspaceRepository):
                         record_revisions(
                             connection, "bars", appended.column("revision_id"), observed_at
                         )
+                        if appended.num_rows < sum(count["corrected"] for count in counts):
+                            revision = raw_bar_revision_sql("changed")
+                            with _staged_rows(
+                                connection,
+                                "new_bar_revisions",
+                                {"revision_id": appended.column("revision_id")},
+                            ) as written:
+                                _record_reapplications(
+                                    connection,
+                                    "bar_revision",
+                                    "SELECT revision_id FROM "
+                                    f"(SELECT {revision} AS revision_id FROM {name} AS changed)"
+                                    f" ANTI JOIN {written}"
+                                    " USING (revision_id)",
+                                    [],
+                                )
                     finally:
                         with suppress(duckdb.Error):
                             connection.execute(f"DROP TABLE {name}").complete()
@@ -5214,6 +5324,7 @@ class MarketDataRepository(WorkspaceRepository):
                     f"SELECT listing_id, provider, session_date FROM ({changed_raw})",
                     "session_date",
                     observed_at,
+                    row_key="''",
                 )
                 target = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
                 connection.execute(
@@ -5974,7 +6085,9 @@ class MarketDataRepository(WorkspaceRepository):
             epoch=epoch,
             values=renewed_by_scope,
         )
-        record_series_revisions(connection, revisions, observed_at)
+        if record_series_revisions(connection, revisions, observed_at):
+            _ensure_market_journal(connection)
+            _record_input_revision(connection)
         return made_all
 
     def provider_adjusted_closes(
@@ -7992,10 +8105,10 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> dict[str, object]:
         """Return payload-free source state for causal-outcome exact reuse.
 
-        Current row values are never returned. New/deleted rows change the row
-        counts; corrected rows and actions change the append-only revision
-        counters. The immutable outcome manifest remains the authority for the
-        exact source-row hashes consumed by an initial publication.
+        Keep the published writer's coverage and the append-only revision counts in the legacy
+        identity. A correction reapplied after a revert moves the writer's reapplication record
+        even when the revision journal already holds that transition. The immutable outcome
+        manifest still proves the exact rows consumed at publication.
         """
         manifest_listing_ids = tuple(sorted(item.listing_id for item in manifest.listings))
         listing_ids = (
@@ -8003,35 +8116,24 @@ class MarketDataRepository(WorkspaceRepository):
             if listing_ids is not None
             else manifest_listing_ids
         )
-        connection = self._connect(read_only=True)
-        try:
-            raw = storage.first(
-                connection.execute(
-                    """
-                SELECT count(*), min(session_date), max(session_date),
-                       count(DISTINCT listing_id)
-                FROM raw_daily_bar_current
-                WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
-                """,
-                    [listing_ids, through],
-                )
+        with self.database.read_transaction(bind_relations=False) as connection:
+            indexed = market_snapshots.enabled(connection)
+            published = market_snapshots.recorded_source_counts(
+                connection, self.path, listing_ids, through, indexed=indexed
             )
+            if published is None:
+                with span("read", "market_watermark_without_writer_keys"):
+                    raw, actions = self._physical_source_counts(
+                        connection, listing_ids, through, indexed=indexed
+                    )
+            else:
+                raw, actions = published
             bar_revision = storage.first(
                 connection.execute(
                     """
                 SELECT count(*), max(observed_at)
                 FROM bar_revision
                 WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
-                """,
-                    [listing_ids, through],
-                )
-            )
-            actions = storage.first(
-                connection.execute(
-                    """
-                SELECT count(*), min(effective_date), max(effective_date)
-                FROM corporate_action_current
-                WHERE listing_id IN (SELECT unnest(?)) AND effective_date <= ?
                 """,
                     [listing_ids, through],
                 )
@@ -8047,8 +8149,7 @@ class MarketDataRepository(WorkspaceRepository):
                 )
             )
             rebased = watermark(connection, listing_ids)
-        finally:
-            connection.close()
+            reapplied = market_snapshots.source_reapplications(connection, listing_ids, through)
         values = {
             "manifest_revision": manifest.revision_sha256,
             "through": through,
@@ -8066,9 +8167,61 @@ class MarketDataRepository(WorkspaceRepository):
             "action_revision_latest_observed_at": action_revision[1],
             **rebased,
         }
+        if reapplied:
+            values["source_reapplications_hash"] = _canonical_hash(reapplied)
         if listing_ids != manifest_listing_ids:
             values["coverage_listing_set_hash"] = _canonical_hash(listing_ids)
         return {**values, "watermark_hash": _canonical_hash(values)}
+
+    def _physical_source_counts(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        listing_ids: Sequence[str],
+        through: date,
+        *,
+        indexed: bool,
+    ) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+        """The compatibility path for a physical or partly published workspace."""
+        raw_table = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
+        action_table = market_snapshots.pending_table(self.path, "corporate_action_current")
+        if indexed:
+            # Pending bodies override the selected writer keys at their full source key.
+            bars = "listing_id, provider, session_date"
+            events = "listing_id, provider, effective_date, action_kind"
+            versions = market_snapshots.VERSIONS
+            anchor = market_snapshots.ANCHOR
+            raw_table = f"""(
+                SELECT {bars} FROM {raw_table}
+                UNION SELECT listing_id, provider, day FROM {versions}
+                WHERE world_table = 'raw_bar' AND EXISTS (FROM {anchor})
+            )"""
+            action_table = f"""(
+                SELECT {events} FROM {action_table}
+                UNION SELECT listing_id, provider, day, action_key FROM {versions}
+                WHERE world_table = 'corporate_action' AND EXISTS (FROM {anchor})
+            )"""
+        raw = storage.first(
+            connection.execute(
+                f"""
+            SELECT count(*), min(session_date), max(session_date),
+                   count(DISTINCT listing_id)
+            FROM {raw_table}
+            WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
+            """,
+                [listing_ids, through],
+            )
+        )
+        actions = storage.first(
+            connection.execute(
+                f"""
+            SELECT count(*), min(effective_date), max(effective_date)
+            FROM {action_table}
+            WHERE listing_id IN (SELECT unnest(?)) AND effective_date <= ?
+            """,
+                [listing_ids, through],
+            )
+        )
+        return raw, actions
 
     def _listings(self, sql: str, args: Sequence[object]) -> list[str]:
         """The listing ids a workspace query names: a manifest's members, a reference's."""

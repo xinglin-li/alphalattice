@@ -1640,7 +1640,11 @@ def _delta(
     action day's earliest (None: every day, as a whole publish). A mapping's time is its exact
     key's where the journal names it, else its profile's."""
     journal = "" if through is None else f"(SELECT * FROM {JOURNAL} WHERE seq <= {int(through)})"
-    queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in (*TABLES[:6], *REVISIONS)}
+    queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in TABLES[:6]}
+    queries.update(
+        (name, f"SELECT {', '.join(columns)} FROM {name}")
+        for name, (_, columns) in REVISIONS.items()
+    )
     queries["provider_symbol_mapping"] = (
         f"SELECT *, NULL::BIGINT AS {OBSERVED_US} FROM provider_symbol_mapping"
     )

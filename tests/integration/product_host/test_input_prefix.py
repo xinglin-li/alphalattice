@@ -23,6 +23,8 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 )
 from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.targets.component_training import (
@@ -282,7 +284,6 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     component = SimpleNamespace(component_id="training", ordered_feature_ids=input_features)
     seen = []
     reads = journal_scans = 0
-    revision_moved = False
     admission_scans = []
     whole_read = data_update.read_input_status
     fingerprint = MarketDataRepository.maintenance_revision_fingerprint
@@ -290,8 +291,7 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     def scan(*args, **kwargs):
         nonlocal journal_scans
         journal_scans += 1
-        revision = fingerprint(*args, **kwargs)
-        return str(model_training.canonical_hash(revision)) if revision_moved else revision
+        return fingerprint(*args, **kwargs)
 
     def read_status(*args, **kwargs):
         nonlocal reads
@@ -301,7 +301,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     def read_component(*args, training_factor_ids, **kwargs):
         admission_scans.append(journal_scans)
         read_workspace_component_inputs(*args, **kwargs)
-        assert journal_scans > admission_scans[-1]
+        assert kwargs["inputs"].writer_revision is not None
+        assert journal_scans == admission_scans[-1]
         seen.append(kwargs["expected_source_hash"])
         raise ComponentInputsRead
 
@@ -322,14 +323,24 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
         )
 
     if moves_revision:
-        for _ in range(2):
+        for expected_scans in (1, 0):
             before_task = journal_scans
             with pytest.raises(ComponentInputsRead):
                 prepare()
-            assert admission_scans[-1] - before_task == 1
+            assert admission_scans[-1] - before_task == expected_scans
         assert seen[0] == seen[1]
-        # A successor watermark at the Data revision boundary. The sealed Panel stays ready.
-        revision_moved = True
+        market = MarketDataRepository(workspace)
+        ready = market.readiness.load("us-current-index-research")
+        manifest = market.load_universe_manifest(ready.active_manifest_id)
+        listing = manifest.listings[0]
+        provider = manifest.profile.provider
+        corrected = RawDailyBar(listing.listing_id, provider, DAYS[-1], 310, 313, 308, 312, 1000)
+        market.apply_validated_batch(
+            manifest,
+            SanitizedBatch(provider, (corrected,), ()),
+            ingestion_id="input-status-writer",
+            observed_at=OBSERVED_AT + timedelta(minutes=1),
+        )
     else:
         market = MarketDataRepository(workspace)
         ready = market.readiness.load("us-current-index-research")

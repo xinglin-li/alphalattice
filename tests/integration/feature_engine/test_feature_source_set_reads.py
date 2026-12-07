@@ -85,7 +85,9 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
     with market.database.connect(read_only=False) as connection:
         for revision, (listing, session) in enumerate(((first, inside), (second, before))):
             connection.execute(
-                "INSERT INTO bar_revision SELECT ?, listing_id, provider, ?, ?, ?, ?, 'fixture' "
+                "INSERT INTO bar_revision (revision_id, listing_id, provider, session_date,"
+                " prior_payload_hash, next_payload_hash, observed_at, reason)"
+                " SELECT ?, listing_id, provider, ?, ?, ?, ?, 'fixture' "
                 "FROM raw_daily_bar_current WHERE listing_id = ? LIMIT 1",
                 [
                     f"r{revision}",
