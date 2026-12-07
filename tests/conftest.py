@@ -163,12 +163,12 @@ def _one_machine_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     root, empty = environment.DATA_ROOT / f"t{next(_machines)}", environment.DATA_ROOT / "empty"
     make = history.create_data_root
 
-    def from_empty(path: Path) -> Any:
+    def from_empty(path: Path, *, before_log_writer: bool = False) -> Any:
         if not (path / "machine" / "log.sqlite").is_file():
             if not (empty / "machine" / "log.sqlite").is_file():
                 make(empty)
             shutil.copytree(empty, path, dirs_exist_ok=True)
-        return make(path)
+        return make(path, before_log_writer=before_log_writer)
 
     # Its own patch, not the test's `monkeypatch`: a test that undoes its patches keeps its root.
     with environment.ConfigMonkeyPatch.context() as patch:

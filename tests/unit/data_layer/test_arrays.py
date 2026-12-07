@@ -561,7 +561,9 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
         if form == "unsealed" and index == 0:
             center.settle(path)
     assert len(counted) == proofs
-    assert marks == [("verify", "file_stamp_unsettled")] * FORCED.get(form, 0)
+    assert [mark for mark in marks if mark[0] == "verify"] == [
+        ("verify", "file_stamp_unsettled")
+    ] * FORCED.get(form, 0)
 
 
 @pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")

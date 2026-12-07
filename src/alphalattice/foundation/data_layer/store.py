@@ -346,7 +346,13 @@ class StorePort:
 
     @classmethod
     def open(
-        cls, root: Path, log: HostLog, *, owner: Any, owner_lifetime: bool = False
+        cls,
+        root: Path,
+        log: HostLog,
+        *,
+        owner: Any,
+        owner_lifetime: bool = False,
+        wal_held: bool = False,
     ) -> StorePort:
         """Attach the catalog and the reading surface's world macros, then run `start`. The log
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
@@ -355,7 +361,7 @@ class StorePort:
         held = None
         try:
             configure_read_cache(lake)
-            held = open_writer_catalog(root, lake)
+            held = open_writer_catalog(root, lake, wal_held=wal_held)
             lake.execute("SET TimeZone = 'UTC'").complete()
             catalog_matches(lake)  # validate the writer's attachment before using its views
             port = cls(root, log, lake)

@@ -2990,7 +2990,9 @@ class PortfolioResearchOperations:
         # Share each store across six readers. A Data writer never blocks entry:
         # saved-input/Task metadata uses its owners; mutable Data discovery stays
         # explicitly unread, never empty or cached as ready.
-        with self.workspace_session.reads(timeout_seconds=0.05) as batched:
+        with self.workspace_session.reads(
+            timeout_seconds=0.05, proves_market_bytes=False
+        ) as batched:
             for name, request in requests:
                 if not batched and name == "data_update":
                     sections[name] = {
@@ -3953,7 +3955,9 @@ class PortfolioResearchOperations:
         # The workspace's own state is its owners' answers, read in one boundary; a store a
         # writer holds leaves its part unread rather than read as empty.
         owners: dict[str, dict[str, object]] = {}
-        with self.workspace_session.reads(timeout_seconds=0.05) as batched:
+        with self.workspace_session.reads(
+            timeout_seconds=0.05, proves_market_bytes=False
+        ) as batched:
             for name, request in (
                 (
                     "preparation",

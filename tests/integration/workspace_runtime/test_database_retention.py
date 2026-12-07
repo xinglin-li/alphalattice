@@ -46,6 +46,7 @@ from alphalattice.control.workspace_runtime.database import (
     keep_workspace_databases,
     live_workspace_connections,
     open_workspace_database,
+    release_idle_workspace_databases,
     release_workspace_database,
     retain_workspace_database,
     retained_workspace_database,
@@ -433,8 +434,10 @@ def test_writer_waits_for_an_ordinary_reader_and_wakes_when_it_closes(tmp_path: 
     assert _rows(database) == [(1, "seed"), (2, "after the reader")]
 
 
-def test_reader_during_a_writable_unit_reads_at_once_and_cannot_write(tmp_path: Path) -> None:
-    """Reader during a writable unit reads at once and cannot write."""
+def test_reader_during_a_writable_unit_reads_at_once_and_cannot_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guarded reader borrows from the writer's file and keeps its own transaction."""
 
     database = _prepared(tmp_path)
     entered = threading.Event()
@@ -455,7 +458,16 @@ def test_reader_during_a_writable_unit_reads_at_once_and_cannot_write(tmp_path: 
     holder = threading.Thread(target=writer)
     holder.start()
     assert entered.wait(timeout=10)
-    connection = open_workspace_database(database.path, read_only=True, wait_seconds=0.2)
+    opens = []
+    connect = duckdb.connect
+
+    def observed(*args, **kwargs):
+        opens.append(args)
+        return connect(*args, **kwargs)
+
+    with monkeypatch.context() as observe:
+        observe.setattr(duckdb, "connect", observed)
+        connection = open_workspace_database(database.path, read_only=True, wait_seconds=0.2)
     try:
         seen.append(connection.execute("SELECT count(*) FROM unit").fetchone()[0])
         with pytest.raises(duckdb.TransactionException, match="read-only"):
@@ -467,6 +479,7 @@ def test_reader_during_a_writable_unit_reads_at_once_and_cannot_write(tmp_path: 
         connection.close()
     reader_done.set()
     holder.join(timeout=10)
+    assert opens == []
     assert seen == [2, 2]
     assert live_workspace_connections(database.path) is None
     assert _rows(database) == [(1, "seed"), (2, "held"), (3, "second unit")]
@@ -726,6 +739,12 @@ def _kept_for_the_session(
             seen = (logged, not log.exists() or not log.stat().st_size, _rows(database))
         elif case == "session-a-narrower-grant-on-a-kept-instance":
             seen = _session_grant(database)
+        elif case == "session-keeps-its-writer-between-tasks":
+            with database.transaction() as connection:
+                connection.execute("INSERT INTO unit VALUES (2, 'written')")
+            seen = [_rows(second)]
+            release_idle_workspace_databases()
+            seen.extend((_rows(database), _rows(second)))
         elif case == "session-a-declared-write-on-a-read-only-file":
             database.path.chmod(0o444)
             try:
@@ -759,8 +778,10 @@ def _kept_for_the_session(
                 connection.execute("INSERT INTO unit VALUES (2, 'written')")
             # the strategy score inputs' digest of the market store, through the trust record
             seen = (is_blake3(verified_file_digest(database.path)), _rows(database))
-        elif case == "session-a-replaced-file":
-            seen = _session_replaced(database)
+        elif case in {"session-a-replaced-file", "session-a-writer-replaced-between-tasks"}:
+            seen = _session_replaced(
+                database, external=case == "session-a-writer-replaced-between-tasks"
+            )
         elif case == "session-a-replacement-meets-live-connections":
             seen = _session_replacement_waits(database)
         elif case.startswith(("session-a-pinned-reader", "session-a-writers-own-catalog")):
@@ -877,9 +898,13 @@ def _session_hand_off(
     return seen
 
 
-def _session_replaced(database: WorkspaceDatabase) -> list[tuple[int, str]]:
+def _session_replaced(database: WorkspaceDatabase, *, external: bool) -> object:
     """The kept file replaced by another store: the next read sees the replacement's rows."""
     _rows(database)
+    epoch = database_module.seal_epoch(database.path)
+    if external:
+        release_idle_workspace_databases()
+        assert database.path.resolve() in database_module._IDLE
     replacement = database.path.with_name("replacement.duckdb")
     made = duckdb.connect(str(replacement))
     try:
@@ -887,6 +912,12 @@ def _session_replaced(database: WorkspaceDatabase) -> list[tuple[int, str]]:
         made.execute("INSERT INTO unit VALUES (9, 'replaced')")
     finally:
         made.close()
+    if external:
+        original, new = database.path.stat(), replacement.stat()
+        assert original.st_size == new.st_size
+        os.utime(replacement, ns=(new.st_atime_ns, original.st_mtime_ns))
+        os.replace(replacement, database.path)
+        return _rows(database), database_module.seal_epoch(database.path) != epoch
     with storage.outside(database.path, replacing=True):
         os.replace(replacement, database.path)
     return _rows(database)
@@ -980,6 +1011,10 @@ SESSION_CASES = {
         (True, True, [(1, "seed"), (2, "written")]),
     ),
     "session-a-narrower-grant-on-a-kept-instance": ({"first": 1, "second": 0}, 1),
+    "session-keeps-its-writer-between-tasks": (
+        {"first": 1, "second": 2},
+        [[(1, "seed")], [(1, "seed"), (2, "written")], [(1, "seed")]],
+    ),
     "session-a-pinned-reader-keeps-its-catalog": (
         {"first": 1, "second": 0},
         ((), (("x", "INTEGER"),), ()),
@@ -1020,6 +1055,10 @@ SESSION_CASES = {
         (True, [(1, "seed"), (2, "written")]),
     ),
     "session-a-replaced-file": ({"first": 2, "second": 0}, [(9, "replaced")]),
+    "session-a-writer-replaced-between-tasks": (
+        {"first": 2, "second": 0},
+        ([(9, "replaced")], True),
+    ),
     "session-a-replacement-meets-live-connections": (
         {"first": 2, "second": 0},
         (True, "workspace_database.outside_access_meets_this_threads_connection"),
@@ -1031,6 +1070,8 @@ DECLARED = frozenset(
         "session-a-declared-write-after-a-read",
         "session-a-declared-write-on-a-read-only-file",
         "session-a-digest-of-a-written-file",
+        "session-keeps-its-writer-between-tasks",
+        "session-a-writer-replaced-between-tasks",
     }
 )
 """The session cases whose session declares it writes the first file."""
@@ -1042,7 +1083,7 @@ DECLARED = frozenset(
     [
         "between-connections",
         "call-in-another-process",
-        "close-cannot-keep",
+        "close-keeps-the-original",
         "release-meets-a-close",
         "hand-off-meets-a-close",
         "byte-access-meets-a-close",
@@ -1055,6 +1096,7 @@ DECLARED = frozenset(
         "session-a-unit-hold-ends",
         "session-a-held-unit-folds-at-its-end",
         "session-a-narrower-grant-on-a-kept-instance",
+        "session-keeps-its-writer-between-tasks",
         "session-a-pinned-reader-keeps-its-catalog",
         "session-a-writers-own-catalog",
         "session-a-writers-own-catalog-in-one-call",
@@ -1071,6 +1113,12 @@ DECLARED = frozenset(
         "session-a-read-unit-proves-a-written-file",
         "session-a-read-unit-of-other-files-between-writes",
         "session-a-replaced-file",
+        pytest.param(
+            "session-a-writer-replaced-between-tasks",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="an external rename needs a shared writer"
+            ),
+        ),
         "session-a-replacement-meets-live-connections",
         pytest.param(
             "device-path",
@@ -1111,8 +1159,8 @@ def test_a_held_file_is_released_where_another_reader_needs_it(
         _released_for_a_call_in_another_process(database)
     elif scenario == "release-by-another-spelling":
         _released_by_another_spelling(database, monkeypatch)
-    elif scenario == "close-cannot-keep":
-        _closed_when_it_cannot_keep_its_instance(database, monkeypatch)
+    elif scenario == "close-keeps-the-original":
+        _close_keeps_the_original_instance(database, monkeypatch)
     else:
         _letting_go_waits_for_a_last_close(database, monkeypatch, scenario.partition("-meets")[0])
 
@@ -1339,24 +1387,19 @@ def _released_for_a_call_in_another_process(database: WorkspaceDatabase) -> None
     assert [row[0] for row in _rows(database)] == [1, 2, 3, 4]
 
 
-def _closed_when_it_cannot_keep_its_instance(
+def _close_keeps_the_original_instance(
     database: WorkspaceDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A held file's last close whose kept connection cannot open still closes its own: the
-    instance goes, and the next opener opens the file again."""
-    from alphalattice.control.workspace_runtime import database as owner
-
-    refused = duckdb.IOException("no connection to keep")
+    """Closing the caller's cursor keeps the original connection for the next caller."""
+    refused = duckdb.IOException("this file can open only once")
     with database.hold():
         connection = database.connect(read_only=False)
-        monkeypatch.setattr(
-            owner, "connect_duckdb", lambda path, *, read_only: (_ for _ in ()).throw(refused)
-        )
-        with pytest.raises(duckdb.IOException, match="no connection to keep"):
+        with monkeypatch.context() as observe:
+            observe.setattr(
+                duckdb, "connect", lambda *args, **kwargs: (_ for _ in ()).throw(refused)
+            )
             connection.close()
-        monkeypatch.undo()
-        assert _attachable(database)
-        assert _rows(database) == [(1, "seed")]
+            assert _rows(database) == [(1, "seed")]
     with pytest.raises(duckdb.ConnectionException):
         connection.execute("SELECT 1")
 
@@ -1368,20 +1411,35 @@ def _letting_go_waits_for_a_last_close(
     a held file's last close in flight waits for it: no instance is kept once it returns, so
     another instance may attach the file. The access is a read on Windows, where the writable
     instance refuses one, and a replacement elsewhere, where only a replacement needs it gone."""
-    from alphalattice.control.workspace_runtime import database as owner
-
     entered, gate = threading.Event(), threading.Event()
-    real = owner.connect_duckdb
+    real_connect = duckdb.connect
 
-    def held_open(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
-        if not entered.is_set():  # the closing handle's kept connection: held at the gate
+    class ClosingCursor:
+        def __init__(self, raw: duckdb.DuckDBPyConnection) -> None:
+            self.raw = raw
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self.raw, name)
+
+        def close(self) -> None:
             entered.set()
             gate.wait(timeout=30.0)
-        return real(path, read_only=read_only)
+            self.raw.close()
+
+    class HeldConnection(ClosingCursor):
+        def cursor(self) -> ClosingCursor:
+            return ClosingCursor(self.raw.cursor())
+
+        def close(self) -> None:
+            self.raw.close()
+
+    def observed_connect(*args, **kwargs) -> HeldConnection:
+        return HeldConnection(real_connect(*args, **kwargs))
 
     with database.hold():
-        connection = database.connect(read_only=False)
-        monkeypatch.setattr(owner, "connect_duckdb", held_open)
+        with monkeypatch.context() as observe:
+            observe.setattr(duckdb, "connect", observed_connect)
+            connection = database.connect(read_only=False)
         closer = threading.Thread(target=connection.close, daemon=True)
         closer.start()
         assert entered.wait(timeout=30.0)
@@ -1404,7 +1462,6 @@ def _letting_go_waits_for_a_last_close(
         gate.set()
         closer.join(timeout=30.0)
         releaser.join(timeout=30.0)
-        monkeypatch.undo()
         attachable = _attachable(database)
         for end in ended:
             end()
@@ -1775,7 +1832,7 @@ def test_two_handles_closing_at_once_keep_the_file_marked_until_the_last_close_r
     real_fresh = owner._fresh_connection
 
     class _Blocking:
-        """The first handle's raw connection: its engine close waits, in flight."""
+        """The first borrowed cursor waits during its engine close."""
 
         def __init__(self, raw: duckdb.DuckDBPyConnection) -> None:
             self._raw = raw
@@ -1788,6 +1845,21 @@ def test_two_handles_closing_at_once_keep_the_file_marked_until_the_last_close_r
         def __getattr__(self, name: str) -> object:
             return getattr(self._raw, name)
 
+    class RootWithBlockingFirstCursor:
+        def __init__(self, raw: duckdb.DuckDBPyConnection) -> None:
+            self.raw = raw
+            self.borrowed = False
+
+        def cursor(self) -> duckdb.DuckDBPyConnection | _Blocking:
+            cursor = self.raw.cursor()
+            if self.borrowed:
+                return cursor
+            self.borrowed = True
+            return _Blocking(cursor)
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self.raw, name)
+
     locked = duckdb.IOException(
         f'IO Error: Cannot open file "{database.path}": The process cannot access the file '
         "because it is being used by another process."
@@ -1796,15 +1868,15 @@ def test_two_handles_closing_at_once_keep_the_file_marked_until_the_last_close_r
 
     def fresh(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
         if not read_only:
-            return _Blocking(real_fresh(path, read_only=read_only))
+            return RootWithBlockingFirstCursor(real_fresh(path, read_only=read_only))
         attempts.append(1)
         if owner._CLOSING.get(path):
             raise locked
         return real_fresh(path, read_only=read_only)
 
     monkeypatch.setattr(owner, "_fresh_connection", fresh)
-    first = database.connect(read_only=False)  # the fresh handle; its close will block
-    second = database.connect(read_only=False)  # attached: a real, fast close
+    first = database.connect(read_only=False)  # the first cursor's close will block
+    second = database.connect(read_only=False)  # the next cursor closes immediately
     assert live_workspace_connections(database.path) == LiveConnections(False, 2, 0)
     first_closer = threading.Thread(target=first.close, daemon=True)
     first_closer.start()

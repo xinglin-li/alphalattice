@@ -55,6 +55,8 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
     duckdb_session,
     enable_catalog_wal,
+    hold_catalog,
+    world_table_ids,
 )
 
 
@@ -98,9 +100,20 @@ def open_history(
                     with _lock:
                         _open["duckdb"] = owner
                     has_catalog = (where / "machine" / "catalog.sqlite").is_file()
+                    catalog_tables = None
                     if has_catalog:
-                        enable_catalog_wal(where)
-                    session = reading_session(where, log=False, owner=owner)
+                        wal = hold_catalog(where, initialize=True)
+                        if wal is None:
+                            enable_catalog_wal(where)
+                        else:
+                            with _lock:
+                                _open["catalog_wal"] = wal
+                        with log.reading() as con:
+                            if not con.in_transaction:
+                                catalog_tables = world_table_ids(con)
+                    session = reading_session(
+                        where, log=False, owner=owner, catalog_tables=catalog_tables
+                    )
                     if has_catalog:
                         catalog_reader = CatalogReader(session, catalog="read_lake")
                     else:

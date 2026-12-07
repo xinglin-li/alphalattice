@@ -625,7 +625,11 @@ class WorkspaceApplicationSession:
 
     @contextmanager
     def reads(
-        self, *, timeout_seconds: float | None = None, task_log: bool = True
+        self,
+        *,
+        timeout_seconds: float | None = None,
+        task_log: bool = True,
+        proves_market_bytes: bool = True,
     ) -> Iterator[bool]:
         """One read boundary for a projection that joins several read operations.
 
@@ -642,6 +646,8 @@ class WorkspaceApplicationSession:
         market store retained read-only when it exists (an unprepared
         workspace has none yet). A data-only projection sets `task_log=False`
         so a long history read leaves the operational heartbeat writer free.
+        A projection that reads through DuckDB alone can use the Host's
+        guarded cursor without releasing its writable instance.
         A write inside is refused by the owners'
         own rules, never upgraded; a writer that arrives afterward waits for
         the boundary. A writer already holding the gate is different: with
@@ -664,7 +670,11 @@ class WorkspaceApplicationSession:
                 holds.enter_context(self.task_control_registry.read_scope())
             market = self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME
             if market.is_file():
-                holds.enter_context(retain_workspace_database(market, read_only=True))
+                holds.enter_context(
+                    retain_workspace_database(
+                        market, read_only=True, proves_bytes=proves_market_bytes
+                    )
+                )
             yield True
 
     def _record_native_abort(self) -> None:

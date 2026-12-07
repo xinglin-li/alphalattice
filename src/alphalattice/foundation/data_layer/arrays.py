@@ -63,6 +63,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -74,7 +76,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     write_sealed_file,
 )
 from alphalattice.foundation.data_layer.chain import canonical
-from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
 from alphalattice.foundation.data_layer.root import (
     MappedBody,
     copy_body,
@@ -101,6 +103,7 @@ from alphalattice.kernel.identity import (
     seal_read,
     tagged_blake3,
 )
+from alphalattice.kernel.resources import current_resource_lease
 
 TYPE: Final = "array"
 """The artifact type of every array the door keeps."""
@@ -837,7 +840,7 @@ def _staged_table(root: Path, artifact: str, packed: bool, content_digest: str) 
     """An array's body decoded where it is staged while its profile waits to commit, else in
     place."""
     with _current_body(root / "blobs" / artifact) as body:
-        return _body_table(body, packed, content_digest)
+        return _body_table(body, packed, content_digest, artifact)
 
 
 @contextmanager
@@ -854,9 +857,10 @@ def _current_body(target: Path) -> Iterator[MappedBody]:
         yield body
 
 
-def _body_table(body: MappedBody, packed: bool, content_digest: str) -> Any:
+def _body_table(body: MappedBody, packed: bool, content_digest: str, artifact: str) -> Any:
     """The body's table, decoded from its mapping: a packed body's one value, else every column."""
-    return _packed_batch(body.parquet(), content_digest) if packed else body.read()
+    with span("serialize", "parquet_decode"):
+        return _packed_batch(body.parquet(), content_digest) if packed else body.read()
 
 
 def _place(target: Path, payload: bytes | memoryview) -> None:
@@ -1132,6 +1136,36 @@ type _Prove = Callable[[list[memoryview]], None]
 """A read body's proof: its bytes against its artifact_id, unless already sealed."""
 
 
+class DecodedArrayBodies:
+    """Decoded Arrow buffers for one data root's open Host history."""
+
+    def __init__(self) -> None:
+        # Share the registered Host budget with the Tasks; make large bodies disposable.
+        capacity = (spawn.tree_memory("host").budget_bytes or 0) // 32
+        self.tables = BoundedMemo[str, tuple[Stamp, Any]](
+            owner_lifetime=True,
+            byte_capacity=capacity,
+            retained_size_estimate=lambda key, value: value[1].get_total_buffer_size(),
+        )
+        self._locks = tuple(threading.Lock() for _ in range(32))
+
+    def lock(self, artifact: str) -> AbstractContextManager[bool]:
+        """Join concurrent readers of the same sealed identity."""
+        return self._locks[hash(artifact) % len(self._locks)]
+
+    def remember(self, artifact: str, stamp: Stamp, table: Any) -> None:
+        """Retain the proved body within the Host's share and any explicit Task grant."""
+        if self.fits_task(table):
+            self.tables[artifact] = stamp, table
+
+    @staticmethod
+    def fits_task(table: Any) -> bool:
+        """An unmetered Task takes the Host's bound."""
+        grant = current_resource_lease()
+        limit = grant.amounts.memory_bytes if grant is not None else 0
+        return not limit or table.get_total_buffer_size() <= limit
+
+
 @contextmanager
 def _body(
     root: Path, read: Read, content_digest: str
@@ -1140,48 +1174,72 @@ def _body(
     table was read from is still open; the table is decoded from the file's mapping, released
     once it is decoded. The bytes are proved unless the trust record holds the
     array's seal for the stamp observed before the read and the stamp stays unchanged.
-    A proof of bytes read under such an unchanged stamp records the seal, so the next read
-    trusts it. A staged body is always proved and records nothing."""
+    A proof of bytes read under such an unchanged stamp records the seal. The Host can carry
+    the decoded buffers while that stamp holds. A staged body is always proved and records
+    nothing."""
     known = profile(read, content_digest)
     if known is None:
         raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
     _require_present(known, content_digest)
-    target = root / "blobs" / known["artifact_id"]
-    seal = _artifact_seal(known["artifact_id"])
+    artifact = known["artifact_id"]
+    target = root / "blobs" / artifact
+    seal = _artifact_seal(artifact)
     packed = known["kind"] == PACKED
-    source = None
-    held, opened, racy = False, None, False
-    try:
-        if target in _unplaced:
-            table = _staged_table(root, known["artifact_id"], packed, content_digest)
-        else:
-            source = target.open("rb")
-            held, opened, racy = seal_read(target, seal, source)
-            with mapped_body(source) as body:
-                table = _body_table(body, packed, content_digest)
-    except (OSError, pa.ArrowException, DataError) as error:
-        if source is not None:
-            source.close()
-        if isinstance(error, DataError):
-            raise
-        if isinstance(error, FileNotFoundError):
-            raise _missing_body(content_digest) from error
-        raise _tampered(content_digest) from error
-    if source is None:
-        yield known, table, lambda buffers: _prove(known, _buffer_digest(buffers), content_digest)
-        return
-    with source:
-        unchanged = seal_kept(source, opened)
+    with ExitStack() as reading:
+        source = None
+        opened = cached = None
+        held = racy = False
+        memo = None
+        try:
+            if target in _unplaced:
+                table = _staged_table(root, artifact, packed, content_digest)
+            else:
+                source = reading.enter_context(target.open("rb"))
+                held, opened, racy = seal_read(target, seal, source)
+                if (
+                    opened is not None
+                    and (memo := decoded_array_bodies(root, DecodedArrayBodies)) is not None
+                ):
+                    reading.enter_context(memo.lock(artifact))
+                    cached = memo.tables.get(artifact)
+                    if cached is not None and (
+                        cached[0] != opened or not seal_kept(source, opened)
+                    ):
+                        del memo.tables[artifact]
+                        cached = None
+                    if cached is not None and not memo.fits_task(cached[1]):
+                        cached = None
+                if cached is None:
+                    with mapped_body(source) as body:
+                        table = _body_table(body, packed, content_digest, artifact)
+                else:
+                    table = cached[1]
+        except (OSError, pa.ArrowException) as error:
+            if isinstance(error, FileNotFoundError):
+                raise _missing_body(content_digest) from error
+            raise _tampered(content_digest) from error
+        if source is None:
+            yield (
+                known,
+                table,
+                lambda buffers: _prove(known, _buffer_digest(buffers), content_digest),
+            )
+            return
 
         def prove(buffers: list[memoryview]) -> None:
-            if held and unchanged:
+            unchanged = seal_kept(source, opened)
+            if cached is not None:
+                if not unchanged:
+                    raise _tampered(content_digest)
                 return
-            # A proof the record's seal would have spared but for the racy tick runs under its
-            # census mark (1205-C-1); every other proof is the read's own.
-            with span("verify", "file_stamp_unsettled") if racy else nullcontext():
-                _prove(known, _buffer_digest(buffers), content_digest)
-            if unchanged:
-                record_sealed(target, seal, opened=opened, handle=source)
+            if not (held and unchanged):
+                # Mark proof the seal would have spared once the stamp settled.
+                with span("verify", "file_stamp_unsettled") if racy else nullcontext():
+                    _prove(known, _buffer_digest(buffers), content_digest)
+                if unchanged:
+                    record_sealed(target, seal, opened=opened, handle=source)
+            if memo is not None and opened is not None and unchanged:
+                memo.remember(artifact, opened, table)
 
         yield known, table, prove
 

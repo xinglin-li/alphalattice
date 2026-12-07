@@ -159,6 +159,7 @@ class HostLog:
         self._con, self._lock_file = con, lock
         self._batch, self._seconds = batch, seconds
         self._guard = RLock()
+        self._decoded_array_bodies: object | None = None
         con.create_function("uuid7", 0, uuid7)
         self.knowledge_cache_lock = threading.Lock()
         self.knowledge_lexical: Any = None
@@ -194,22 +195,27 @@ class HostLog:
         the log no longer matches its head.
         """
         log_path = root / "machine" / "log.sqlite"
-        require_log_schema(log_path)
+        require_log_schema(log_path, before_writer=True)
         lock = _take_lock(host_lease_path(root))
+        con = None
         try:
             con = sqlite3.connect(log_path, isolation_level=None, check_same_thread=False)
+            require_log_schema(log_path, con)
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA foreign_keys = ON")
             con.execute("PRAGMA synchronous = NORMAL")
             if not verify_from_checkpoint(con):
-                con.close()
                 raise DataError(
                     f"{root / 'machine' / 'log.sqlite'} does not match its chain head; restore "
                     "it from its last backup",
                     code="data_layer.chain_broken",
                 )
         except BaseException:
-            lock.close()
+            try:
+                if con is not None:
+                    con.close()
+            finally:
+                lock.close()
             raise
         log = cls(con, lock, batch=batch, seconds=seconds)
         if con.execute("SELECT 1 FROM event LIMIT 1").fetchone() is None:
@@ -536,6 +542,7 @@ class HostLog:
     def close(self) -> None:
         """Commit the open batch and release the data root's lock."""
         with self._lexical_guard, self._guard:
+            self._decoded_array_bodies = None
             failure: BaseException | None = None
             try:
                 self._commit()
@@ -642,7 +649,7 @@ def attach(root: Path, *, shared: bool = False) -> sqlite3.Connection:
 
 
 _committed_guard = RLock()
-_committed_root: Path | None = None
+_committed_host: tuple[Path, HostLog] | None = None
 _committed_reader: tuple[Path, tuple[int, int], sqlite3.Connection] | None = None
 """The active root's single idle reader. Other roots are held only for their read scope."""
 
@@ -657,7 +664,7 @@ def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
     global _committed_reader
     root = root.resolve()
     with _committed_guard:
-        if root == (_committed_root or data_root().resolve()):
+        if root == (_committed_host[0] if _committed_host is not None else data_root().resolve()):
             try:
                 stat = (root / "machine" / "log.sqlite").stat()
                 stamp = (stat.st_dev, stat.st_ino)
@@ -684,12 +691,23 @@ def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
         yield reader
 
 
-def set_committed_log_root(root: Path | None) -> None:
-    """Bind the single idle reader to the Host's active root or the process setting."""
-    global _committed_root
+def set_host_log(log: HostLog | None) -> None:
+    """Bind the log reader and array owner to the Host's existing data root."""
+    global _committed_host
     with _committed_guard:
         release_committed_log()
-        _committed_root = root.resolve() if root is not None else None
+        _committed_host = (log._root.resolve(), log) if log is not None else None
+
+
+def decoded_array_bodies[T](root: Path, create: Callable[[], T]) -> T | None:
+    """Borrow this Host's lazily created array owner while its root is held."""
+    with _committed_guard:
+        if _committed_host is None or _committed_host[0] != root:
+            return None
+        log = _committed_host[1]
+        if log._decoded_array_bodies is None:
+            log._decoded_array_bodies = create()
+        return cast(T, log._decoded_array_bodies)
 
 
 def release_committed_log(root: Path | None = None) -> None:

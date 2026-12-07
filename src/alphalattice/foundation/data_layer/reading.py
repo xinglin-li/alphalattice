@@ -52,7 +52,12 @@ of a 200,000-event log answers in 0.2 s after the reader starts."""
 
 
 def reading_session(
-    root: Path, *, log: bool = True, owner: Any = None, owner_lifetime: bool = False
+    root: Path,
+    *,
+    log: bool = True,
+    owner: Any = None,
+    owner_lifetime: bool = False,
+    catalog_tables: dict[str, str] | None = None,
 ) -> Any | None:
     """DuckDB with `root`'s log attached read-only and views.sql defined, in UTC; None when
     `duckdb_session` defers (READING_DEFERRED). The caller closes it. Without `log`, only the
@@ -67,14 +72,23 @@ def reading_session(
     if connection is None:
         return None
     try:
-        _configure_reading(connection, root, log=log, shared=owner is not None)
+        _configure_reading(
+            connection, root, log=log, shared=owner is not None, catalog_tables=catalog_tables
+        )
     except BaseException:
         connection.close()
         raise
     return connection
 
 
-def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) -> None:
+def _configure_reading(
+    connection: Any,
+    root: Path,
+    *,
+    log: bool,
+    shared: bool,
+    catalog_tables: dict[str, str] | None = None,
+) -> None:
     """Attach the log and catalog as they stand when the reader first needs their views."""
     machine = root / "machine"
     alias = "read_lake" if shared else "lake"
@@ -92,6 +106,8 @@ def _configure_reading(connection: Any, root: Path, *, log: bool, shared: bool) 
     table_ids = {}
     if lake and log:
         table_ids = world_table_ids(connection, attached=True)
+    elif lake and catalog_tables is not None:
+        table_ids = catalog_tables
     elif lake:
         with read_committed_log(root) as con:
             table_ids = world_table_ids(con)

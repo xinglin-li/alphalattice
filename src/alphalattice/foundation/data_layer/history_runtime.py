@@ -57,7 +57,7 @@ from alphalattice.foundation.data_layer.log import (
     envelope,
     read_committed_log,
     release_committed_log,
-    set_committed_log_root,
+    set_host_log,
     uuid7,
 )
 from alphalattice.foundation.data_layer.reading import (
@@ -209,7 +209,7 @@ def held(root: Path | None = None) -> HostLog:
         if log is not None:
             return log
         try:
-            create_data_root(where)
+            create_data_root(where, before_log_writer=True)
             await_workers(where)
             log = HostLog.open(where)
         except DataError as error:
@@ -225,7 +225,7 @@ def held(root: Path | None = None) -> HostLog:
                 f"the log at {where} did not open ({error}); restore it from its last backup",
                 code="data_layer.log_unavailable",
             ) from error
-        set_committed_log_root(where)
+        set_host_log(log)
         with _lock:
             _open.update(log=log, root=where)
         return log
@@ -280,9 +280,12 @@ def store() -> StorePort | None:
             if port is not None or not recording() or _open.get("reading") is None:
                 return port
             root = Path(_open["root"])
+            wal_held = "catalog_wal" in _open
         from alphalattice.foundation.data_layer.store import StorePort  # lazy: the data extra
 
-        port = StorePort.open(root, log, owner=host_duckdb(root), owner_lifetime=True)
+        port = StorePort.open(
+            root, log, owner=host_duckdb(root), owner_lifetime=True, wal_held=wal_held
+        )
         with _lock:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
@@ -661,7 +664,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                 )
             )
             _open.clear()
-        set_committed_log_root(None)
+        set_host_log(None)
         failure: BaseException | None = None
         try:
             yield folder
@@ -684,7 +687,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                             close_failure = error
                         else:
                             close_failure.add_note(f"Restoring the data root setting: {error}")
-                set_committed_log_root(aside.get("root"))
+                set_host_log(aside.get("log"))
             try:
                 with _catalog_lock:
                     surface = _catalog_surfaces.pop(folder.resolve(), None)
@@ -741,6 +744,7 @@ def _close_history() -> None:
                 catalog_reader = _open.pop("catalog_reader", None)
             reading = _open.pop("reading", None)
             duckdb = _open.pop("duckdb", None)
+            catalog_wal = _open.pop("catalog_wal", None)
             _open.pop("log", None)
             _open.pop("workspace", None)
             _open.pop("portfolio_catalog_workspaces", None)
@@ -749,7 +753,7 @@ def _close_history() -> None:
             logger = _open.pop("logger", None)
             _open.pop("exporter", None)
             _open.pop("facts", None)
-        set_committed_log_root(None)
+        set_host_log(None)
 
     def close_reading() -> None:
         with _read_lock:
@@ -764,6 +768,7 @@ def _close_history() -> None:
         catalog_reader.close if catalog_reader is not None else None,
         port.close if port is not None else None,
         duckdb.close if duckdb is not None else None,
+        catalog_wal.close if catalog_wal is not None else None,
         recall.close,
         close_reading,
         log.close if log is not None else None,

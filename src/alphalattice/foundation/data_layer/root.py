@@ -178,12 +178,16 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
     yield from statements(schema_text("views.sql"))
 
 
-def require_log_schema(path: Path, connection: sqlite3.Connection | None = None) -> None:
+def require_log_schema(
+    path: Path, connection: sqlite3.Connection | None = None, *, before_writer: bool = False
+) -> None:
     """Refuse another log format before a writable open or attachment.
 
     The user version is committed in the main database before the log is published and never
     changes. Refuse an older header without letting SQLite create WAL sidecars in that root.
-    Before admitting a log, still check its version through SQLite's live read lock and WAL.
+    When a writer is about to open, a current header is enough for that first check. The
+    writer must check its live SQLite version before publishing or writing on its connection.
+    A header whose version is unreadable still needs a read-only check before a writable open.
     """
     with path.open("rb") as stream:
         header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
@@ -192,6 +196,8 @@ def require_log_schema(path: Path, connection: sqlite3.Connection | None = None)
         if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
         else None
     )
+    if before_writer and found == SCHEMA_VERSION:
+        return
     if found in (None, SCHEMA_VERSION):
         if connection is None:
             uri = sqlite_read_only_uri(path.absolute())
@@ -497,10 +503,10 @@ def _holds(path: Path, expected: bytes | memoryview) -> bool:
     return offset == len(view)
 
 
-def _database(path: Path, build) -> bool:
+def _database(path: Path, build, *, before_writer: bool) -> bool:
     """Whether the log was made now, built whole before it moves into place."""
     if path.exists():
-        require_log_schema(path)
+        require_log_schema(path, before_writer=before_writer)
         return False
     partial = path.with_name(f".{path.name}.{os.getpid()}.partial")
     partial.unlink(missing_ok=True)
@@ -1006,8 +1012,13 @@ def attach_catalog(
         ) from error
 
 
-def open_writer_catalog(root: Path, owner: Any) -> sqlite3.Connection | None:
+def open_writer_catalog(
+    root: Path, owner: Any, *, wal_held: bool = False
+) -> sqlite3.Connection | None:
     """Attach the writer's catalog and return its held WAL connection on Windows."""
+    if wal_held:
+        attach_catalog(owner, root)
+        return None
     kept: list[sqlite3.Connection] = []
     if not catalog(root, owner=owner, keep_attached=True, kept_wal=kept):
         attach_catalog(owner, root)
@@ -1103,14 +1114,17 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> None:
         )
 
 
-def create_data_root(path: Path) -> DataRoot:
-    """Make the data root at `path`, or find it whole; running it again changes nothing."""
+def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot:
+    """Make the data root at `path`, or find it whole; running it again changes nothing.
+
+    On the Host startup path, the writer reads the live schema before publishing the log.
+    """
     created = []
     machine = path / "machine"
     if not machine.is_dir():
         make_body_directory(machine)
         created.append("machine")
-    made_log = _database(machine / "log.sqlite", build_log)
+    made_log = _database(machine / "log.sqlite", build_log, before_writer=before_log_writer)
     for folder in FOLDERS[1:]:
         directory = path / folder
         if not directory.is_dir():

@@ -443,8 +443,18 @@ def test_a_second_host_is_refused_by_name_and_others_attach_read_only(root, temp
     HostLog.open(root, now_us=T0).close()  # released at close
 
     monkeypatch.setattr(host, "data_root", lambda: template)
+    connects = []
+    connect = sqlite3.connect
+
+    def counted(path, *args, **kwargs):
+        connects.append(path)
+        return connect(path, *args, **kwargs)
+
     try:
-        history_runtime.held(root)
+        with monkeypatch.context() as observe:
+            observe.setattr(sqlite3, "connect", counted)
+            history_runtime.held(root)
+        assert connects == [root / "machine" / "log.sqlite"]
         with read_committed_log(root) as bound:
             assert bound.execute("SELECT 1").fetchone()[0] == 1
         with read_committed_log(root) as again:

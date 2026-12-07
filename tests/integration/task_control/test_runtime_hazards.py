@@ -398,6 +398,7 @@ def test_a_held_seal_record_stops_no_worker(tmp_path: Path, monkeypatch) -> None
     """A reader holding the seal record is waited out; a close that outlasts it reads as a crash."""
 
     store = tmp_path / "research-task-control.duckdb"
+    store.touch()
     real, refusals = os.replace, [PermissionError(13, "Access is denied")] * 2
 
     def held(source: object, target: object) -> None:
@@ -412,11 +413,11 @@ def test_a_held_seal_record_stops_no_worker(tmp_path: Path, monkeypatch) -> None
     with pytest.raises(WorkspaceConflictError):
         database._write_seal_record(store, epoch="second", fingerprint=None)
     assert database._seal_record(store)["epoch"] == "first"  # an open that can't clear it refuses
-    database._EPOCHS[store], database._CLOSING[store] = ("second", False), 1
+    database._EPOCHS[store] = database._SealEpoch("second", False, database._store_object(store))
+    database._CLOSING[store] = 1
     database._closed(store)
-    assert store not in database._EPOCHS and [p.name for p in tmp_path.iterdir()] == [
-        f"{store.name}.seal.json"
-    ]
+    assert store not in database._EPOCHS
+    assert {p.name for p in tmp_path.iterdir()} == {store.name, f"{store.name}.seal.json"}
 
 
 @pytest.mark.proves("task_control.host_stop_preserves_recovery")

@@ -12772,6 +12772,16 @@
 "count": 1,
 "description": "The recorded NPY format version 2 uses a 32-bit header length; the array decoder reads that header directly."
 },
+"src/alphalattice/foundation/data_layer/arrays.py::_locks::32": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the array decode owner to thirty-two locks shared by readers of the same content identity."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::capacity::32": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap retained decoded Arrow buffers at one thirty-second of the Host memory budget, leaving the rest available to Tasks."
+},
 "src/alphalattice/foundation/data_layer/arrays.py::THREADED::17": {
 "class": "EXECUTION",
 "count": 1,
