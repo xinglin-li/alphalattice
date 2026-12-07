@@ -172,9 +172,8 @@ def test_two_decisions_sent_at_once_for_one_checkpoint_bind_one(host: Any) -> No
 def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A lead's road, walked on the Host's wake thread, prepares each Analyst's bundle as the
-    lead's own prepare would: under the lead's Session and goal, so each opens its thread; a
-    member's keyed answer, accepted on that thread and resent keyless, is the road's to file."""
+    """A road's walk prepares each bundle under its lead's Session and goal, so each opens its
+    thread, and the member's keyed answer is the road's once that thread accepts it."""
     from alphalattice.control.product_host.composition import committee, evidence_review_bundles
     from alphalattice.protocols.actor_execution.bundles import bundle_slot
 
@@ -308,7 +307,7 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
     relayed = as_lead()  # red before: the road took the lead's relay of an unaccepted answer
     assert relayed["failure_code"] == "committee.message_refused:MEMBER", relayed
     assert _member_submits(service, folder, "member-thread")["status"] == "ACCEPTED"
-    assert _received(service, answer["road_id"]) == 0
+    assert _received(service, answer["road_id"]) == 1  # red before: 0, until the lead resent it
     resent = as_lead()  # the thread's accepted answer, resent as `review continue` does
     assert resent["status"] == "ACCEPTED", resent
     assert _received(service, answer["road_id"]) == 1
@@ -837,83 +836,117 @@ def _run_line(answer: dict[str, Any]) -> list[str]:
     ]
 
 
+def _sent(service: Any, operation: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """One request sent as the caller's Session, while the Host's own Tasks and wakes run."""
+    sent: list[Any] = []
+    context = contextvars.copy_context()
+
+    def send() -> None:
+        try:
+            sent.append(context.run(_execute, service, operation, **fields))
+        except Exception as error:  # raised again on the test's thread
+            sent.append(error)
+
+    worker = threading.Thread(target=send)
+    worker.start()
+    deadline = time.monotonic() + 240
+    while worker.is_alive() and time.monotonic() < deadline:
+        service.drain()
+        service.session.activity.drain_wakes()
+        worker.join(0.2)
+    assert not worker.is_alive(), (operation, fields)
+    if isinstance(sent[0], Exception):
+        raise sent[0]
+    return cast(dict[str, Any], sent[0])
+
+
+def _sub_agents_answer(service: Any, held: dict[str, Any]) -> None:
+    """The briefs' readers: each writes its bundle's answer and sends it by the route its
+    README gives it, keyed on its bundle's thread where the bundle has one."""
+    checkpoint = held["checkpoint"]
+    if analysts := checkpoint.get("analyst_bundles"):
+        folders = _answer_the_briefs(service, {**checkpoint, "analyst_bundles": analysts})
+    else:
+        folder = Path(checkpoint["cro_bundle"]["bundle_directory"])
+        book = checkpoint["book"]["result_hash"]
+        code, dossier = service.request(f"/api/cro/dossier?result_hash={book}")
+        assert code == 200, dossier
+        review = answer_body(dossier["dossier"], _submission().model_dump(mode="json"))
+        (folder / "answer.json").write_text(json.dumps(review), encoding="utf-8")
+        folders = [folder]
+    for at, folder in enumerate(folders):
+        if "--key" in (folder / "README.md").read_text("utf-8"):
+            sent = _member_submits(service, folder, f"reader-{at}")
+        else:
+            sent = _submit(service, folder)
+        assert sent["status"] == "ACCEPTED", sent
+
+
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
-def test_a_lead_with_no_history_drives_a_review_to_its_publication_in_three_road_runs(
-    host: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_a_literal_follower_drives_a_first_day_review_to_its_publication(
+    host: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A lead with no history reaches the published review in three road runs and no Task read."""
-    from alphalattice.interface.local_application.client import LocalResearchClient
+    """A lead that only sends each answer's next requests, its readers answering keyed, reaches
+    the published review with no resend and no checkpoint answered twice."""
+    from alphalattice.control.product_host.composition import evidence_review_bundles
+    from alphalattice.interface.local_application.portfolio_research import decision_hash
 
-    sent: list[str] = []
-    exchange = LocalResearchClient.exchange
-
-    def counted(client: Any, document: dict[str, Any], **options: Any) -> Any:
-        sent.append(str(document.get("operation")))
-        return exchange(client, document, **options)
-
-    monkeypatch.setattr(LocalResearchClient, "exchange", counted)
+    # The person is asked even for the fixture's single bundle, as on a first day's review.
+    monkeypatch.setattr(evidence_review_bundles, "ANALYST_SESSION_BYTES", 0)
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     service = host()
-    _sub_agents_read(service)
-    analysts = service.tmp_path / "lead-analysts"
-    briefs = _lead(
-        service,
-        capsys,
-        "strategy-book",
-        "review",
-        "--package",
-        TEST_PACKAGE.strategy_id,
-        "--dir",
-        str(analysts),
-    )
-    assert (briefs["status"], briefs["step"]) == ("JUDGEMENT", "briefs"), briefs
-    leads = [sent.copy()]
-    folders = _answer_the_briefs(service, briefs["checkpoint"])
-    waiting, run = threading.Event(), Roads.run
-
-    def watched(owner: Any, **call: Any) -> Any:
-        if call.get("checkpoint") is not None:
-            waiting.set()
-        return run(owner, **call)
-
-    def sub_agents_submit() -> None:  # in the background, once the lead's run waits on the Host
-        assert waiting.wait(60)
-        for folder in folders:
-            assert _submit(service, folder)["status"] == "ACCEPTED"
-
-    monkeypatch.setattr(Roads, "run", watched)
-    sent.clear()
-    cro = _lead(service, capsys, *_run_line(briefs), during=sub_agents_submit)
-    assert (cro["status"], cro["step"]) == ("JUDGEMENT", "analyses"), cro
-    leads.append(sent.copy())
-    folder = Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"])
-    book = briefs["checkpoint"]["book"]["result_hash"]
-    code, dossier = service.request(f"/api/cro/dossier?result_hash={book}")
-    assert code == 200, dossier
-    review = answer_body(dossier["dossier"], _submission().model_dump(mode="json"))
-    (folder / "answer.json").write_text(json.dumps(review), encoding="utf-8")
-    sub = _lead(
-        service,
-        capsys,
-        "bundle",
-        "submit",
-        "--dir",
-        str(folder),
-        "--file",
-        str(folder / "answer.json"),
-    )
-    assert sub["status"] == "ACCEPTED", sub
-    sent.clear()
-    published = _lead(service, capsys, *_run_line(cro))
-    leads.append(sent.copy())
-    assert (published["status"], published["outcome"]) == ("ENDED", "ENDED"), published
-    assert published["checkpoint"]["status"] == "REVIEW_PUBLISHED", published
-    view = service.evidence_cro(book)
-    assert (
-        published["checkpoint"]["publication"]["review_publication_hash"]
-        == view["review_publication_hash"]
-    )
-    # Three road runs, each its own command: no Task read, wake or activity wait among them.
-    assert [set(each) for each in leads] == [{"ROAD_RUN"}] * 3, leads
+    declaration = {
+        "title": "Review",
+        "objective": "The book's Evidence, reviewed.",
+        "kind": "RESEARCH",
+        "criteria": [{"criterion_id": "review", "text": "The review is published."}],
+    }
+    token = REQUEST_PROVENANCE.set(RequestProvenance("codex", "lead-thread"))
+    try:
+        goal = _execute(service, "GOAL_OPEN", goal_declaration=declaration, change_reason="Review")
+        assert goal["status"] == "GOAL_SAVED", goal
+        road = {**_inputs(service, "follower-analysts"), "wait_seconds": 20}
+        answer = _sent(service, "ROAD_RUN", road)  # the approval `strategy-book review` sends
+        seen: list[tuple[Any, ...]] = []
+        for _turn in range(12):
+            held = (answer["status"], answer.get("checkpoint_seq"), answer.get("step"))
+            assert held not in seen or held[0] == "STILL_RUNNING", ("answered twice", answer)
+            seen.append(held)
+            assert len([v for v in seen if v[0] == "STILL_RUNNING"]) < 6, ("stalled", seen)
+            if answer["status"] in {"ENDED", "REFUSED"}:
+                break
+            if answer["status"] == "JUDGEMENT":
+                _sub_agents_answer(service, answer)
+            for request in dict(answer["next_requests"]).values():
+                fields = {k: v for k, v in request.items() if k != "operation"}
+                assert request["operation"] != "AGENT_ANSWER_SUBMIT", ("a resend", answer)
+                if (said := fields.get("person_confirmation")) is not None:  # the relay's template
+                    fields["analyst_reads_mode"] = fields["analyst_reads_mode"] or "SUBAGENTS"
+                    line = {**request, **fields}
+                    del line["person_confirmation"]
+                    words = "Use sub-agents."  # the person's own, as the CLI binds them
+                    fields["person_confirmation"] = {
+                        **said,
+                        "words": words,
+                        "decision_hash": decision_hash(line),
+                    }
+                if request["operation"] == "ROAD_RUN":
+                    fields["wait_seconds"] = 20
+                sent = _sent(service, request["operation"], fields)
+                assert sent["status"] != "REFUSED", (request, sent)
+                if request["operation"] == "ROAD_RUN":
+                    answer = sent
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    assert (answer["status"], answer.get("outcome")) == ("ENDED", "ENDED"), (seen, answer)
+    assert answer["checkpoint"]["status"] == "REVIEW_PUBLISHED", answer
+    assert [v[:3:2] for v in seen if v[0] != "STILL_RUNNING"] == [
+        ("PERSON_DECISION", "briefs"),
+        ("JUDGEMENT", "briefs"),
+        ("JUDGEMENT", "analyses"),
+        ("ENDED", None),
+    ], seen
 
 
 _THREAD = str(uuid4())  # a Codex thread id, made per run

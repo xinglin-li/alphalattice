@@ -568,6 +568,15 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="A new/empty folder or this review's own output, one subfolder per unit.",
         )
         child.add_argument(
+            "--cro-dir",
+            dest="cro_root",
+            type=Path,
+            help=(
+                "The CRO's bundle folder, new/empty, chosen now: the road writes the CRO's bundle "
+                "there once the Analysts' answers are in, else beside --dir's folder."
+            ),
+        )
+        child.add_argument(
             "--update",
             dest="update_task_id",
             help="Review this update Task's published positions, bound by their publication, "
@@ -598,7 +607,8 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             type=Path,
             help=(
                 "A new/empty folder, or one an earlier CRO bundle holds: this one then goes in a "
-                "folder inside it."
+                "folder inside it. A review road took its CRO folder at its start "
+                "(strategy-book review --cro-dir); it refuses another."
             ),
         )
         child.add_argument(

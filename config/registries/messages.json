@@ -96,11 +96,15 @@
     },
     "road.input_used": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
-      "words": {"en": "The road's walk has already taken this input, so it keeps the value it took; run the road again after its next checkpoint, which names where it went.", "zh-CN": "该路线的行进已取用了这个输入，因此保留已取用的值；请在它的下一个检查点之后再运行该路线，检查点会写明它的去向。"}
+      "words": {"en": "The road's walk has already taken this input, so it keeps the value it took; `checkpoint` names where it went, or the road's next checkpoint does once its walk answers.", "zh-CN": "该路线的行进已取用了这个输入，因此保留已取用的值；`checkpoint` 写明了它的去向，若行进尚未答复，则由路线的下一个检查点写明。"}
     },
     "road.checkpoint_moved": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The road has moved on from the checkpoint this decision names; run the road to read its current one and decide on that.", "zh-CN": "该路线已越过此决定所指的检查点；请运行路线读取当前检查点，再就其作出决定。"}
+    },
+    "road.caller_step_owed": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road is still at the checkpoint this run names, waiting on your own step there; running it again moves nothing. Send the steps its next requests name (each answer that has not reached the road, sent from its folder once its reader wrote it, or the person's relayed answer), or act on the refusal `checkpoint` names, then run the road.", "zh-CN": "路线仍停在本次运行所指的检查点，等待你自己在此的步骤；再次运行不会推进它。请先发送其后续请求列出的步骤（尚未到达路线的每份答复，在其阅读者写好后从其文件夹发送，或转达的本人答复），或处理 `checkpoint` 所写明的拒绝，再运行路线。"}
     },
     "road.inputs_invalid": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],

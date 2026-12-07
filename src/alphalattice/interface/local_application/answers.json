@@ -12048,7 +12048,7 @@
     "name": "checkpoint_seq",
     "kind": "integer",
     "required": false,
-    "meaning": "The checkpoint, as a decision on it names it (`--road-checkpoint`); a decision naming one the road has moved on from is refused, and a run naming it with no decision answers at the next checkpoint past it, as the answer's run request does."
+    "meaning": "The checkpoint, as a decision on it names it (`--road-checkpoint`); a decision naming one the road has moved on from is refused, and a run naming it with no decision answers at the next checkpoint past it, as the answer's run request does, or `road.caller_step_owed` at once while the road still waits there on the caller's own step."
    },
    {
     "name": "checkpoint",

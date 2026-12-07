@@ -407,8 +407,9 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     RoleCommand(
         "road run --road-id <road> --road-checkpoint <n>",
-        "The answer's run request: once the checkpoint's briefs are dispatched, it answers at "
-        "the next checkpoint, the CRO's brief and then the published review.",
+        "The answer's run request: once the answers the checkpoint names are in, it answers "
+        "at the next checkpoint, the CRO's brief and then the published review; before then, "
+        "`road.caller_step_owed` with the steps still owed.",
         ("--road-checkpoint",),
     ),
     RoleCommand(

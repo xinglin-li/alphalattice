@@ -2965,6 +2965,9 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         "update_task_id": getattr(args, "update_task_id", None),
         "evidence_as_of": getattr(args, "evidence_as_of", None),
         "preparation_binding_hash": getattr(args, "preparation_binding_hash", None),
+        "cro_directory": None
+        if (cro := getattr(args, "cro_root", None)) is None
+        else str(Path(cro).resolve()),
     }
     document = {
         "operation": "ROAD_RUN",

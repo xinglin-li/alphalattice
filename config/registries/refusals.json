@@ -8,6 +8,7 @@
 "road.answers_need_correction": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Have each named specialist correct its own answer and send it again; the road files the answers sent again."},
 "road.input_used": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road's walk already took this input; it keeps that value, and its next checkpoint names it."},
 "road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
+"road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
 "road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},

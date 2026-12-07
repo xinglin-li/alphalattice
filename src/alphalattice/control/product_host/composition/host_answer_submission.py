@@ -108,7 +108,7 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
                     ):
                         raise ValueError("agent_bundle.answer_replay_inconsistent")
                     retained: dict[str, object] = response
-                    return retained
+                    return _road_takes_accepted(self, request, answer, retained)
                 legacy = legacy_acceptance(thread, who)
                 if legacy is not None:
                     reference, task_id = legacy
@@ -153,11 +153,11 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
                 if recovered is not None:
                     return recovered
             with _named_first(self, request, store, who, thread):
-                return cast(
-                    dict[str, object],
-                    _perform_answer(
-                        self, request, caller, bundle, answer, read, agent_run, store, who, thread
-                    ),
+                performed = _perform_answer(
+                    self, request, caller, bundle, answer, read, agent_run, store, who, thread
+                )
+                return _road_takes_accepted(
+                    self, request, answer, cast(dict[str, object], performed)
                 )
     except (AnswerTurnBusy, GateBusy) as busy:
         if isinstance(busy, GateBusy):
@@ -174,6 +174,22 @@ def submit_agent_answer(self: Any, request: Any, caller: Any) -> dict[str, objec
         }
     finally:
         SUBMISSION_DEADLINE.reset(scope)
+
+
+def _road_takes_accepted(
+    self: Any, request: Any, answer: Any, result: dict[str, object]
+) -> dict[str, object]:
+    """A keyed answer its thread accepted, kept in the inbox of the road holding its folder as
+    it is accepted: the road files it with the others, moving on at the last one with no step
+    of its lead's, and that keyless filing of an accepted answer reads its receipt."""
+    folder = str(request.bundle_directory)
+    if (
+        request.committee_key is not None
+        and result.get("status") in {"ACCEPTED", "DONE"}
+        and (held := self.roads.holding(folder)) is not None
+    ):
+        self.roads.receive(*held, folder, answer_digest(answer), declared_sender())
+    return result
 
 
 def _road_received(self: Any, request: Any, bundle: Any) -> dict[str, object] | None:

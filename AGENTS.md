@@ -357,13 +357,12 @@ each command answers at the next one:
 
 - `JUDGEMENT`: start one Evidence Analyst per share in `checkpoint.analyst_shares` (role
   rule above), all in one message; each submits its folders in turn and takes the Host's
-  corrections. Say one progress line (`reviewing 9 bundles (3/9)`). Then run the answer's
-  run request (the second command) once: it answers
-  with the CRO's bundle (`checkpoint.cro_bundle`). Start the CRO the same way and run the
-  new answer's run request: it answers `ENDED` once the review is published.
+  corrections. Say one progress line (`reviewing 9 bundles (3/9)`). Each answer reaches the
+  road once accepted. Then send `run` (the second command): it answers with the CRO's bundle
+  (`checkpoint.cro_bundle`), or `road.caller_step_owed` naming each `answer_<n>` still to
+  send. Start the CRO the same way: its run answers `ENDED` once the review is published.
 - `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay
-  the person's exact answer with its command, then run the run request with
-  `--decision @<file>`, a JSON object of their words.
+  the person's exact answer by `next_requests.relay`, then send `run`.
 - `REFUSED`: follow `failure_code` and `detail`. Without installed Evidence it offers the
   install ready (`install`): send it as it stands, once, then run the first command
   again. An install whose issuers all filed nothing offers the next eight. Owed

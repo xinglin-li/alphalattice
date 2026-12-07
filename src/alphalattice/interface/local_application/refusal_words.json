@@ -2239,6 +2239,11 @@
   "detail": "road.checkpoint_moved",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.caller_step_owed": {
+  "message_id": "road.caller_step_owed",
+  "detail": "road.caller_step_owed",
+  "next_action": "SEND_THE_OWED_STEPS"
+ },
  "road.version_retired": {
   "message_id": "road.version_retired",
   "detail": "road.version_retired",

@@ -3776,7 +3776,7 @@
       "lower_layer": "The launcher's serving path composes the Host's session, which the unit layer cannot load."
     },
     "product_host.a_lead_drives_a_review_in_three_road_runs": {
-      "description": "If strategy-book review and road run did not run the Host's review road and answer past the named checkpoint, a lead would read Tasks or call again between checkpoints.",
+      "description": "If the review road did not answer past checkpoints and name each checkpoint's owed steps, a lead sending only next requests would stall or read Tasks.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 10,
@@ -3823,6 +3823,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
+    },
+    "product_host.a_road_never_waits_on_its_own_caller": {
+      "description": "If a road call waited where its own caller moves next, the Host and the agent would each wait on the other until the call's bound.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the Host's road ledger, its log and the owner's lock together, which no unit holds."
     },
     "product_host.a_road_prepared_bundle_opens_its_thread": {
       "description": "If the review road's walk did not prepare each bundle under its lead's Session and goal, a bundle it prepares would open no committee thread and its member would find none.",
