@@ -3333,6 +3333,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "pipeline.each_import_law_check_keeps_a_root_of_its_own": {
+      "description": "If two import-law checks on one checkout shared one folder, one could delete the other's configs and logs while it ran; each check writes a folder of its own under its temporary root and removes it at its end.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The check writes real configs into real folders while another check does the same, so only the file system can show whether one deletes the other's."
+    },
     "pipeline.every_child_check_names_its_findings_in_the_gate_log": {
       "description": "Each child check the fast guard runs prints its findings in the guard's own log, under its name and verdict, whether that log is a console, a pipe or a file.",
       "owner": "devtools.pipeline",

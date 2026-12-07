@@ -58,13 +58,15 @@ except ModuleNotFoundError as missing:  # a test's own small checkout, built wit
         """A checkout without the export's rules publishes nothing, so no test in it is GitHub's."""
 
 
-# Initial conftests import shared fixtures before pytest_configure supplies session roots.
-_bootstrap_data = tempfile.TemporaryDirectory(prefix="alphalattice-test-bootstrap-")
-os.environ["ALPHALATTICE_DATA_ROOT"] = _bootstrap_data.name
-os.environ["ALPHALATTICE_BACKUP_ROOT"] = str(Path(_bootstrap_data.name) / "backups")
+# Initial conftests import shared fixtures before pytest_sessionstart makes this process's roots in
+# its basetemp. Until then they are named, never made, so a run stopped before its session starts
+# leaves nothing in the user's Temp; the session refuses one an import made (pytest_sessionstart).
+_bootstrap_data = Path(tempfile.gettempdir()) / f"alphalattice-test-bootstrap-{os.getpid()}-unmade"
+os.environ["ALPHALATTICE_DATA_ROOT"] = str(_bootstrap_data)
+os.environ["ALPHALATTICE_BACKUP_ROOT"] = str(_bootstrap_data / "backups")
 # The user's cache (source identity's canonical forms) is this process's own, never the person's;
 # from the session's start it lives under the temporary root every layer's tests may read.
-os.environ["ALPHALATTICE_CACHE_ROOT"] = str(Path(_bootstrap_data.name) / "cache")
+os.environ["ALPHALATTICE_CACHE_ROOT"] = str(_bootstrap_data / "cache")
 # The suite is offline however it is started, as CI and the commit stage already start it; a test
 # of the network-on path opts out with monkeypatch and says so in its docstring.
 os.environ["ALPHALATTICE_NETWORK_DISABLED"] = "1"
@@ -805,8 +807,16 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     """
     from alphalattice.kernel.config import CACHE_ROOT_ENV, Change, declare
 
-    os.environ[CACHE_ROOT_ENV] = str(session.config._tmp_path_factory.getbasetemp() / "user-cache")
+    basetemp = session.config._tmp_path_factory.getbasetemp()
+    os.environ[CACHE_ROOT_ENV] = str(basetemp / "user-cache")
     declare(Change("test-user-cache", {CACHE_ROOT_ENV: os.environ[CACHE_ROOT_ENV]}))
+    # Each process's roots live in its own basetemp; the import-time names were never made.
+    if _bootstrap_data.exists():
+        raise pytest.UsageError(
+            f"test_bootstrap_root_made: an import made {_bootstrap_data} before the session's roots"
+            " existed; it would stay in the user's Temp. Make that import read its root lazily."
+        )
+    environment.make_process_roots(basetemp)
     if hasattr(session.config, "workerinput") or session.config.option.collectonly:
         return
     if factory := getattr(evaluation, "golden_controller", None):
@@ -998,6 +1008,12 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
             _failed.add(report.nodeid)
 
 
+def _remove_process_root(root: Path) -> None:
+    """Remove a clean session's process root, or fail its cleanup naming what stayed."""
+    if left := evaluation.golden_workspaces.remove_tree(root, root.parent):
+        raise RuntimeError(f"process root not removed: {'; '.join(left)[:2000]}")
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """The main process merges what this run measured into the recorded seconds."""
     try:
@@ -1007,9 +1023,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             if goldens := getattr(session.config, "_golden_cleanup", None):
                 cleanup.callback(goldens.close)
             cleanup.callback(_verify_session_seeds)
-            for root in (environment.BACKUP_ROOT, environment.DATA_ROOT, environment.WORKER_HOME):
-                if root is not None and not session.testsfailed:  # it outlived every run
-                    cleanup.callback(evaluation.golden_workspaces.remove_tree, root, root.parent)
+            if (root := environment.PROCESS_ROOT) is not None and exitstatus == pytest.ExitCode.OK:
+                # A failed session's roots stay for its diagnosis in pytest's basetemp retention.
+                cleanup.callback(_remove_process_root, root)
     except Exception as error:
         # An xdist worker's exit status alone is not propagated as a test failure.
         message = f"session fixture cleanup failed: {type(error).__name__}: {error}"

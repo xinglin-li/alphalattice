@@ -1038,8 +1038,9 @@ def _check_boundaries(*, staged: bool, base_ref: str = "develop") -> bool:
 
 def _check_import_contracts() -> bool:
     """The package import law (levels, peers and retired owners) by import-linter and Ruff, built
-    from config/package-architecture.json; the built configs and logs stay in the temp folder,
-    which a stage points into its run."""
+    from config/package-architecture.json. The built configs and logs go in a folder of this
+    check's own under its temporary root (a stage's is its run's), removed in its finally: two
+    checks at once never share one, and each violation is printed with its tool's words."""
     sys.path.insert(0, str(ROOT / "src"))
     try:
         from devtools.architecture import import_contracts
@@ -1047,13 +1048,11 @@ def _check_import_contracts() -> bool:
 
         started = perf_counter()
         registry = load_package_architecture_registry(ROOT / "config/package-architecture.json")
-        out = Path(tempfile.mkdtemp(prefix="import-contracts-"))
-        found = import_contracts.check(ROOT, out, registry)
+        with tempfile.TemporaryDirectory(prefix="import-contracts-") as out:
+            found = import_contracts.check(ROOT, Path(out), registry)
     finally:
         sys.path.pop(0)
     print("".join(f"IMPORT-LAW {line}\n" for line in found), end="", flush=True)
-    if found:
-        print(f"IMPORT-LAW evidence: {out}", flush=True)
     print(f"PLAYPEN_GATE_TIMING import-contracts {perf_counter() - started:.3f}s", flush=True)
     return not found
 
