@@ -175,6 +175,11 @@ class PanelChunkFile:
         return verified_file_digest(self.path)
 
     @property
+    def body_committed(self) -> bool:
+        """Whether a physical seal binds these bytes; a pre-change body has only its row hashes."""
+        return self._admission is not None
+
+    @property
     def row_count(self) -> int:
         """The number of ordered values in this sealed part."""
         return self._footer.num_rows
@@ -617,6 +622,11 @@ class PanelCatalogChunk:
                     require_panel_files(artifact, files)
         except (DataError, DuckDBError, OSError, pa.ArrowException) as error:
             raise ValueError(f"feature_panel.chunk_commitment_conflict: {artifact}") from error
+
+    @property
+    def body_committed(self) -> bool:
+        """A catalog body is always sealed: each read checks it against its Data identity."""
+        return True
 
     @property
     def raw_digest(self) -> str:

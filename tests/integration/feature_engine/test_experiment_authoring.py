@@ -77,18 +77,24 @@ def test_yaml_compiles_to_an_immutable_program_with_exact_sessions(
 
 
 def test_resolved_authority_names_the_published_panel_and_universe(
-    real_risk_workspace: RealRiskWorkspace,
+    real_risk_workspace: RealRiskWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The Program is bound to artifacts that exist, not to the handles asked for."""
+    """The Program is bound to artifacts that exist, not to the handles asked for; the Panel's
+    listing axis is taken verified, its row values left to the readers that consume them."""
 
     from alphalattice.control.product_host.research_authoring.authority import (
         WorkspaceResearchAuthorityResolver,
     )
+    from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
+
+    def row_values_read(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("authority read the Panel's row values")
 
     dispatcher = _dispatcher(real_risk_workspace)
     envelope = dispatcher.validate(  # type: ignore[attr-defined]
         load_authoring_document(_FIXTURE.read_text(encoding="utf-8"))
     )
+    monkeypatch.setattr(FeaturePanelReader, "identity_batches", row_values_read)
     authority = WorkspaceResearchAuthorityResolver(workspace=real_risk_workspace.workspace).resolve(
         envelope
     )

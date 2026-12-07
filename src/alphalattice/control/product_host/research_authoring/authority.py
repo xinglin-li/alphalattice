@@ -397,7 +397,8 @@ class WorkspaceResearchAuthorityResolver:
             raise AuthoringError("research_authoring.no_sessions_resolved")
 
         panel_ref = resolver.feature_panel_manifest_uri(snapshot_hash)
-        listing_ids = FeaturePanelReader(resolver).listing_ids(panel_ref)
+        # The coverage axis binds no row value: its readers verify the rows they consume.
+        listing_ids = FeaturePanelReader(resolver).listing_axis(panel_ref)
         if sample is not None:
             if not MINIMUM_EXPLORATION_SAMPLE <= sample < len(listing_ids):
                 raise AuthoringError(

@@ -251,11 +251,12 @@ class FeaturePanelReader:
         available bytes, an ACTIVE lifecycle, a consistent temporal identity
         and a Feature Input Gateway admission -- and, per chunk the manifest
         names, the chunk's content-addressed descriptor, its schema and its
-        row count. Only the ``listing_id`` column is read, and the manifest's
-        ``listing_set_hash`` must be the hash of exactly that axis. The rows'
-        logical content (their hashes) is what a reader of row values
-        verifies before consuming them (``batches``, ``identity_batches``);
-        this axis binds no row value, so it does not re-read them.
+        row count. A body a physical seal binds is read only for its
+        ``listing_id`` column: its rows' values are what a reader of them
+        verifies before consuming them (``batches``, ``identity_batches``).
+        A pre-change body no seal binds is proved by its row hashes and
+        values first, as every reader proves it. The manifest's
+        ``listing_set_hash`` must be the hash of exactly that axis.
 
         Args:
             manifest_ref: Immutable snapshot to admit and verify.
@@ -265,7 +266,8 @@ class FeaturePanelReader:
 
         Raises:
             ValueError: Admission, temporal identity, chunk schema or row count,
-                or the listing-axis digest is invalid.
+                an unsealed chunk's row hashes or values, or the listing-axis
+                digest is invalid.
         """
         manifest = self.admitted_manifest(manifest_ref, consumer="Panel coverage")
         self._validate_snapshot_identity(manifest)
@@ -278,6 +280,8 @@ class FeaturePanelReader:
             if not isinstance(item, dict):
                 raise ValueError("feature panel chunk entry is invalid")
             part = open_panel_manifest_part(self.resolver, item)
+            if not part.body_committed:
+                _validate_manifest_chunk(part, manifest, item)
             if panel_schema_hash(part.schema) != schema_hash:
                 raise ValueError("feature panel chunk schema hash mismatch")
             if part.row_count != int(item["row_count"]):
