@@ -8,6 +8,7 @@ quality gates: it advances a frozen quality-filtered manifest with a bounded
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
@@ -1062,9 +1063,12 @@ class CurrentUniverseMaintenance:
         written = self.store.raw_bar_tables(
             {item.listing_id: written_from}, through=self.as_of_session, _connection=connection
         )[item.listing_id]
-        before_window = pc.less(before_bars["session_date"], written_from)
-        prefix = before_bars.slice(0, pc.sum(pc.cast(before_window, pa.int64())).as_py())
-        bars = pa.concat_tables([prefix, last_bar_per_session(written)])
+        shared_prefix_length = bisect_left(
+            before_bars["session_date"], written_from, key=lambda session: session.as_py()
+        )
+        bars = pa.concat_tables(
+            [before_bars.slice(0, shared_prefix_length), last_bar_per_session(written)]
+        )
         first_session = bars["session_date"][0].as_py()
         force_full_audit = waits
         adjusted_return_change_sessions: set[date] = set()
@@ -1190,6 +1194,7 @@ class CurrentUniverseMaintenance:
                     self._observation(item, hydration, first_session, observed_at, write_counts),
                 )[0]
                 audit_start = first_session
+                shared_prefix_length = 0  # the full refresh may have changed old bars
                 bars = last_bar_per_session(
                     self.store.raw_bar_tables({item.listing_id: None}, through=self.as_of_session)[
                         item.listing_id
@@ -1250,6 +1255,7 @@ class CurrentUniverseMaintenance:
                 listing_id=item.listing_id,
                 before_bars=before_bars,
                 after_bars=bars,
+                shared_prefix_length=shared_prefix_length,
                 before_actions=before_actions,
                 after_actions=finished.actions,
                 audit_start=audit_start,
@@ -1340,6 +1346,7 @@ class CurrentUniverseMaintenance:
         listing_id: str,
         before_bars: pa.Table,
         after_bars: pa.Table,
+        shared_prefix_length: int,
         before_actions: tuple[object, ...],
         after_actions: tuple[object, ...],
         audit_start: date,
@@ -1361,12 +1368,16 @@ class CurrentUniverseMaintenance:
         after_sessions = after_bars["session_date"]
         history_start = after_sessions[0].as_py()
         history_end = after_sessions[-1].as_py()
-        prior = pc.index_in(after_sessions, value_set=before_sessions)
+        # The rolling write already carried this exact prefix into the after table.
+        before_tail = before_bars.slice(shared_prefix_length)
+        after_tail = after_bars.slice(shared_prefix_length)
+        tail_sessions = after_tail["session_date"]
+        prior = pc.index_in(tail_sessions, value_set=before_tail["session_date"])
         missing = pc.is_null(prior)
-        new_sessions = pc.filter(after_sessions, missing).to_numpy().tolist()
+        new_sessions = pc.filter(tail_sessions, missing).to_numpy().tolist()
         columns = ("session_date", "volume", *PRICES)
-        previous = before_bars.select(columns).take(pc.drop_null(prior))
-        shared = after_bars.select(columns).filter(pc.invert(missing))
+        previous = before_tail.select(columns).take(pc.drop_null(prior))
+        shared = after_tail.select(columns).filter(pc.invert(missing))
         different = pc.not_equal(previous["volume"], shared["volume"])
         for price in PRICES:
             different = pc.or_(different, pc.not_equal(previous[price], shared[price]))
