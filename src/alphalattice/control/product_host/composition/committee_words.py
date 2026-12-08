@@ -92,6 +92,13 @@ TAKE_TURN: Final = (
     "pass; never wait again with your turn open."
 )
 """The open turn's words, with the discussion window's close."""
+TAKE_LATE_TURN: Final = (
+    "Your stance missed its window, but your one discussion turn is open: take it now, before "
+    "{at}, when the window closes and silence counts as a pass. Send the offered challenge with "
+    "your words, or a REPLY; a pass needs a stance, so none is offered. Never wait again with "
+    "your turn open."
+)
+"""The open turn's words for a specialist whose stance missed its window."""
 RULE_OWED: Final = (
     "A challenge addressed to you stands unruled: send one offered ruling for each (ADOPT, REJECT "
     "or FOR_THE_PERSON), its words written, now. Inside the discussion window the debate settles "
@@ -103,6 +110,35 @@ GIVE_VERDICT: Final = (
     "It closes the floor."
 )
 """The PM's words once the debate has settled and the verdict is its step."""
+SEND_STANCE: Final = (
+    "Send your STANCE now, with its reason: the round is blind, and its reveal still waits on "
+    "these stances: {roles}."
+)
+"""Every member's words, the PM's included, while its own stance is the floor's next step,
+naming the stances that can still arrive."""
+START_THEN_STANCE: Final = (
+    "Prepare the three members' bundles and start the three together; right after, before any "
+    "wait and before you answer the person, send your own STANCE with its reason (the offered "
+    "stance): the round is blind and reveals only once all four stances are in, so the members "
+    "wait on yours."
+)
+"""The open's words to the PM: who moves after the open, and why its stance cannot wait."""
+WAIT_REVEAL: Final = (
+    "The round reveals once {roles} send theirs; no stance of yours is owed, and your wait then "
+    "answers with your next step."
+)
+"""A member's words while the reveal waits on the named stances, its own in or past its
+window."""
+WAIT_TURNS: Final = (
+    "The members move: {roles} take their one discussion turn. Your wait answers when a "
+    "challenge needs your ruling or the debate settles."
+)
+"""The PM's words while the specialists' turns are the floor's next step."""
+TURN_IN: Final = (
+    "You passed your one discussion turn, and nothing more on this floor is yours: return to "
+    "the lead now, without waiting again. The PM follows the floor to its verdict."
+)
+"""A specialist's words once it passed: it has nothing to add, so its part ends with no wait."""
 
 COMPLETE_FIRST_USE: Final = "The first use's road ends here: complete its goal."
 """What the first use's last answer says while its goal stands open."""

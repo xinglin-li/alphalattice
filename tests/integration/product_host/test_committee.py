@@ -872,7 +872,7 @@ def test_a_members_wait_answers_on_its_floors_row_or_next_moment(
     if news == "turn":
         _stances(store, now)
     else:
-        for role in ("PM", "ALPHA", "RISK") if news == "row" else ("PM",):
+        for role in ("PM", "ALPHA", "RISK") if news == "row" else ("PM", "ALPHA"):
             _say(store, now, role, "STANCE")
         assert not committee.addressed(read(window - timedelta(seconds=1)))
     projections.clear()
@@ -977,6 +977,17 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
     kept = committee.floor_of(store, TASK)
     assert kept.messages[-1]["author_session"] == sender
     assert committee.floor_row(kept, kept.messages[-1])["subject"]["native_agent_id"] == sender
+    for role in ("RISK", "CRO"):  # the round reveals, and a challenge is owed its ruling
+        _say(store, now, role, "STANCE")
+    challenge = _say(store, now, "RISK", "CHALLENGE", targets=("H1",))
+    resumed = ask("COMMITTEE_OPEN")
+    assert resumed["stage"] == "DEBATE" and resumed["next_action"] == "RULE_THE_CHALLENGES"
+    assert {f"rule:{challenge}:{o}" for o in ("ADOPT", "REJECT", "FOR_THE_PERSON")} == set(
+        resumed["next_requests"]
+    )
+    now[0] += timedelta(minutes=committee.FLOOR_MINUTES)  # closed: the read, with its report
+    closed = ask("COMMITTEE_OPEN")
+    assert closed["stage"] == "CLOSED" and set(closed["next_requests"]) == {"read"}
 
 
 def test_a_review_member_answers_its_own_bundle_on_its_thread(
@@ -1317,27 +1328,52 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
 def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
-    """requirement (PASS): the floor settles once each specialist has spoken or passed and the PM,
-    its reads offering each owed ruling then its verdict, has ruled, closing inside its window."""
+    """requirement (PASS): a follower of each read's step goes from the open to the verdict on an
+    unmoved clock, every wait naming its mover, each passing member done, the PM ruling."""
     store, now = _floor(tmp_path, readback)
-    _say(store, now, "PM", "STANCE")
+    opened = committee.operate(
+        store,
+        Request(operation="COMMITTEE_OPEN", update_task_id=TASK),
+        now[0],
+        provenance=RequestProvenance(vendor="claude-code", session="s-1", goal_id=str(UUID(int=7))),
+        dated=lambda: (readback, EVIDENCE),
+        file_floor=lambda: None,
+    )
+    assert opened["next_action"] == "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"
+    _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, before any wait
     with pytest.raises(ValueError, match=r"message_refused:STANCES"):
         _say(store, now, "ALPHA", "PASS", text="Nothing to add.")
-    _stances(store, now)
-    revealed = _ask(store, now, "PM")  # the specialists move: the PM's wait waits
+    for role in ("ALPHA", "RISK", "CRO"):
+        step = _ask(store, now, role)
+        assert (step["next_action"], committee.addressed(step)) == ("SEND_YOUR_STANCE", True)
+        _follow(store, now, step["next_requests"]["stance"])
+        if role == "ALPHA":  # its wait names the stances the reveal waits on
+            held = _ask(store, now, role)
+            assert (held["next_action"], committee.addressed(held)) == (
+                "WAIT_FOR_THE_REVEAL",
+                False,
+            )
+            assert held["waiting_on"] == ["RISK", "CRO"]
+    revealed = _ask(store, now, "PM")  # the specialists move: the PM's wait waits, naming them
     assert (revealed["waiting_on"], revealed["next_requests"]) == (["ALPHA", "RISK", "CRO"], {})
+    assert revealed["next_action"] == "WAIT_FOR_THE_TURNS" and revealed["for_you"]  # the reveal
     turns = {role: _ask(store, now, role) for role in ("ALPHA", "RISK", "CRO")}
     assert {r["next_action"] for r in turns.values()} == {"TAKE_YOUR_DISCUSSION_TURN"}
     with pytest.raises(ValueError, match=r"message_refused:TURN"):  # a pass names nothing
         _say(store, now, "CRO", "PASS", text="Nothing to add.", targets=("T1",))
     offered = (turns[role]["next_requests"]["pass"] for role in ("ALPHA", "CRO"))
-    passed = [_follow(store, now, offer)["message_id"] for offer in offered]
+    done = [_follow(store, now, offer) for offer in offered]
+    assert {d["next_action"] for d in done} == {"YOUR_TURN_IS_IN"}  # it returns: no second wait
+    assert committee.addressed(_ask(store, now, "ALPHA"))
+    passed = [d["message_id"] for d in done]
     assert _say(store, now, "ALPHA", "PASS", text="Nothing to add.") == passed[0]  # a replay
     for kind, fields in (("PASS", {}), ("CHALLENGE", {"targets": ("T1",)})):
         with pytest.raises(ValueError, match=r"message_refused:TURN"):  # its turn has ended
             _say(store, now, "ALPHA", kind, text="Still nothing.", **fields)
     assert not _read(store, now, "PM", 4)["settled"]  # RISK has not taken its turn
-    late = _follow(store, now, turns["RISK"]["next_requests"]["challenge"])["message_id"]
+    challenged = _follow(store, now, turns["RISK"]["next_requests"]["challenge"])
+    late = challenged["message_id"]  # a challenger may speak again: its part goes on
+    assert "next_action" not in challenged and "next_action" not in _ask(store, now, "RISK")
     with pytest.raises(ValueError, match=r"message_refused:TURN"):  # it spoke its turn
         _say(store, now, "RISK", "PASS", text="Nothing to add.")
     assert not _read(store, now, "PM", 4)["settled"]  # its challenge stands unruled
@@ -1556,10 +1592,34 @@ def test_the_report_leads_with_each_members_suggestions_on_holdings(
 def test_a_floor_whose_pm_never_takes_its_stance_closes_at_its_time_box(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
-    """A reveal that waits for the PM never hangs: the time box closes it, and its words say so."""
+    """A reveal that waits for the PM never hangs: the time box closes it, and its words say so.
+    Past the stance window a silent specialist is offered no stance `_late` would refuse, and
+    the reveal waits only on the PM's."""
     store, now = _floor(tmp_path, readback)
-    for role in committee.ROLES[1:]:
+    for role in ("ALPHA", "RISK"):
         _say(store, now, role, "STANCE")
+    cro, pm = _ask(store, now, "CRO"), _ask(store, now, "PM")
+    assert cro["waiting_on"] == ["CRO", "PM"] and cro["next_action"] == "SEND_YOUR_STANCE"
+    now[0] += timedelta(minutes=committee.STANCE_MINUTES)
+    cro, pm = _ask(store, now, "CRO"), _ask(store, now, "PM")
+    assert cro["waiting_on"] == pm["waiting_on"] == ["PM"]
+    assert cro["next_action"] == "WAIT_FOR_THE_REVEAL" and "stance" not in cro["next_requests"]
+    assert pm["next_action"] == "SEND_YOUR_STANCE" and "stance" in pm["next_requests"]
+    assert pm["detail"] == committee.SEND_STANCE.format(roles="PM")
+    # The PM's reopen after a lost context: its stance alone, no member left to start.
+    reopened = committee.operate(
+        store,
+        Request(operation="COMMITTEE_OPEN", update_task_id=UUID(TASK)),
+        now[0],
+        provenance=RequestProvenance(vendor="claude-code", session="s-1", goal_id=str(UUID(int=7))),
+        dated=lambda: (readback, EVIDENCE),
+        file_floor=lambda: None,
+    )
+    assert (reopened["next_action"], set(reopened["next_requests"])) == (
+        "SEND_YOUR_STANCE",
+        {"stance"},
+    )
+    assert reopened["detail"] == pm["detail"]
     now[0] += timedelta(minutes=committee.FLOOR_MINUTES)
     closed = _read(store, now, None, 0)
     assert closed["stage"] == "CLOSED" and closed["verdict"]["outcome"] == "FOR_THE_PERSON"
@@ -1718,6 +1778,13 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     now[0] += timedelta(minutes=11)
     state = _read(store, now, None, 0)
     assert state["stage"] == "DEBATE" and state["members"]["ALPHA"] == "NOT_ADDRESSED"
+    # Each silent specialist may still challenge or reply, and `settled` waits on its turn, so
+    # the floor names it and its read offers that turn, never a pass its missing stance refuses.
+    alpha = _ask(store, now, "ALPHA")
+    assert alpha["waiting_on"] == ["ALPHA", "RISK", "CRO"]
+    assert alpha["next_action"] == "TAKE_YOUR_DISCUSSION_TURN"
+    assert set(alpha["next_requests"]) == {"challenge"}
+    assert _ask(store, now, "PM")["next_action"] == "WAIT_FOR_THE_TURNS"
     # A research update's published review offers the floor opened on its publication, as it
     # stands: open, then its report; another kind of update has none to open.
     floor = committee.floor_of(store, TASK)

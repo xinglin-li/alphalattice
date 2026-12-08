@@ -10796,13 +10796,19 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "Each specialist's bundle (`bundle:ALPHA`, `bundle:RISK`, `bundle:CRO`): its view of the date's positions and how it speaks on the floor; for a session that did not open the floor, also `read`, the floor's read."
+    "meaning": "For the session that opened the floor: while the round is blind, `stance`, the PM's STANCE, its text and positions to write, beside, inside the stance window, each specialist's bundle (`bundle:ALPHA`, `bundle:RISK`, `bundle:CRO`): its view of the date's positions and how it speaks on the floor; once revealed, the PM's own offers as its floor read gives them (each owed ruling, the verdict once settled); once closed, `read`, the floor's read with its report. For a session that did not open the floor, the three bundles and `read`, the floor's read."
+   },
+   {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "For the session that opened the floor, its next step at the floor's stage, so an open after a lost context resumes it: `START_THE_MEMBERS_THEN_SEND_YOUR_STANCE` while the PM's stance is owed inside the stance window (prepare the three bundles, start the members together, then send the PM's own offered stance at once, before any wait: the round reveals only once the PM's stance is in), `SEND_YOUR_STANCE` alone past that window, when no member's stance can arrive; `WAIT_FOR_THE_REVEAL` once it is in; once revealed, the PM's floor read's step: `RULE_THE_CHALLENGES`, `GIVE_THE_VERDICT` or `WAIT_FOR_THE_TURNS`."
    },
    {
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "For a session that did not open the floor: the PM's key and route are that session's, its wait goes on there, and this session reads the floor."
+    "meaning": "For the session that opened the floor, its next steps and why its stance cannot wait; for another session: the PM's key and route are that session's, its wait goes on there, and this session reads the floor."
    }
   ]
  },
@@ -10819,6 +10825,18 @@
     "kind": "string",
     "required": true,
     "meaning": "The message's id on the floor."
+   },
+   {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "`YOUR_TURN_IS_IN` once a specialist's PASS is on the floor: it has nothing to add, so nothing more on the floor is its own and it returns without waiting again."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step in words."
    }
   ]
  },
@@ -10966,13 +10984,13 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`TAKE_YOUR_DISCUSSION_TURN` once the stances are revealed and this member's one turn is open, inside the discussion window: send the offered challenge (its words written) or a REPLY, or the offered pass, then wait again. Past the window the turn has passed (silent) and nothing is offered. For the PM: `RULE_THE_CHALLENGES` while a challenge stands unruled, its verdict offered beside the rulings once the window has passed, then `GIVE_THE_VERDICT` once the debate has settled; none while a specialist's turn is the step, when its wait waits."
+    "meaning": "The reader's next step, or whom its wait waits on (a `WAIT_` step). While the round is blind: `SEND_YOUR_STANCE` while this member's stance is owed and still admitted (the PM's always, as the round never reveals without it; a specialist's only inside the stance window), else `WAIT_FOR_THE_REVEAL`, its `detail` naming the stances the reveal still waits on, as `waiting_on` does. Once revealed, `TAKE_YOUR_DISCUSSION_TURN` while this member's one turn is open, inside the discussion window: send the offered challenge (its words written) or a REPLY, or the offered pass; a specialist whose stance missed its window still has its turn, with no pass offered, since a pass needs a stance. After a pass, `YOUR_TURN_IS_IN`: nothing more on the floor is this member's, so it returns without waiting again; after a CHALLENGE or REPLY its wait answers on what the floor addresses to it, up to its message cap. Past the window an untaken turn has passed (silent) and nothing is offered. For the PM: `WAIT_FOR_THE_TURNS` while the specialists' turns are the step, its `detail` naming them; `RULE_THE_CHALLENGES` while a challenge stands unruled, its verdict offered beside the rulings once the window has passed; then `GIVE_THE_VERDICT` once the debate has settled. A member's wait answers on any step but a `WAIT_` one."
    },
    {
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "While the member's discussion turn is open, `challenge`: its CHALLENGE on what it objects to, its text to write, and `pass`: its PASS, ready to send as it stands; for the PM, `rule:<challenge>:<outcome>`: each RULING it owes, its text to write, then `verdict:<outcome>`: its VERDICT, its text to write; once the floor closed, `report`: the delivery that carries it as commentary."
+    "meaning": "While the reader's stance is owed, `stance`: its STANCE, its text and positions to write; while the member's discussion turn is open, `challenge`: its CHALLENGE on what it objects to, its text to write, and `pass`: its PASS, ready to send as it stands; for the PM, `rule:<challenge>:<outcome>`: each RULING it owes, its text to write, then `verdict:<outcome>`: its VERDICT, its text to write; once the floor closed, `report`: the delivery that carries it as commentary."
    }
   ]
  },

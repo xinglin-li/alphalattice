@@ -4359,10 +4359,12 @@ def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> di
     deadline = _deadline(args.max_wait)
 
     def answered(read: dict[str, Any] | None) -> bool:
+        # A read naming this member's own move answers; one naming a wait (WAIT_...) waits on.
+        step = str((read or {}).get("next_action") or "")
         return read is not None and bool(
             outcome_of(read) != "OK"
             or read.get("for_you")
-            or read.get("next_action") == "TAKE_YOUR_DISCUSSION_TURN"
+            or (step and not step.startswith("WAIT_"))
             or read.get("settled")
             or read.get("stage") == "CLOSED"
         )
