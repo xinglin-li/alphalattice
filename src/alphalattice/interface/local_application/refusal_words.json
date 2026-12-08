@@ -2184,7 +2184,8 @@
   "next_action": "ASK_THE_LEAD_TO_PREPARE_A_FRESH_BUNDLE"
  },
  "research_update.workspace_transition_required": {
-  "detail": "The workspace's inputs have an unfinished transition or data decision. The current positions are kept. Follow the offered input owner's request, then plan this date again.",
+  "message_id": "research_update.workspace_transition_required",
+  "detail": "research_update.workspace_transition_required",
   "next_action": "SETTLE_INPUTS_THEN_PLAN_THE_DATE"
  },
  "goal.conclusion_requires_evidence": {

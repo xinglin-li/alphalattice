@@ -315,6 +315,51 @@ def standing(
     return observed, (observed if replaces else prior.overlay(observed)), {}
 
 
+def tail_rescale(
+    prior: AdjustedHistory,
+    observed: AdjustedHistory,
+    tolerance: float,
+    implied: Mapping[date, float],
+) -> float | None:
+    """The factor a rolling refresh may apply to the whole stored series, or None.
+
+    It is the back-adjustment (`_adjustment`) of one cash dividend dated after the last stored
+    session, the series' only cut, whose factor equals that dividend's implied factor
+    (`implied`: one minus its amount over the raw close before it) within `tolerance`. Every
+    stored close is then that close times the factor, read from the store with no fetch; any
+    other disagreement is no such rescale and keeps its full-history audit.
+    """
+    common, old_at, new_at = np.intersect1d(
+        prior.sessions, observed.sessions, assume_unique=True, return_indices=True
+    )
+    # After the last stored session, not the last one the refresh shares: a bounded refresh of
+    # an interior gap keeps the stored sessions beyond it, which this rescale would multiply.
+    last = prior.sessions[-1] if len(common) else None
+    after = [day for day in implied if np.datetime64(day, "D") > last] if last is not None else []
+    if len(after) != 1:
+        return None
+    form = _adjustment(common, prior.closes[old_at], observed.closes[new_at], tolerance, {after[0]})
+    if form is None or len(form[1]) != 1:
+        return None
+    factor = float(form[1][0][2])
+    return factor if abs(factor / implied[after[0]] - 1.0) <= tolerance else None
+
+
+def rescaled(
+    prior: AdjustedHistory, observed: AdjustedHistory, factor: float, tolerance: float
+) -> tuple[AdjustedHistory, AdjustedHistory, dict[str, Any]]:
+    """`standing`'s answer for a whole stored series rescaled by `factor` (`tail_rescale`):
+    every stored close times the factor, then the refresh's new sessions."""
+    new = observed.take(~np.isin(observed.sessions, prior.sessions, assume_unique=True))
+    written = AdjustedHistory(prior.sessions, prior.closes * factor).overlay(new)
+    _, old_at, new_at = np.intersect1d(
+        prior.sessions, observed.sessions, assume_unique=True, return_indices=True
+    )
+    kept = float(np.max(np.abs(observed.closes[new_at] / (prior.closes[old_at] * factor) - 1.0)))
+    segment = [str(prior.sessions[0]), str(prior.sessions[-1]), factor]
+    return written, written, {PRECISION_KEPT: kept, ADJUSTMENT_SEGMENTS: [segment]}
+
+
 def adjusted_stage(
     listing_id: str,
     provider: str,

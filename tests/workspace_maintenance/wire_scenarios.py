@@ -86,6 +86,24 @@ SCENARIOS: dict[str, dict[str, Any]] = {
                     "known": "2026-07-30",
                 }
             ],
+            "late-volume": [
+                {
+                    "kind": "late-volume",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-29",
+                    "known": "2026-07-30",
+                    "scale": 0.0062,
+                }
+            ],
+            "late-close": [
+                {
+                    "kind": "late-close",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-29",
+                    "known": "2026-07-30",
+                    "scale": 0.001,
+                }
+            ],
             "dividend-late": [
                 {
                     "kind": "dividend",

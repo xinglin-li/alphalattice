@@ -423,6 +423,10 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "The update has not reached the {subject} stage. Wait for its Task, then read again.", "zh-CN": "更新尚未到达 {subject} 阶段。请等待该任务完成后再读取。"}
     },
+    "research_update.workspace_transition_required": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The workspace's inputs have an unfinished transition or data decision. The current positions are kept. Send the offered input owner's request yourself, as the agent, without asking the person unless that request names the person; then plan this date again.", "zh-CN": "工作区输入仍有未完成的变更或数据决策。当前仓位保留。由你作为智能体直接发送所提供的输入所有者请求，无需询问用户，除非该请求注明由用户处理；之后重新规划该日期。"}
+    },
     "retrieval_environment.locked_setup_disclosure": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "I will install the retrieval packages listed in config/requirements-retrieval.lock, at the versions this installation pins, downloading any missing packages as part of this setup.", "zh-CN": "我将安装 `config/requirements-retrieval.lock` 中列出的检索依赖包，版本以本安装锁定的为准，并在本次设置中下载缺失的包。"}

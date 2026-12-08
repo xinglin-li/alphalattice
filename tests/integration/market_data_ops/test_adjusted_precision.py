@@ -191,51 +191,76 @@ def test_a_back_adjustment_is_kept_in_the_adjustment_factor_form(tmp_path, case,
     } | {NEW: _close(NEW)}
 
 
-def test_a_back_adjustment_seen_rolling_leaves_no_receipt_until_its_full_audit(tmp_path) -> None:
-    """requirement: a rolling refresh that meets a back-adjustment keeps nothing of it, so the
-    listing stays in its membership; its approved full audit keeps the factor form."""
+@pytest.mark.proves("market_data_ops.only_a_restatement_waits_for_its_full_audit")
+@pytest.mark.parametrize("case", ["implied-factor", "mismatched", "mixed", "interior", "short"])
+def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor(
+    tmp_path, case
+) -> None:
+    """requirement: a rolling daily that meets a new dividend at its implied factor rescales the
+    whole stored series itself, and a mismatched rescale keeps nothing until its full audit."""
+    # mixed: a late volume print beside a historical adjusted change no action explains;
+    # interior: a refresh filling a stored gap meets a dividend before the stored tail;
+    # short: a rolling response short of a covered adjusted session, applied on separate commits.
+    mismatched, plain = case == "mismatched", case in {"mixed", "short"}
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
     store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(manifest)
     sessions = [date(2026, 5, 1) + timedelta(n) for n in range(92)]
-    ex_date, factor = sessions[-1], 1 - 0.5 / _close(sessions[-2])
+    ex_date, factor = sessions[-1], (1 - 0.5 / _close(sessions[-2])) * (1.001 if mismatched else 1)
 
-    def rows(start: date, end: date) -> tuple[dict[str, object], ...]:
+    def rows(start: date, end: date, late: int = 0) -> tuple[dict[str, object], ...]:
+        moved = late and case == "short"  # the same response restates a stored open price
         return tuple(
-            {"session_date": d.isoformat(), "open": _close(d), "high": 120.0, "low": 90.0}
-            | {"close": _close(d), "volume": 1_000_000}
+            {"session_date": d.isoformat(), "high": 120.0, "low": 90.0, "close": _close(d)}
+            | {"open": _close(d) + (1.0 if moved and d == sessions[-10] else 0.0)}
+            | {"volume": 1_000_000 + (late if d == sessions[-2] else 0)}
             for d in sessions
             if start <= d <= end
         )
 
     def resent(d: date) -> float:
+        if case == "mixed":  # no dividend: one historical close moves, and nothing else
+            return _close(d) * (1.01 if d == sessions[-10] else 1.0)
+        if case == "short":
+            return _close(d)
         return _close(d) * (factor * (1 + 3e-7 * (d.day % 3 - 1)) if d < ex_date else 1.0)
 
     class Provider:
         name = "fixture"
 
         def fetch_hydration(self, *, listing_id, provider_symbol, start, end):  # type: ignore[no-untyped-def]
+            short = case == "short" and start > sessions[0]  # a rolling response only
             return HydrationEvidence(
-                daily_rows=rows(start, end),
+                daily_rows=rows(start, end, late=4_000 if plain else 0),
                 actions=(
                     CorporateActionEvent(
                         listing_id, "fixture", ex_date, "CASH_DIVIDEND", None, 0.5
                     ),
-                ),
+                )
+                if not plain
+                else (),
                 adjusted_closes=tuple(
                     ProviderAdjustedClosePoint(listing_id, self.name, d, resent(d))
                     for d in sessions
-                    if start <= d <= end
+                    if start <= d <= end and not (short and d == sessions[-5])
                 ),
             )
 
-    store.apply_validated_batch(
-        manifest,
-        sanitize_payload(manifest, "fixture", {"AAPL": rows(sessions[0], sessions[-2])}, ("AAPL",)),
-        ingestion_id="initial",
-        observed_at=NOW,
+    gap = sessions[41:60] if case == "interior" else []
+
+    def write(kept: list[dict[str, object]], name: str) -> None:
+        batch = sanitize_payload(manifest, "fixture", {"AAPL": tuple(kept)}, ("AAPL",))
+        store.apply_validated_batch(manifest, batch, ingestion_id=name, observed_at=NOW)
+
+    write(
+        [
+            r
+            for r in rows(sessions[0], sessions[-2])
+            if r["session_date"] not in {d.isoformat() for d in gap}
+        ],
+        "initial",
     )
     audit_one(
         store,
@@ -246,6 +271,7 @@ def test_a_back_adjustment_seen_rolling_leaves_no_receipt_until_its_full_audit(t
         adjusted_closes=tuple(
             ProviderAdjustedClosePoint("listing-aapl", "fixture", d, _close(d))
             for d in sessions[:-1]
+            if d not in gap
         ),
         history_start=sessions[0],
         history_end=sessions[-2],
@@ -273,13 +299,73 @@ def test_a_back_adjustment_seen_rolling_leaves_no_receipt_until_its_full_audit(t
         return {p.session_date: p.adjusted_close for p in points}, receipts
 
     prior, _ = state()
+    if case == "interior":  # the refresh's last shared session is not the stored tail
+        write(list(rows(gap[0], gap[-1])), "gap")
+        cut = 1 - 0.5 / _close(sessions[49])
+        with pytest.raises(ActionAuditScopeInsufficient):
+            audit_one(
+                store,
+                manifest,
+                listing_id="listing-aapl",
+                provider="fixture",
+                actions=(
+                    CorporateActionEvent(
+                        "listing-aapl", "fixture", sessions[50], "CASH_DIVIDEND", None, 0.5
+                    ),
+                ),
+                adjusted_closes=tuple(
+                    ProviderAdjustedClosePoint(
+                        "listing-aapl", "fixture", d, _close(d) * (cut if d < sessions[50] else 1)
+                    )
+                    for d in sessions[30:60]
+                ),
+                history_start=sessions[30],
+                history_end=sessions[59],
+                requested_as_of=sessions[59],
+                observed_at=NOW + timedelta(days=1),
+                adjusted_tolerance=1e-6,
+            )
+        assert state()[0] == prior  # the stored sessions after the gap are not rescaled
+        return
+    if case == "mixed":
+        assert run(frozenset()).failed == 1  # its full audit waits for approval
+        # Nothing of the attempt stands: the historical close and the volume stay put.
+        assert state() == (prior, {})
+        bars = store.raw_bar_tables({"listing-aapl": sessions[-2]})["listing-aapl"]
+        assert bars.column("volume").to_pylist()[:1] == [1_000_000]
+        assert run(frozenset({"listing-aapl"})).failed == 0
+        assert state()[0][sessions[-10]] == pytest.approx(_close(sessions[-10]) * 1.01)
+        return
+    if case == "short":  # its audit's scope fails, so a write would retry on separate commits
+
+        def opened() -> object:
+            table = store.raw_bar_tables({"listing-aapl": sessions[-10]})["listing-aapl"]
+            return table["open"][0].as_py()
+
+        assert run(frozenset()).failed == 1  # its full audit waits for approval
+        # The late volume print may stand; the restated price commits nothing before approval.
+        assert opened() == _close(sessions[-10]) and state()[0] == prior
+        assert run(frozenset({"listing-aapl"})).failed == 0
+        assert opened() == _close(sessions[-10]) + 1.0
+        return
+    if not mismatched:  # the store rescales every stored close, the years before the scope too
+        outcome = run(frozenset())
+        assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
+        kept, receipts = state()
+        assert receipts["listing-aapl"].adjusted_close_mismatch_count == 0
+        scale = resent(sessions[-2]) / prior[sessions[-2]]
+        assert kept == pytest.approx(
+            {d: prior[d] * scale for d in prior} | {ex_date: _close(ex_date)}, rel=1e-12
+        )
+        return
     assert run(frozenset()).failed == 1  # its full audit waits for approval
     # Nothing of the rolling attempt stands: no receipt over unscaled closes to quarantine it.
     assert state() == (prior, {})
     outcome = run(frozenset({"listing-aapl"}))
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED and outcome.failed == 0
     kept, receipts = state()
-    assert receipts["listing-aapl"].adjusted_close_mismatch_count == 0
+    # The audited rescale disagrees with its own dividend: kept in the factor form, disclosed.
+    assert receipts["listing-aapl"].adjusted_close_mismatch_count > 0
     assert kept == {d: prior[d] * (resent(sessions[-2]) / prior[sessions[-2]]) for d in prior} | {
         ex_date: _close(ex_date)
     }

@@ -102,7 +102,9 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     mapping_in_force,
     receipt_payload,
     record_series_revisions,
+    rescaled,
     standing,
+    tail_rescale,
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import (
     RawBarRebase,
@@ -673,6 +675,8 @@ class _AdjustedRefresh:
     receipt: Callable[..., ActionAuditReceipt]
     tolerance: float = 0.0
     actions: Iterable[date] = ()
+    implied: Mapping[date, float] = field(default_factory=dict)
+    """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
 
 
 ADJUSTED_YEAR = "adjusted_year"
@@ -993,6 +997,35 @@ class _BarColumns:
 
     sessions: np.ndarray
     closes: np.ndarray
+
+
+def _stored_history(saved: Sequence[pa.RecordBatch]) -> AdjustedHistory:
+    """A listing's stored adjusted closes, as read in batches, as one ordered history."""
+    return AdjustedHistory(
+        pa.chunked_array(
+            [batch.column("session_date") for batch in saved], type=pa.date32()
+        ).to_numpy(),
+        pa.chunked_array(
+            [batch.column("adjusted_close") for batch in saved], type=pa.float64()
+        ).to_numpy(),
+    )
+
+
+def _implied_factors(
+    actions: Iterable[CorporateActionEvent], bars: _BarColumns
+) -> dict[date, float]:
+    """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
+    day's dividends together) over the raw close of the session before it, where held."""
+    paid: dict[date, float] = {}
+    for action in actions:
+        if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
+            paid[action.effective_date] = paid.get(action.effective_date, 0.0) + action.cash_amount
+    factors = {}
+    for day, amount in paid.items():
+        at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
+        if at:
+            factors[day] = 1.0 - amount / float(bars.closes[at - 1])
+    return factors
 
 
 @dataclass(frozen=True)
@@ -5932,14 +5965,7 @@ class MarketDataRepository(WorkspaceRepository):
             scope_start, scope_end = refresh.scope_start, refresh.scope_end
             full_history = refresh.full_history
             saved = priors.pop(key)
-            prior = AdjustedHistory(
-                pa.chunked_array(
-                    [batch.column("session_date") for batch in saved], type=pa.date32()
-                ).to_numpy(),
-                pa.chunked_array(
-                    [batch.column("adjusted_close") for batch in saved], type=pa.float64()
-                ).to_numpy(),
-            )
+            prior = _stored_history(saved)
             observed = AdjustedHistory(
                 np.array([point.session_date for point in points], "datetime64[D]"),
                 np.fromiter((point.adjusted_close for point in points), np.float64, len(points)),
@@ -5960,13 +5986,28 @@ class MarketDataRepository(WorkspaceRepository):
             )
             if full_history and prior and len(added_sessions) and not adds_after_prior:
                 raise ValueError("full provider adjusted series changed its historical session set")
-            observed, next_values, disclosed = standing(
-                prior,
-                observed,
-                refresh.tolerance,
-                replaces=full_history,
-                actions=refresh.actions,
+            factor = (
+                tail_rescale(prior, observed, refresh.tolerance, refresh.implied)
+                if prior and not full_history and refresh.implied
+                else None
             )
+            if factor is not None:
+                # A new dividend's rescale of the whole stored series is the store's own: its
+                # closed years too are read and rewritten, and no fetch or audit is asked.
+                if held:
+                    held, saved = {}, stored({key: date.min})[key]
+                    prior = _stored_history(saved)
+                observed, next_values, disclosed = rescaled(
+                    prior, observed, factor, refresh.tolerance
+                )
+            else:
+                observed, next_values, disclosed = standing(
+                    prior,
+                    observed,
+                    refresh.tolerance,
+                    replaces=full_history,
+                    actions=refresh.actions,
+                )
             prior_years = self._adjusted_year_digests(prior)
             prior_hash = (
                 self._provider_adjusted_series_hash(prior_years, held) if prior or held else None
@@ -6702,6 +6743,7 @@ class MarketDataRepository(WorkspaceRepository):
                             receipt=receipt_for,
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
+                            implied=_implied_factors(item.actions, bars[listing]),
                         )
                     )
                 receipts = [

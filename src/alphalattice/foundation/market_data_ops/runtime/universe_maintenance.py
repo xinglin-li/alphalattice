@@ -173,6 +173,11 @@ class _Write(NamedTuple):
     observed_at: datetime
 
 
+class _ApprovalOwed(Exception):
+    """A listing whose refresh corrected a stored bar and still needs full-history approval
+    after its audit: its transaction rolls back whole, so nothing it wrote stands before it."""
+
+
 class _Audit(NamedTuple):
     """A listing's audit, and the session its adjusted closes are read from after it."""
 
@@ -687,6 +692,11 @@ class CurrentUniverseMaintenance:
         try:
             with market_snapshots.transaction(self.store.database) as connection:
                 return self._driven([apply(connection=connection)], connection)[0]
+        except _ApprovalOwed:
+            self._record_failure(
+                job[0], code="data.full_history_audit_approval_required", observed_at=observed_at
+            )
+            return "FAILED"
         except Exception:
             return self._driven([apply()], None)[0]
 
@@ -924,7 +934,7 @@ class CurrentUniverseMaintenance:
         # position moved. Action, adjusted-series and audit-scope corrections
         # are not knowable here and keep their existing post-audit check.
         if (
-            restatement_observation.corrections
+            restatement_observation.price_corrections
             and audit_start != existing["session_date"][0].as_py()
             and listing.listing_id not in self.full_history_escalation_listing_ids
         ):
@@ -1071,10 +1081,16 @@ class CurrentUniverseMaintenance:
         )
         first_session = bars["session_date"][0].as_py()
         force_full_audit = waits
+        # A correction that moves no price (a late volume print) is written as an ordinary
+        # revision: it is no evidence of back-adjusted history, so it asks for no audit and
+        # keeps the data rule's precision for the stored adjusted closes.
+        prices = {**write_counts, "corrected": 0}
+        if restatement_observation.price_corrections:
+            prices = write_counts
         adjusted_return_change_sessions: set[date] = set()
         try:
             receipt, audit_counts, finished = yield _Audit(
-                self._observation(item, hydration, audit_start, observed_at, write_counts),
+                self._observation(item, hydration, audit_start, observed_at, prices),
                 first_session,
             )
         except ProviderFetchError as exc:
@@ -1133,12 +1149,18 @@ class CurrentUniverseMaintenance:
         needs_full = force_full_audit or (
             audit_start != first_session
             and (
-                write_counts["corrected"] + write_counts["action_corrected"] > 0
+                prices["corrected"] + write_counts["action_corrected"] > 0
                 or audit_counts["corrected"] + audit_counts["retracted"] > 0
                 or historical_adjusted_change
             )
         )
         if needs_full and item.listing_id not in self.full_history_escalation_listing_ids:
+            if connection is not None and restatement_observation.corrections:
+                # A response with a corrected bar was stopped before writing until a volume
+                # print alone became a revision: when its audit still owes approval, what it
+                # wrote rolls back with its transaction and the failure is recorded alone
+                # (`_apply_listing`), so no historical close moves before the approval.
+                raise _ApprovalOwed(item.listing_id)
             self._record_failure(
                 item,
                 code="data.full_history_audit_approval_required",

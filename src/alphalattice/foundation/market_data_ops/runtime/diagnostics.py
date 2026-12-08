@@ -54,6 +54,9 @@ class RestatementCandidateObservation:
     prior_identity: str
     candidate_identity: str
     classification: Literal["PROVIDER_CORRECTION_OBSERVED"]
+    prices_moved: bool = True
+    """Whether open, high, low or close differ: a late volume print alone moves no price, so it
+    is an ordinary correction and no evidence of back-adjusted history. Not recorded."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,11 @@ class RestatementObservationReceipt:
     corrections: tuple[RestatementCandidateObservation, ...]
     receipt_hash: str
 
+    @property
+    def price_corrections(self) -> tuple[RestatementCandidateObservation, ...]:
+        """The corrections that move a price, the only ones a restatement audit is for."""
+        return tuple(item for item in self.corrections if item.prices_moved)
+
 
 def audit_bounded_restatements(
     *,
@@ -107,6 +115,8 @@ def audit_bounded_restatements(
         raise ValueError("restatement audit session scope is reversed")
     scope = frozenset(listing_scope)
 
+    prices: dict[tuple[str, date], list[tuple[float, float, float, float]]] = {}
+
     def identities(
         bars: Iterable[tuple[str, date, float, float, float, float, int]],
     ) -> dict[tuple[str, date], str]:
@@ -116,6 +126,7 @@ def audit_bounded_restatements(
             if key in rows:
                 raise ValueError("restatement audit received duplicate rows for one session")
             rows[key] = _bar_observation_identity(open_price, high, low, close, volume)
+            prices.setdefault(key, []).append((open_price, high, low, close))
         return rows
 
     listing_ids = qualified_bars["listing_id"]
@@ -159,6 +170,7 @@ def audit_bounded_restatements(
                     prior_identity=prior_identity,
                     candidate_identity=candidate_identity,
                     classification="PROVIDER_CORRECTION_OBSERVED",
+                    prices_moved=len(set(prices[key])) > 1,
                 )
             )
 

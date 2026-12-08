@@ -475,6 +475,12 @@ def _history(replay: WireReplay, symbol: str, today: date) -> dict[date, dict[st
             ),
             "adjclose": adjusted[index],
         }
+    for event in replay.events:  # a late print revises one stored session from the day it shows
+        late = event.kind in {"late-volume", "late-close"} and event.symbol == symbol
+        if late and event.seen(today) and event.ex in bars:
+            field = "volume" if event.kind == "late-volume" else "close"
+            revised = bars[event.ex][field] * (1.0 + event.scale)
+            bars[event.ex][field] = math.floor(revised) if field == "volume" else revised
     return bars
 
 

@@ -2201,6 +2201,14 @@
       "size_contract": "nightly_only",
       "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size.",
       "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_due_raw_and_feature_rechecks_are_both_planned_and_executed*",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Each case runs two or three confirmed real-Host data updates (the candidates' first update, their recheck and, for the owed audit, its approved resume); run alone on Windows at 195d9fa09 the calls took 41.67 to 52.65 s, and 33 to 41 s on mac1.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-08: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size; the owed-audit rule stays at commit in test_providers.py::test_only_a_restatement_of_stored_history_waits_for_approval and test_adjusted_precision.py's mixed case.",
+      "timeout_seconds": 300
     }
   ],
   "budget_admissions": [
@@ -2363,6 +2371,11 @@
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_an_unknown_accumulated_listing_is_still_refused",
       "value": 300,
       "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_due_raw_and_feature_rechecks_are_both_planned_and_executed*",
+      "value": 300,
+      "admitted": "2026-12-08: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",

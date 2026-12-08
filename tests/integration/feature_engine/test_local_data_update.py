@@ -988,8 +988,8 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
             )
         if audit and clock_now == tomorrow:
             for row in result.get(audited, ()):
-                if row["session_date"] == restated:
-                    row["volume"] += 1
+                if row["session_date"] == restated:  # a restated price; volume alone is a revision
+                    row["open"] = row["high"] if row["open"] != row["high"] else row["low"]
         return result
 
     monkeypatch.setattr(provider, "fetch_daily", short_history)

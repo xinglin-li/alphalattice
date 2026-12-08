@@ -3097,6 +3097,13 @@
         "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
       }
     },
+    "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
+      "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a fetch or approval, while a mismatched rescale still waits for its audit.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Its proof is the maintenance runner, the action audit and the store's adjusted series together over a stored history, which no unit test of one function holds."
+    },
     "market_data_ops.provider_actions_reach_the_store_through_the_wire": {
       "description": "A dividend or split the provider shows, new, late, corrected or several in one history, reaches the store through the real HTTP client and cache.",
       "owner": "alphalattice.foundation.market_data_ops",

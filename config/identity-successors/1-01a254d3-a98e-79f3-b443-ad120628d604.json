@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5dd915476dff06e2d0b14cb611cb312e0df879f8f7886ea857135d230b6f2d4c",
+   "successor": "blake3:0d93d9e9c6c51b4829dd8cd7c7cafd959e54ac54929cad70270c95556dcc784e",
+   "change": "Daily updates audit only listings whose stored prices were restated",
+   "reason": "FIX repairs keep the same rule: a volume-only revision is an ordinary bar revision and a new dividend after the last stored session rescales stored history by its implied factor; the four roles move by source; the only stored-value change is the rescaled adjusted closes, within the data rule's precision"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:b73f0f97c0fbdc350ac16a6c8f95802f0515247e14b5d478cde59dbede894390",
+   "successor": "blake3:2cc2c5b47e166630585b30bf2a957afe763f33346fcd2a9bb4395677d77f8a23",
+   "change": "Daily updates audit only listings whose stored prices were restated",
+   "reason": "FIX repairs keep the same rule: a volume-only revision is an ordinary bar revision and a new dividend after the last stored session rescales stored history by its implied factor; the four roles move by source; the only stored-value change is the rescaled adjusted closes, within the data rule's precision"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:c0bdb52e8fd74e886d9664a0267babff3e8e8a45c514df3fde720868eaab49e0",
+   "successor": "blake3:4923dbbd0e086c3a665d4289f9db30cda6d590a8bfb22c30bfa96f16df992bec",
+   "change": "Daily updates audit only listings whose stored prices were restated",
+   "reason": "FIX repairs keep the same rule: a volume-only revision is an ordinary bar revision and a new dividend after the last stored session rescales stored history by its implied factor; the four roles move by source; the only stored-value change is the rescaled adjusted closes, within the data rule's precision"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:97640a014d7ae8087770ac3af9244e0b82b8b9239fd805df69fc02c1ca5439d6",
+   "successor": "blake3:d42bc2a1628d94a06baad7fcc5347e3214a312917510cf415c02f25e95db75f0",
+   "change": "Daily updates audit only listings whose stored prices were restated",
+   "reason": "FIX repairs keep the same rule: a volume-only revision is an ordinary bar revision and a new dividend after the last stored session rescales stored history by its implied factor; the four roles move by source; the only stored-value change is the rescaled adjusted closes, within the data rule's precision"
+  }
+ ]
+}
