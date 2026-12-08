@@ -1179,7 +1179,7 @@ class EvidenceReviewApplication:
             return
         # Policy/resources bind one source turn; a mixed read is refused at execution.
         adapter.resources, self.evidence_policy = (
-            (replace(adapter.resources, live_source=None), self.recorded_policy)
+            (replace(adapter.resources, live_source=None, campaign=None), self.recorded_policy)
             if admission is None
             else on_official_source(adapter.resources, self.recorded_policy, admission)
         )
@@ -1263,7 +1263,11 @@ class EvidenceReviewApplication:
             return
         admission, self._source_admission, self._source_state = self._source_admission, None, None
         if admission is not None and admission.source is not None:
-            admission.source.close()
+            ledger = admission.campaign_ledger
+            if ledger is None:
+                admission.source.close()
+            else:  # in the campaign's turn: an acquisition still spending keeps both until it ends
+                ledger.released_after(admission.source.close)
 
     def __post_init__(self) -> None:
         # Each review keeps its day as it is published, so a book's review is

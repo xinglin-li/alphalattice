@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Self, cast
+from typing import Concatenate, Self, cast
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
@@ -96,6 +97,7 @@ from ..retrieval.contracts import (
     WholeFilingsGeneration,
 )
 from ..retrieval.session import MATTER_VIEW_BYTES
+from ..sources.campaign import SecCampaignLedger
 from ..sources.contracts import (
     AcquiredEvidenceSourceReferenceSet,
     AcquiredEvidenceSourceSet,
@@ -250,6 +252,8 @@ class AlternativeEvidenceDocumentTaskResources:
     recorded_registry: SecIssuerRegistrySnapshot | None = None
     recorded_documents: tuple[RecordedEvidenceDocument, ...] = ()
     live_source: SecEdgarSource | None = None
+    campaign: SecCampaignLedger | None = None
+    """The live source's campaign ledger: an acquisition holds its one turn while it spends."""
     analysis_actor: AlternativeEvidenceAnalysisActor | None = None
     minimum_entity_coverage: float = 0.0
     admitted_authority_hash: str | None = None
@@ -565,6 +569,25 @@ def recorded_counts(
         read.entity_id for read in first.read_filings if first.counts[read.entity_id]
     )
     return counted(partial) if partial else first
+
+
+def in_campaign_turn[**P, T](
+    method: Callable[Concatenate[AlternativeEvidenceDocumentTaskAdapter, P], T],
+) -> Callable[Concatenate[AlternativeEvidenceDocumentTaskAdapter, P], T]:
+    """Run an acquisition whole in its campaign's one turn.
+
+    The Tasks that share the admitted source share its campaign: the acquisition that takes the
+    turn spends alone, and another waits until it ends, then reads the ledger as it settled.
+    """
+
+    def held(
+        adapter: AlternativeEvidenceDocumentTaskAdapter, /, *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        campaign = adapter.resources.campaign
+        with nullcontext() if campaign is None else campaign.holding():
+            return method(adapter, *args, **kwargs)
+
+    return held
 
 
 def split_unit_stage(stage_id: str) -> tuple[str | None, str]:
@@ -1275,6 +1298,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
             read_filings=tuple(read_filings),
         )
 
+    @in_campaign_turn
     def read_inventory(
         self,
         *,
@@ -2448,6 +2472,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         )
         return value
 
+    @in_campaign_turn
     def _resolve_registry(
         self,
         *,
@@ -2498,6 +2523,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         counts = dict(run.source_counts)
         return sum(counts.get(entity, 0) for entity in run.unit(unit_id).ordered_entity_ids)
 
+    @in_campaign_turn
     def _acquire(
         self,
         task: TaskRecord,

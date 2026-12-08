@@ -893,6 +893,7 @@ def test_minimum_entity_coverage_blocks_before_downstream_work(tmp_path: Path) -
 
 
 def test_an_obligation_that_disagrees_with_the_request_is_refused_before_a_task() -> None:
+    """A Task contract refuses an obligation whose issuers, cutoff or sources differ."""
     request = _request()
     admission = _admission(request)
     for obligation, code in (

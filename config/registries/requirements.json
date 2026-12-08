@@ -177,6 +177,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "alternative_evidence.a_campaign_ledger_has_one_writer_at_a_time": {
+      "description": "A campaign ledger shared by two writers in one process is spent one turn at a time, so its hash chain never breaks.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It takes the ledger's OS lock and writes its file from two threads, which the unit layer refuses."
+    },
     "alternative_evidence.a_later_pass_reuses_only_whole_reads": {
       "description": "Under an earlier pass's listings, an issuer reuses its earlier reads only when held by those listings with every filing read; otherwise it reads all again.",
       "owner": "alphalattice.evidence.alternative_evidence",
