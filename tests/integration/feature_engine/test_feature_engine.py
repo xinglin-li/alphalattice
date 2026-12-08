@@ -1960,6 +1960,117 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(
     assert written[1] == written[3]
 
 
+def _second_manifest(candidate, change: str):
+    """The manifest a second pass reads, after `change` between the passes."""
+    from alphalattice.foundation.market_data_ops.sources.manifest import (
+        build_quality_filtered_research_manifest,
+    )
+
+    if change == "qualified":
+        eligible = tuple(item.listing_id for item in candidate.listings[1:])
+        return build_quality_filtered_research_manifest(candidate, eligible_listing_ids=eligible)
+    if change == "a-listing-renamed":
+        listings = tuple(
+            replace(item, symbol=item.symbol + "X") if index == 3 else item
+            for index, item in enumerate(candidate.listings)
+        )
+        return replace(candidate, listings=listings, revision_sha256=fixture_digest(change))
+    if change == "a-profile-field":
+        profile = replace(candidate.profile, currency="EUR")
+        return replace(candidate, profile=profile, revision_sha256=fixture_digest(change))
+    return candidate
+
+
+_EVERY_LISTING = [{f"listing-{index:02d}" for index in range(15)}]
+
+
+@pytest.mark.proves("feature_engine.a_carried_second_pass_reads_only_what_moved")
+@pytest.mark.parametrize(
+    ("change", "read_again"),
+    [
+        pytest.param("qualified", [], id="qualified"),
+        pytest.param("a-listing-renamed", [{"listing-03"}], id="a-listing-renamed"),
+        pytest.param("a-profile-field", _EVERY_LISTING, id="a-profile-field"),
+        pytest.param("a-universe-write", [], id="a-universe-write"),
+    ],
+)
+def test_a_carried_second_pass_writes_what_a_cold_pass_writes(
+    tmp_path, monkeypatch, panel_machine, change, read_again
+) -> None:
+    """A carried second pass reads again only what a change moved and writes a cold pass's rows."""
+    from alphalattice.foundation.market_data_ops.storage.duckdb import record_scope
+
+    spy_revision = fixture_digest("feature fixture SPY revision")
+    written: dict[bool, tuple[object, ...]] = {}
+    read: dict[bool, list[set[str]]] = {True: [], False: []}
+    for carried in (True, False):
+        candidate = fixture_manifest()
+        second = _second_manifest(candidate, change)
+        workspace = panel_workspace(
+            tmp_path / f"carried-{carried}", candidate, end=SESSIONS[-1], spy=spy_revision
+        )
+        service, market_data = workspace.service, workspace.market_data
+        connection = market_data._connect()
+        try:  # as a journaled write records it; the fixture seeds its bars unjournaled
+            connection.execute("UPDATE market_profile SET input_revision = 'journaled'")
+        finally:
+            connection.close()
+        set_read = workspace.feature_state.feature_source_inputs_by_listing
+
+        def counted(*args, read_set=set_read, batches=read[carried], **kwargs):
+            batches.append(set(args[0]))
+            return read_set(*args, **kwargs)
+
+        def request(manifest, service=service):
+            return FeatureBuildRequest.create(
+                manifest_revision=manifest.revision_sha256,
+                catalog=service.catalog.binding,
+                spy_revision=spy_revision,
+                history_start=SESSIONS[0],
+                as_of_session=SESSIONS[-1],
+            )
+
+        with market_data.database.hold(), market_data.writing():
+            first = service.build(request(candidate), observed_at=NOW, compose_panel=False)
+            assert first.status is FeatureBuildStatus.DEFERRED, first
+            assert service._written_base is not None  # the first pass left its carry
+            service.manifest = second
+            if change == "a-universe-write":
+                connection = market_data._connect()
+                try:
+                    record_scope(connection, "universe", candidate.profile.market_profile_id, NOW)
+                finally:
+                    connection.close()
+            if not carried:
+                service._written_base = None
+            monkeypatch.setattr(
+                workspace.feature_state, "feature_source_inputs_by_listing", counted
+            )
+            outcome = service.build(request(second), observed_at=NOW + timedelta(minutes=1))
+            monkeypatch.undo()
+        # Both passes materialize their base rows, stopping only at the Sector reference after.
+        assert outcome.status is FeatureBuildStatus.DEFERRED, outcome
+        assert outcome.failure_code == "feature.sector_reference_required", outcome
+        with market_data.database.read_transaction() as connection:
+            written[carried] = tuple(
+                json.dumps(
+                    connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
+                    default=str,
+                )
+                for table in (
+                    "feature_daily_current",
+                    "feature_input_cutoff_set",
+                    "feature_materialization_receipt",
+                    "feature_daily_revision",
+                )
+            )
+    assert read[True] == read_again
+    assert read[False] == [
+        {item.listing_id for item in _second_manifest(fixture_manifest(), change).listings}
+    ]
+    assert written[True] == written[False]
+
+
 def test_a_panel_is_the_same_whatever_its_workers(tmp_path, panel_machine) -> None:
     """Control: Panel is same whatever its workers."""
 

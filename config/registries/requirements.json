@@ -1833,6 +1833,12 @@
         "decided": "2026-11-18: over the medium admission seconds as on develop; its process cases fall 9 -> 8 and its seconds stay at or below 60"
       }
     },
+    "data_platform.a_decision_rule_bounds_cases_and_listing_share_apart": {
+      "description": "The data-decision rule caps its grouped case count and its share of distinct listings by separate bounds.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_platform.a_research_updates_audit_stop_resumes_by_its_own_run": {
       "description": "If a research update stopped for a full-history audit after binding its own universe were not found, confirmed and resumed as the same Task, its Daily would never complete.",
       "lower_layer": "It crosses three owners on real stores: the data update's plan and confirm, the Host's operations dispatch, and the research update's resume on its own move.",
@@ -2323,6 +2329,13 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
+    },
+    "feature_engine.a_carried_second_pass_reads_only_what_moved": {
+      "description": "A Feature second pass that carries its first pass's inputs reads again only the listings a change moved, writing the rows a cold pass writes.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "It runs real Feature builds over a fixture workspace, two passes in one Market update, against a cold second pass's stored rows."
     },
     "feature_engine.a_first_use_loads_its_base_part_once": {
       "description": "A first use's Feature build loads its empty base part once: its head moves once from genesis, to the digest of the rows it stored.",
