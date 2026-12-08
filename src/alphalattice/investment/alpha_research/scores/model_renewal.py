@@ -1759,32 +1759,24 @@ def renew_lifecycle_admission(
         "content_hash",
         AlphaTrainingObservations,
     )
-    # A successor that keeps its predecessor's blocks is proved by their identities: each block
-    # is read once and only the blocks the two do not share are compared. Append-only refuses a
-    # changed prefix there; a source admitting revisions, whose history did change, and a
-    # rebase load and compare both sets as before.
-    if store.frozen_prefix_unchanged(
-        observations.observation_hash,
-        old.observation_hash,
-        refuse=source_policy == "APPEND_ONLY",
-    ):
+    if source_policy == "APPEND_ONLY":
+        if not store.frozen_prefix_unchanged(observations.observation_hash, old.observation_hash):
+            store.load_frozen_observations(observations.observation_hash).require_unchanged_prefix(
+                store.load_frozen_observations(old.observation_hash)
+            )
         current = store.load_frozen_observation_snapshot(observations.observation_hash)
-        sessions, listings = current.formation_sessions, current.ordered_listing_ids
-        old_sessions = store.load_frozen_observation_snapshot(
-            old.observation_hash
-        ).formation_sessions
+        prior = store.load_frozen_observation_snapshot(old.observation_hash)
     else:
-        values = store.load_frozen_observations(observations.observation_hash)
-        old_values = store.load_frozen_observations(old.observation_hash)
-        if source_policy == "APPEND_ONLY":
-            values.require_unchanged_prefix(old_values)
-        elif (
-            values.formation_sessions[: len(old_values.formation_sessions)]
-            != old_values.formation_sessions
-        ):
+        # Revised inputs keep the calendar prefix, listing order and prepared vintages.
+        # Prove the packed observations by block before using the sealed axes.
+        current = store.read_verified_observation_axes(observations.observation_hash)
+        prior = store.read_verified_observation_axes(old.observation_hash)
+        if current.formation_sessions[: len(prior.formation_sessions)] != prior.formation_sessions:
             raise AlphaLifecycleError("alpha_research.training_source_calendar_changed")
-        sessions, listings = values.formation_sessions, values.ordered_listing_ids
-        old_sessions = old_values.formation_sessions
+        if current.ordered_listing_ids != prior.ordered_listing_ids:
+            raise AlphaLifecycleError("alpha_research.training_source_renewal_binding_invalid")
+    sessions, listings = current.formation_sessions, current.ordered_listing_ids
+    old_sessions = prior.formation_sessions
     before, after = (
         _arrays(store, old.array_file_hash),
         _arrays(store, observations.array_file_hash),

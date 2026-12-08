@@ -632,6 +632,52 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         """
         self.frozen_observation_check(content_hash, *other_hashes)()
 
+    def read_verified_observation_axes(self, content_hash: str) -> FrozenScoreObservationSnapshot:
+        """Read the axes with the current packed-body checks of a full observation read."""
+        snapshot = self.load_frozen_observation_snapshot(content_hash)
+        read = (
+            self._frozen_observation_part
+            if len(snapshot.array_files) > 1
+            else self._frozen_observation_block
+        )
+        self._verify_observation_blocks(snapshot, read, apply_rebases=True)
+        return snapshot
+
+    def _verify_observation_blocks(
+        self,
+        snapshot: FrozenScoreObservationSnapshot,
+        read: Callable[[str], dict[str, npt.NDArray[Any]]],
+        *,
+        apply_rebases: bool = False,
+    ) -> None:
+        sessions = snapshot.formation_sessions
+        start = 0
+        for block in snapshot.array_files:
+            part = read(block)
+            close = part.get("close")
+            if close is None or close.ndim == 0 or start + len(close) > len(sessions):
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_observation_columns_invalid"
+                )
+            end = start + len(close)
+            if any(values.ndim == 0 or len(values) != len(close) for values in part.values()):
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_observation_columns_invalid"
+                )
+            self._frozen_observation_values(snapshot, part, formation_sessions=sessions[start:end])
+            if apply_rebases and snapshot.rebases:
+                # The full observation reader applies these splits. Prove they can be
+                # applied to the validated block before returning the renewal's axes.
+                rebased(
+                    part, snapshot.ordered_listing_ids, snapshot.rebases, prefix="", offset=start
+                )
+            del part, close
+            start = end
+        if start != len(sessions):
+            raise AlphaCurrentArtifactReadbackError(
+                "alpha_research.frozen_observation_columns_invalid"
+            )
+
     def frozen_observation_check(self, content_hash: str, *other_hashes: str) -> Callable[[], None]:
         """Acquire the snapshot descriptors before handing their array checks to a worker.
         Retain snapshot proofs across cohorts and share packed reads within a cohort.
@@ -658,35 +704,6 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 )
                 return dict(kept)
 
-            def verify(snapshot: FrozenScoreObservationSnapshot) -> None:
-                joined = len(snapshot.array_files) > 1
-                if not joined:
-                    self._frozen_observation_values(
-                        snapshot, read(snapshot.array_files[0], joined=False)
-                    )
-                    return
-                # The admission needs each part's proof and axes. Its reader joins
-                # the values later if it actually needs the full observation history.
-                sessions = snapshot.formation_sessions
-                start = 0
-                for block in snapshot.array_files:
-                    part = read(block, joined=True)
-                    close = part.get("close")
-                    if close is None or close.ndim == 0 or start + len(close) > len(sessions):
-                        raise AlphaCurrentArtifactReadbackError(
-                            "alpha_research.frozen_observation_columns_invalid"
-                        )
-                    end = start + len(close)
-                    self._frozen_observation_values(
-                        snapshot, part, formation_sessions=sessions[start:end]
-                    )
-                    del part, close
-                    start = end
-                if start != len(sessions):
-                    raise AlphaCurrentArtifactReadbackError(
-                        "alpha_research.frozen_observation_columns_invalid"
-                    )
-
             with verified_array_read_scope(), verified_source_observations():
                 for snapshot, identity in snapshots:
                     verified_source_value(
@@ -695,7 +712,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             self._packed_source_path("frozen-observation-arrays", block)
                             for block in dict.fromkeys(snapshot.array_files)
                         ),
-                        partial(verify, snapshot),
+                        partial(
+                            self._verify_observation_blocks,
+                            snapshot,
+                            partial(read, joined=len(snapshot.array_files) > 1),
+                        ),
                         nbytes=0,
                     )
 

@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:1349438a599dd4bb78be447564e528bdf97efa1351b2b05ab975742f36b43246",
+   "successor": "blake3:8316fdc3d5a678b78c50048e5135bd59e2480d44ac2a77770472adb93a2f7360",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c2b9a2aa7c2416a2ef7dc487c4ee49667a977364ad43cac6ee6a408d6f71f60a",
+   "successor": "blake3:5dd915476dff06e2d0b14cb611cb312e0df879f8f7886ea857135d230b6f2d4c",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:69e18b564e5600345ab27105fa5a5107e69b1953e38923f8f94f0339fc713150",
+   "successor": "blake3:57ae37e4f357c939d25912f5815c3ddca3cb1fc16e09a42b6c0a716e2fff206a",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:67e61054c76c30c5615fe087321478fd01da611baa73c1e09de753f21a3e59dd",
+   "successor": "blake3:cf9791040c83e48cf9ddd1a6b8f1498404c00f5d0f2541064596ebf9adc3e45e",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:08b1c4e50e2c88f552484712b1635cc8e64aebc1a0989ad01e48141826f64a00",
+   "successor": "blake3:2c722f93a5521c589d350d1e095e1cc85c8cb7473b901f9c394a6b7dbeb6e8b4",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:df590511118c0c8b341f931c32426009b150d3e009d3342ab8bae2ee43eabee3",
+   "successor": "blake3:c0bdb52e8fd74e886d9664a0267babff3e8e8a45c514df3fde720868eaab49e0",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:0a0f392131c8a414f68d6ae63890a217bdd7aed627c41f4b8f939dbd2e67daa4",
+   "successor": "blake3:97640a014d7ae8087770ac3af9244e0b82b8b9239fd805df69fc02c1ca5439d6",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:2015bac5681bcd46974c7225fcf16e87afc7ecf37be656caa18edb7990ac36a5",
+   "successor": "blake3:9b749afd11cf5c56486f06fbde81a94cae382cf3c83bac937eed65d3bcf14193",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:2015bac5681bcd46974c7225fcf16e87afc7ecf37be656caa18edb7990ac36a5",
+   "successor": "blake3:9b749afd11cf5c56486f06fbde81a94cae382cf3c83bac937eed65d3bcf14193",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:53a1b1fa132ee1ae7f925d3020249a00420a337120013486812d21f1db5cf1f8",
+   "successor": "blake3:204b711e184d9df2d4c1c8a34edff9900b5d59b87c2dd262c0062cd5ec60b4d2",
+   "change": "Reduce memory used to seal Daily portfolio inputs",
+   "reason": "Revised Alpha renewal verifies each packed observation block in turn, compares the listing order whole and refuses a block whose columns disagree, so the ten roles move by source only; the canonical replay reads all stored results equal"
+  }
+ ]
+}

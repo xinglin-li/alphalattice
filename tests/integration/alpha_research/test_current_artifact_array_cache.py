@@ -918,3 +918,39 @@ def test_a_split_day_keeps_earlier_frozen_blocks_and_reads_the_rebase(tmp_path, 
         (0, 1),
         (1e-6, 1e-12),
     )  # named, with its rule
+
+    full = store.load_frozen_observations(after.snapshot_hash)
+    rebase_block = published.rebased
+    prices, volumes = [], []
+
+    def observed(*args, **kwargs):
+        values = rebase_block(*args, **kwargs)
+        prices.append(values["close"])
+        volumes.append(values["volume"])
+        return values
+
+    monkeypatch.setattr(published, "rebased", observed)
+    axes = store.read_verified_observation_axes(after.snapshot_hash)
+    assert axes.formation_sessions == full.formation_sessions
+    assert axes.ordered_listing_ids == full.ordered_listing_ids
+    np.testing.assert_array_equal(np.concatenate(prices), full.close)
+    np.testing.assert_array_equal(np.concatenate(volumes), full.volume)
+    prices.clear()
+    volumes.clear()
+    store.verify_frozen_observations(after.snapshot_hash)
+    assert not prices and not volumes
+
+    for trim, refusal in (
+        (np.s_[:-1], "frozen_observation_columns_invalid"),
+        (np.s_[:, :-1], "frozen_input_shape_invalid"),
+    ):
+        fields = after.model_dump(exclude={"snapshot_hash"})
+        arrays = store._frozen_observation_part(after.array_files[0])
+        arrays["volume"] = arrays["volume"][trim]
+        malformed, _ = store._block(arrays, None, 0)
+        blocks = (malformed, *after.array_files[1:])
+        fields.update(array_blocks=blocks, array_content_hash=published.array_blocks_digest(blocks))
+        snapshot = published.seal_current_contract(type(after), fields, "snapshot_hash")
+        store._publish("frozen-observation-snapshots", snapshot, "snapshot_hash")
+        with pytest.raises(ValueError, match=refusal):
+            store.read_verified_observation_axes(snapshot.snapshot_hash)

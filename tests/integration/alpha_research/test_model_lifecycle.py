@@ -1154,10 +1154,10 @@ def test_a_task_holds_each_published_block_and_a_changed_part_is_refused_after_i
 def test_a_renewal_by_one_session_loads_no_whole_history_under_either_policy(
     tmp_path, monkeypatch, policy
 ):
-    """requirement: a renewal whose observations extend its predecessor's by new sessions, under
-    either source policy, proves the prefix by their blocks and loads neither whole history; a
-    source admitting revisions whose history did change loads and compares them as before."""
+    """Require a renewal to prove appended or revised observations without joining the histories
+    when the append blocks or the revision policy only require their verified axes."""
     from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+    from alphalattice.foundation.data_layer import history
     from alphalattice.investment.alpha_research.scores.model_renewal import (
         renew_lifecycle_admission,
     )
@@ -1210,13 +1210,13 @@ def test_a_renewal_by_one_session_loads_no_whole_history_under_either_policy(
     support = fixture_digest("renewed training support")
     extended = observations(grown, support)
     loads = []
-    load = store.load_frozen_observations
+    load = store.load_frozen_observation
 
-    def counted(content_hash):
+    def counted(content_hash, **kwargs):
         loads.append(content_hash)
-        return load(content_hash)
+        return load(content_hash, **kwargs)
 
-    monkeypatch.setattr(store, "load_frozen_observations", counted)
+    monkeypatch.setattr(store, "load_frozen_observation", counted)
     with verified_array_read_scope():
         renewed = renew_lifecycle_admission(
             store,
@@ -1232,11 +1232,66 @@ def test_a_renewal_by_one_session_loads_no_whole_history_under_either_policy(
     revised_close[100] *= 1.01
     revised = observations(replace(grown, close=revised_close), support)
     del loads[:]
-    again = renew_lifecycle_admission(
-        store, previous=base, observations=revised, through=date(2025, 7, 2), source_policy=policy
-    )
-    assert loads == [revised.observation_hash, old.observation_hash]
+    with verified_array_read_scope():
+        again = renew_lifecycle_admission(
+            store,
+            previous=base,
+            observations=revised,
+            through=date(2025, 7, 2),
+            source_policy=policy,
+        )
+    assert loads == []
     assert again.prepared == base.prepared
+
+    current = store.load_frozen_observation_snapshot(revised.observation_hash)
+    predecessor = store.load_frozen_observation_snapshot(old.observation_hash)
+    changed_index = next(
+        i
+        for i, (before, after) in enumerate(
+            zip(predecessor.array_files, current.array_files, strict=False)
+        )
+        if before != after
+    )
+    for snapshot in (predecessor, current):
+        block = history.alpha_part_body_path(
+            snapshot.array_files[changed_index], "current/frozen-observation-arrays"
+        )
+        original = block.read_bytes()
+        try:
+            block.write_bytes(b"changed block")
+            with (
+                verified_array_read_scope(),
+                pytest.raises(ValueError, match="frozen_input_content_invalid"),
+            ):
+                renew_lifecycle_admission(
+                    store,
+                    previous=base,
+                    observations=revised,
+                    through=date(2025, 7, 2),
+                    source_policy=policy,
+                )
+        finally:
+            block.write_bytes(original)
+
+    reordered = observations(
+        replace(
+            grown,
+            ordered_listing_ids=grown.ordered_listing_ids[::-1],
+            **{
+                name: getattr(grown, name)[:, ::-1]
+                for name in ("open", "high", "low", "close", "volume")
+            },
+        ),
+        support,
+    )
+    with pytest.raises(ValueError, match="training_source_renewal_binding_invalid"):
+        renew_lifecycle_admission(
+            store,
+            previous=base,
+            observations=reordered,
+            through=date(2025, 7, 2),
+            source_policy=policy,
+        )
 
 
 def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_path, monkeypatch):
