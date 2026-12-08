@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -609,3 +610,46 @@ def test_published_array_keeps_its_writer_proof_until_the_body_changes(
             arrays.read_packed(tmp_path, log.read, digest)
         assert refused.value.failure.code == "data_layer.array_tampered"
         assert len(counted) == 3
+
+
+@pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
+@pytest.mark.parametrize("settles", [False, True], ids=["same-tick", "crosses-tick"])
+def test_a_recent_packed_body_reuses_its_decode_only_for_the_same_bytes(
+    tmp_path: Path, center: _Center, monkeypatch: pytest.MonkeyPatch, settles: bool
+) -> None:
+    """Reuse a proved packed decode and refuse other bytes under the same observed stamp."""
+    payload = b"packed input"
+    array = arrays.describe_packed(payload)
+    replacement = arrays.describe_packed(b"other input!").body().tobytes()
+    path, read = _kept(tmp_path, array)
+    file_facts.record_sealed(path, arrays._artifact_seal(array.artifact_id))
+    with path.open("rb") as handle:
+        original_stamp = file_facts.handle_stamp(handle)
+    clock = max(original_stamp[-2:]) + 10**9
+    center.now = clock
+    monkeypatch.setattr(
+        arrays.spawn, "tree_memory", lambda _kind: SimpleNamespace(budget_bytes=2**20)
+    )
+    memo = arrays.DecodedArrayBodies()
+    monkeypatch.setattr(arrays, "decoded_array_bodies", lambda _root, _create: memo)
+    monkeypatch.setattr(file_facts, "handle_stamp", lambda _handle: original_stamp)
+    decodes: list[str] = []
+
+    def observe_decode(kind: str, detail: str) -> Any:
+        if (kind, detail) == ("serialize", "parquet_decode"):
+            decodes.append(detail)
+        return nullcontext()
+
+    monkeypatch.setattr(arrays, "span", observe_decode)
+    assert arrays.read_packed(tmp_path, read, array.content_digest) == payload
+    if settles:
+        center.settle(path)
+    assert arrays.read_packed(tmp_path, read, array.content_digest) == payload
+    unchanged_decodes = len(decodes)
+
+    center.now = clock
+    _rewritten(path, replacement)
+    with pytest.raises(DataError) as refused:
+        arrays.read_packed(tmp_path, read, array.content_digest)
+    assert refused.value.failure.code == "data_layer.array_tampered"
+    assert unchanged_decodes == 1

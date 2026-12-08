@@ -857,9 +857,12 @@ def _current_body(target: Path) -> Iterator[MappedBody]:
         yield body
 
 
-def _body_table(body: MappedBody, packed: bool, content_digest: str, artifact: str) -> Any:
-    """The body's table, decoded from its mapping: a packed body's one value, else every column."""
+def _body_table(body: MappedBody | bytes, packed: bool, content_digest: str, artifact: str) -> Any:
+    """Decode a mapped body or the exact wire kept for an unsettled packed body."""
     with span("serialize", "parquet_decode"):
+        if isinstance(body, bytes):
+            with closing(pq.ParquetFile(pa.BufferReader(body), pre_buffer=False)) as reader:
+                return _packed_batch(reader, content_digest)
         return _packed_batch(body.parquet(), content_digest) if packed else body.read()
 
 
@@ -1136,16 +1139,25 @@ type _Prove = Callable[[list[memoryview]], None]
 """A read body's proof: its bytes against its artifact_id, unless already sealed."""
 
 
+type _DecodedArray = tuple[Stamp | bytes, Any]
+
+
+def _decoded_size(entry: _DecodedArray) -> int:
+    proof, table = entry
+    return int(table.get_total_buffer_size()) + (len(proof) if isinstance(proof, bytes) else 0)
+
+
 class DecodedArrayBodies:
     """Decoded Arrow buffers for one data root's open Host history."""
 
     def __init__(self) -> None:
         # Share the registered Host budget with the Tasks; make large bodies disposable.
         capacity = (spawn.tree_memory("host").budget_bytes or 0) // 32
-        self.tables = BoundedMemo[str, tuple[Stamp, Any]](
+        self._capacity = capacity
+        self.tables = BoundedMemo[str, _DecodedArray](
             owner_lifetime=True,
-            byte_capacity=capacity,
-            retained_size_estimate=lambda key, value: value[1].get_total_buffer_size(),
+            byte_capacity=self._capacity,
+            retained_size_estimate=lambda _key, value: _decoded_size(value),
         )
         self._locks = tuple(threading.Lock() for _ in range(32))
 
@@ -1153,17 +1165,22 @@ class DecodedArrayBodies:
         """Join concurrent readers of the same sealed identity."""
         return self._locks[hash(artifact) % len(self._locks)]
 
-    def remember(self, artifact: str, stamp: Stamp, table: Any) -> None:
+    def admits_wire(self, size: int) -> bool:
+        """Take a snapshot of an unsettled body's wire only within the existing allowance."""
+        return size <= self._capacity and self.fits_task(size)
+
+    def remember(self, artifact: str, proof: Stamp | bytes, table: Any) -> None:
         """Retain the proved body within the Host's share and any explicit Task grant."""
-        if self.fits_task(table):
-            self.tables[artifact] = stamp, table
+        entry = proof, table
+        if self.fits_task(_decoded_size(entry)):
+            self.tables[artifact] = entry
 
     @staticmethod
-    def fits_task(table: Any) -> bool:
+    def fits_task(size: int) -> bool:
         """An unmetered Task takes the Host's bound."""
         grant = current_resource_lease()
         limit = grant.amounts.memory_bytes if grant is not None else 0
-        return not limit or table.get_total_buffer_size() <= limit
+        return not limit or size <= limit
 
 
 @contextmanager
@@ -1175,8 +1192,9 @@ def _body(
     once it is decoded. The bytes are proved unless the trust record holds the
     array's seal for the stamp observed before the read and the stamp stays unchanged.
     A proof of bytes read under such an unchanged stamp records the seal. The Host can carry
-    the decoded buffers while that stamp holds. A staged body is always proved and records
-    nothing."""
+    the decoded buffers while that stamp holds. During the unsettled window, reuse a packed
+    decode only while the open file agrees byte for byte with the proved wire. A staged body
+    is always proved and records nothing."""
     known = profile(read, content_digest)
     if known is None:
         raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
@@ -1190,29 +1208,46 @@ def _body(
         opened = cached = None
         held = racy = False
         memo = None
+        wire: bytes | None = None
         try:
             if target in _unplaced:
                 table = _staged_table(root, artifact, packed, content_digest)
             else:
                 source = reading.enter_context(target.open("rb"))
                 held, opened, racy = seal_read(target, seal, source)
-                if (
-                    opened is not None
-                    and (memo := decoded_array_bodies(root, DecodedArrayBodies)) is not None
-                ):
+                if (opened is not None or (packed and racy)) and (
+                    memo := decoded_array_bodies(root, DecodedArrayBodies)
+                ) is not None:
                     reading.enter_context(memo.lock(artifact))
                     cached = memo.tables.get(artifact)
-                    if cached is not None and (
-                        cached[0] != opened or not seal_kept(source, opened)
+                    if (
+                        cached is not None
+                        and not isinstance(cached[0], bytes)
+                        and (cached[0] != opened or not seal_kept(source, opened))
                     ):
                         del memo.tables[artifact]
                         cached = None
-                    if cached is not None and not memo.fits_task(cached[1]):
+                    if cached is not None and not memo.fits_task(_decoded_size(cached)):
                         cached = None
-                if cached is None:
+                if cached is None or isinstance(cached[0], bytes):
                     with mapped_body(source) as body:
-                        table = _body_table(body, packed, content_digest, artifact)
-                else:
+                        if cached is not None and not body.view().equals(pa.py_buffer(cached[0])):
+                            assert memo is not None
+                            del memo.tables[artifact]
+                            cached = None
+                            held = False
+                        if cached is None:
+                            if (
+                                packed
+                                and racy
+                                and memo is not None
+                                and memo.admits_wire(body.view().size)
+                            ):
+                                wire = body.view().to_pybytes()
+                            table = _body_table(
+                                body if wire is None else wire, packed, content_digest, artifact
+                            )
+                if cached is not None:
                     table = cached[1]
         except (OSError, pa.ArrowException) as error:
             if isinstance(error, FileNotFoundError):
@@ -1229,8 +1264,14 @@ def _body(
         def prove(buffers: list[memoryview]) -> None:
             unchanged = seal_kept(source, opened)
             if cached is not None:
-                if not unchanged:
-                    raise _tampered(content_digest)
+                if opened is not None:
+                    if not unchanged:
+                        raise _tampered(content_digest)
+                    if isinstance(cached[0], bytes):
+                        assert memo is not None
+                        if not held:
+                            record_sealed(target, seal, opened=opened, handle=source)
+                        memo.remember(artifact, opened, table)
                 return
             if not (held and unchanged):
                 # Mark proof the seal would have spared once the stamp settled.
@@ -1238,8 +1279,11 @@ def _body(
                     _prove(known, _buffer_digest(buffers), content_digest)
                 if unchanged:
                     record_sealed(target, seal, opened=opened, handle=source)
-            if memo is not None and opened is not None and unchanged:
-                memo.remember(artifact, opened, table)
+            if memo is not None:
+                if opened is not None and unchanged:
+                    memo.remember(artifact, opened, table)
+                elif wire is not None:
+                    memo.remember(artifact, wire, table)
 
         yield known, table, prove
 
