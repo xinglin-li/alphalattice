@@ -4681,9 +4681,10 @@ class MarketDataRepository(WorkspaceRepository):
         """Upsert many events; each listing's counts of INSERTED and of CORRECTED or RESTORED.
 
         The outcome of every event is the one ``_upsert_action`` decides -- the current rows of
-        the events' listings and providers are read in one statement, an event without a current
-        row is inserted, the rest are judged one by one -- and the inserts, the bulk of a first
-        hydration, land as one relation instead of one statement each.
+        the events' keys, with their hash and status, are read in one statement; an event without
+        a current row is inserted, one whose current row already holds it ACTIVE is UNCHANGED, and
+        the rest, or a key this call already rewrote, are judged one by one -- and the inserts,
+        the bulk of a first hydration, land as one relation instead of one statement each.
         """
         if not events:
             return {}
@@ -4691,27 +4692,46 @@ class MarketDataRepository(WorkspaceRepository):
             (event.listing_id, event.provider, event.effective_date, event.action_kind)
             for event in events
         ]
-        keys = connection.execute(
+        found = connection.execute(
             """
-            SELECT scope.position
+            SELECT scope.position, current.payload_hash, current.status
             FROM (
                 SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::VARCHAR[]) AS provider,
                        unnest(?::DATE[]) AS effective_date, unnest(?::VARCHAR[]) AS action_kind,
                        generate_subscripts(?::VARCHAR[], 1) - 1 AS position
             ) AS scope
-            SEMI JOIN corporate_action_current AS current
+            JOIN corporate_action_current AS current
               USING (listing_id, provider, effective_date, action_kind)
             """,
             [*map(list, zip(*natural_keys, strict=True)), [event.listing_id for event in events]],
-        ).fetchnumpy()["position"]
-        existing = {natural_keys[index] for index in keys}
+        ).fetchnumpy()
+        existing = {
+            natural_keys[index]: (str(digest), str(status))
+            for index, digest, status in zip(
+                found["position"].tolist(),
+                found["payload_hash"].tolist(),
+                found["status"].tolist(),
+                strict=True,
+            )
+        }
         tally: dict[str, list[int]] = {event.listing_id: [0, 0] for event in events}
         fresh: list[CorporateActionEvent] = []
         changed: list[CorporateActionEvent] = []
         seen: set[tuple[str, str, date, str]] = set()
+        rewritten: set[tuple[str, str, date, str]] = set()
         for event, key in zip(events, natural_keys, strict=True):
+            current = existing.get(key)
+            if (
+                current is not None
+                and current[1] == "ACTIVE"
+                and key not in rewritten
+                and current[0] == _action_hash(event)
+            ):
+                continue
             if key in existing or key in seen:
                 outcome = self._upsert_action(connection, event, observed_at=observed_at)
+                if outcome != "UNCHANGED":
+                    rewritten.add(key)
                 tally[event.listing_id][0] += int(outcome == "INSERTED")
                 tally[event.listing_id][1] += int(outcome in {"CORRECTED", "RESTORED"})
                 if outcome != "UNCHANGED":
