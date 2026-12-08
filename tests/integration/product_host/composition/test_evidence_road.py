@@ -454,6 +454,36 @@ def test_a_refusal_the_road_does_not_own_stops_it_at_refused(
     assert admitted == []
 
 
+@pytest.mark.proves("product_host.a_refused_step_stops_its_road")
+def test_a_preparation_replaced_outside_the_road_is_read_and_its_held_folder_refused_by_name(
+    host: Any, admitted: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A road refused at its preparation, whose preparation the agent then replaced outside it,
+    walks again on the settled preparation and answers within its run's bound: its folder holds
+    the earlier preparation's bundles, which it refuses by name with its words and way on."""
+    service = host()
+    _sub_agents_read(service)
+    first = _run(service, **_inputs(service, "analysts"))
+    assert (first["status"], first["step"]) == ("JUDGEMENT", "briefs"), first
+    service.now[0] = _NOW + timedelta(hours=2)  # the agent's own preview and preparation
+    result_hash = first["checkpoint"]["book"]["result_hash"]
+    offered = _execute(service, "EVIDENCE_PREVIEW", result_hash=result_hash)["next_requests"]
+    prepare = {k: v for k, v in offered["prepare"].items() if k != "operation"}
+    assert _execute(service, "EVIDENCE_PREPARE", **prepare).get("task_id"), prepare
+    service.drain()
+    roads = service.session.operations.roads  # the road's own preparation refused, as it was
+    refused = {"failure_code": "alternative_evidence.book_sources_short"}
+    seq = roads.ledger.checkpoint(first["road_id"], "REFUSED", "preparation", refused)
+    began = time.monotonic()
+    line = ["road", "run", "--road-id", first["road_id"], "--road-checkpoint", str(seq)]
+    again = _lead(service, capsys, *line, "--wait-seconds", "20", exits=None)
+    assert time.monotonic() - began < 20, again  # red before: STILL_RUNNING at its bound
+    assert (again["status"], again["step"]) == ("REFUSED", "briefs"), again
+    assert again["failure_code"] == client.HELD_BUNDLE, again
+    assert again["checkpoint"]["detail"] and again["checkpoint"]["next_action"], again
+    assert admitted == [_BOOK, _PREPARATION, _PREPARATION]  # the settled one read, none again
+
+
 def _answer_the_briefs(service: Any, held: dict[str, Any]) -> list[Path]:
     """Each Analyst's answer, written to its bundle's answer file by the planted analyst."""
     from tests.alternative_evidence_desk.planted_corpus import _CitingActor
@@ -1134,9 +1164,11 @@ class _RoadDoor:
         self.awaited = [root / "a", root / "b"]
         self.run, self.sent, self.offer = run, list[dict[str, Any]](), dict[str, Any]()
         self.ended, self.evidence = ended, dict[str, Any]()
+        self.timeouts: list[float | None] = []
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         self.sent.append(document)
+        self.timeouts.append(timeout)
         match document["operation"]:
             case "ROAD_PROPOSE":
                 awaited = [] if self.ended else [str(each) for each in self.awaited]  # unended only
@@ -1189,6 +1221,22 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
     answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 0.5}, 3600.0)
     assert answer["wait_status"] == "MAX_WAIT_REACHED", answer
     assert len(door.sent) == 1, len(door.sent)  # one read: past the cap at the first spacing
+    assert door.timeouts == [0.5], door.timeouts  # its reply margin inside the cap, never past it
+    # A checkpoint published in the last interval, inside the cap, is still read and returned.
+    door = _RoadDoor(tmp_path, {"status": "STILL_RUNNING", "next_requests": {"run": run}})
+    now[0] = 0.0
+    held = door.request
+
+    def published_at_17(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        answer, ends = held(document, timeout), now[0] + float(document.get("wait_seconds", 0.0))
+        now[0] = min(ends, 17.0)  # the Host holds the long poll until the checkpoint is published
+        return answer if ends < 17.0 else {"status": "JUDGEMENT", "road_id": "r1"}
+
+    monkeypatch.setattr(door, "request", published_at_17)
+    monkeypatch.setattr(client, "spaced", lambda began, deadline: None)
+    answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 20}, 3600.0)
+    assert answer["status"] == "JUDGEMENT" and now[0] == 17.0, answer
+    assert [each["wait_seconds"] for each in door.sent] == [15.0, 5.0], door.sent
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
@@ -1510,6 +1558,11 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
         assert roads.given(answer["road_id"], {"update_task_id": host.update}) is None
     seen = [answer["step"]]
     for _turn in range(6):
+        if held and "cro_bundle" in answer["checkpoint"]:  # as a road stored before it kept the
+            refs = {**answer["checkpoint"], "book": {}}  # update's selector left it: read again
+            seq = roads.ledger.checkpoint(answer["road_id"], answer["status"], answer["step"], refs)
+            run = {**answer["next_requests"]["run"], "road_checkpoint": seq}
+            answer = {**answer, "checkpoint_seq": seq, "next_requests": {"run": run}}
         _read_and_send(roads, answer)
         run = answer["next_requests"]["run"]
         if seen == ["briefs"]:  # its answers filed, the road waits on the update's publication
@@ -1543,7 +1596,7 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
             assert again is not None and again["failure_code"] == "road.input_used"
     assert seen == steps, seen
     assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
-    assert answer["checkpoint"]["publication"]["subject"] == {"update_task_id": host.update}
+    assert answer["checkpoint"]["publication"]["subject"] == host.dated  # its publication too
     assert [unit for subject, unit in host.briefed if subject == "update_task_id"] == rebriefed
     assert not host.partial  # no holding is briefed on an earlier read it reuses
 

@@ -2246,21 +2246,23 @@ def _read_through_restarts(
     client: LocalResearchClient,
     document: dict[str, Any],
     deadline: float,
+    *,
+    margin: float | None = None,
 ) -> tuple[LocalResearchClient, dict[str, Any] | None]:
-    """Read through a slow reply or a restart within the caller's wait budget."""
+    """Read through a slow reply or a restart within the caller's wait budget; a long poll's
+    answer has `margin` seconds past the Host's wait to arrive (`_POLL_MARGIN` unless named)."""
+    margin = _POLL_MARGIN if margin is None else margin
 
     def read(read_by: float, *, reply_pending: bool) -> tuple[dict[str, Any] | None, bool]:
         remaining = max(0.0, read_by - time.monotonic())
         request = {k: v for k, v in document.items() if k != "wait_seconds"}
         socket_budget = getattr(client, "timeout", None) or DEFAULT_HTTP_WAIT_SECONDS
-        timeout = remaining if reply_pending else remaining + _POLL_MARGIN
+        timeout = remaining if reply_pending else remaining + margin
         # Leave reply time inside the socket budget, even with a short --request-timeout.
-        wait_seconds = min(
-            document.get("wait_seconds", 0.0), min(socket_budget, timeout) - _POLL_MARGIN
-        )
+        wait_seconds = min(document.get("wait_seconds", 0.0), min(socket_budget, timeout) - margin)
         if wait_seconds > 0:
             request["wait_seconds"] = wait_seconds
-            timeout = wait_seconds + _POLL_MARGIN
+            timeout = wait_seconds + margin
         try:
             body = client.request(request, timeout=timeout)
         except LocalResearchClientError as error:
@@ -2950,10 +2952,17 @@ def road_run(
     if (bound := document.pop("wait_seconds", None)) is not None:  # `--wait-seconds`: its own cap
         deadline = min(deadline, time.monotonic() + float(bound))
     body: dict[str, Any] | None = None
-    while (remaining := deadline - time.monotonic()) > 0:
-        began = time.monotonic()
-        request = {**document, "wait_seconds": round(min(HOST_WAIT, remaining), 3)}
-        client, read = _read_through_restarts(client, request, deadline)
+    # Each read leaves its reply margin inside the time left; once only the margin is left, one
+    # bounded read waits out the rest, so a checkpoint published inside the bound is returned.
+    margin = min(_POLL_MARGIN, (deadline - time.monotonic()) / 2)
+    while (left := deadline - time.monotonic()) > 0:
+        began, last = time.monotonic(), left <= margin
+        request = {
+            **document,
+            "wait_seconds": round(left if last else min(HOST_WAIT, left - margin), 3),
+        }
+        read_by = deadline if last else deadline - margin
+        client, read = _read_through_restarts(client, request, read_by, margin=margin)
         if read is None:
             break
         if read.get("failure_code") == "local_client.connection_lost_task_may_still_run":
@@ -2962,6 +2971,8 @@ def road_run(
         if body.get("status") != "STILL_RUNNING":
             return body
         document = dict(body["next_requests"]["run"])
+        if last:
+            break
         spaced(began, deadline)  # a Host that answered at once is not asked again at once
     if body is None:
         return {"status": "STILL_RUNNING", "wait_status": "MAX_WAIT_REACHED", **document}

@@ -43,6 +43,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     outcome_of,
     task_state,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.client import (
     ReviewPreparation,
@@ -58,6 +59,7 @@ from alphalattice.interface.local_application.client import (
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError,
     located_failure,
+    owner_failure_code,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
@@ -94,7 +96,8 @@ class _HostChain(_Chain):
 
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
         """Issue one step's request as the road's approver; a document the Host's contract
-        refuses is answered as the HTTP door answers it."""
+        refuses, or a refusal its owner raises, is answered as the HTTP door answers it, so the
+        walk records it at its step instead of ending with no answer."""
         try:
             request = validate_request_document(document).to_operation_request()
         except ValidationError as error:
@@ -104,7 +107,12 @@ class _HostChain(_Chain):
             }
         else:
             with self._as_sender(document):
-                body = self.operations.execute(request, caller=self.caller)
+                try:
+                    body = self.operations.execute(request, caller=self.caller)
+                except Exception as error:
+                    if (code := owner_failure_code(error)) is None:
+                        raise
+                    body = worded_refusal({"status": "REFUSED", "failure_code": code})
         self.steps.append(
             {"step": step, "sent": document.get("operation"), "outcome": outcome_of(body)}
         )
@@ -308,12 +316,18 @@ def _publication(walk: RoadWalk) -> dict[str, Any] | None:
 
 
 def _subject(walk: RoadWalk) -> dict[str, str]:
-    """The reviewed subject's selector: its book's result, or its date's update Task."""
+    """The reviewed subject's selector, as its readback named it at the book: a date's update
+    with its publication and position basis, so the published review is read and offered its
+    committee by the update it reviewed. A checkpoint recorded before the road kept it names its
+    book's result, or its date's update, whose selector its readback gives again."""
     book = walk.held.get("book") or {}
-    if book.get("result_hash"):
-        return {"result_hash": str(book["result_hash"])}
-    update = _update(walk)
-    return {"update_task_id": str(update)} if update else {}
+    selector = book.get("review_selector")
+    if not selector and not book.get("result_hash") and (update := _update(walk)):
+        read = {"operation": "RESEARCH_UPDATE_READBACK", "task_id": str(update)}
+        selector = walk.chain.send("update", read).get("review_selector")
+    if isinstance(selector, dict) and selector:
+        return {str(key): str(value) for key, value in selector.items()}
+    return {"result_hash": str(book["result_hash"])} if book.get("result_hash") else {}
 
 
 def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -471,7 +485,7 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
         return final
     try:
         evidence = walk.chain.send("evidence", review)
-        return review_read(
+        read = review_read(
             walk.chain,
             walk.inputs["strategy_package_id"],
             evidence,
@@ -483,6 +497,7 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
         )
     except LocalResearchClientError as error:
         return _refused(error)
+    return {"positions": found.subject, **read}  # the CRO judges the date's book: its selector
 
 
 def _book_listings(walk: RoadWalk) -> frozenset[str] | dict[str, Any]:
@@ -575,7 +590,8 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     bundle's folder and answer file, and the step a stop was at."""
     refs: dict[str, Any] = {key: final[key] for key in _KEPT if key in final}
     if isinstance(book := final.get("book") or final.get("positions"), dict):
-        refs["book"] = {key: book[key] for key in ("task_id", "result_hash") if key in book}
+        kept = ("task_id", "result_hash", "review_selector")  # a date's: its update's own selector
+        refs["book"] = {key: book[key] for key in kept if key in book}
     if isinstance(evidence := final.get("evidence"), dict):
         refs["evidence"] = {
             key: evidence[key]
