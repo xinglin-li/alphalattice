@@ -2266,6 +2266,7 @@ class _RoadHost(_FirstUseHost):
         self.review = _ScriptedHost(workspace)
         self.held = False
         self.packages = ["pkg"]
+        self.first_use: str | None = None  # the package the installation names for a first use
         self.evidence_stops: list[dict[str, Any]] = []
         """The Evidence preview's stops before it is ready, each answered once."""
         self.consent: dict[str, Any] = {"status": "CONSENT_SET"}
@@ -2291,6 +2292,8 @@ class _RoadHost(_FirstUseHost):
                 answer["next_requests"] = {"install_non_default": install}
             case "RESEARCH_STRATEGY_INSTALL":
                 answer = {"status": "INSTALLED", "strategy_package_ids": self.packages}
+                if self.first_use is not None:
+                    answer["first_use_strategy_package_id"] = self.first_use
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg"}
                 answer = {**task, "task_id": "t-book"}
@@ -2340,7 +2343,8 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     questions once as it opens, and carries the road to the review road the Host started on the
     date's update, joined at its next checkpoint."""
     host = _RoadHost(tmp_path / "workspace")
-    host.packages = ["pkg", "pkg-2"]  # the installed two: the road takes the first listed
+    # The installed two in their shipped order: the road takes the one the installation names.
+    host.packages, host.first_use = ["pkg-2", "pkg"], "pkg"
     answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
@@ -2836,12 +2840,17 @@ class _BuildHost:
                 install = {"operation": "RESEARCH_STRATEGY_INSTALL", "task_id": "t-strategy"}
                 return {"status": "SUCCEEDED", "next_requests": {"install_non_default": install}}
             case "RESEARCH_STRATEGY_INSTALL":
-                packages = ["BAL", "G6"]
+                packages = ["G6", "BAL"]  # the shipped order: the first use's book is not first
                 return {
                     "status": "INSTALLED_NON_DEFAULT_RESEARCH",
                     "strategy_package_ids": packages,
+                    "first_use_strategy_package_id": "BAL",
                     "book_weight_rules": {"BAL": "ew", "G6": "mu.iv0"},
                     "detail": "An installed strategy uses its frozen book's sizing.",
+                    "next_requests": {
+                        f"books:{p}": {"operation": "CONTROLS", "strategy_package_id": p}
+                        for p in packages
+                    },
                 }
         raise AssertionError(document)
 
@@ -2952,9 +2961,19 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     # The Risk study covers the named window from its formation history, not the default.
     risk = next(s for s in answer["studies"] if s["task_id"] == "t-risk")
     assert risk["sessions"] == {"start": "2021-06-30", "end": "2026-09-04"}
-    # Each installed package's book run is offered; the agent chooses.
+    # Only the first use's book run is offered, the package the installation names, not the first
+    # it lists; the other is named with its controls and book run, for after it, so no check runs.
+    run = {"operation": "RUN", "spec": {"strategy_package_id": "BAL"}}
+    controls = {"operation": "CONTROLS", "strategy_package_id": "BAL"}
     assert answer["next_action"] == "RUN_THE_BOOK"
-    assert {"book:BAL", "book:G6"} <= set(answer["next_requests"])
+    assert answer["next_requests"] == {"books:BAL": controls, "book:BAL": run}
+    assert answer["other_packages"] == [
+        {
+            "strategy_package_id": "G6",
+            "controls": {"operation": "CONTROLS", "strategy_package_id": "G6"},
+            "book": {"operation": "RUN", "spec": {"strategy_package_id": "G6"}},
+        }
+    ]
 
 
 @pytest.mark.parametrize(

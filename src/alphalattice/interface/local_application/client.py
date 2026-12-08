@@ -3824,10 +3824,10 @@ def _forward(
 
     Each step is the request the agent sends by hand, under the same caller; the first stop or
     the review's person question is the answer. An installation serving several packages goes
-    on with the first it lists, its books' shipped order, and names it from then on (`--package`
-    in a Codex wake's rerun, beside `--update`), so a rerun resumes the same package; the answer
-    names the others (`others`, or the build's) with their book requests, to offer the person
-    once the first use is done. None where the road holds nothing this call takes: a strategy
+    on with the first use's book it names (else the first it lists) and names it from then on
+    (`--package` in a Codex wake's rerun, beside `--update`), so a rerun resumes the same package;
+    the answer names the others (`others`, or the build's) with their book requests, to offer the
+    person once the first use is done. None where the road holds nothing this call takes: a strategy
     already running forward with no update named.
     """
     package = forward.get("strategy_package_id")
@@ -3837,15 +3837,12 @@ def _forward(
         packages = [str(p) for p in built.get("strategy_package_ids") or []]
         if built.get("status") != "STRATEGY_INSTALLED" or not packages:
             return built  # the build's own stop
-        (package, *others), status = packages, "NO_BOOK_YET"
+        (package, others), status = _first_use(built), "NO_BOOK_YET"
     if getattr(args, "strategy_package_id", None) != package:
         args = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
         if chain.wake is not None:  # a Codex wake's rerun goes on with this package
             chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
-    later = [
-        {"strategy_package_id": p, "book": {"operation": "RUN", "spec": {"strategy_package_id": p}}}
-        for p in others
-    ]
+    later = [_later(p, {}) for p in others]
     ended = _booked(chain, args, package, status, root)
     if ended is None or not later:
         return ended
@@ -4015,27 +4012,50 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
     packages = installed.get("strategy_package_ids") or []
     if outcome_of(installed) != "OK" or not packages:
         return chain.stop("install", installed)
-    # The installation may serve several packages; each one's book, the numerical check before
-    # it runs forward, is the agent's to choose and run.
+    # The installation may serve several packages. The book offered, the numerical check before
+    # a package runs forward, is the first use's, the package its road goes on with (`_forward`);
+    # the others are named with their book requests, for the person once the first use is done,
+    # so no check runs for a package nobody activates.
+    first, others = _first_use(installed)
+    offered = installed.get("next_requests") or {}
     return {
         "status": "STRATEGY_INSTALLED",
         "strategy_package_ids": packages,
         "authority_hash": installed.get("authority_hash"),
         **{
             field: installed[field]
-            for field in ("book_weight_rules", "detail")
+            for field in ("book_weight_rules", "detail", "first_use_strategy_package_id")
             if field in installed
         },
         "studies": studies,
         "steps": chain.steps,
         "next_action": "RUN_THE_BOOK",
         "next_requests": {
-            **(installed.get("next_requests") or {}),
-            **{
-                f"book:{package}": {"operation": "RUN", "spec": {"strategy_package_id": package}}
-                for package in packages
-            },
+            **{name: v for name, v in offered.items() if name.partition(":")[2] not in others},
+            f"book:{first}": {"operation": "RUN", "spec": {"strategy_package_id": first}},
         },
+        **({"other_packages": [_later(p, offered) for p in others]} if others else {}),
+    }
+
+
+def _first_use(installed: dict[str, Any]) -> tuple[str, list[str]]:
+    """The package a first use goes on with, as the installation names it (else the first it
+    lists), and the others in the installation's order."""
+    packages = [str(p) for p in installed.get("strategy_package_ids") or []]
+    named = installed.get("first_use_strategy_package_id")
+    first = named if named in packages else packages[0]
+    return first, [p for p in packages if p != first]
+
+
+def _later(package: str, offered: dict[str, Any]) -> dict[str, Any]:
+    """A package the first use does not go on with: its controls read, as the installation offers
+    it, and its book run, for the person once the first use is done."""
+    book = {"operation": "RUN", "spec": {"strategy_package_id": package}}
+    controls = offered.get(f"books:{package}")
+    return {
+        "strategy_package_id": package,
+        **({"controls": controls} if controls else {}),
+        "book": book,
     }
 
 

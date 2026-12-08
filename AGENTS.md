@@ -312,8 +312,8 @@ network on; their yes is theirs until they say stop (relay `network set --enable
 false`, which also stops SEC acquisition).
 
 `strategy build` runs the research strategy's required whole-support Alpha and
-Risk studies and installs it, reusing completed studies, and offers each installed
-package's book run.
+Risk studies and installs it, reusing completed studies, and offers one package's
+book run; `other_packages` names the rest.
 For the model lifecycle, follow [leading research](.agents/skills/alphalattice-research/references/research-lead.md).
 
 ## Choose the path by intent

@@ -2834,6 +2834,12 @@
     "meaning": "The strategy packages the installation makes selectable, by id."
    },
    {
+    "name": "first_use_strategy_package_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The installed package a first use checks and activates, when the installation serves it."
+   },
+   {
     "name": "book_weight_rules",
     "kind": "object",
     "required": false,

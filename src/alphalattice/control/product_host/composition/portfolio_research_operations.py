@@ -288,6 +288,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
+    TREND_REBOUND_STRATEGY_ID,
+)
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_change,
     format_book_weight,
@@ -2671,6 +2674,8 @@ class PortfolioResearchOperations:
                 task_id=str(running.task_id),
             )
         answer = self.research_strategies.install(task_id)
+        if FIRST_USE_STRATEGY_ID in cast("list[str]", answer.get("strategy_package_ids") or []):
+            answer = {**answer, "first_use_strategy_package_id": FIRST_USE_STRATEGY_ID}
         resolver = None if self.application is None else self.application.resolver
         if self.application is not None and isinstance(resolver, StrategyPortfolioResolver):
             admitted = admit_research_workspace(self.workspace_session.workspace)
@@ -6446,6 +6451,9 @@ _FINISHED_LIFECYCLES = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELL
 _RECOVERY_SOURCES = frozenset(
     {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}
 )
+FIRST_USE_STRATEGY_ID: Final = TREND_REBOUND_STRATEGY_ID
+"""The installed book a first use checks and activates, the one the README pictures: an
+installation serving it names it, and the CLI's build offer and first-use road go on with it."""
 _PORTFOLIO_TASK_KINDS = frozenset(
     {
         PORTFOLIO_RUN_COMMAND,
