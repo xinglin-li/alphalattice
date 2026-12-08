@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3ab1a6eaea53b81c06447f050d558eeae3bf5f3b4e75fe3b72976f6ad601f95c",
+   "successor": "blake3:2c73ac6eb9528966ac63afcc5e8cd0bc31e78b133a90c9f7c1d7a5962e2b54ca",
+   "change": "Provider histories convert each value once",
+   "reason": "The yfinance provider converts each fetched history's values once and checks its splits on those columns, keeping the row check only to word a refusal. Hydration and daily answers are equal byte for byte on live histories and in a wire-level replay of first use's 518 hydrations. The four roles move only by the provider module's source, through recorded successors."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:04c34b41578701043e568f778dcf11b2b4a072c840c8d89c8cd5a73603e5f334",
+   "successor": "blake3:ab592c82277a42d42589320371f0c1c81b62aba58a8676e504fa35c732d37d65",
+   "change": "Provider histories convert each value once",
+   "reason": "The yfinance provider converts each fetched history's values once and checks its splits on those columns, keeping the row check only to word a refusal. Hydration and daily answers are equal byte for byte on live histories and in a wire-level replay of first use's 518 hydrations. The four roles move only by the provider module's source, through recorded successors."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:8b7a6e026a5cdc0a01a2f454db584f0fb67b28649b14ea3fa4ec76dc13497466",
+   "successor": "blake3:41cda73d16c13a5bb6951d323f22393bf2ceb01cafba9008a3c69f98f05b04b6",
+   "change": "Provider histories convert each value once",
+   "reason": "The yfinance provider converts each fetched history's values once and checks its splits on those columns, keeping the row check only to word a refusal. Hydration and daily answers are equal byte for byte on live histories and in a wire-level replay of first use's 518 hydrations. The four roles move only by the provider module's source, through recorded successors."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:fa86646e5b8cc7431429bcbac79fbb9b079c76d3d410e131d0e94780cc0a13b5",
+   "successor": "blake3:893d5c942e26752a29102cac590ba9858096fea8d504b35b4166488b92d44330",
+   "change": "Provider histories convert each value once",
+   "reason": "The yfinance provider converts each fetched history's values once and checks its splits on those columns, keeping the row check only to word a refusal. Hydration and daily answers are equal byte for byte on live histories and in a wire-level replay of first use's 518 hydrations. The four roles move only by the provider module's source, through recorded successors."
+  }
+ ]
+}

@@ -3170,6 +3170,12 @@
         "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
       }
     },
+    "market_data_ops.provider_repaired_history_converted_once": {
+      "description": "A repaired history converts each value once, and its split check reads those columns, using the row check only to word a refusal.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.provider_rerounding_stands_through_the_wire": {
       "description": "Adjusted closes the provider re-sends re-rounded within the data rule's precision stand as stored through the real HTTP client, and the daily discloses the difference it kept.",
       "owner": "alphalattice.foundation.market_data_ops",
