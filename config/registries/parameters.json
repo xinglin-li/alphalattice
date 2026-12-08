@@ -3090,13 +3090,9 @@
 "class": "METHOD",
 "count": 2
 },
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::200": {
-"class": "METHOD",
-"count": 2
-},
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::21": {
 "class": "METHOD",
-"count": 19
+"count": 18
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::231": {
 "class": "METHOD",
@@ -3123,18 +3119,6 @@
 "count": 11
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::64": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_residual_momentum::21": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_residual_momentum::231": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_residual_momentum::252": {
 "class": "METHOD",
 "count": 1
 },
@@ -3254,6 +3238,11 @@
 "class": "METHOD",
 "count": 2
 },
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::mean_200::200": {
+"class": "METHOD",
+"count": 1,
+"description": "Use the installed 200-session close mean for both price trend ratios."
+},
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::mean_20::20": {
 "class": "METHOD",
 "count": 1
@@ -3265,6 +3254,21 @@
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::minus_di::14": {
 "class": "LIMIT",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::momentum_window::21": {
+"class": "METHOD",
+"count": 1,
+"description": "End the residual momentum fit 21 sessions before the observation."
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::momentum_window::231": {
+"class": "METHOD",
+"count": 1,
+"description": "Sum the terminal 231 residuals in the fitted residual momentum window."
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::momentum_window::252": {
+"class": "METHOD",
+"count": 1,
+"description": "Reuse the installed 252-session fit for residual momentum."
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::n::21": {
 "class": "METHOD",
@@ -3289,6 +3293,11 @@
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::residual_std::2": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::rs_mean::21": {
+"class": "METHOD",
+"count": 1,
+"description": "Use the installed 21-session Rogers-Satchell mean in both volatility formulas."
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::season_12::12": {
 "class": "METHOD",

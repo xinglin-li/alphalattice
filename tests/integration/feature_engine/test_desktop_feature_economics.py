@@ -231,9 +231,49 @@ def test_share_basis_rebase_preserves_price_volume_semantics(scale: float) -> No
     )
 
 
-def test_prefix_warmup_and_independent_formula_oracles() -> None:
+def _residual_momentum_oracle(asset_window: np.ndarray, market_window: np.ndarray) -> float:
+    centered_asset = asset_window - asset_window.mean()
+    centered_market = market_window - market_window.mean()
+    beta = np.sum(centered_asset * centered_market) / np.sum(centered_market**2)
+    return float(np.sum((centered_asset - beta * centered_market)[-231:]))
+
+
+def _assert_residual_momentum_window_edges(
+    asset: pd.DataFrame, market: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_returns = np.log(asset["provider_adjusted_close"]).diff().to_numpy()[1:301]
+    market_returns = np.log(market["provider_adjusted_close"]).diff().to_numpy()[1:301]
+    first_expected = _residual_momentum_oracle(asset_returns[:252], market_returns[:252])
+    market_sessions = pd.DatetimeIndex(market["session_date"].iloc[:301])
+    log = np.log
+
+    def log_with_market_gap(values):
+        result = log(values)
+        if isinstance(values, pd.Series) and values.index.equals(market_sessions):
+            # Price row 101 is return index 100 after removing the undefined first return.
+            result.iloc[101] = np.nan
+        return result
+
+    cases = ((260, 259), (271, 270), (272, 271), (300, 272), (300, 299))
+    for history, observation in cases:
+        missing_return = observation == 299
+        with monkeypatch.context() as fixture:
+            if missing_return:
+                fixture.setattr(np, "log", log_with_market_gap)
+            values = _values(asset.iloc[: history + 1], market.iloc[: history + 1])
+        # Index the observations by returns, starting after the first price row.
+        residual = values["residual_mom_252_21"].iloc[1:]
+        assert residual.iloc[:observation].isna().all()
+        expected = first_expected if observation == 272 else np.nan
+        np.testing.assert_allclose(
+            residual.iloc[observation], expected, rtol=1e-14, atol=1e-15, equal_nan=True
+        )
+
+
+def test_prefix_warmup_and_independent_formula_oracles(monkeypatch: pytest.MonkeyPatch) -> None:
     asset = _frame(seed_value=23)
     market = _frame(seed_value=29)
+    _assert_residual_momentum_window_edges(asset, market, monkeypatch)
     values = _values(asset, market)
     position = len(values) - 1
     asset_return = np.log(asset["provider_adjusted_close"]).diff().to_numpy()
@@ -259,10 +299,7 @@ def test_prefix_warmup_and_independent_formula_oracles() -> None:
 
     estimation_asset = asset_return[position - 21 - 252 + 1 : position - 21 + 1]
     estimation_market = market_return[position - 21 - 252 + 1 : position - 21 + 1]
-    centered_asset = estimation_asset - estimation_asset.mean()
-    centered_market = estimation_market - estimation_market.mean()
-    residual_beta = np.sum(centered_asset * centered_market) / np.sum(centered_market**2)
-    residual_oracle = np.sum((centered_asset - residual_beta * centered_market)[-231:])
+    residual_oracle = _residual_momentum_oracle(estimation_asset, estimation_market)
     assert np.isclose(
         values.iloc[position]["residual_mom_252_21"],
         residual_oracle,

@@ -244,7 +244,11 @@ def _rolling_autocorrelation(returns: pd.Series, window: int, skip: int = 0) -> 
 
 
 def _paired_metrics(
-    asset_returns: pd.Series, market_returns: pd.Series, window: int
+    asset_returns: pd.Series,
+    market_returns: pd.Series,
+    window: int,
+    *,
+    momentum_window: tuple[int, int] | None,
 ) -> dict[str, pd.Series]:
     """Compute costly systematic-window statistics in vectorized numpy blocks."""
     import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
@@ -252,17 +256,10 @@ def _paired_metrics(
     asset = asset_returns.to_numpy(dtype=np.float64)
     market = market_returns.to_numpy(dtype=np.float64)
     length = len(asset)
-    output = {
-        key: np.full(length, np.nan, dtype=np.float64)
-        for key in (
-            "beta",
-            "corr",
-            "coskew",
-            "idio_vol",
-            "idio_skew",
-            "downside_beta",
-        )
-    }
+    keys = ("beta", "corr")
+    if momentum_window is not None:
+        keys += ("coskew", "idio_vol", "idio_skew", "downside_beta", "residual_momentum")
+    output = {key: np.full(length, np.nan, dtype=np.float64) for key in keys}
     if length < window:
         return {key: pd.Series(value, index=asset_returns.index) for key, value in output.items()}
     asset_windows = np.lib.stride_tricks.sliding_window_view(asset, window)
@@ -274,115 +271,80 @@ def _paired_metrics(
     yc = y - y.mean(axis=1, keepdims=True)
     market_sum_sq = np.sum(yc**2, axis=1)
     asset_sum_sq = np.sum(xc**2, axis=1)
+    covariance = np.sum(xc * yc, axis=1)
     beta = np.divide(
-        np.sum(xc * yc, axis=1),
+        covariance,
         market_sum_sq,
         out=np.full(len(x), np.nan),
         where=market_sum_sq > 0.0,
     )
     corr_denom = np.sqrt(asset_sum_sq * market_sum_sq)
-    corr = np.divide(
-        np.sum(xc * yc, axis=1), corr_denom, out=np.full(len(x), np.nan), where=corr_denom > 0.0
-    )
-    # Intercept regression residuals can be expressed from the one window's
-    # centered data; no rolling Python regression is needed.
-    residual = xc - beta[:, None] * yc
-    residual_std = np.sqrt(np.sum(residual**2, axis=1) / max(window - 1, 1))
-    residual_centered = residual - residual.mean(axis=1, keepdims=True)
-    idio_skew = np.divide(
-        window * np.sum((residual_centered / residual_std[:, None]) ** 3, axis=1),
-        (window - 1) * (window - 2),
-        out=np.full(len(x), np.nan),
-        where=(residual_std > 0.0) & (window >= 3),
-    )
-    asset_std = np.sqrt(asset_sum_sq / max(window - 1, 1))
-    market_var = market_sum_sq / max(window - 1, 1)
-    coskew = np.divide(
-        np.mean(xc * yc**2, axis=1),
-        asset_std * market_var,
-        out=np.full(len(x), np.nan),
-        where=(asset_std > 0.0) & (market_var > 0.0),
-    )
-    negative = y < 0.0
-    negative_count = negative.sum(axis=1)
-    masked_x = np.where(negative, x, np.nan)
-    masked_y = np.where(negative, y, np.nan)
-    x_mean = np.divide(
-        np.nansum(masked_x, axis=1),
-        negative_count,
-        out=np.full(len(x), np.nan),
-        where=negative_count > 0,
-    )
-    y_mean = np.divide(
-        np.nansum(masked_y, axis=1),
-        negative_count,
-        out=np.full(len(y), np.nan),
-        where=negative_count > 0,
-    )
-    x_delta = masked_x - x_mean[:, None]
-    y_delta = masked_y - y_mean[:, None]
-    downside_denominator = np.nansum(y_delta**2, axis=1)
-    downside_beta = np.divide(
-        np.nansum(x_delta * y_delta, axis=1),
-        downside_denominator,
-        out=np.full(len(x), np.nan),
-        where=(negative_count >= 2) & (downside_denominator > 0.0),
-    )
+    corr = np.divide(covariance, corr_denom, out=np.full(len(x), np.nan), where=corr_denom > 0.0)
     place = slice(window - 1, None)
     usable = valid & (market_sum_sq > 0.0)
     output["beta"][place] = np.where(usable, beta, np.nan)
     output["corr"][place] = np.where(usable, corr, np.nan)
-    output["coskew"][place] = np.where(usable, coskew, np.nan)
-    output["idio_vol"][place] = np.where(usable, residual_std * ANNUALIZATION, np.nan)
-    output["idio_skew"][place] = np.where(usable, idio_skew, np.nan)
-    output["downside_beta"][place] = np.where(usable, downside_beta, np.nan)
+    if momentum_window is not None:
+        # Intercept regression residuals can be expressed from the one window's
+        # centered data; no rolling Python regression is needed.
+        residual = xc - beta[:, None] * yc
+        residual_std = np.sqrt(np.sum(residual**2, axis=1) / max(window - 1, 1))
+        residual_centered = residual - residual.mean(axis=1, keepdims=True)
+        idio_skew = np.divide(
+            window * np.sum((residual_centered / residual_std[:, None]) ** 3, axis=1),
+            (window - 1) * (window - 2),
+            out=np.full(len(x), np.nan),
+            where=(residual_std > 0.0) & (window >= 3),
+        )
+        asset_std = np.sqrt(asset_sum_sq / max(window - 1, 1))
+        market_var = market_sum_sq / max(window - 1, 1)
+        coskew = np.divide(
+            np.mean(xc * yc**2, axis=1),
+            asset_std * market_var,
+            out=np.full(len(x), np.nan),
+            where=(asset_std > 0.0) & (market_var > 0.0),
+        )
+        negative = y < 0.0
+        negative_count = negative.sum(axis=1)
+        masked_x = np.where(negative, x, np.nan)
+        masked_y = np.where(negative, y, np.nan)
+        x_mean = np.divide(
+            np.nansum(masked_x, axis=1),
+            negative_count,
+            out=np.full(len(x), np.nan),
+            where=negative_count > 0,
+        )
+        y_mean = np.divide(
+            np.nansum(masked_y, axis=1),
+            negative_count,
+            out=np.full(len(y), np.nan),
+            where=negative_count > 0,
+        )
+        x_delta = masked_x - x_mean[:, None]
+        y_delta = masked_y - y_mean[:, None]
+        downside_denominator = np.nansum(y_delta**2, axis=1)
+        downside_beta = np.divide(
+            np.nansum(x_delta * y_delta, axis=1),
+            downside_denominator,
+            out=np.full(len(x), np.nan),
+            where=(negative_count >= 2) & (downside_denominator > 0.0),
+        )
+        output["coskew"][place] = np.where(usable, coskew, np.nan)
+        output["idio_vol"][place] = np.where(usable, residual_std * ANNUALIZATION, np.nan)
+        output["idio_skew"][place] = np.where(usable, idio_skew, np.nan)
+        output["downside_beta"][place] = np.where(usable, downside_beta, np.nan)
+        # The momentum window ends at the earlier cutoff. Take the same fitted
+        # residuals and sum only that window's terminal formation subwindow.
+        formation, skip = momentum_window
+        end = max(0, len(residual) - skip)
+        residual_sum = np.sum(residual[:end, -formation:], axis=1)
+        output["residual_momentum"][window + skip - 1 :] = np.where(
+            usable[:end], residual_sum, np.nan
+        )
     return {
         key: pd.Series(value, index=asset_returns.index, dtype=float)
         for key, value in output.items()
     }
-
-
-def _residual_momentum(
-    asset_returns: pd.Series,
-    market_returns: pd.Series,
-    *,
-    estimation_window: int = 252,
-    formation_window: int = 231,
-    skip: int = 21,
-) -> pd.Series:
-    """Sum out-of-subwindow residual log returns under one fixed beta fit.
-
-    At feature session ``t``, beta and intercept are estimated over 252 return
-    observations ending at ``t-21``.  Residual momentum then sums only the
-    terminal 231 residuals of that fit.  The formation window is therefore a
-    true subset of the estimation window instead of the in-sample residual set
-    whose sum is identically zero.
-    """
-    import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
-
-    if formation_window >= estimation_window:
-        raise ValueError("residual formation window must be smaller than estimation window")
-    asset_windows, first_output = _window_matrix(asset_returns, estimation_window, skip)
-    market_windows, market_first_output = _window_matrix(market_returns, estimation_window, skip)
-    if market_first_output != first_output or len(asset_windows) != len(market_windows):
-        raise ValueError("residual momentum windows are not aligned")
-    result = np.full(len(asset_returns), np.nan, dtype=np.float64)
-    if not len(asset_windows):
-        return pd.Series(result, index=asset_returns.index, dtype=float)
-    valid = np.isfinite(asset_windows).all(axis=1) & np.isfinite(market_windows).all(axis=1)
-    asset_centered = asset_windows - asset_windows.mean(axis=1, keepdims=True)
-    market_centered = market_windows - market_windows.mean(axis=1, keepdims=True)
-    market_sum_sq = np.sum(market_centered**2, axis=1)
-    beta = np.divide(
-        np.sum(asset_centered * market_centered, axis=1),
-        market_sum_sq,
-        out=np.full(len(asset_windows), np.nan),
-        where=valid & (market_sum_sq > 0.0),
-    )
-    residuals = asset_centered - beta[:, None] * market_centered
-    residual_sum = np.sum(residuals[:, -formation_window:], axis=1)
-    result[first_output:] = np.where(valid & (market_sum_sq > 0.0), residual_sum, np.nan)
-    return pd.Series(result, index=asset_returns.index, dtype=float)
 
 
 def _safe(series: pd.Series) -> pd.Series:
@@ -500,14 +462,9 @@ def _feature_series(
     # Price level/trend.
     values["dist_52w_high"] = split_close / _rolling_stat(high, 252, statistic="max") - 1.0
     values["dist_52w_low"] = split_close / _rolling_stat(low, 252, statistic="min") - 1.0
-    values["price_to_ma_200"] = (
-        split_close / _rolling_stat(split_close, 200, statistic="mean") - 1.0
-    )
-    values["ma_gap_50_200"] = (
-        _rolling_stat(split_close, 50, statistic="mean")
-        / _rolling_stat(split_close, 200, statistic="mean")
-        - 1.0
-    )
+    mean_200 = _rolling_stat(split_close, 200, statistic="mean")
+    values["price_to_ma_200"] = split_close / mean_200 - 1.0
+    values["ma_gap_50_200"] = _rolling_stat(split_close, 50, statistic="mean") / mean_200 - 1.0
     values["drawdown_252"] = split_close / _rolling_stat(split_close, 252, statistic="max") - 1.0
     values["trend_r2_252"] = _rolling_trend_r2(np.log(split_close), 252)
 
@@ -524,33 +481,26 @@ def _feature_series(
     ).max(axis=1)
     true_range = true_range.where(np.isfinite(prior_close))
     values["parkinson_vol_21"] = (
-        np.sqrt(
-            _rolling_stat(np.log(high / low) ** 2, 21, statistic="mean") / (4.0 * math.log(2.0))
-        )
+        np.sqrt(_rolling_stat(high_low_sq, 21, statistic="mean") / (4.0 * math.log(2.0)))
         * ANNUALIZATION
     )
-    gk = (
-        0.5 * np.log(high / low) ** 2
-        - (2.0 * math.log(2.0) - 1.0) * np.log(split_close / open_) ** 2
-    )
+    gk = 0.5 * high_low_sq - (2.0 * math.log(2.0) - 1.0) * np.log(split_close / open_) ** 2
     values["garman_klass_vol_21"] = (
         np.sqrt(_rolling_stat(gk, 21, statistic="mean").clip(lower=0.0)) * ANNUALIZATION
     )
     rs = np.log(high / open_) * np.log(high / split_close) + np.log(low / open_) * np.log(
         low / split_close
     )
-    values["rogers_satchell_vol_21"] = (
-        np.sqrt(_rolling_stat(rs, 21, statistic="mean").clip(lower=0.0)) * ANNUALIZATION
-    )
+    rs_mean = _rolling_stat(rs, 21, statistic="mean")
+    values["rogers_satchell_vol_21"] = np.sqrt(rs_mean.clip(lower=0.0)) * ANNUALIZATION
     overnight = np.log(open_ / split_close.shift())
     open_close = np.log(split_close / open_)
-    yz_rs = rs
     n = 21
     yz_k = 0.34 / (1.34 + (n + 1.0) / (n - 1.0))
     yz_variance = (
         _rolling_stat(overnight, n, statistic="var")
         + yz_k * _rolling_stat(open_close, n, statistic="var")
-        + (1.0 - yz_k) * _rolling_stat(yz_rs, n, statistic="mean")
+        + (1.0 - yz_k) * rs_mean
     )
     values["yang_zhang_vol_21"] = np.sqrt(yz_variance.clip(lower=0.0)) * ANNUALIZATION
 
@@ -680,7 +630,12 @@ def _feature_series(
             # ``_paired_metrics`` already lands each statistic on the last session
             # of its own window, which is the observation session.  These Formulas
             # declare no economic skip, so nothing is shifted on top of it.
-            metrics = _paired_metrics(returns, market_returns, window)
+            metrics = _paired_metrics(
+                returns,
+                market_returns,
+                window,
+                momentum_window=(231, 21) if window == 252 else None,
+            )
             if window == 63:
                 values["beta_63"] = metrics["beta"]
                 values["market_corr_63"] = metrics["corr"]
@@ -691,7 +646,7 @@ def _feature_series(
                 values["coskew_252"] = metrics["coskew"]
                 values["idio_vol_252"] = metrics["idio_vol"]
                 values["idio_skew_252"] = metrics["idio_skew"]
-        values["residual_mom_252_21"] = _residual_momentum(returns, market_returns)
+                values["residual_mom_252_21"] = metrics["residual_momentum"]
 
     # Calendar-selected Formulas report the ordered position of the source row
     # they actually read, because no session offset expresses it.
@@ -783,11 +738,18 @@ class BaseFeatureMaterializer:
         session_dates = frame["session_date"].dt.date.to_numpy()
         # The wanted rows' positions; each column is assembled once from them, not inserted
         # factor by factor into a frame holding a string column.
-        positions = (
-            np.arange(len(frame))
-            if sessions is None
-            else np.flatnonzero(np.isin(session_dates, list(set(sessions))))
-        )
+        if sessions is None:
+            positions = np.arange(len(frame))
+        else:
+            wanted = set(sessions)
+            positions = np.fromiter(
+                (
+                    position
+                    for position, session in enumerate(session_dates)
+                    if session is not pd.NaT and session in wanted
+                ),
+                dtype=np.intp,
+            )
         session_labels = frame["session_date"].dt.strftime("%Y-%m-%d").to_numpy()
         # The latest source session each Formula's value on this row consumed.
         # One token per declared skip class rather than the two the previous
