@@ -706,10 +706,15 @@ def test_an_interrupted_composition_retried_under_the_same_binding_keeps_its_fil
 
 
 @pytest.mark.proves("feature_engine.panel_chunks_stay_bound_to_their_writer")
+@pytest.mark.parametrize("body", ["legacy", "writer-body", "replaced-body"])
 def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
-    tmp_path: Path, request, monkeypatch
+    tmp_path: Path, request, monkeypatch, body: str
 ) -> None:
-    """Reader validates each chunk under the binding that wrote it."""
+    """The file and catalog readers check that the chunk still belongs to its writer."""
+    if body != "legacy":
+        request.getfixturevalue("panel_writer")
+        _check_committed_panel_writer_proof(tmp_path, monkeypatch, changed=body == "replaced-body")
+        return
 
     from alphalattice.control.workspace_runtime import verified_facts
     from alphalattice.foundation.feature_engine.panels import reader as owner
@@ -787,3 +792,68 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
     pq.write_table(moved, path)
     with pytest.raises(ValueError, match="values do not match their row hashes"):
         parts(binding=_ORIGINAL_BINDING, origin=None)
+
+
+def _check_committed_panel_writer_proof(tmp_path: Path, monkeypatch, *, changed: bool) -> None:
+    """Use the writer's proved rows in its stage and refuse a later value change."""
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.foundation.data_layer import history_runtime
+    from alphalattice.foundation.data_layer.panel_catalog import PART_ROWS
+    from alphalattice.foundation.feature_engine.panels import reader as owner
+
+    resolver = ArtifactResolver(tmp_path / "artifacts")
+    day = date(2026, 1, 2)
+    factors = ("factor_a", "factor_b")
+    calls = []
+    verify = owner.panel_rows_match_their_hashes
+
+    def counted(table, *, row_hash_factor_ids):
+        calls.append(table.num_rows)
+        return verify(table, row_hash_factor_ids=row_hash_factor_ids)
+
+    monkeypatch.setattr(owner, "panel_rows_match_their_hashes", counted)
+    reader = owner.FeaturePanelReader(resolver)
+    request = owner.FeaturePanelReadRequest(
+        manifest_ref=resolver.feature_panel_manifest_uri(fixture_digest("writer-proof-manifest")),
+        start_session=day,
+        end_session=day,
+        factor_columns=factors,
+    )
+    with stage_digests():
+        composition = PanelArtifactCompositionOwner(resolver).begin(
+            operation_id="initial",
+            binding=_binding(as_of_session=day),
+            base_manifest=None,
+            sessions=(day,),
+            listing_ids=("listing-a", "listing-b"),
+        )
+        composition.stage_patch(
+            rows=_rows((day,), ("listing-a", "listing-b")),
+            factor_ids=factors,
+            materialization_receipt_hash=_ORIGINAL_RECEIPT,
+        )
+        prepared = composition.finalize(availability=_availability((day,)))
+        manifest = {
+            **_manifest(prepared),
+            "schema_hash": prepared.schema_hash,
+            "safe_summary": {"factor_catalog_summary": dict.fromkeys(factors)},
+        }
+        if changed:
+            binding = prepared.chunks[0].storage
+            assert binding is not None
+            _, _, port = history_runtime._result_writer(None)
+            # Change the stored factor_b cell while leaving its row hash and descriptor intact.
+            value_column = "value_" + b"factor_b".hex()
+            port.lake.execute(
+                f"UPDATE {PART_ROWS} SET {value_column} = 99 WHERE artifact_id = ? AND row_no = 0",
+                [binding.artifact_id],
+            )
+            with pytest.raises(ValueError, match=r"feature_panel\.chunk_commitment_conflict"):
+                reader._qualified_parts(manifest, request)
+        else:
+            assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
+            assert calls == []
+
+    if not changed:
+        assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
+        assert calls == [2]

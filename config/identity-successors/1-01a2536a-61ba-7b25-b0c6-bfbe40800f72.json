@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:b93fc3d09f74ecd0463245bf8c0ae0b5a7fd0c28eff6c7a0d760a41a36d5a1a5",
+   "successor": "blake3:733cb21f945d21a38e9205e0598d6fe4b81d2f6761bce57b65a921f8146f4256",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:2757a174fb662335ddd8257b4b1a5ba15c12fdaa1bcda9d7c59681d9cbf856c5",
+   "successor": "blake3:1349438a599dd4bb78be447564e528bdf97efa1351b2b05ab975742f36b43246",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:f183c0055900348f2a1d288a741de569e15761c1474cf391a189b6824f545ad3",
+   "successor": "blake3:877ee63c6e32a81308551ef9780b412ca583b3473302b1ddffc9a3a49d8d91d0",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:e981695430d2e6848abee59748b2abce7f5ee9510a754d9b19d9f2fadbdbda4d",
+   "successor": "blake3:3ab1a6eaea53b81c06447f050d558eeae3bf5f3b4e75fe3b72976f6ad601f95c",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:90d69999e297501f2ac178f811027ceb7121f2f8f0216a5fdffda501b55bdda7",
+   "successor": "blake3:c2b9a2aa7c2416a2ef7dc487c4ee49667a977364ad43cac6ee6a408d6f71f60a",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8cd7cffdc9aa14d9a6d2c3e1b7ee9b7d5bbff77fb070c4cd43d8b58d7ee3c3d3",
+   "successor": "blake3:621f5be96fd03c6f23b17e21d5019f21d9f135cedc715249fd7e630fdbadb228",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:143bb23793232b879e8ee4e1210a420040b916c492dfa71b124d7090641c47e2",
+   "successor": "blake3:69e18b564e5600345ab27105fa5a5107e69b1953e38923f8f94f0339fc713150",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:5316b91a34d56a6c17cde9cb52b1aa67b86f1dd2be0f2a2bccb09d3366614fc8",
+   "successor": "blake3:e9ea69ec7ad42b49753fec7a16e63a35291934c2ddee17dc1a368defc1ae43b1",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:f75c05207afda19431909eec14b8783841872b2431e0919b79b15453781c1be3",
+   "successor": "blake3:67e61054c76c30c5615fe087321478fd01da611baa73c1e09de753f21a3e59dd",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:177b1bfedac1570e196f8a0957df3b270d66cc8593a3037fbfd5a4e39eb56c89",
+   "successor": "blake3:b73f0f97c0fbdc350ac16a6c8f95802f0515247e14b5d478cde59dbede894390",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:37cd5e826844e505809b06aa0f8ef3d441d15b317f4d85edd705477c1df1edb7",
+   "successor": "blake3:b16198b9f032f27c2c4180207dea1dd0530d72e4042e0defd1bf04e8efc75080",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f765feeeb96e288c4c8643a29b0b2f97773906c16788e2f4c21b0da15e43c2e2",
+   "successor": "blake3:0d5833006477af61bb7556b5c46e87b9fd9f138d3dcf3d9f18a60981ee17bb25",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:2d23b2f3fe8d3dfc8b847920867f4ee722b62c7b82d19efc59c10bae8a635760",
+   "successor": "blake3:df590511118c0c8b341f931c32426009b150d3e009d3342ab8bae2ee43eabee3",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:5fadec748bbfca9b8860280d4e1f16cb22615e4103e901c90150665329610f40",
+   "successor": "blake3:0a0f392131c8a414f68d6ae63890a217bdd7aed627c41f4b8f939dbd2e67daa4",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:b63ab76139ca053e992481458eed1709874a96df17a75a906f1009b730233d0a",
+   "successor": "blake3:2fd48dd1926a70b8218a502e4f878c5e6bd1c9d13a4a52b0223ed203c2f632d6",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:605631db48fe104056f004f71943cbd1ed31b1ff69896a48aac4b9ad44f8467e",
+   "successor": "blake3:2015bac5681bcd46974c7225fcf16e87afc7ecf37be656caa18edb7990ac36a5",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:605631db48fe104056f004f71943cbd1ed31b1ff69896a48aac4b9ad44f8467e",
+   "successor": "blake3:2015bac5681bcd46974c7225fcf16e87afc7ecf37be656caa18edb7990ac36a5",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:54913246655e768a8808be33fbbb6358f5a86a9a4c9d34cacd9dbb981b0ee6bf",
+   "successor": "blake3:53a1b1fa132ee1ae7f925d3020249a00420a337120013486812d21f1db5cf1f8",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:4c28317d0d64ecb52b83ac71384d56b99843b2fb368dfa588181e7fabfe62c7b",
+   "successor": "blake3:1bd1d40e334d676709261224b1223ba7cba1bddce3aabccdb738dbd4e983729e",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:6546a4c6b758a2754964b9ffeadfffc264c6c0c71bcb531c1ef4eda9ee0be891",
+   "successor": "blake3:77184f1e74472ba426a8e7ca164915d3280dfbf602a7b2c592f818f0dc7cfd25",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:85594095dadec5bcd313e2245650e0cce2d6c68f18ee87462ac0199e8d11b617",
+   "successor": "blake3:2f077d8b0aa135da46898c0dc7e22bcda40952c0fc09439423e63b7251a40dc2",
+   "change": "Speed up the first Panel index by reusing publication proof",
+   "reason": "The first Panel semantic index takes the writer's committed row-hash proof instead of rereading values; the twenty-one roles move by source fingerprint only because the Panel reader and writer feed their implementation hashes; the canonical replay reads all equal over 47,373 records, first-use and next-day outputs are equal, and a changed committed body is still refused, so stored results are unchanged"
+  }
+ ]
+}

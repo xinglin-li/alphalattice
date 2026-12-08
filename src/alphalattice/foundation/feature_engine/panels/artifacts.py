@@ -42,6 +42,10 @@ from alphalattice.foundation.feature_engine.panels.identity import (
     panel_chunk_hash,
     panel_schema_hash,
 )
+from alphalattice.foundation.feature_engine.panels.reader import (
+    PanelRowClaim,
+    hold_written_panel_rows,
+)
 from alphalattice.foundation.feature_engine.storage.contracts import PanelContentIdentity
 from alphalattice.kernel.identity import blake3_filename, identity_blake3, tagged_blake3
 
@@ -793,6 +797,17 @@ class PanelCompositionSession:
                 **({"calendar_part": str(part)} if part else {}),
                 "schema_hash": current_schema_hash,
             },
+        )
+        hold_written_panel_rows(
+            descriptor,
+            PanelRowClaim(
+                schema_hash=current_schema_hash,
+                binding_hash=self.binding.panel_binding_hash,
+                year=year,
+                part=part,
+                row_count=table.num_rows,
+                factors=self.binding.factor_ids,
+            ),
         )
         chunk_sessions = pc.min_max(table.column("session_date"))
         self._prepared_by_year[span] = PreparedPanelChunk(

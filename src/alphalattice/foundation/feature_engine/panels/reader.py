@@ -9,12 +9,15 @@ from typing import cast
 
 import pyarrow as pa
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, open_stage_digests
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.verified_facts import full_proof
 from alphalattice.foundation.data_layer.panel_storage import (
+    PanelCatalogChunk,
     PanelPart,
     PanelPartRead,
     PanelValueProof,
+    PublishedPanelChunk,
     open_panel_manifest_part,
     open_panel_manifest_parts,
 )
@@ -35,6 +38,27 @@ def configure_panel_proof_memo(*, capacity: int | None = None) -> None:
     """Set this reader owner's capacity; evicted chunks receive full validation again."""
     global _VALUES_VERIFIED
     _VALUES_VERIFIED = BoundedMemo(capacity=capacity)
+
+
+@dataclass(frozen=True, slots=True)
+class PanelRowClaim:
+    """The exact identity and row-hash rule proved by a Panel composition."""
+
+    schema_hash: str
+    binding_hash: str
+    year: int
+    part: int
+    row_count: int
+    factors: tuple[str, ...] | None
+
+
+def hold_written_panel_rows(chunk: PublishedPanelChunk, claim: PanelRowClaim) -> None:
+    """Carry the composition writer's proof to readers in the same publication stage."""
+    if (stage := open_stage_digests()) is not None and chunk.writer_body_proof is not None:
+        stage["panel-written-rows", chunk.writer_body_proof, chunk.storage] = (
+            claim,
+            chunk.content_hash,
+        )
 
 
 def _validate_manifest_chunk(part: PanelPart, manifest: dict[str, object], item: dict) -> None:
@@ -460,6 +484,24 @@ class FeaturePanelReader:
         if panel_schema_hash(body.schema) != expected_schema_hash:
             raise ValueError("feature panel chunk schema hash mismatch")
         with body.value_reader() as (proof, read):
+            if (
+                isinstance(body, PanelCatalogChunk)
+                and (stage := open_stage_digests()) is not None
+                and not full_proof()
+                and stage.get(("panel-written-rows", proof, body.binding))
+                == (
+                    PanelRowClaim(
+                        expected_schema_hash,
+                        panel_binding_hash,
+                        year,
+                        part,
+                        expected_row_count,
+                        row_hash_factor_ids,
+                    ),
+                    expected_chunk_hash,
+                )
+            ):
+                return
             identity = read(["row_hash"])
             if identity.num_rows != expected_row_count:
                 raise ValueError("feature panel chunk row count mismatch")

@@ -7,7 +7,7 @@ import json
 import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from sys import getsizeof
@@ -96,6 +96,7 @@ class PanelAdmission:
 
     artifact_id: str
     catalog_snapshot: int
+    written_body_digest: str | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,7 +604,7 @@ def publish_panel_part(
             ).append_column("row_no", pa.array(np.arange(rows.num_rows, dtype=np.int64)))
             commit = port.publish_results({"panel_body": descriptor, "panel_part": values})
             snapshot = commit.snapshot
-        return _name(
+        admission = _name(
             port,
             artifact_id=artifact_id,
             kind=PART_KIND,
@@ -613,6 +614,7 @@ def publish_panel_part(
             workspace=workspace,
             body_bytes=body_bytes,
         )
+        return replace(admission, written_body_digest=digest) if snapshot is not None else admission
 
 
 def admit_panel_files(port: _PanelPort, seals: Sequence[PanelFileSeal], *, workspace: str) -> None:

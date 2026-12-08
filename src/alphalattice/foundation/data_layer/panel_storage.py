@@ -7,7 +7,7 @@ import os
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from operator import itemgetter
 from pathlib import Path
@@ -1441,6 +1441,7 @@ class PublishedPanelChunk(ArtifactDescriptor):
     """A semantic Panel descriptor carrying its committed physical binding."""
 
     storage: PanelStorageBinding | None
+    writer_body_proof: tuple[str, str, str] | None = field(default=None, repr=False, compare=False)
 
 
 class PanelArtifactResolver(ArtifactResolver):
@@ -1525,7 +1526,7 @@ class PanelArtifactResolver(ArtifactResolver):
                 "Panel publication has no registered workspace",
                 code="data_layer.panel_workspace_unavailable",
             )
-        _log, _root, port = history_runtime._result_writer(None)
+        _log, root, port = history_runtime._result_writer(None)
         admission = port.publish_panel_part(
             table.replace_schema_metadata(sealed_metadata),
             content_hash=content_hash,
@@ -1537,6 +1538,11 @@ class PanelArtifactResolver(ArtifactResolver):
             metadata_hash=artifact_metadata_hash(sealed_metadata),
             uri=self.feature_panel_chunk_uri(content_hash),
             storage=PanelStorageBinding(admission.artifact_id, admission.catalog_snapshot),
+            writer_body_proof=(
+                (str(root), admission.artifact_id, admission.written_body_digest)
+                if admission.written_body_digest is not None
+                else None
+            ),
         )
 
     def publish_feature_panel_manifest(
