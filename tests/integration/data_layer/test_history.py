@@ -156,6 +156,13 @@ def _assert_implicit_open_follows_copy_exit(
         history.close_history()
 
 
+def _unread(path: object, *_args: object, **_kwargs: object) -> Any:
+    raise AssertionError(f"{path} was read again")
+
+
+_SQLITE = {"Connection": sqlite3.Connection, "Error": sqlite3.Error}
+
+
 @pytest.mark.proves("data_layer.host_history_records_or_refuses")
 @pytest.mark.proves("data_layer.a_class_read_is_a_search_memory_span")
 def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
@@ -376,6 +383,30 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
             with pytest.raises(duckdb.ConnectionException, match="closed"):
                 cursor.execute("SELECT 1")
         assert surfaces[0] is surfaces[1]
+        # A standalone covariance proof takes the surface's identity and reads the archive on it:
+        # no file identity read again, and no second SQLite library beside the engine's catalog.
+        from alphalattice.foundation.data_layer import risk_history
+        from alphalattice.foundation.data_layer import root as root_module
+
+        admitted = [("2024-01-02", "artifact", "COMMITTED", 1, "matrix")]  # one admitted profile
+
+        @contextmanager
+        def log_reads(_root: Path) -> Iterator[Any]:
+            yield SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchall=lambda: admitted))
+
+        with monkeypatch.context() as unread:
+            unread.setattr(history_runtime.FileDigestTrust, "identity", staticmethod(_unread))
+            unread.setattr(root_module, "sqlite3", SimpleNamespace(connect=_unread, **_SQLITE))
+            unread.setattr(risk_history, "data_root", lambda: root)
+            unread.setattr(risk_history, "read_committed_log", log_reads)
+            assert risk_history.covariance_chunk_versions([("chunk", "axis")]) == (None,)
+            with history.held_catalog(root) as (_, identity):
+                assert identity == surfaces[0].catalog_identity is not None
+        history._catalog_surfaces.pop(root).close()
+        # With none open, it opens the surface the process's later reads use, and reads once.
+        with history.held_catalog(root) as (_, identity):
+            assert identity is not None
+            assert history._catalog_surfaces[root].catalog_identity is identity
     finally:
         history._catalog_surfaces.pop(root).close()
     # The Host keeps the stage's prepared reader and the writer's transaction separate.

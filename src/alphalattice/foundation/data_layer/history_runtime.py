@@ -304,17 +304,8 @@ def catalog_session(
     root: Path | None = None, *, verify_attachment: bool = False
 ) -> Iterator[Any | None]:
     """A catalog cursor. A verified Panel read also takes its attachment and metadata owner."""
-    active = catalog_root()
-    where = active if root is None else root.resolve()
-    port = store() if where == active else None
-    if port is not None:
-        cursor = storage.cursor(port.lake)
-        identity = port.catalog_identity
-    else:
-        with _catalog_lock:
-            surface = _catalog_surface(where)
-            cursor = None if surface is None else surface.cursor()
-            identity = None if surface is None else surface.catalog_identity
+    where = catalog_root() if root is None else root.resolve()
+    cursor, identity, port = _held_cursor(where)
     if cursor is None:
         yield (None, None, None) if verify_attachment else None
         return
@@ -344,6 +335,37 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
             _catalog_surfaces.clear()
             surface = _catalog_surfaces[root] = CatalogReader(connection, catalog_identity=identity)
     return surface
+
+
+def _held_cursor(where: Path) -> tuple[Any | None, tuple[object, ...] | None, StorePort | None]:
+    """A cursor on the catalog this process holds at `where`: the Host's lake, else this process's
+    catalog surface, opened here when none is. With it, the catalog file's identity, taken once
+    at the holding's opening, and the Host's StorePort when the Host holds it."""
+    port = store() if where == catalog_root() else None
+    if port is not None:
+        return storage.cursor(port.lake), port.catalog_identity, port
+    with _catalog_lock:
+        surface = _catalog_surface(where)
+        if surface is None:
+            return None, None, None
+        return surface.cursor(), surface.catalog_identity, None
+
+
+@contextmanager
+def held_catalog(root: Path) -> Iterator[tuple[Any, tuple[object, ...] | None] | None]:
+    """The catalog this process holds at `root`, as `catalog_session` reads it: a cursor on it and
+    the catalog file's identity, taken once at the holding's opening; None when there is none.
+    A proof that binds the catalog reads its identity and its metadata on this one holding, never
+    beside it on a second SQLite library."""
+    cursor, identity, _ = _held_cursor(root.resolve())
+    if cursor is None:
+        yield None
+        return
+    try:
+        with interruptible(cursor.interrupt):
+            yield cursor, identity
+    finally:
+        cursor.close()
 
 
 def _catalog_reader(root: Path | None) -> CatalogReader | None:

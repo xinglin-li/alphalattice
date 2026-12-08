@@ -16,7 +16,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import catalog_archive_sources
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import data_root
-from alphalattice.kernel.identity import FileDigestTrust, Stamp
+from alphalattice.kernel.identity import Stamp
 
 if TYPE_CHECKING:
     import numpy as np
@@ -98,11 +98,12 @@ def covariance_chunk_versions(
         packed_only = tuple((str(root),) if not profile else None for profile in profiles)
         if not any(profiles):
             return packed_only
-        catalog_identity = FileDigestTrust.identity(catalog)
-        port = history.store() if history.holding() is not None else None
-        archive = catalog_archive_sources(
-            catalog, _COVARIANCE_TABLES, native=None if port is None else port.lake
-        )
+        # The identity and the archive's metadata come from the one catalog this process holds.
+        with history.held_catalog(root) as held:
+            if held is None:
+                return packed_only
+            native, catalog_identity = held
+            archive = catalog_archive_sources(catalog, _COVARIANCE_TABLES, native=native)
         if catalog_identity is None or archive is None:
             return packed_only
         tables, by_artifact = archive
