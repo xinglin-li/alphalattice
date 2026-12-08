@@ -495,12 +495,59 @@ _WHOLE_STATUS_READS = frozenset(
 every chunk footer, then its hash. A stage or request reads it once and rechecks its handle."""
 
 
-def _whole_status_reads_in_loops(source: str, path: str) -> list[str]:
-    """Each whole input-status read inside a loop's body or a comprehension: a read repeated per
-    request, formation or Task, where the stage's handle and its `recheck` serve."""
-    found = []
+_STAGE_STATUS_READS = frozenset({"read_input_status", "workspace_input_status"})
+_REQUEST_SOURCE_OWNER = "control/product_host/composition/decision_advancement.py"
+
+
+def _whole_status_calls(node: ast.AST, *, enter_definitions: bool = True) -> list[tuple[int, str]]:
+    calls = []
+    pending = [node]
+    while pending:
+        child = pending.pop()
+        if not enter_definitions and isinstance(
+            child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+        ):
+            continue
+        if isinstance(child, ast.Call):
+            name = getattr(child.func, "id", None) or getattr(child.func, "attr", None)
+            if name in _WHOLE_STATUS_READS:
+                calls.append((child.lineno, name))
+        pending.extend(ast.iter_child_nodes(child))
+    return sorted(calls)
+
+
+def _stage_status_reads(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, path: str
+) -> list[tuple[int, str]]:
+    reads = sorted(
+        call
+        for statement in node.body
+        for call in _whole_status_calls(statement, enter_definitions=False)
+        if call[1] in _STAGE_STATUS_READS
+    )
+    if path == _REQUEST_SOURCE_OWNER and node.name == "_source_now":
+        # This named fallback acquires a source for a caller outside the request scope.
+        fallback = (
+            "if held is None:\n"
+            "    return workspace_input_status(self.session.workspace).source_identity"
+        )
+        for statement in node.body:
+            if isinstance(statement, ast.If) and ast.unparse(statement) == fallback:
+                reads.remove((statement.body[0].lineno, "workspace_input_status"))
+                break
+    return reads[1:]
+
+
+def _repeated_whole_status_reads(source: str, path: str) -> list[str]:
+    """Find repeated whole reads in a loop or in the same stage function body."""
+    if not any(name in source for name in _WHOLE_STATUS_READS):
+        return []
+    found: set[tuple[int, str]] = set()
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.For | ast.AsyncFor):
+        repeated: list[ast.AST] = []
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found.update(_stage_status_reads(node, path))
+        elif isinstance(node, ast.For | ast.AsyncFor):
             repeated = [*node.body, *node.orelse]
         elif isinstance(node, ast.While):
             repeated = [node.test, *node.body, *node.orelse]
@@ -511,22 +558,14 @@ def _whole_status_reads_in_loops(source: str, path: str) -> list[str]:
                 *(test for each in node.generators for test in each.ifs),
                 *(each.iter for each in node.generators[1:]),  # run once per outer item
             ]
-        else:
-            continue
         for part in repeated:
-            for call in ast.walk(part):
-                if not isinstance(call, ast.Call):
-                    continue
-                name = getattr(call.func, "id", None) or getattr(call.func, "attr", None)
-                if name in _WHOLE_STATUS_READS:
-                    found.append(f"{path}:{call.lineno} {name}")
-    return sorted(set(found))
+            found.update(_whole_status_calls(part))
+    return [f"{path}:{line} {name}" for line, name in sorted(found)]
 
 
 @pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
 def test_no_stage_reads_the_workspace_input_status_whole_in_a_loop() -> None:
-    """A loop never reads the input status whole: a stage carries the status it read once
-    (`read_input_status`, `workspace_input_status`) and rechecks its recorded revisions."""
+    """A stage carries the status it read once and rechecks its recorded revisions."""
     repeated = textwrap.dedent(
         """
         def seal(requests, workspace, source):
@@ -536,19 +575,86 @@ def test_no_stage_reads_the_workspace_input_status_whole_in_a_loop() -> None:
             return [s for day in requests for s in read_input_status(workspace, day).sessions]
         """
     )
-    assert _whole_status_reads_in_loops(repeated, "sample.py") == [
+    assert _repeated_whole_status_reads(repeated, "sample.py") == [
         "sample.py:4 workspace_score_source_identity",
         "sample.py:6 read_input_status",
     ]
     carried = repeated.replace(
         "workspace_score_source_identity(workspace)", "inputs.recheck()"
     ).replace("read_input_status(workspace, day)", "inputs.status")
-    assert _whole_status_reads_in_loops(carried, "sample.py") == []
+    assert _repeated_whole_status_reads(carried, "sample.py") == []
+    sequential = textwrap.dedent(
+        """
+        def seal(workspace):
+            inputs = workspace_input_status(workspace)
+            if inputs.status:
+                return workspace_input_status(workspace)
+            return inputs
+        """
+    )
+    assert _repeated_whole_status_reads(sequential, "sample.py") == [
+        "sample.py:5 workspace_input_status",
+    ]
+    assert (
+        _repeated_whole_status_reads(
+            sequential.replace(
+                "return workspace_input_status(workspace)", "return inputs.recheck()"
+            ),
+            "sample.py",
+        )
+        == []
+    )
+    suppressed = textwrap.dedent(
+        """
+        def seal(workspace):
+            with suppress(ValueError):
+                inputs = workspace_input_status(workspace)
+                raise ValueError("changed")
+            return workspace_input_status(workspace)
+        """
+    )
+    assert _repeated_whole_status_reads(suppressed, "sample.py") == [
+        "sample.py:6 workspace_input_status",
+    ]
+    assert (
+        _repeated_whole_status_reads(
+            suppressed.replace(
+                "return workspace_input_status(workspace)", "return inputs.recheck()"
+            ),
+            "sample.py",
+        )
+        == []
+    )
+    assert _repeated_whole_status_reads(
+        suppressed.replace('raise ValueError("changed")', "return inputs"), "sample.py"
+    ) == ["sample.py:6 workspace_input_status"]
+    nested = textwrap.dedent(
+        """
+        def seal(workspace, binding, rejected):
+            with suppress(ValueError):
+                with verified_array_read_scope():
+                    inputs = workspace_input_status(workspace)
+                    if rejected:
+                        raise ValueError("changed")
+                return inputs
+            return read_input_status(workspace, binding)
+        """
+    )
+    assert _repeated_whole_status_reads(nested, "sample.py") == [
+        "sample.py:9 read_input_status",
+    ]
+    assert (
+        _repeated_whole_status_reads(
+            nested.replace("read_input_status(workspace, binding)", "inputs.recheck()"),
+            "sample.py",
+        )
+        == []
+    )
     root = Path(strategy_score_inputs.__file__).resolve().parents[3]
     offenders = [
         hit
         for path in sorted(root.rglob("*.py"))
-        for hit in _whole_status_reads_in_loops(
+        for hit in _repeated_whole_status_reads(
             path.read_text(encoding="utf-8"), path.relative_to(root).as_posix()
         )
     ]
