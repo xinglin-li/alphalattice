@@ -1202,25 +1202,43 @@ def test_a_person_who_stopped_the_network_keeps_the_review_the_agents_to_start(
 @pytest.mark.parametrize(
     ("case", "raised"),
     [
-        ("installed", None),
-        ("no_consent", None),
-        ("network_stopped", "evidence_review.workspace_network_not_allowed"),
-        ("cancelled", "alternative_evidence.current_task_cancelled"),
-        ("preflight", "evidence_review.semantic_capability_not_ready"),
+        pytest.param("installed", None, id="installed"),
+        pytest.param("no_consent", None, id="no_consent"),
+        pytest.param(
+            "network_stopped", "evidence_review.workspace_network_not_allowed", id="network_stopped"
+        ),
+        pytest.param("cancelled", "alternative_evidence.current_task_cancelled", id="cancelled"),
+        pytest.param("preflight", "evidence_review.semantic_capability_not_ready", id="preflight"),
+        pytest.param("cold_sec", None, id="cold_sec"),
+        pytest.param("staged_sec", None, id="staged_sec"),
+        pytest.param("staged_install", None, id="staged_install"),
+        pytest.param("mixed_sec", "model_store.pack_not_installed:.*:TAMPERED", id="mixed_sec"),
+        pytest.param(
+            "mixed_install", "model_store.pack_not_installed:.*:TAMPERED", id="mixed_install"
+        ),
     ],
-    ids=["installed", "no_consent", "network_stopped", "cancelled", "preflight"],
 )
 def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_authority(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, raised: str | None
 ) -> None:
     """The install's model stage fetches the missing packs under its consent and the workspace's
-    network read as it runs, and a cancel stops the fetch. The standalone setup, its preflight
-    included, fetches nothing, even with both: it keeps the model's capability check."""
+    network read as it runs, and a cancel stops the fetch. The SEC preflight requires the
+    runtime and can answer without fetching or claiming a model capability."""
     from alphalattice.capabilities.knowledge import model_store
     from alphalattice.control.product_host.composition import evidence_authority_setup as setup
     from alphalattice.control.product_host.composition import retrieval_pack_setup
 
     fetched: list[object] = []
+    encoder, reranker = model_store.RETRIEVAL_STORE_PACKS
+    initial = {encoder: model_store.PACK_ABSENT, reranker: model_store.PACK_ABSENT}
+    if case.startswith("staged_"):
+        initial = {encoder: model_store.PACK_STAGED, reranker: model_store.PACK_INSTALLED}
+    if case.startswith("mixed_"):
+        initial[reranker] = model_store.PACK_TAMPERED
+
+    def pack_status(_store: Path, pack: model_store.PackDefinition) -> model_store.PackStatus:
+        status = model_store.PACK_INSTALLED if pack in fetched else initial[pack]
+        return model_store.PackStatus(pack, status, None, tmp_path / pack.pack_id)
 
     def install(_store: Path, pack: object, _fetch: object, **_: Any) -> None:
         if case == "cancelled":
@@ -1228,7 +1246,7 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
         fetched.append(pack)
 
     access = NetworkAccess(case != "network_stopped", "X")
-    monkeypatch.setattr(model_store, "pack_status", lambda *_: SimpleNamespace(status="ABSENT"))
+    monkeypatch.setattr(model_store, "pack_status", pack_status)
     monkeypatch.setattr(model_store, "install_pack", install)
     monkeypatch.setattr(model_store, "hub_fetcher", lambda: None)
     monkeypatch.setattr(model_store, "remember_store", lambda _store: None)
@@ -1236,6 +1254,32 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
     monkeypatch.setattr(setup, "network_access", lambda *_, **__: access)
 
     def stage() -> None:
+        if case in {"installed", "cold_sec", "staged_sec", "staged_install", "mixed_sec"}:
+
+            def capability() -> tuple[str, str]:
+                if not fetched:  # the bind that decides whether setup may fetch
+                    model_store.bind_recipe(
+                        tmp_path, model_store.RETRIEVAL_STORE, tmp_path / "bound"
+                    )
+                return "semantic", "verified"
+
+            preflight = case in {"cold_sec", "staged_sec", "mixed_sec"}
+            owner = SimpleNamespace(
+                arguments=Namespace(
+                    acquire_sec=True,
+                    preflight=preflight,
+                    network_consent=True,
+                    model_store=tmp_path,
+                ),
+                capability=capability,
+                workspace=tmp_path,
+                clock=lambda: datetime.now(UTC),
+            )
+            result = setup._step(cast(Any, owner), "model", {}, packs=not preflight)
+            assert result["capability_hash"] == (None if preflight else "verified")
+            if not preflight:
+                assert setup._step(cast(Any, owner), "model", {}, packs=True) == result
+            return
         if case == "preflight":  # the standalone setup's own steps, consented and allowed
             from alphalattice.control.product_host.composition import portfolio_result_context
 
@@ -1267,7 +1311,8 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
     else:
         with pytest.raises((ValueError, RuntimeError), match=raised):
             stage()
-    assert len(fetched) == (len(model_store.RETRIEVAL_STORE_PACKS) if case == "installed" else 0)
+    expected = {"installed": (encoder, reranker), "staged_install": (encoder,)}
+    assert tuple(fetched) == expected.get(case, ())
 
 
 def test_a_first_use_is_the_one_before_the_first_preparation(

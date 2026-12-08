@@ -754,7 +754,7 @@ class _Setup:
         return semantic_relative, str(capability.logical_hash)
 
     def sources(
-        self, capability_hash: str, cancelled: Callable[[], bool] | None = None
+        self, capability_hash: str | None, cancelled: Callable[[], bool] | None = None
     ) -> tuple[Path, str, dict[str, object]] | dict[str, object]:
         """The source set to package, acquired under consent or a recorded import's.
 
@@ -1074,8 +1074,8 @@ def _step(
     """One stage of the setup over the outputs of the stages before it.
 
     A preflight answers in place of the acquisition or the index (its `status`); the
-    publication is the answer. Only the install Task fetches missing retrieval packs (`packs`):
-    the standalone setup, its preflight included, keeps the model's capability check.
+    publication is the answer. A SEC source preflight can report readiness with a filled
+    runtime and absent or staged packs. Only the install Task fetches the packs (`packs`).
     """
     rebind = bool(getattr(setup.arguments, "rebind_installed", False))
     if stage == "environment":
@@ -1083,12 +1083,19 @@ def _step(
     if stage == "model":
         try:
             relative, capability = setup.capability()
-        except RuntimeError:  # its packs are not ready: the install Task fetches them
+        except (RuntimeError, model_store.PackNeedsInstall) as error:
+            arguments = setup.arguments
+            if (
+                isinstance(error, model_store.PackNeedsInstall)
+                and arguments.acquire_sec
+                and arguments.preflight
+            ):
+                return {"capability_hash": None}
             if not packs:
                 raise
             fetched = install_missing_packs(
-                _model_store(setup.arguments),
-                network_consent=bool(getattr(setup.arguments, "network_consent", False)),
+                _model_store(arguments),
+                network_consent=bool(getattr(arguments, "network_consent", False)),
                 workspace=setup.workspace,
                 now=setup.clock(),
                 cancelled=cancelled,
@@ -1237,21 +1244,23 @@ def install_missing_packs(
     stage runs, so a recovery reads them again. A cancel stops the remaining fetches, keeping
     what verified. Whether any was fetched: without consent, or with none missing, nothing is.
     """
-    missing = [
-        pack
-        for pack in model_store.RETRIEVAL_STORE_PACKS
-        if model_store.pack_status(store, pack).status != model_store.PACK_INSTALLED
-    ]
-    if not network_consent or not missing:
+    if not network_consent:
+        return False
+    missing = model_store.packs_needing_install(
+        model_store.recipe_pack_statuses(store, model_store.RETRIEVAL_STORE)
+    )
+    if not missing:
         return False
     if not network_access(workspace, now=now).allowed:
         raise ValueError("evidence_review.workspace_network_not_allowed")
     from .retrieval_pack_setup import outside_checkout_and_workspaces  # lazy: a pack download
 
     outside_checkout_and_workspaces(store)
-    for pack in missing:
+    for status in missing:
         try:
-            model_store.install_pack(store, pack, model_store.hub_fetcher(), cancelled=cancelled)
+            model_store.install_pack(
+                store, status.pack, model_store.hub_fetcher(), cancelled=cancelled
+            )
         except model_store.ModelStoreError:
             if cancelled():
                 raise AlternativeEvidenceTaskCancelled(
@@ -1284,16 +1293,13 @@ def _semantic_root(arguments: argparse.Namespace, *, workspace: Path, recipe: st
     if recipe == RECIPE_MINILM_CPU and arguments.semantic_model is not None:
         return Path(arguments.semantic_model).resolve()
     name = model_store.RETRIEVAL_STORE
-    try:
-        return Path(
-            model_store.bind_recipe(
-                _model_store(arguments),
-                name,
-                workspace / "evidence-cro-authority" / f"semantic-model-{name}",
-            )
+    return Path(
+        model_store.bind_recipe(
+            _model_store(arguments),
+            name,
+            workspace / "evidence-cro-authority" / f"semantic-model-{name}",
         )
-    except model_store.ModelStoreError as error:
-        raise ValueError(str(error)) from error
+    )
 
 
 def _rebind_installed(

@@ -285,6 +285,10 @@ class ModelStoreError(ValueError):
     """The store refused: the code names what is missing or wrong."""
 
 
+class PackNeedsInstall(ModelStoreError):
+    """The recipe needs an absent or staged pack and has no integrity refusal."""
+
+
 def writable_store(store: Path) -> Path:
     """The model store, made and shown to take a file before anything is staged in it.
 
@@ -741,6 +745,19 @@ def recipe_pack_statuses(store: Path, recipe: str) -> tuple[PackStatus, PackStat
     return pack_status(store, encoder), pack_status(store, reranker)
 
 
+def _pack_not_installed(status: PackStatus) -> str:
+    return f"model_store.pack_not_installed:{status.pack.pack_id}:{status.status}"
+
+
+def packs_needing_install(statuses: tuple[PackStatus, PackStatus]) -> tuple[PackStatus, ...]:
+    """Return resumable packs after checking both statuses for an integrity refusal."""
+    pending = tuple(status for status in statuses if status.status != PACK_INSTALLED)
+    for status in pending:
+        if status.status not in (PACK_ABSENT, PACK_STAGED):
+            raise ModelStoreError(_pack_not_installed(status))
+    return pending
+
+
 def bind_recipe(store: Path, recipe: str, root: Path) -> Path:
     """Link verified local encoder/reranker packs into the recipe binding root.
 
@@ -759,11 +776,8 @@ def bind_recipe(store: Path, recipe: str, root: Path) -> Path:
         ModelStoreError: The recipe is unsupported or a required local pack fails verification.
     """
     encoder, reranker = recipe_pack_statuses(store, recipe)
-    for status in (encoder, reranker):
-        if status.status != PACK_INSTALLED:
-            raise ModelStoreError(
-                f"model_store.pack_not_installed:{status.pack.pack_id}:{status.status}"
-            )
+    if pending := packs_needing_install((encoder, reranker)):
+        raise PackNeedsInstall(_pack_not_installed(pending[0]))
     root.mkdir(parents=True, exist_ok=True)
     _link_directory(root / "encoder", encoder.directory)
     _link_directory(root / "reranker", reranker.directory)
