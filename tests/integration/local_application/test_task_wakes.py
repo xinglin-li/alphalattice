@@ -19,6 +19,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.control.task_control.contracts import TaskEvidence, TaskStageReceipt
+from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.interface.local_application.cli import main
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -236,6 +237,9 @@ def test_the_host_sends_a_wake_once_after_the_cli_has_gone(live, codex, monkeypa
         "offers",
         lambda _, status, request: request == "strategy_controls" and status.task_id in offered,
     )
+    # Its two Tasks wait at once: the operator's setting holds two places, whatever `auto` gives.
+    runtime = live.session.task_control_registry.database_path.parent
+    write_queue_setting(runtime, 2, chosen_by="HUMAN", chosen_at=live.clock())
     awaited, plain = _task(live, "awaited"), _task(live, "plain")
     for task, named in ((awaited, {"awaited_request": "strategy_controls"}), (plain, {})):
         sent = Request(

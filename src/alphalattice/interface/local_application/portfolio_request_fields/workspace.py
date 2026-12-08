@@ -85,6 +85,7 @@ class RequestFields(RequestFieldModel):
     cpu_budget: str | None = Field(default=None, min_length=1, max_length=16)
     """`auto`, or a whole number of cores a book's preparation may use."""
     tasks_waiting: str | None = Field(default=None, min_length=1, max_length=16)
-    """`auto`, or how many Tasks may wait behind the running one."""
+    """`auto`, or how many Tasks may wait behind the running one; `auto` gives one place per
+    four processors, at least the 3 a first day's own Tasks can need at once."""
     tasks_running: str | None = Field(default=None, min_length=1, max_length=16)
     """`auto`, or how many Tasks that may run beside others run at once, within the budget."""

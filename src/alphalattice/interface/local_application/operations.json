@@ -781,7 +781,7 @@
   "strategy_package_id": "The installed strategy package, by its id.",
   "task_id": "The Task, by its id.",
   "tasks_running": "`auto`, or how many Tasks that may run beside others run at once, within the budget.",
-  "tasks_waiting": "`auto`, or how many Tasks may wait behind the running one.",
+  "tasks_waiting": "`auto`, or how many Tasks may wait behind the running one; `auto` gives one place per four processors, at least the 3 a first day's own Tasks can need at once.",
   "update_plan_hash": "An update plan, by the hash its PLAN answered.",
   "update_publication_hash": "The Portfolio update's publication a book comes from.",
   "update_task_id": "The Portfolio update Task a book comes from.",
