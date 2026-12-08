@@ -80,12 +80,14 @@ _SEAL_RECORD_SUFFIX = ".seal.json"
 """Beside the store, like its WAL: the seal epoch and the file as its last close left it."""
 
 type _StoreObject = tuple[int, int]
+type _StoreObservation = tuple[tuple[int, int, int, int, int] | None, ...]
 
 
 class _SealEpoch(NamedTuple):
     token: str
     read_only: bool
     file: _StoreObject | None
+    unsealed_observation: _StoreObservation | None = None
 
 
 _EPOCHS: dict[Path, _SealEpoch] = {}
@@ -93,20 +95,29 @@ _EPOCHS: dict[Path, _SealEpoch] = {}
 instance opened read only (`seal_epoch`). On POSIX the epoch follows the opened file object."""
 
 
-def store_fingerprint(path: Path) -> list[list[int] | None]:
-    """The store and WAL's size, mtime and, on POSIX, file object at each observation."""
-    stamps: list[list[int] | None] = []
+def _observe_store(path: Path) -> _StoreObservation:
+    """The file object and change stamps of the store and its WAL."""
+    stamps: list[tuple[int, int, int, int, int] | None] = []
     for item in (path, Path(f"{path}.wal")):
         try:
             stat = item.stat()
         except FileNotFoundError:
             stamps.append(None)
         else:
-            stamp = [stat.st_size, stat.st_mtime_ns]
-            if os.name != "nt":
-                stamp.extend((stat.st_dev, stat.st_ino))
-            stamps.append(stamp)
-    return stamps
+            stamps.append(
+                (stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino, stat.st_ctime_ns)
+            )
+    return tuple(stamps)
+
+
+def _seal_fingerprint(observation: _StoreObservation) -> list[list[int] | None]:
+    length = 2 if os.name == "nt" else 4
+    return [None if stamp is None else list(stamp[:length]) for stamp in observation]
+
+
+def store_fingerprint(path: Path) -> list[list[int] | None]:
+    """The store and WAL's recorded close format."""
+    return _seal_fingerprint(_observe_store(path))
 
 
 def _fingerprint_object(stamp: list[int] | None) -> _StoreObject | None:
@@ -166,7 +177,8 @@ def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnecti
     and clears the record until this instance's close records it again.
     """
 
-    before = store_fingerprint(path)
+    observed = _observe_store(path)
+    before = _seal_fingerprint(observed)
     file = _fingerprint_object(before[0])
     with span("read", "duckdb_instance_open"):
         raw = _connect(path, read_only=read_only)
@@ -178,14 +190,17 @@ def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnecti
         install_blake3_sql(raw)
         record = _seal_record(path)
         epoch = record.get("epoch")
+        unsealed = None
         if not isinstance(epoch, str) or record.get("fingerprint") != before:
             epoch = secrets.token_hex(16)
+            if read_only:
+                unsealed = observed
         if not read_only:
             _write_seal_record(path, epoch=epoch, fingerprint=None)
     except BaseException:
         raw.close()
         raise
-    _EPOCHS[path] = _SealEpoch(epoch, read_only, file)
+    _EPOCHS[path] = _SealEpoch(epoch, read_only, file, unsealed)
     _changed(path)  # the file may have changed since this process last held it
     return raw
 
@@ -2043,6 +2058,27 @@ class WorkspaceDatabase:
     def seal_epoch(self) -> str:
         """The epoch whose seals this store's contents vouch for (`seal_epoch`)."""
         return seal_epoch(self.path)
+
+    def committed_revision_epoch(self) -> str | None:
+        """The store version for a reader carrying its own whole proof and a writer revision.
+
+        A read-only open without a matching close does not vouch for old seals. It can identify
+        the same observed store and WAL across opens, provided their file objects and stamps
+        still match while the reader holds the store. An untracked or changed file needs a
+        fresh input observation.
+        """
+        path = _book_key(self.path)
+        held = _EPOCHS.get(path)
+        if held is None:
+            return None
+        observed = held.unsealed_observation
+        if observed is None:
+            return held.token
+        if observed[0] is None or any(stamp is not None and not stamp[3] for stamp in observed):
+            return None
+        if _observe_store(path) != observed:
+            return None
+        return f"observed:{observed}"
 
     def latest_stored_time(self) -> datetime | None:
         """The latest stored time the workspace's latest-row reads order by, over the tables this

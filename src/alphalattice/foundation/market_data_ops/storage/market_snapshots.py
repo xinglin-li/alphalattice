@@ -696,8 +696,11 @@ def writer_revision(database: WorkspaceDatabase, market_profile_id: str) -> tupl
         )
         if row is None or row[0] is None:
             return None
+        epoch = database.committed_revision_epoch()
+        if epoch is None:
+            return None
         selected = _published(connection) if enabled(connection) else None
-        return (database.seal_epoch(), str(row[0]), *(str(value) for value in selected or ()))
+        return (epoch, str(row[0]), *(str(value) for value in selected or ()))
 
 
 _BODIES = {

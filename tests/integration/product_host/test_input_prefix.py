@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import os
+import shutil
 import textwrap
 from collections import Counter
 from dataclasses import replace
@@ -30,6 +32,7 @@ from alphalattice.investment.alpha_research.publication.artifacts import AlphaCu
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
 from alphalattice.kernel.identity import file_stamp
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
@@ -366,6 +369,7 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     ("written", "refusal"),
     [
         pytest.param(None, None, id="no-writer"),
+        pytest.param("LAST_INSTANCE_CLOSED", None, id="last-instance-closes-between-rechecks"),
         pytest.param("RESEARCH_READY", None, id="a-readiness-writer-moving-nothing-else"),
         pytest.param(
             "FEATURE_BUILDING",
@@ -399,6 +403,20 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         )
         return
 
+    def replace_market_store(path: Path) -> None:
+        with storage.outside(path, replacing=True):
+            # Replace the fixture's file with an equal private copy whose stat no longer
+            # matches the writer's recorded close. The original session seed stays intact.
+            replacement = path.with_name("retained-copy.duckdb")
+            shutil.copyfile(path, replacement)
+            stamp = path.stat()
+            os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+            replacement.replace(path)
+
+    if written == "LAST_INSTANCE_CLOSED":
+        database = MarketDataRepository(input_workspace).database
+        replace_market_store(database.path)
+
     whole: Counter[str] = Counter()
     read, hashed = data_update.read_input_status, data_update.score_source_identity
     for owner in (data_update, strategy_score_inputs):  # the handle's read, and its recheck's
@@ -430,6 +448,16 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
     prepare_workspace_component_inputs(input_workspace, **request, inputs=inputs)
     assert inputs.recheck() is inputs and inputs.recheck().source_identity
     assert (whole["read"], whole["hash"]) == (1, 1)  # one read, one source hash, kept
+    if written == "LAST_INSTANCE_CLOSED":
+        with storage.outside(database.path, replacing=True):
+            pass  # close the last instance without moving any stored input
+        assert inputs.recheck() is inputs
+        assert (whole["read"], whole["hash"]) == (1, 1)
+        replace_market_store(database.path)
+        replaced = inputs.recheck()
+        assert replaced is not inputs and replaced.source_identity == inputs.source_identity
+        assert (whole["read"], whole["hash"]) == (2, 2)
+        return
     if written is None:
         return
     market = MarketDataRepository(input_workspace)
