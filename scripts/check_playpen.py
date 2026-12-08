@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import fnmatch
 import hashlib
+import importlib
 import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -23,7 +26,7 @@ from time import perf_counter
 from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.kernel.config import Change, process_override
+from alphalattice.kernel.config import Change, maintainer_entry, process_override
 
 ROOT = Path(__file__).resolve().parents[1]
 STRICT_MODULES = ROOT / "config" / "mypy-strict-modules.txt"
@@ -718,11 +721,127 @@ def _report_identity_closures(*, staged: bool, base_ref: str = "develop") -> Non
     print(f"PLAYPEN_GATE_TIMING identity-closures {perf_counter() - started:.3f}s", flush=True)
 
 
+def _unwrapped_entrypoints(
+    paths: Iterable[Path], *, hooks: frozenset[Path] = frozenset()
+) -> list[Path]:
+    findings = []
+    for path in sorted(paths):
+        source = path.read_text(encoding="utf-8")
+        if "__main__" not in source and path not in hooks:
+            continue
+        body = ast.parse(source, filename=str(path)).body
+        dispatch = [
+            node
+            for node in body
+            if isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'"
+        ]
+        if not dispatch and path not in hooks:
+            continue
+        functions = {node.name: node for node in body if isinstance(node, ast.FunctionDef)}
+        launch = [node for branch in dispatch for node in ast.walk(branch)]
+        targets = {
+            call.func.id
+            for call in launch
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id in functions
+        }
+        wrapped = any(
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Call)
+            and isinstance(call.func.func, ast.Name)
+            and call.func.func.id == "maintainer_entry"
+            for call in launch
+        )
+        imports_owner = any(
+            isinstance(node, ast.ImportFrom)
+            and node.module == "alphalattice.kernel.config"
+            and any(
+                alias.name == "maintainer_entry" and alias.asname is None for alias in node.names
+            )
+            for node in (*body, *launch)
+        )
+        if (
+            not imports_owner
+            or (not targets and not wrapped)
+            or any(
+                not any(
+                    isinstance(decorator, ast.Name) and decorator.id == "maintainer_entry"
+                    for decorator in functions[target].decorator_list
+                )
+                for target in targets
+            )
+        ):
+            findings.append(path)
+    return findings
+
+
+def _maintainer_entries_without_roots(root: Path) -> list[Path]:
+    sys.path.insert(0, str(root / "src"))
+    try:
+        from devtools.pipeline import USER_SCRIPTS
+    finally:
+        sys.path.pop(0)
+    # These reports only read and write their named source and report files. They also run
+    # on a bare interpreter while bootstrapping a checkout.
+    file_only = {"check_ui_parameters.py", "count_ui_laws.py", "test_durations.py"}
+    paths = tuple((root / "scripts").iterdir())
+    release = root / "scripts/release"
+    if release in paths:  # The published checkout can omit the release tools.
+        paths += tuple(release.iterdir())
+    scripts = {
+        path for path in paths if path.suffix == ".py" and path.name not in USER_SCRIPTS | file_only
+    }
+    modules = root / "src/devtools"
+    file_only_modules = {
+        modules / relative
+        for relative in (
+            "architecture/identity_closures.py",
+            "architecture/interface_registry.py",
+            "architecture/neutral_changes.py",
+            "architecture/operation_registry.py",
+            "architecture/registries.py",
+            "architecture/where.py",
+            "testing/telemetry.py",
+        )
+    }
+    # The release gates require a run and give the product children to the native leg's
+    # owned-root launcher.
+    owned_run_modules = {modules / "evaluation/gates.py"}
+
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    commands = {
+        directory / name
+        for directory, _, names in modules.walk(on_error=unreadable)
+        for name in names
+        if name.endswith(".py")
+    }
+    scripts.update(commands - file_only_modules - owned_run_modules)
+    # Use pre-commit's own configuration parser so hook entries have one interpretation.
+    client = importlib.import_module("pre_commit.clientlib")
+    hooks = client.load_config(str(root / ".pre-commit-config.yaml"))
+    hook_paths = frozenset(
+        root / argument
+        for repo in hooks["repos"]
+        for hook in repo["hooks"]
+        for argument in shlex.split(hook.get("entry", ""))
+        if argument.startswith("scripts/") and argument.endswith(".py")
+    )
+    return _unwrapped_entrypoints(scripts | hook_paths, hooks=hook_paths)
+
+
+def _check_maintainer_entries() -> bool:
+    findings = _maintainer_entries_without_roots(ROOT)
+    for path in findings:
+        print(f"{path.relative_to(ROOT)}: wrap the maintainer command with maintainer_entry")
+    return not findings
+
+
 def _imports_of(source: str | None) -> frozenset[tuple[int, str, str]]:
     if source is None:
         return frozenset()
-    import ast
-
     found: set[tuple[int, str, str]] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -1642,6 +1761,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+@maintainer_entry
 def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environment) -> int:
     """Run the gate; `ensure_environment` enters the workspace .venv (a test passes its own)."""
     ensure_environment()
@@ -1738,6 +1858,7 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
     steps: list[tuple[str, Callable[[], object]]] = [
         *([("claude-host-materialization", _check_host_materialization)] if args.fast else []),
         ("tool-versions", _check_tool_versions),
+        ("maintainer-roots", _check_maintainer_entries),
         *(
             [
                 (

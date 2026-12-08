@@ -12,9 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))  # devtools is checkout tooling, not an installed package
 
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 from devtools.testing.requirements import find, shrink, sort  # noqa: E402
 
 
+@maintainer_entry
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python scripts/tests_registry.py", description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)

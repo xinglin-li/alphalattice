@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 from devtools.pipeline.definition import Definition, load  # noqa: E402
 from devtools.pipeline.health import report  # noqa: E402
 from devtools.pipeline.receipt import verify  # noqa: E402
@@ -43,6 +44,7 @@ def show(definition: Definition, name: str | None) -> str:
     return "\n".join(lines)
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     commands = parser.add_subparsers(dest="command", required=True)

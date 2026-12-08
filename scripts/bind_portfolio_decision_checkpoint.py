@@ -31,6 +31,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (  # noqa: E402
     PortfolioLedgerStore,
 )
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 
 def bind_checkpoint(
@@ -92,6 +93,7 @@ def bind_checkpoint(
     return str(updated.manifest_hash)
 
 
+@maintainer_entry
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True)

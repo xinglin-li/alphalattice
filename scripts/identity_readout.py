@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
+
 TABLE = ROOT / "config" / "identity-roles.json"
 SUCCESSORS = ROOT / "config" / "identity-successors"
 REACH = ROOT / "config" / "registries" / "identity-reach.json"
@@ -194,6 +196,7 @@ def reach_growth(
     ]
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", type=Path, help="write this tree's readout")

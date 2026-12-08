@@ -35,6 +35,7 @@ from scripts.release import wheel_smoke
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.interface.local_application.thin_cli import AGENT_SESSION_VARIABLES
+from alphalattice.kernel.config import maintainer_entry
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = "alphalattice/_runtime/config/release/"
@@ -524,6 +525,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
     }
 
 
+@maintainer_entry
 def main() -> None:
     """Run the selected release preparation or install check."""
     parser = argparse.ArgumentParser(description=__doc__)

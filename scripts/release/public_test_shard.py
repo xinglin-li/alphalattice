@@ -22,6 +22,8 @@ import pytest_timeout
 from _pytest.junitxml import bin_xml_escape, mangle_test_address
 from _pytest.pathlib import bestrelpath
 
+from alphalattice.kernel.config import maintainer_entry
+
 # The shard's own clock, bound at import: a test that fakes time.monotonic or time.time on
 # the shared time module never reaches the events and deadlines a worker writes from its
 # hooks (an exhausted fake ended an xdist worker, 11-23).
@@ -495,6 +497,7 @@ def run_shard(args, junit, diagnostics, budget):
     return code
 
 
+@maintainer_entry
 def main():
     """Read the job's absolute cutoff and forward the agreed pytest arguments."""
     parser = argparse.ArgumentParser(description=__doc__)

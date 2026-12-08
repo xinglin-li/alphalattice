@@ -66,6 +66,7 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_materialization
     materialize_panel_feature_projection,
     preflight_panel_feature_plan,
 )
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 VINTAGES = ("2025-10", "2026-01", "2026-04", "2026-07")
 SEEDS = (1729, 2718, 31415)
@@ -375,6 +376,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     return manifest
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     args = _arguments(argv)
     result = _preflight(args) if args.preflight else _run(args)

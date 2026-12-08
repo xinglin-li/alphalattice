@@ -23,6 +23,7 @@ from alphalattice.investment.alpha_research.candidates.committer import (  # noq
 from alphalattice.investment.alpha_research.publication.artifacts import (  # noqa: E402
     AlphaCurrentArtifactStore,
 )
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 
 def _resolved_workspace_pair(baseline_workspace: Path, output_workspace: Path) -> tuple[Path, Path]:
@@ -100,6 +101,7 @@ def _publish(output_workspace: Path, receipt: dict[str, object]) -> Path:
     return path
 
 
+@maintainer_entry
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline-workspace", type=Path, required=True)

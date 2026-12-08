@@ -94,6 +94,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.tranche_book_exe
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (  # noqa: E402
     INSTALLED_HETEROGENEOUS_BOOK_RECIPE,
 )
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 VINTAGES = ("2025-10", "2026-01", "2026-04", "2026-07")
 SEEDS = (1729, 2718, 31415)
@@ -1063,6 +1064,7 @@ def _arguments(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     args = _arguments(argv)
     if args.preflight:

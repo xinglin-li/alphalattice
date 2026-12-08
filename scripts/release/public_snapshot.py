@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.config import maintainer_entry
 
 MANIFEST_SCHEMA = "alphalattice.release.public-manifest"
 PROVENANCE_SCHEMA = "alphalattice.release.snapshot-provenance"
@@ -304,6 +305,7 @@ def _load_projected(out: Path, path: str) -> None:
         raise SnapshotRefused(f"release.projection_unloadable:{path}:{tail[0][:300]}")
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--repository", type=Path, default=Path(__file__).resolve().parents[2])

@@ -34,6 +34,7 @@ from alphalattice.investment.alpha_research.verification.identity import (  # no
 from alphalattice.investment.alpha_research.verification.impact import (  # noqa: E402
     alpha_verification_impact,
 )
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 # The gate owns the structural set; this runner only needs to know which paths
 # it has already executed. `check_playpen` imports no product runtime, so
@@ -1316,6 +1317,7 @@ def _changed_paths(*, base: str | None, staged: bool) -> tuple[str, ...]:
     return tuple(sorted(paths))
 
 
+@maintainer_entry
 def main() -> int:
     """Select, with every per-file fact this run derives kept in the line's scan store, versioned
     by this runner and the structural owner as loaded (structural.kept_facts)."""

@@ -22,6 +22,7 @@ HOOK_BUDGET_SECONDS = 30
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 GITLEAKS_SHA256 = {
     "darwin-arm64": "ba52fb1bfabbcde42f032afad3d6e0b19dff8ed105229a16e7caa338bbc0e84f",
@@ -66,6 +67,7 @@ def verified_gitleaks(root: Path, platform_key: str) -> Path:
     return binary.absolute()
 
 
+@maintainer_entry
 def run_gitleaks(arguments: list[str]) -> int:
     architecture = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
         platform.machine().lower(), platform.machine().lower()
@@ -87,6 +89,7 @@ def run_gitleaks(arguments: list[str]) -> int:
         return 1
 
 
+@maintainer_entry
 def run_secrets(filenames: list[str]) -> int:
     """Run the existing private-key and gitleaks checks on the same staged files."""
     private_keys = importlib.import_module("pre_commit_hooks.detect_private_key").main
@@ -314,6 +317,7 @@ def _keep_bytecode() -> None:
     os.environ["PYTHONPYCACHEPREFIX"] = str(cache)
 
 
+@maintainer_entry
 def main() -> int:
     try:
         _keep_bytecode()

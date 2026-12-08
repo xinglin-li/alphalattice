@@ -565,34 +565,6 @@ RULES = [
         ),
     },
 ]
-USER_SCRIPTS = frozenset(
-    {
-        "bind_local_web_data_workspace.py",
-        "bind_local_web_research_inputs.py",
-        "build_local_web_ui.py",
-        "create_gpu_environment.py",
-        "create_retrieval_environment.py",
-        "install_retrieval_pack.py",
-        "materialize_claude_host.py",
-        "materialize_evidence_cro_authority.py",
-        "model_sandbox.py",
-        "native_research.py",
-        "publish_simple_signed_score.py",
-        "run_alphalattice.py",
-        "run_canonical_alpha_development.py",
-        "run_current_universe_onboarding.py",
-        "run_factor_research_pipeline.py",
-        "run_feature_observation_clock_panel.py",
-        "run_full_universe_whitelist.py",
-        "run_local_portfolio_web.py",
-        "run_monthly_alpha_refit_research.py",
-        "run_public_portfolio_research.py",
-        "run_research_experiment.py",
-        "run_sector_research_development.py",
-        "u0_probe.py",
-        "playwright.ps1",
-    }
-)
 STRICT_CANDIDATE_SCRIPTS = frozenset(
     {
         "scripts/bind_portfolio_decision_checkpoint.py",
@@ -1607,12 +1579,11 @@ def classify(
             continue
         if name == "PUBLIC_TEST_DEPENDENCY" and path not in test_dependencies:
             continue
-        if (
-            name == "PUBLIC_USER_SCRIPT"
-            and path.rsplit("/", 1)[-1] not in USER_SCRIPTS
-            and path not in (strict_scripts or set())
-        ):
-            continue
+        if name == "PUBLIC_USER_SCRIPT" and path not in (strict_scripts or set()):
+            from devtools.pipeline import USER_SCRIPTS
+
+            if path.rsplit("/", 1)[-1] not in USER_SCRIPTS:
+                continue
         if name == "PUBLIC_CONFIG" and path not in config_dependencies:
             continue
         reason = rule.get("path_reasons", {}).get(path, rule["reason"])
@@ -2572,4 +2543,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if (ROOT / "src").is_dir():
+        sys.path.insert(0, str(ROOT / "src"))
+    from alphalattice.kernel.config import maintainer_entry
+
+    raise SystemExit(maintainer_entry(main)())

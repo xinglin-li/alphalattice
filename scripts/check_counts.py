@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from scripts.release.public_manifest import classify  # noqa: E402
 
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 from devtools.architecture import row_crossings, type_ignores, waits  # noqa: E402
 from devtools.architecture.git_inputs import read_blobs, staged_changes, staged_moves  # noqa: E402
 
@@ -220,6 +221,7 @@ def judge(
     return True
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()

@@ -3443,6 +3443,25 @@
         "decided": "2026-11-15: the excess is shared build-once fixtures and tool stubs that remove child processes; every case kept"
       }
     },
+    "pipeline.maintainer_commands_pin_their_write_roots": {
+      "description": "The fast guard and identity readout keep their data, backup and cache roots outside the person's folders, and keep a caller's explicit cache root.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "lower_layer": "Only the actual command processes demonstrate their environment reaches the product cache writer before the first root is resolved.",
+      "seconds": 10
+    },
+    "pipeline.maintainer_entry_pins_only_missing_roots": {
+      "description": "The root boundary keeps caller paths, gives the product and child process the same defaults, and releases its temporary roots on exit.",
+      "owner": "devtools.pipeline",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "pipeline.new_maintainer_commands_pin_their_write_roots": {
+      "description": "The gate refuses a new maintainer command or hook that omits the shared write-root boundary.",
+      "owner": "devtools.pipeline",
+      "layer": "unit",
+      "seconds": 1
+    },
     "pipeline.public_closure_needs_every_file_a_public_file_uses": {
       "description": "If a public file could import, link, run or read a private file, the published checkout would break for its users or point at private work.",
       "owner": "devtools.pipeline",

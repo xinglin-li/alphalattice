@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from alphalattice.kernel.config import maintainer_entry
 from alphalattice.kernel.identity import FileDigestTrust
 
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
@@ -1480,6 +1481,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+@maintainer_entry
 def main() -> int:
     args = _parser().parse_args()
     if not POST_OBSERVED_RESEARCH_SHA:

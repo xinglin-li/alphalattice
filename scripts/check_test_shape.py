@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.config import maintainer_entry
 from devtools.architecture.git_inputs import read_blobs as _blobs
 from devtools.architecture.git_inputs import staged_changes, staged_moves, unique_moves
 from devtools.testing import os_marks
@@ -2350,6 +2351,7 @@ def unpackaged_test_dirs(changed: Iterable[str], tracked: Iterable[str]) -> list
     ]
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     args = _shape_args(argv)
     if args.weekly:
