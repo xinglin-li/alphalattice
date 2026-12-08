@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-11-29 against 0.2.11
+Last checked: 2026-12-08 against 0.2.12
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -12,9 +12,11 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-The 0.2.11 checkout and wheel use Python 3.14, uv and a browser. A source checkout
-uses locked Node dependencies to build the Workbench. When moving from an earlier
-release, [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
+The 0.2.12 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+uses locked Node dependencies to build the Workbench.
+From 0.2.10 or 0.2.11, [upgrade in place](upgrading.md#upgrade-from-0211) using
+your existing data root and workspace. From releases before 0.2.10,
+[start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
 - **macOS:** libomp, which LightGBM loads to train and score models: `brew install libomp`.
@@ -79,7 +81,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.2.11.
+   0.2.12.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
