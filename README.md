@@ -26,7 +26,7 @@ locally and is open source.
 
 ## 0.2.12, now
 
-**0.2.12 is the current release.** It takes a new user from an empty folder to the committee's report on the full universe in 37 minutes with Claude Code and Claude Haiku, against 41 minutes on 0.2.11, for $2.47 of agent usage against $3.66, and AlphaLattice's own share fell from 28.1 to 24.6 minutes. The investment committee now runs straight through to its verdict with no waiting, every data file goes through one columnar storage layer, and the data root after first use is 5.8 GB against 8.0 GB. It opens your 0.2.11 or 0.2.10 data root and workspace in place.
+**0.2.12 is the current release.** It takes a new user from an empty folder to the committee's report on the full universe in 37 to 41 minutes with Claude Code and Claude Haiku, about 0.2.11's 41, with three Analysts instead of eight and a third less agent usage ($2.43 to $2.47 against $3.66), and AlphaLattice's own share fell from 28.1 to about 24 minutes. The investment committee now runs straight through to its verdict with no waiting, every data file goes through one columnar storage layer, and the data root after first use is 5.8 GB against 8.0 GB. It opens your 0.2.11 or 0.2.10 data root and workspace in place.
 
 [0.2.12 release notes](docs/public-source/release-notes.md#0212)
 
