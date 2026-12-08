@@ -23,6 +23,7 @@ import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -30,7 +31,10 @@ from typing import Any, Final
 
 import pyarrow as pa
 
-from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceDatabase,
+    open_workspace_database,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history import catalog_session as session
 from alphalattice.foundation.data_layer.history_runtime import catalog_root
@@ -148,6 +152,56 @@ def writing(
         if host is not None and database.exists() and _folder(host[1]) == database.parent.resolve():
             for name in sorted(publishes, key=lambda name: name != DATASET):
                 publishes[name](host[1])
+
+
+@dataclass(frozen=True)
+class MarketSourceWritePoint:
+    """Position in an open Market update's own unpublished source journal."""
+
+    update: object
+    profile_id: str
+    revision: tuple[str, ...]
+    sequence: int
+
+    @classmethod
+    def capture(cls, database: WorkspaceDatabase, profile_id: str) -> MarketSourceWritePoint | None:
+        """Bind the source read to the update that owns its tables and pending journal."""
+        update = _UPDATES.get().get(str(database.path.resolve()))
+        if update is None or DATASET not in update or binding(database.path) is not None:
+            return None
+        revision = market_snapshots.writer_revision(database, profile_id)
+        if revision is None:
+            return None
+        with database.read_transaction(bind_relations=False) as connection:
+            sequence = world._journal_head(connection) or 0
+        return cls(update, profile_id, revision, sequence)
+
+    def changes_in(self, database: WorkspaceDatabase) -> frozenset[str] | None:
+        """Changed bars, actions and mappings by listing, or None for an unproved interval."""
+        current = self.capture(database, self.profile_id)
+        if (
+            current is None
+            or current.update is not self.update
+            or current.revision[0] != self.revision[0]
+            or current.revision[2:] != self.revision[2:]
+            or current.sequence < self.sequence
+        ):
+            return None
+        if current.sequence == self.sequence:
+            return frozenset() if current.revision == self.revision else None
+        with database.read_transaction(bind_relations=False) as connection:
+            kept, listings = storage.first(
+                connection.execute(
+                    "SELECT count(*) FILTER (WHERE seq = ?),"
+                    " list(DISTINCT listing_id) FILTER (WHERE seq > ? AND listing_id IS NOT NULL"
+                    " AND kind IN ('bars', 'actions', 'reference'))"
+                    " FROM market_delta WHERE seq >= ?",
+                    [self.sequence, self.sequence, self.sequence],
+                )
+            )
+        if (self.sequence and not kept) or (not listings and current.revision != self.revision):
+            return None
+        return frozenset(listings or ())
 
 
 def binding(database: Path) -> str | None:

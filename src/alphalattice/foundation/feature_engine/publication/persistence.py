@@ -168,7 +168,7 @@ class FeatureMaterializationPersistence(Protocol):
         connection: duckdb.DuckDBPyConnection,
         timing_sink: FeaturePersistenceTimingSink | None = None,
     ) -> tuple[str, ...]:
-        """Persist a bounded batch and return its materialization receipts."""
+        """Persist a batch and return its receipts in catalog, listing and idempotency order."""
         ...
 
     def begin_first_loads(

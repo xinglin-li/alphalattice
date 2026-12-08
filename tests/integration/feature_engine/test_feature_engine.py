@@ -18,6 +18,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.task_control.child import (
@@ -1764,44 +1765,25 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
     assert failure["detail"] == "replacement of pending.json is blocked by an open handle"
 
 
-def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatch) -> None:
-    """A build writes the same bytes whatever its workers."""
+def test_a_build_writes_the_same_bytes_whatever_its_workers(
+    tmp_path, monkeypatch, panel_machine
+) -> None:
+    """The public builds preserve worker parity and read only the changed source on reuse."""
 
     written: dict[int, tuple[str, ...]] = {}
     for workers in (1, 3):
         manifest = fixture_manifest()
-        provider = FixtureProvider(tuple(item.symbol for item in manifest.listings))
-        market_data = MarketDataRepository(tmp_path / f"workers-{workers}" / "workspace")
-        feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
-        panel_state = PanelStateRepository(market_data.database, market_data=market_data)
-        spy_revision = seed_feature_input_fixture(market_data, feature_state, manifest, provider)
-        resolver = ArtifactResolver(tmp_path / f"workers-{workers}" / "artifacts")
-        gate = WorkspaceMutationGate()
-        ledger, feature_persistence = open_closure(
-            market_data=market_data,
-            panel_state=panel_state,
-            feature_state=feature_state,
-            resolver=resolver,
-            manifest=manifest,
+        spy_revision = fixture_digest("feature fixture SPY revision")
+        workspace = panel_workspace(
+            tmp_path / f"workers-{workers}", manifest, end=SESSIONS[-1], spy=spy_revision
         )
+        market_data, feature_state = workspace.market_data, workspace.feature_state
+        ledger, provider = workspace.ledger, workspace.provider
         updates: list[WorkProgressUpdate] = []
-        service = FeatureFoundationService(
-            market_data=market_data,
-            feature_state=feature_state,
-            panel_state=panel_state,
-            manifest=manifest,
-            provider=provider,
-            mutation_gate=gate,
-            panel_artifacts=PanelArtifactCompositionOwner(resolver),
-            feature_persistence=feature_persistence,
-            sector_activation=SectorRevisionMapActivationCoordinator(
-                store=feature_state, mutation_gate=gate, ledger=ledger
-            ),
-            progress_sink=updates.append,
-            session_authority_resolver=fixture_session_authority,
-            feature_workers=workers,
-            prepare_in_host=workers == 3,
-        )
+        service = workspace.service
+        service.progress_sink = updates.append
+        service.feature_workers = workers
+        service.prepare_in_host = workers == 3
         request = FeatureBuildRequest.create(
             manifest_revision=manifest.revision_sha256,
             catalog=service.catalog.binding,
@@ -1810,22 +1792,62 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
             as_of_session=SESSIONS[-1],
         )
         reads = {"sets": 0, "fallbacks": 0}
+        source_batches: list[set[str]] = []
+        receipt_listings: set[str] = set()
+        corrected = manifest.listings[0]
+        raw = provider.fetch_daily(
+            (corrected.symbol,), start=request.as_of_session, end=request.as_of_session
+        )[corrected.symbol][0]
+
+        def record_bar(
+            volume,
+            name,
+            *,
+            market_data=market_data,
+            manifest=manifest,
+            provider_name=provider.name,
+            symbol=corrected.symbol,
+            bar=raw,
+        ):
+            market_data.apply_validated_batch(
+                manifest,
+                sanitize_payload(
+                    manifest,
+                    provider_name,
+                    {symbol: ({**bar, "volume": volume},)},
+                    (symbol,),
+                ),
+                ingestion_id=name,
+                observed_at=NOW + timedelta(minutes=1 if name == "corrected" else 0),
+            )
+
         listed = {item.listing_id for item in manifest.listings}
         set_read, single_read = (
             feature_state.feature_source_inputs_by_listing,
             feature_state.feature_source_inputs,
         )
 
-        def counted_set(*args, read=set_read, counts=reads, **kwargs):
+        def counted_set(*args, read=set_read, counts=reads, batches=source_batches, **kwargs):
             counts["sets"] += 1
+            batches.append(set(args[0]))
             return read(*args, **kwargs)
 
         def counted_single(*args, read=single_read, counts=reads, scope=listed, **kwargs):
             counts["fallbacks"] += kwargs["listing_id"] in scope
             return read(*args, **kwargs)
 
+        def counted_receipts(
+            *,
+            read=feature_state.materialization_source_windows,
+            listings=receipt_listings,
+            **kwargs,
+        ):
+            listings.add(kwargs["listing_id"])
+            return read(**kwargs)
+
         monkeypatch.setattr(feature_state, "feature_source_inputs_by_listing", counted_set)
         monkeypatch.setattr(feature_state, "feature_source_inputs", counted_single)
+        monkeypatch.setattr(feature_state, "materialization_source_windows", counted_receipts)
         # The 15 candidates fit the source check, but this fixture has more than two years
         # of history. The Feature owner must start the held workers before materialization.
         warmed = []
@@ -1833,85 +1855,108 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
         stop_workers = feature_service.stop_task_workers
         seal_years = feature_state.seal_closed_feature_years
         lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
-        with (
-            use_resource_lease(lease),
-            warm_child_workers(workers, modules=()) as start,
-            monkeypatch.context() as patch,
-        ):
+        with market_data.database.hold(), market_data.writing():
+            record_bar(raw["volume"], "before-first-pass")
+            with (
+                use_resource_lease(lease),
+                warm_child_workers(workers, modules=()) as start,
+                monkeypatch.context() as patch,
+            ):
 
-            def start_fallback(updates=updates, start=start, warmed=warmed):
-                assert not updates
-                start()
-                warmed.append(True)
+                def start_fallback(updates=updates, start=start, warmed=warmed):
+                    assert not updates
+                    start()
+                    warmed.append(True)
 
-            def stop_before_seal(stop=stop_workers, stopped=stopped):
-                stop()
-                stopped.append(True)
+                def stop_before_seal(stop=stop_workers, stopped=stopped):
+                    stop()
+                    stopped.append(True)
 
-            def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
-                assert stopped == [True]
-                return seal(*args, **kwargs)
+                def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
+                    assert stopped == [True]
+                    return seal(*args, **kwargs)
 
-            patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
-            if workers > 1:
-                from alphalattice.control.task_control.child import ChildCalls
+                patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
+                if workers > 1:
+                    from alphalattice.control.task_control.child import ChildCalls
 
-                first_listing_progress = []
-                make = ChildCalls.make
+                    first_listing_progress = []
+                    make = ChildCalls.make
 
-                def count_start(
-                    calls,
-                    arguments,
-                    *,
-                    shared=None,
-                    recorded=first_listing_progress,
-                    updates=updates,
-                    make=make,
-                ):
-                    recorded.append(
-                        any(
-                            update.stage_id == "base_feature_materialization"
-                            and update.completed_units == 1
-                            for update in updates
+                    def count_start(
+                        calls,
+                        arguments,
+                        *,
+                        shared=None,
+                        recorded=first_listing_progress,
+                        updates=updates,
+                        make=make,
+                    ):
+                        recorded.append(
+                            any(
+                                update.stage_id == "base_feature_materialization"
+                                and update.completed_units == 1
+                                for update in updates
+                            )
                         )
-                    )
-                    return make(calls, arguments, shared=shared)
+                        return make(calls, arguments, shared=shared)
 
-                patch.setattr(ChildCalls, "make", count_start)
-            patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
-            patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
-            service.build(request, observed_at=NOW, refresh_sector=False)
-            if workers > 1:
-                assert first_listing_progress[: workers + 1] == [False] * (workers + 1)
-        assert warmed == ([True] if workers == 3 else [])
-        budget = math.ceil(len(listed) / 25)
-        assert reads == {"sets": budget, "fallbacks": 0}, (
-            f"COUNT STOP op=healthy_build_reads observed={reads} budget={budget}/0 "
-            f"fixture=15-listings/workers-{workers} wayon=reduce-work"
-        )
-        (finished,) = (
-            update
-            for update in updates
-            if update.stage_id == "base_feature_materialization" and update.status == "SUCCEEDED"
-        )
-        assert finished.counters["workers"] == workers
-        head = ledger.current_head(service.catalog.binding.catalog_hash)
-        assert head is not None
-        with duckdb.connect(str(market_data.path), read_only=True) as connection:
-            tables = tuple(
-                json.dumps(
-                    connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
-                    default=str,
-                )
-                for table in (
-                    "feature_daily_current",
-                    "feature_input_cutoff_set",
-                    "feature_materialization_receipt",
-                    "feature_daily_revision",
-                    "feature_ineligibility_run",
-                )
+                    patch.setattr(ChildCalls, "make", count_start)
+                patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
+                patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
+                first = service.build(request, observed_at=NOW, compose_panel=False)
+                assert first.status is FeatureBuildStatus.DEFERRED, first
+                assert first.failure_code == "feature.sector_reference_required"
+                if workers > 1:
+                    assert first_listing_progress[: workers + 1] == [False] * (workers + 1)
+            assert warmed == ([True] if workers == 3 else [])
+            budget = math.ceil(len(listed) / 25)
+            assert reads == {"sets": budget, "fallbacks": 0}, (
+                f"COUNT STOP op=healthy_build_reads observed={reads} budget={budget}/0 "
+                f"fixture=15-listings/workers-{workers} wayon=reduce-work"
             )
-        written[workers] = (head.head_hash, head.feature_row_hash_digest, *tables)
+            (finished,) = (
+                update
+                for update in updates
+                if update.stage_id == "base_feature_materialization"
+                and update.status == "SUCCEEDED"
+            )
+            assert finished.counters["workers"] == workers
+            head = ledger.current_head(service.catalog.binding.catalog_hash)
+            assert head is not None
+            with market_data.database.read_transaction() as connection:
+                tables = tuple(
+                    json.dumps(
+                        connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
+                        default=str,
+                    )
+                    for table in (
+                        "feature_daily_current",
+                        "feature_input_cutoff_set",
+                        "feature_materialization_receipt",
+                        "feature_daily_revision",
+                        "feature_ineligibility_run",
+                    )
+                )
+            written[workers] = (head.head_hash, head.feature_row_hash_digest, *tables)
+            if workers == 1:
+                source_batches.clear()
+                receipt_listings.clear()
+                record_bar(raw["volume"] * 2, "corrected")
+
+                def stop_after_base(update):
+                    if (
+                        update.stage_id == "base_feature_materialization"
+                        and update.status == "SUCCEEDED"
+                    ):
+                        raise HostStopping("corrected Feature sources read")
+
+                service.progress_sink = stop_after_base
+                with pytest.raises(HostStopping, match="corrected Feature sources read"):
+                    service.build(request, observed_at=NOW + timedelta(minutes=1))
+                assert source_batches == [{corrected.listing_id}]
+                assert receipt_listings == {corrected.listing_id}
+
     assert written[1] == written[3]
 
 

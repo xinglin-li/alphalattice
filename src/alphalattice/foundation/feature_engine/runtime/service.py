@@ -160,6 +160,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.price_integrity import TradingSessionAuthority
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world_reads import MarketSourceWritePoint
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import ExecutionStopped, ThreadWork, execution_port
@@ -388,6 +389,29 @@ class _HeldInputs(NamedTuple):
 
     inputs: FeatureSourceInputs | None
     rows: dict[str, _PreparedFeatureRows]
+    verified: dict[str, set[date]]
+
+
+class _CommittedSourceWindow(NamedTuple):
+    listing_id: str
+    catalog_hash: str
+    window: FeatureSourceWindow
+    first: date
+    last: date
+
+
+@dataclass
+class _WrittenBaseInputs:
+    """The first pass's committed receipts and the Market inputs they read."""
+
+    point: MarketSourceWritePoint
+    request: FeatureBuildRequest
+    spy: MarketReference
+    market_frame: pd.DataFrame
+    market_hashes: dict[date, str]
+    receipts: dict[str, _CommittedSourceWindow]
+    profiles: dict[str, tuple[str, str]]
+    calendars: dict[str, tuple[date, ...]]
 
 
 _SET_READ_LISTINGS = 25
@@ -449,6 +473,7 @@ class FeatureFoundationService:
     """
 
     prepare_in_host: bool = False
+    _written_base: _WrittenBaseInputs | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Install the selected catalog and its Feature and Panel materializers."""
@@ -505,6 +530,7 @@ class FeatureFoundationService:
         import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
         now = observed_at or observation_time()
+        written, self._written_base = self._written_base, None
         if now.tzinfo is None:
             raise ValueError("feature build observed_at must be timezone-aware")
         if request.manifest_revision != self.manifest.revision_sha256:
@@ -548,27 +574,44 @@ class FeatureFoundationService:
                 failure_code="feature.spy_reference_not_ready",
             )
         spy = MarketReference.spy(self.manifest)
-        try:
-            market_payload, _market_raw_hash, _market_action_hash = (
-                self.feature_state.projected_feature_frame(
-                    spy.manifest, listing_id=spy.listing_id, through=request.as_of_session
+        profile_id = self.manifest.profile.market_profile_id
+        point = (
+            MarketSourceWritePoint.capture(self.market_data.database, profile_id)
+            if not compose_panel
+            else None
+        )
+        changes = (
+            self._written_source_changes(written, request, spy)
+            if compose_panel and written is not None
+            else None
+        )
+        if written is not None and changes is not None:
+            market_frame = written.market_frame
+            market_input_hashes = written.market_hashes
+        else:
+            written = None
+            try:
+                market_payload, _market_raw_hash, _market_action_hash = (
+                    self.feature_state.projected_feature_frame(
+                        spy.manifest, listing_id=spy.listing_id, through=request.as_of_session
+                    )
                 )
-            )
-        except ValueError:
-            return FeatureBuildOutcome(
-                FeatureBuildStatus.BLOCKED,
-                request.request_hash,
-                None,
-                {},
-                failure_code="feature.spy_projection_unavailable",
-            )
-        market_frame = pd.DataFrame(market_payload)
-        market_input_hashes = {
-            request.as_of_session: feature_source_values_hash(
-                market_frame, ("session_date", "provider_adjusted_close")
-            )
-        }
+            except ValueError:
+                return FeatureBuildOutcome(
+                    FeatureBuildStatus.BLOCKED,
+                    request.request_hash,
+                    None,
+                    {},
+                    failure_code="feature.spy_projection_unavailable",
+                )
+            market_frame = pd.DataFrame(market_payload)
+            market_input_hashes = {
+                request.as_of_session: feature_source_values_hash(
+                    market_frame, ("session_date", "provider_adjusted_close")
+                )
+            }
         receipts: list[str] = []
+        written_windows: dict[str, _CommittedSourceWindow] = {}
         # A batch is sealed by one part's closure, so each part batches its own writes.
         pending_writes: dict[str, list[FeatureMaterializationWrite]] = {
             catalog_hash: [] for catalog_hash in self.layer.part_hashes
@@ -788,13 +831,26 @@ class FeatureFoundationService:
                             and not process_metrics.resident_memory_pressure()
                         ),
                     ):
-                        receipts.extend(
-                            self.feature_persistence.persist_batch(
-                                tuple(writes),
-                                connection=base_connection,
-                                timing_sink=self.persistence_timing_sink,
-                            )
+                        batch_receipts = self.feature_persistence.persist_batch(
+                            tuple(writes),
+                            connection=base_connection,
+                            timing_sink=self.persistence_timing_sink,
                         )
+                    receipts.extend(batch_receipts)
+                    if point is not None:
+                        ordered = sorted(
+                            writes, key=lambda write: (write.listing_id, write.idempotency_key)
+                        )
+                        for write, receipt in zip(ordered, batch_receipts, strict=True):
+                            if write.source_window is None or not write.row_identities:
+                                continue
+                            written_windows[receipt] = _CommittedSourceWindow(
+                                write.listing_id,
+                                catalog_hash,
+                                write.source_window,
+                                min(row.session_date for row in write.row_identities),
+                                max(row.session_date for row in write.row_identities),
+                            )
                     writes.clear()
 
                 with span("read", "listing_inputs"):
@@ -873,6 +929,19 @@ class FeatureFoundationService:
                     plan_listing(index, listing)
                     for index, listing in enumerate(target_listings, start=1)
                 ]
+                unchanged = (
+                    {
+                        listing_id
+                        for listing_id, manifest in scope_manifests.items()
+                        if listing_id not in changes
+                        and written.profiles.get(listing_id)
+                        == (manifest.profile.calendar_id, manifest.profile.daily_price_basis)
+                    }
+                    if written is not None
+                    and changes is not None
+                    and calendars == written.calendars
+                    else set()
+                )
 
                 def planned_in_chunks() -> Iterator[
                     tuple[_ListingWork, _ListingPlan | None, _HeldInputs]
@@ -883,12 +952,14 @@ class FeatureFoundationService:
                     for offset in range(0, len(planned_listings), _SET_READ_LISTINGS):
                         chunk = planned_listings[offset : offset + _SET_READ_LISTINGS]
                         with span("read", "listing_inputs"):
-                            inputs, rows = self._planned_inputs(
+                            inputs, rows, verified = self._planned_inputs(
                                 chunk,
                                 scope_manifests=scope_manifests,
                                 parts_holding_rows=parts_holding_rows,
                                 through=request.as_of_session,
                                 connection=base_connection,
+                                written_receipts=written.receipts if written is not None else {},
+                                unchanged=unchanged,
                             )
                         for work, plan in chunk:
                             listing_id = work.listing.listing_id
@@ -902,6 +973,7 @@ class FeatureFoundationService:
                                         for (owner, part), value in rows.items()
                                         if owner == listing_id
                                     },
+                                    verified.get(listing_id, {}),
                                 ),
                             )
 
@@ -913,6 +985,11 @@ class FeatureFoundationService:
                     listing = work.listing
                     calendar, planned, input_start = plan
                     try:
+                        if held.verified and all(
+                            targets.keys() <= held.verified.get(part.binding.catalog_hash, set())
+                            for part, _plan, targets in planned
+                        ):
+                            return work
                         # The writer reads each window's stored inputs; the worker computing
                         # the listing projects them. Only a held part's reuse is verified here,
                         # against the window's frame.
@@ -933,14 +1010,20 @@ class FeatureFoundationService:
                                 remaining.append((part, listing_plan, target_factors))
                                 continue
                             prepared = held.rows[part.binding.catalog_hash]
-                            reused: set[date] = set()
+                            reused = held.verified.get(part.binding.catalog_hash, set())
+                            if reused:
+                                prepared = [
+                                    (day, identity)
+                                    for day, identity in prepared
+                                    if day not in reused
+                                ]
                             if prepared:
                                 if verified_frame is None:
                                     verified_frame = feature_source_frame(
                                         sources[input_start],
                                         sessions=self._source_sessions(calendar, input_start),
                                     )
-                                reused = self._verified_source_sessions(
+                                reused = reused | self._verified_source_sessions(
                                     listing_id=listing.listing_id,
                                     catalog_hash=part.binding.catalog_hash,
                                     prepared=prepared,
@@ -1253,6 +1336,25 @@ class FeatureFoundationService:
                 build_stage=self._durable_build_stage(),
             )
         base_elapsed = time.perf_counter() - base_started
+        # Sector qualification can return a refusal after the base writer committed.
+        # Its successor may still carry the committed base proof across that decision.
+        if point is not None and written_windows:
+            self._written_base = _WrittenBaseInputs(
+                point,
+                request,
+                spy,
+                market_frame,
+                market_input_hashes,
+                written_windows,
+                {
+                    listing_id: (
+                        manifest.profile.calendar_id,
+                        manifest.profile.daily_price_basis,
+                    )
+                    for listing_id, manifest in scope_manifests.items()
+                },
+                calendars,
+            )
 
         if sector is None or should_refresh_sector:
             if sector_future is None:
@@ -1965,6 +2067,20 @@ class FeatureFoundationService:
             _connection=_connection,
         )
 
+    def _written_source_changes(
+        self, written: _WrittenBaseInputs, request: FeatureBuildRequest, spy: MarketReference
+    ) -> frozenset[str] | None:
+        if (
+            written.spy != spy
+            or written.request.catalog != request.catalog
+            or written.request.history_start != request.history_start
+            or written.request.as_of_session != request.as_of_session
+            or written.request.spy_revision != request.spy_revision
+        ):
+            return None
+        changes = written.point.changes_in(self.market_data.database)
+        return changes if changes is not None and spy.listing_id not in changes else None
+
     def _planned_inputs(
         self,
         planned_listings: Sequence[tuple[_ListingWork, _ListingPlan | None]],
@@ -1973,7 +2089,13 @@ class FeatureFoundationService:
         parts_holding_rows: frozenset[str],
         through: date,
         connection: Any,
-    ) -> tuple[dict[str, FeatureSourceInputs], dict[tuple[str, str], _PreparedFeatureRows]]:
+        written_receipts: Mapping[str, _CommittedSourceWindow],
+        unchanged: set[str],
+    ) -> tuple[
+        dict[str, FeatureSourceInputs],
+        dict[tuple[str, str], _PreparedFeatureRows],
+        dict[str, dict[str, set[date]]],
+    ]:
         """The planned listings' stored inputs, and each held part's rows at its targets, read
         once for these listings, each from its own input start.
 
@@ -1981,17 +2103,8 @@ class FeatureFoundationService:
         and refuses there as before.
         """
         plans = {work.listing.listing_id: plan for work, plan in planned_listings if plan}
-        inputs = self.feature_state.feature_source_inputs_by_listing(
-            {
-                listing: (scope_manifests[listing], plan.input_start)
-                for listing, plan in plans.items()
-            },
-            through=through,
-            allow_missing_adjusted=allows_missing_source_rows(self.panel.policy_hash),
-            as_traded=catalog_reads_as_traded(self.catalog),
-            _connection=connection,
-        )
         rows: dict[tuple[str, str], _PreparedFeatureRows] = {}
+        verified: dict[str, dict[str, set[date]]] = {}
         for part_hash in parts_holding_rows:
             selected = {
                 listing: tuple(sorted(targets))
@@ -2003,7 +2116,56 @@ class FeatureFoundationService:
                 continue
             held = self._prepared_rows(selected, catalog_hash=part_hash, connection=connection)
             rows.update({(listing, part_hash): value for listing, value in held.items()})
-        return inputs, rows
+            for listing in unchanged.intersection(held):
+                plan = plans[listing]
+                candidates = {
+                    day: identity
+                    for day, identity in held[listing]
+                    if identity is not None and identity in written_receipts
+                }
+                if not candidates:
+                    continue
+                fitting = set()
+                for identity in set(candidates.values()):
+                    proof = written_receipts[identity]
+                    if (
+                        proof.listing_id == listing
+                        and proof.catalog_hash == part_hash
+                        and plan.input_start <= proof.window.input_start
+                        and self._source_window_fits(proof.window, plan.calendar, through)
+                    ):
+                        fitting.add(identity)
+                proved = set()
+                for day, identity in candidates.items():
+                    if identity not in fitting:
+                        continue
+                    proof = written_receipts[identity]
+                    if not isinstance(day, date) or not proof.first <= day <= proof.last:
+                        raise ValueError("feature.source_verification_row_outside_receipt")
+                    proved.add(day)
+                if proved:
+                    verified.setdefault(listing, {})[part_hash] = proved
+        starts = {
+            listing: (scope_manifests[listing], plan.input_start)
+            for listing, plan in plans.items()
+            if any(
+                not targets.keys()
+                <= verified.get(listing, {}).get(part.binding.catalog_hash, frozenset())
+                for part, _plan, targets in plan.planned
+            )
+        }
+        inputs = (
+            self.feature_state.feature_source_inputs_by_listing(
+                starts,
+                through=through,
+                allow_missing_adjusted=allows_missing_source_rows(self.panel.policy_hash),
+                as_traded=catalog_reads_as_traded(self.catalog),
+                _connection=connection,
+            )
+            if starts
+            else {}
+        )
+        return inputs, rows, verified
 
     def _prepared_rows(
         self, selected: Mapping[str, tuple[date, ...]], *, catalog_hash: str, connection: Any
@@ -2101,16 +2263,7 @@ class FeatureFoundationService:
         the one rule for reusing a computed row (the build) and for judging a
         membership from one (the qualification).
         """
-        if window.first_output_session not in calendar or window.input_end > as_of_session:
-            return False
-        if (
-            self._bounded_input_start(
-                calendar=tuple(calendar),
-                first_target=window.first_output_session,
-                warmup_sessions=self._bounded_warmup_sessions,
-            )
-            != window.input_start
-        ):
+        if not self._source_window_fits(window, calendar, as_of_session):
             return False
         if frame.empty or min(frame["session_date"]) > window.input_start:
             # Do not expand a cheap bounded correction into a historical
@@ -2130,6 +2283,20 @@ class FeatureFoundationService:
             and not market.empty
             and feature_source_values_hash(bounded, _REQUIRED_COLUMNS) == window.stock_input_hash
             and market_input_hashes.get(window.input_end) == window.market_input_hash
+        )
+
+    def _source_window_fits(
+        self, window: FeatureSourceWindow, calendar: Sequence[date], as_of_session: date
+    ) -> bool:
+        return (
+            window.first_output_session in calendar
+            and window.input_end <= as_of_session
+            and self._bounded_input_start(
+                calendar=tuple(calendar),
+                first_target=window.first_output_session,
+                warmup_sessions=self._bounded_warmup_sessions,
+            )
+            == window.input_start
         )
 
     def qualify_features(
