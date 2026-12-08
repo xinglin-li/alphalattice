@@ -1,0 +1,169 @@
+"""A real use's report comes from its kept transcript, Task list and usage readings."""
+
+import json
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from devtools.evaluation.real_use_report import _price, readme, report, split
+
+TEST_SOURCE = "src/devtools/evaluation/real_use_report.py"
+pytestmark = pytest.mark.proves("evaluation.a_real_use_report_reads_its_kept_run")
+SESSION = "lead-session"
+
+
+def at(second):
+    return f"2026-12-08T17:{second // 60:02d}:{second % 60:02d}.000Z"
+
+
+def ts(second):
+    return datetime.fromisoformat(at(second).replace("Z", "+00:00")).timestamp()
+
+
+def person(second, words):
+    return {
+        "type": "queue-operation",
+        "operation": "enqueue",
+        "timestamp": at(second),
+        "content": words,
+    }
+
+
+def assistant(second, *parts, stop=None):
+    message = {"stop_reason": stop, "content": list(parts)}
+    return {"type": "assistant", "timestamp": at(second), "sessionId": SESSION, "message": message}
+
+
+def tool_use(use_id, command):
+    return {"type": "tool_use", "id": use_id, "name": "Bash", "input": {"command": command}}
+
+
+def tool_result(second, use_id, text="ok", error=False):
+    part = {"type": "tool_result", "tool_use_id": use_id, "content": text, "is_error": error}
+    return {"type": "user", "timestamp": at(second), "message": {"content": [part]}}
+
+
+def day():
+    """Two turns: the agent builds a book (a Host Task inside it), then answers; the person
+    replies; the product refuses the agent's next command in its reply, the tool's exit flag
+    unset; the turn ends."""
+    return [
+        person(0, "hello"),
+        {"type": "api-request", "timestamp": at(0)},
+        assistant(10, tool_use("u1", "alphalattice --workspace w strategy build --book b")),
+        tool_result(40, "u1"),
+        {"type": "api-request", "timestamp": at(40)},
+        assistant(50, stop="end_turn"),
+        person(60, "yes"),
+        {"type": "api-request", "timestamp": at(60)},
+        assistant(65, tool_use("u2", "alphalattice committee show")),
+        tool_result(70, "u2", '{"status": "REFUSED", "failure_code": "x"}'),
+        {"type": "api-request", "timestamp": at(100)},
+        assistant(110, stop="end_turn"),
+    ]
+
+
+def write(path, records):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    return path
+
+
+def test_each_second_lands_in_one_stage_and_the_host_share_is_its_quadrants():
+    """requirement: each second of a real use lands in one stage by the split's precedence; the
+    Host's share and each side's idle time come from the same seconds; a product refusal and a
+    wait of 15 s or more are named with their times."""
+    stages = split(day(), [(ts(20), ts(40), "build")], ts(110))
+
+    assert stages["buckets_s"] == {
+        "agent:model": 35,
+        "wait": 30,
+        "task:build": 20,
+        "cli:strategy build": 10,
+        "person": 10,
+        "cli:committee show": 5,
+    }
+    assert stages["host_agent_quadrants_s"] == {
+        "host_and_agent": 0,
+        "host_only": 35,
+        "agent_only": 35,
+        "neither": 40,
+    }
+    assert stages["stalls"] == [["17:01:10", 30]]
+    assert stages["refusals"] == [["17:01:10", "product", "committee show", "x"]]
+    assert stages["model_calls"] == 4
+
+
+def response(model="claude-haiku-5-5", cache_read=0, second=30, write=0, hour=0):
+    """One response's usage reading, as the native leg's session reader gives it."""
+    return SimpleNamespace(
+        model=model,
+        input_tokens=1_000,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=write,
+        cache_write_1h_tokens=hour,
+        output_tokens=2_000,
+        at=at(second),
+    )
+
+
+def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_path):
+    """requirement: the report gives minutes to its report turn, AlphaLattice's share, cost by
+    role from each role's usage reading, and names a person message that is not the scenario's
+    words; a report turn the run lacks, or one it began and never ended, is refused by name."""
+    transcript = write(tmp_path / "lead.jsonl", day())
+    tasks = tmp_path / "tasks.tsv"
+    tasks.write_text(f"{at(20)}\t{at(40)}\tbuild\n", encoding="utf-8")
+    words = tmp_path / "words"
+    words.mkdir()
+    (words / "1.txt").write_text("hello\n", encoding="utf-8")
+    late = response(second=200)  # outside the span: not counted
+    readings = [
+        ("lead", SimpleNamespace(responses=[response(), late], incomplete=0)),
+        ("alphalattice_cro", SimpleNamespace(responses=[response()], incomplete=1)),
+    ]
+
+    result = report(
+        transcript=transcript, tasks=tasks, report_turn=1, words=words, readings=readings
+    )
+
+    assert (result["minutes_to_report"], result["alphalattice_minutes"]) == (0.8, 0.6)
+    assert result["idle_minutes"] == {"host": 1.2, "agent": 1.2}
+    by_role = result["cost"]["by_role"]
+    assert {role: rows["claude-haiku-5-5"]["usd"] for role, rows in by_role.items()} == {
+        "lead": 0.0011,
+        "alphalattice_cro": 0.0011,
+    }
+    assert (result["cost"]["subagent_transcripts"], result["cost"]["incomplete_usage_records"]) == (
+        1,
+        1,
+    )
+    assert result["defects"]["interventions"] == ["17:01:00"]
+    assert "**0.8**" in readme(result)
+    with pytest.raises(ValueError, match="report_turn_absent"):
+        report(transcript=transcript, tasks=tasks, report_turn=3)
+    cut = write(tmp_path / "cut.jsonl", day()[:-1])  # stopped after turn 2's message, unanswered
+    with pytest.raises(ValueError, match="report_turn_unfinished"):
+        report(transcript=cut, tasks=tasks, report_turn=2)
+
+
+@pytest.mark.parametrize(
+    ("model", "cache_read", "write", "hour", "dollars"),
+    [
+        pytest.param("claude-haiku-5-5", 50_000, 0, 0, 0.0016, id="short-prompt"),
+        pytest.param("claude-haiku-5-5", 150_000, 0, 0, 0.013, id="long-prompt"),
+        pytest.param("claude-haiku-5-5", 0, 10_000, 0, 0.00235, id="five-minute-write"),
+        pytest.param("claude-haiku-5-5", 0, 10_000, 10_000, 0.0031, id="one-hour-write"),
+        pytest.param("claude-sonnet-unlisted", 50_000, 0, 0, None, id="unpriced"),
+    ],
+)
+def test_a_response_is_priced_at_its_models_named_list_price_or_named_unpriced(
+    model, cache_read, write, hour, dollars
+):
+    """requirement: a response is priced at its model's named list price, a long Haiku prompt at
+    its long-prompt rate, each cache write at its recorded duration's rate, and a model with no
+    named price is left unpriced, never estimated."""
+    assert _price(model, response(model, cache_read, write=write, hour=hour)) == (
+        None if dollars is None else pytest.approx(dollars)
+    )

@@ -2032,6 +2032,18 @@
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
+    "evaluation.a_real_use_prices_each_kept_child_by_its_role": {
+      "description": "The native leg's real-use action reads the lead's transcript and each child Claude Code keeps beside the lead's session, priced under the role its spawn metadata names.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_real_use_report_reads_its_kept_run": {
+      "description": "A real use's report reads its kept transcripts, Task list and words: minutes to the report turn, the stage split, AlphaLattice's share, cost by role at named list prices and its defects.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_scripted_day_closes_after_its_update_backup_settles": {
       "description": "A scripted day's closure reads the update's automatic backup again while it is pending, goes on once it settles, and refuses by name past its bound.",
       "owner": "devtools.evaluation",
