@@ -2,6 +2,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -102,6 +103,8 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
                 stage._workspace(tmp_path, "develop")
         with monkeypatch.context() as patch:
             patch.setenv("ALPHALATTICE_DATA_ROOT", "person-root")
+            for name in ("ALPHALATTICE_MODEL_STORE", "ALPHALATTICE_TEST_MODEL_KIT"):
+                patch.delenv(name, raising=False)  # a node's shared kit is set by the case below
             environments = []
 
             def still_running(*args, **kwargs):
@@ -110,7 +113,10 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
 
             patch.setattr(stage.spawn, "run", still_running)
             context = SimpleNamespace(
-                root=tmp_path, stage="commit", deadline=stage.time.monotonic() + 1
+                root=tmp_path,
+                out=tmp_path / "stage",
+                stage="commit",
+                deadline=stage.time.monotonic() + 1,
             )
             result = stage._call(["fake"], tmp_path / "timed.log", context, {})
             assert result["status"] == "ERROR" and result["stopped"] == "reap"
@@ -118,8 +124,24 @@ def test_a_stage_runs_each_row_by_its_one_provider_into_a_receipt_that_verifies(
             stage._call(
                 ["fake"], tmp_path / "timed.log", context, {"ALPHALATTICE_DATA_ROOT": "test"}
             )
-            assert "ALPHALATTICE_DATA_ROOT" not in environments[0]
+            # A row's roots are the stage's own: never the inherited person's, nor a default's.
+            own = Path(os.path.realpath(tmp_path / "stage" / "roots"))
+            for variable, name in zip(
+                ("DATA_ROOT", "BACKUP_ROOT", "CACHE_ROOT", "MODEL_STORE"),
+                ("data-root", "backup-root", "cache-root", "model-store"),
+                strict=True,
+            ):
+                assert environments[0].get(f"ALPHALATTICE_{variable}") == str(own / name)
             assert environments[1]["ALPHALATTICE_DATA_ROOT"] == "test"
+            kit = str(tmp_path / "kit")  # the test host's shared kit, named as store and kit
+            patch.setenv("ALPHALATTICE_MODEL_STORE", kit)
+            patch.setenv("ALPHALATTICE_TEST_MODEL_KIT", kit)
+            stage._call(["fake"], tmp_path / "timed.log", context, {})
+            assert environments[2]["ALPHALATTICE_MODEL_STORE"] == kit
+            assert environments[2]["ALPHALATTICE_TEST_MODEL_KIT"] == kit
+            patch.setenv("ALPHALATTICE_TEST_MODEL_KIT", str(tmp_path / "other-kit"))
+            stage._call(["fake"], tmp_path / "timed.log", context, {})  # unmatched: the run's own
+            assert environments[3]["ALPHALATTICE_MODEL_STORE"] == str(own / "model-store")
     if case == "size-required":
         assert hasattr(stage, "derived_holders"), "the stage must select declared owner proofs"
         reader_path = "tests/unit/test_tree_reader.py"

@@ -67,6 +67,9 @@ PERSON_RESOLVERS = (  # module, resolver, the variable naming its root, whether 
         "ALPHALATTICE_MODEL_STORE",
         True,  # its pointer file lies under the home folder
     ),
+    # the user's rebuildable cache (source identity's canonical forms), which conftest pins per
+    # session; its default is the person's AlphaLatticeCache (1207-L-12)
+    ("alphalattice.kernel.config.port", "cache_root", "ALPHALATTICE_CACHE_ROOT", False),
 )
 
 
@@ -103,9 +106,11 @@ def model_store_root(named: str, kit: str, make: Any) -> Path:
     return Path(make())
 
 
-def _default_bases(reads_home: bool) -> list[Path]:
-    """The folders a resolver's platform default stands on, as the product chooses them."""
-    key = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
+def _default_bases(reads_home: bool, variable: str = "") -> list[Path]:
+    """The folders a resolver's platform default stands on, as the product chooses them: on POSIX
+    the cache stands on XDG_CACHE_HOME (port.cache_root), every other root on XDG_DATA_HOME."""
+    cache = variable == "ALPHALATTICE_CACHE_ROOT"
+    key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME" if cache else "XDG_DATA_HOME"
     bases = [Path(os.environ[key])] if os.environ.get(key) else [Path.home()]
     return bases + ([Path.home()] if reads_home else [])
 
@@ -120,7 +125,7 @@ def _owned_only(
     def owned(*args: Any, **kwargs: Any) -> Any:
         # judged before the resolver runs, so a person's pointer or folder is never even read
         named = os.environ.get(variable, "").strip()
-        bases = [] if named else _default_bases(reads_home)
+        bases = [] if named else _default_bases(reads_home, variable)
         outside = [base for base in bases if not _owned(base, roots)]
         if not outside and _owned(found := resolve(*args, **kwargs), roots):
             return found
@@ -169,7 +174,7 @@ def require_named_roots(entry: str) -> None:
             f"tests.person_root_unnamed: {entry} would open the person's own root, because "
             f"{', '.join(unset)} {'is' if len(unset) == 1 else 'are'} unset; name a root of "
             "this run's own for each "
-            "(wk.core.workshop_roots(run) gives all three), or run it under pytest"
+            "(wk.core.workshop_roots(run) gives all four), or run it under pytest"
         )
 
 
@@ -314,7 +319,11 @@ def make_process_roots(basetemp: Path) -> None:
     # The model installer remembers a selected store under Path.home() even with an explicit
     # store. Give this process and its children a home of their own before tests can install it.
     WORKER_HOME = made("home-")
-    home_locations = {"HOME": WORKER_HOME, "XDG_DATA_HOME": WORKER_HOME / ".local" / "share"}
+    home_locations = {
+        "HOME": WORKER_HOME,
+        "XDG_DATA_HOME": WORKER_HOME / ".local" / "share",
+        "XDG_CACHE_HOME": WORKER_HOME / ".cache",  # the cache root's POSIX default stands on it
+    }
     if os.name == "nt":
         home_locations.update(
             USERPROFILE=WORKER_HOME,

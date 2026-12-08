@@ -36,6 +36,7 @@ from devtools.architecture.git_inputs import (
 from devtools.pipeline.definition import PATH, Definition, DefinitionError, Row, Stage, load
 from devtools.pipeline.facets import FACETS, PRESENCE_FACETS, WORD_FACETS, facet_changed
 from devtools.pipeline.receipt import Writer, _now, verify
+from devtools.testing.isolation import owned_roots
 from devtools.testing.requirements import edited_families, file_holders, layer, selection
 from devtools.testing.sizes import classify, reach, reach_paths
 
@@ -1215,9 +1216,15 @@ def _call(argv: list[str], log: Path, context: Context, env: dict[str, str]) -> 
     """Run one row's process within the stage's deadline; its output goes to the row's log."""
     began = time.monotonic()
     stopped = None
-    environment = {**os.environ, **env, "ALPHALATTICE_PIPELINE_STAGE": context.stage}
-    if "ALPHALATTICE_DATA_ROOT" not in env:
-        environment.pop("ALPHALATTICE_DATA_ROOT", None)
+    # A row's product roots are the stage's own unless it names its own: never an inherited
+    # person's root, nor the person's folders a root left unset falls back to (1207-L-12). The
+    # test host's verified shared model kit stays the store it was given with (model_store_root).
+    roots = owned_roots(context.out / "roots")
+    store = os.environ.get("ALPHALATTICE_MODEL_STORE", "")
+    kit = os.environ.get("ALPHALATTICE_TEST_MODEL_KIT", "")
+    if store and kit and os.path.realpath(store) == os.path.realpath(kit):
+        roots["ALPHALATTICE_MODEL_STORE"] = store
+    environment = {**os.environ, **roots, **env, "ALPHALATTICE_PIPELINE_STAGE": context.stage}
     with log.open("w", encoding="utf-8") as stream:
         try:
             process = spawn.run(
