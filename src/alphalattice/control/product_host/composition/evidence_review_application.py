@@ -12,6 +12,7 @@ import math
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -283,6 +284,12 @@ _INSTALLED_AUTHORITY = (
 DOSSIER_STANDINGS = frozenset({"REFUSED_EVIDENCE_CUTOFFS_DIFFER", "REFUSED_DOSSIER_INVALID"})
 """A dossier the book's current analyses cannot make: a refusal at every read on the review
 route, and at the book's readback its standing, never a failed read."""
+
+
+CARRIED_LISTINGS: ContextVar[frozenset[str] | None] = ContextVar("carried_listings", default=None)
+"""The listings an earlier pass of this review read, while its later pass prepares: set by the
+first use's road at its date (`evidence_road`); an issuer then reuses its reads only as
+`_source_counts` allows."""
 
 
 def _stamp(moment: datetime) -> str:
@@ -1470,7 +1477,9 @@ class EvidenceReviewApplication:
     ) -> LogicalSourceCounts:
         """Each issuer's logical source count at the cutoff, with its basis, the issuers that
         filed nothing and, with `carry`, those whose every filing was read earlier. No
-        inventory request, no acquisition."""
+        inventory request, no acquisition. Under a review's earlier pass (`CARRIED_LISTINGS`), an
+        issuer reuses its reads only when every listing it is held by was held then and every
+        filing it holds was read; any other reads all again."""
 
         adapter = self.evidence_task_adapter
         if adapter is None:
@@ -1484,6 +1493,13 @@ class EvidenceReviewApplication:
             policy_budget=policy.source_policy.maximum_documents_per_issuer,
             window_days=policy.source_policy.sec_recent_8k_days,
             carry=carry,
+            carry_only=None
+            if (held := CARRIED_LISTINGS.get()) is None
+            else frozenset(
+                issuer.entity_id
+                for issuer in scope.selected_issuers
+                if set(issuer.listing_ids) <= held
+            ),
         )
 
     def _units(
@@ -2242,6 +2258,10 @@ class EvidenceReviewApplication:
                 "source_count_basis": basis,
                 "nothing_filed": list(run.nothing_filed),
                 "carried": list(run.carried),
+                # Evidence carries by issuer; a reader of the carry checks it by listing.
+                "issuer_listings": {
+                    issuer.entity_id: list(issuer.listing_ids) for issuer in scope.selected_issuers
+                },
                 "read_earlier": len(run.read_filings),
                 "rule": (
                     "An issuer's recent filings are selected under its own policy budget "

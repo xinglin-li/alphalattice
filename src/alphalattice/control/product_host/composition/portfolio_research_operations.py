@@ -1433,6 +1433,8 @@ class PortfolioResearchOperations:
         provenance = REQUEST_PROVENANCE.get()
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
+        queued: list[tuple[str, dict[str, Any], str | None]] = []
+        roads: list[tuple[str | None, dict[str, Any]]] = []
         for question in asked_questions(request.operation, proposed):
             road_id = None
             if question["code"] == ANALYST_READS_QUESTION:
@@ -1440,33 +1442,41 @@ class PortfolioResearchOperations:
 
                 if road_step := ROAD_STEP.get():
                     road_id = road_step.road_id
-            attributed = answer.get("attributed_goal_id")
+            # A goal's opening asks for the goal it opened, which its relay then names.
+            attributed = answer.get("attributed_goal_id") or (
+                answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
+            )
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
                 (provenance.session or "") if provenance else "",
                 road=road_id,
             )
-            try:
-                offered = self.goals.store.decisions.ask(
-                    "question",
-                    request.operation,
-                    {**question, "road_id": road_id} if road_id else question,
-                    attended=attended,
-                    key=key,
-                )
-            except DoorRefusal as error:
-                if not attended:
-                    return refused(error.failure_code)
-                if refusal_code(answer) is None:
-                    raise
-                return answer
+            # Who reads is the ANALYST_READS question wherever it is asked, a goal's opening
+            # included, so a review's later offer replaces it under its own key.
+            operation = (
+                "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
+            )
+            kept = {**question, "road_id": road_id} if road_id else question
+            queued.append((operation, kept, key))
+            roads.append((road_id, question))
+        if not queued:
+            return answer
+        try:  # one request's questions, in one write
+            offered = self.goals.store.decisions.ask_all("question", queued, attended=attended)
+        except DoorRefusal as error:
+            if not attended:
+                return refused(error.failure_code)
+            if refusal_code(answer) is None:
+                raise
+            return answer
+        for (road_id, question), decision in zip(roads, offered, strict=True):
             if road_id:
                 from .evidence_review_bundles import analyst_reads_offer  # lazy: a review offer
 
                 return {
                     **answer,
-                    **analyst_reads_offer({**question, "question_id": str(offered.id)}),
+                    **analyst_reads_offer({**question, "question_id": str(decision.id)}),
                 }
         return answer
 

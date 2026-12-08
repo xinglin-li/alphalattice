@@ -200,6 +200,16 @@ class RoadSpec:
     owed: Mapping[str, Mapping[str, dict[str, Any]]] = field(default_factory=dict)
     """Refusals whose remedy is a request its caller sends before the run that walks the refused
     step again, by failure code: the requests that answer owes."""
+    handed: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    """Inputs late only on a road that binds another input, each with that input and the step
+    that first reads it: the Host alone hands one over (`Roads.given`). On any other road the
+    input is bound, as any other."""
+
+    def late_of(self, inputs: Mapping[str, Any]) -> dict[str, str]:
+        """The road's late inputs for these bound inputs, each to the step that first reads it:
+        its own, and each handed input where the input that makes it late is bound."""
+        handed = {name: step for name, (when, step) in self.handed.items() if inputs.get(when)}
+        return {**self.late, **handed}
 
     def __post_init__(self) -> None:
         """Refuse a step that follows one not before it, or a duplicate step."""
@@ -375,13 +385,16 @@ class RoadLedger:
 
     def joined(self, spec: RoadSpec, inputs: Mapping[str, Any]) -> str | None:
         """The unended road approved on this road, version and these inputs, if one is."""
-        identity = road_identity(spec.name, spec.version, inputs, spec.late)
+        identity = road_identity(spec.name, spec.version, inputs, spec.late_of(inputs))
         return next(
             (
                 road_id
                 for road_id in self.unended()
                 if (state := self.read(road_id)) is not None
-                and road_identity(state.road, state.version, state.inputs, spec.late) == identity
+                and road_identity(
+                    state.road, state.version, state.inputs, spec.late_of(state.inputs)
+                )
+                == identity
             ),
             None,
         )
@@ -672,6 +685,8 @@ class Roads:
                     return refused("road.road_required")
                 spec = self.specs[road]
                 inputs = bound_inputs(spec, given)
+                if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
+                    return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
                 road_id = self.ledger.joined(spec, inputs)
                 if fresh := road_id is None:
                     road_id = self.ledger.approve(
@@ -748,27 +763,41 @@ class Roads:
             return self._still_running(road_id, waked=True, past=past)
         return self._awaited(road_id, seen if past is None else past, ticket, deadline, past)
 
-    def _amend(self, road_id: str, given: Mapping[str, Any]) -> dict[str, Any] | None:
+    def _amend(
+        self, road_id: str, given: Mapping[str, Any], *, handed: bool = False
+    ) -> dict[str, Any] | None:
         """A named road's late inputs, recorded before its walk reads them; under the owner's
-        lock. A value its step already read is refused unless it is the one read."""
+        lock. A value its step already read is refused unless it is the one read. An input the
+        Host hands over (`handed`) only the Host's own call gives."""
         state = self.ledger.read(road_id)
         spec = None if state is None else self.specs.get(state.road)
         if state is None or spec is None:
             return refused("road.unknown")
-        if unknown := sorted(set(given) - set(spec.late)):
-            return refused("road.inputs_invalid", input=unknown[0])
+        late = spec.late_of(state.inputs) if handed else spec.late
+        if unknown := sorted(set(given) - set(late)):
+            return refused(f"road.inputs_invalid:{unknown[0]}")
         changed = {k: v for k, v in given.items() if state.inputs.get(k) != v}
         if not changed or state.ended is not None:
             return None
         names = [step.name for step in spec.steps]
         reached = names.index(state.checkpoint[2]) if state.checkpoint else -1
         seq, taken = state.checkpoint[0] if state.checkpoint else 0, self._taken.get(road_id, {})
-        if any(reached >= names.index(spec.late[k]) or taken.get(k) == seq for k in changed):
+        if any(reached >= names.index(late[k]) or taken.get(k) == seq for k in changed):
             used = refused("road.input_used")
             if state.checkpoint is not None:  # where the value it took went
                 used |= {"checkpoint_seq": seq, "checkpoint": state.checkpoint[3] or {}}
             return used
         self.ledger.amended(road_id, {**state.inputs, **changed})
+        return None
+
+    def given(self, road_id: str, inputs: Mapping[str, Any]) -> dict[str, Any] | None:
+        """A late input the Host hands a road it approved, recorded as a named road's amendment
+        is (`_amend`), then the road walked on: a step that holds until it arrives goes on.
+        None once recorded, else the amendment's refusal."""
+        with self._lock:
+            if (stopped := self._amend(road_id, inputs, handed=True)) is not None:
+                return stopped
+        self._queue_advance(road_id)
         return None
 
     def take(self, road_id: str, key: str) -> Any:
@@ -970,7 +999,7 @@ class Roads:
             return None
         spec = self.specs.get(state.road)
         if spec is None or spec.version != state.version:
-            return refused("road.version_retired", road=state.road)
+            return refused(f"road.version_retired:{state.road}")
         held, start = state.checkpoint, _resumes(spec, state)
         if held is not None and held[1] in _HELD and start is None:
             return _answer(state, held, spec)  # the agent's decision moves it

@@ -538,6 +538,35 @@ def _verify_table_view(
         raise ValueError("alternative_evidence.brief_span_source_mismatch")
 
 
+def recorded_counts(
+    count: Callable[[Callable[[str], dict[str, str]]], LogicalSourceCounts],
+    *,
+    read_by: Callable[[str], dict[str, str]],
+    carry_only: frozenset[str] | None,
+) -> LogicalSourceCounts:
+    """Count a recorded library's sources by `count`, an issuer reusing earlier reads only whole.
+
+    With `carry_only`, an issuer outside it reads nothing earlier, and one whose readings
+    still leave a document to read (a new filing) is counted again with none: a partial or
+    changed carry reads the issuer's whole set again. The library's own count is unchanged.
+    """
+
+    def counted(dropped: frozenset[str]) -> LogicalSourceCounts:
+        def kept(entity: str) -> dict[str, str]:
+            whole = carry_only is None or (entity in carry_only and entity not in dropped)
+            return read_by(entity) if whole else {}
+
+        return count(kept)
+
+    first = counted(frozenset())
+    if carry_only is None:
+        return first
+    partial = frozenset(
+        read.entity_id for read in first.read_filings if first.counts[read.entity_id]
+    )
+    return counted(partial) if partial else first
+
+
 def split_unit_stage(stage_id: str) -> tuple[str | None, str]:
     """Split a unit-prefixed stage ID into unit and stage.
 
@@ -1108,6 +1137,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         policy_budget: int,
         window_days: int,
         carry: bool = True,
+        carry_only: frozenset[str] | None = None,
     ) -> LogicalSourceCounts:
         """Count each issuer's logical sources at the requested cutoff.
 
@@ -1121,19 +1151,24 @@ class AlternativeEvidenceDocumentTaskAdapter:
         read earlier, and an issuer with nothing else in the window is carried. Else its latest
         sealed selection plan at or before the cutoff, or
         the policy budget named as the reservation of an issuer never read --
-        no request is made here.
+        no request is made here. With `carry_only`, an issuer reuses its earlier reads only when
+        it is among them and every filing it holds in the window was read: any other reads all.
         """
         if mode is AlternativeEvidenceMode.RECORDED:
-            return RecordedEvidenceSource.logical_counts(
-                entities=entities,
-                documents=self.resources.recorded_documents,
-                evidence_as_of=evidence_as_of,
-                evidence_classes=frozenset(evidence_classes),
-                policy_budget=policy_budget,
+            return recorded_counts(
+                lambda read_by: RecordedEvidenceSource.logical_counts(
+                    entities=entities,
+                    documents=self.resources.recorded_documents,
+                    evidence_as_of=evidence_as_of,
+                    evidence_classes=frozenset(evidence_classes),
+                    policy_budget=policy_budget,
+                    read_by=read_by,
+                    carry=carry,
+                ),
                 read_by=lambda entity: self.runtime.sealed_readings.read_by(
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 ),
-                carry=carry,
+                carry_only=carry_only,
             )
         counts: dict[str, int] = {}
         basis: dict[str, str] = {}
@@ -1161,6 +1196,12 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 )
                 earlier = sorted(accession for accession in window if accession in readings)
+                if (
+                    carry_only is not None
+                    and earlier
+                    and (entity not in carry_only or len(earlier) < len(window))
+                ):
+                    earlier = []  # a partial or changed carry reads the whole set again
                 read_filings.extend(
                     AlternativeEvidenceReadFiling(
                         entity_id=entity, accession=accession, publication_hash=readings[accession]

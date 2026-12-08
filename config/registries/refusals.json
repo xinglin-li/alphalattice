@@ -7,6 +7,7 @@
 "road.no_checkpoint": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A decision names the checkpoint it answers; run the road without a decision otherwise."},
 "road.answers_need_correction": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Have each named specialist correct its own answer and send it again; the road files the answers sent again."},
 "road.input_used": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road's walk already took this input; it keeps that value, and its next checkpoint names it."},
+"road.subject_not_activated": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A first use's review reads the book its strategy's activation names and that strategy's update only."},
 "road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
 "road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
 "road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},

@@ -266,25 +266,25 @@ date, from `first_use.date`: the positions are entered on its `entry_session`,
 decided at the `formation_session` close, and a date that is not a session says
 so. Asked during the US session for the next session's positions, the usual case,
 `information_available` is false: give the person `reading` in one line (ready after
-about 18:00 ET, and their own time where it differs; preparing now, it finishes
-itself). Everything before the update runs now; the Host holds the update and runs
-it once at that time (`held_until` on the activation's answer), and your goal wait
+about 18:00 ET, in their time too; it finishes itself). Everything before the update runs now; the Host holds the update and runs
+it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
 command per step, each answer names its next action, and `first_use.setup` names
 anything this session's setup still lacks, with its way on. Follow `ask_now`'s
-returned words: disclose its delegated steps in one line, then ask the person its one
-question in its words; ask nothing else. On their yes, run each command it offers once,
+returned words: disclose its delegated steps in one line, then ask the person its
+questions in its words; ask nothing else. On each yes, run each command it offers once,
 their words verbatim in place of `<their words>`: a `network set` under the delegation
-never answers that question. On every step whose answer carries `network_use`, read its
-`words` aloud to the person in one line, as returned. Under a relayed yes, its `yes` (and
+never answers that question. On each step whose answer carries `network_use`, read its
+`words` to the person in one line, as returned. Under a relayed yes, its `yes` (and
 `network show`'s `set_by`) names the person's words, the question, when and what it covers:
-the daily yes stands until they say stop, so name it when asked, and ask again only if they
-want to change it.
+the daily yes stands until they say stop; name it when asked, and ask again only to
+change it.
 
 The road: data, the strategy's models and Risk, its whole-support book (the
-numerical check), activation with the date's update in the same act, then Evidence
-and the CRO on that date's published positions, the committee and its report.
-The historical book's own review runs only when someone asks for it. A stop names
+numerical check), activation with the date's update in the same act, then Evidence:
+Analysts read the activated book early, the date's changed holdings once published,
+then the CRO and committee on the date's book, and its report. The historical
+book's own review runs only when someone asks for it. A stop names
 its way on: decide each data issue with its offered `confirm`, or take the refused
 step under the delegation, then run the same command again. The network setting and the offline switch matter only
 when an answer refuses for them. Never restart the Host or serve a second one for

@@ -19,12 +19,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Final, cast
 from uuid import UUID, uuid4
 
 import pytest
 
 from alphalattice.control.product_host.composition.roads import FILING, Roads, folder_answer
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
@@ -133,7 +134,10 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     with ThreadPoolExecutor(2) as both:  # two approvals at once are one road
         answer, twin = both.map(lambda _: _run(service, **_inputs(service, "analysts")), "ab")
     assert twin["road_id"] == answer["road_id"]
-    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
+        answer.get("failure_code"),
+        answer.get("checkpoint"),
+    )
     assert answer["checkpoint"]["analyst_bundles"], answer
     folders = [b["bundle_directory"] for b in answer["checkpoint"]["analyst_bundles"]]
     shares = answer["checkpoint"]["analyst_shares"]  # at most three Analysts, each folder once
@@ -287,7 +291,10 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         answer = _lead(service, capsys, *explicit)
     finally:
         REQUEST_PROVENANCE.reset(token)
-    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
+        answer.get("failure_code"),
+        answer.get("checkpoint"),
+    )
     assert answer["checkpoint"]["analyst_reads"] == "SUBAGENTS"
     for bundle in answer["checkpoint"]["analyst_bundles"]:
         reference = bundle_slot(str(bundle["bundle_directory"]))
@@ -1243,3 +1250,353 @@ def test_review_continue_answers_a_cancelled_roads_end_and_hands_a_completed_one
         assert answer["outcome"] == "CANCELLED", answer
     else:
         assert "ROAD_RUN" not in operations, operations  # the review's own continue answers
+
+
+class _ScriptedHost:
+    """The Host's owners as a first use's review road meets them, at the road's own boundary:
+    a book of three holdings, a date's update whose positions change one, and an Evidence owner
+    that carries each issuer an earlier filed analysis read, as its coverage does, by issuer:
+    each issuer is held by its own listing unless `moved` names another for the date, and has a
+    new filing at the date when `filed` names it."""
+
+    def __init__(
+        self,
+        workspace: Path,
+        book: set[str],
+        date: set[str],
+        moved: dict[str, str],
+        filed: set[str],
+    ) -> None:
+        self.workspace_session = SimpleNamespace(
+            workspace=workspace, task_control_registry=SimpleNamespace(workspace_id="ws")
+        )
+        self.goals = SimpleNamespace(
+            store=SimpleNamespace(
+                decisions=SimpleNamespace(question_by_id=lambda *_args, **_kw: None)
+            )
+        )
+        self.book, self.update = str(uuid4()), str(uuid4())
+        self.dated = {  # the date's positions, by their publication
+            "update_task_id": self.update,
+            "update_publication_hash": "blake3:" + "d" * 64,
+            "position_basis": "CONDITIONAL_ESTIMATE",
+        }
+        self.holdings = {"result_hash": book, "update_task_id": date}
+        self.listings = {
+            "result_hash": {issuer: [f"L-{issuer}"] for issuer in book},
+            "update_task_id": {issuer: [moved.get(issuer, f"L-{issuer}")] for issuer in date},
+        }
+        self.states = {self.book: "SUCCEEDED", self.update: "RUNNING"}
+        self.dispatcher = SimpleNamespace(
+            status=lambda task: SimpleNamespace(lifecycle=TaskLifecycle(self.states[str(task)]))
+        )
+        self.read: set[str] = set()  # issuers a filed Analyst answer read
+        self.filed = filed
+        self.partial: list[str] = []  # issuers briefed with an earlier read reused
+        self.briefed: list[tuple[str, str]] = []  # (subject, issuer) per Analyst bundle
+        self.folders: dict[str, tuple[dict[str, str], str]] = {}
+        self.sent: list[str] = []
+        self.observer: Any = None
+
+    def _subject(self, request: Any) -> dict[str, str]:
+        if request.update_task_id:
+            return dict(self.dated)
+        return {"result_hash": str(request.result_hash)}
+
+    def _left(self, kind: str) -> list[str]:
+        """The issuers Evidence packs, as its owner counts them: an issuer an answer read is
+        carried unless it filed again, a reuse that is partial; under an earlier pass's listings
+        (`CARRIED_LISTINGS`) it is carried only on those listings with nothing new, else read
+        whole again."""
+        from alphalattice.control.product_host.composition.evidence_review_application import (
+            CARRIED_LISTINGS,
+        )
+
+        held, left = CARRIED_LISTINGS.get(), []
+        for issuer in sorted(self.holdings[kind]):
+            if issuer in self.read and held is None and issuer in self.filed:
+                self.partial.append(issuer)
+            elif issuer in self.read and (
+                held is None
+                or (set(self.listings[kind][issuer]) <= held and issuer not in self.filed)
+            ):
+                continue
+            left.append(issuer)
+        return left
+
+    def execute(self, request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        operation = request.operation
+        self.sent.append(operation)
+        match operation:
+            case "STATUS":
+                task = str(request.task_id)
+                return {"status": "TASK", "task_id": task, "lifecycle": self.states[task]}
+            case "RESULTS":
+                return {"results": [{"task_id": self.book, "result_hash": "blake3:" + "b" * 64}]}
+            case "REPORT" | "RESEARCH_UPDATE_READBACK":
+                subject = (
+                    dict(self.dated)
+                    if operation == "RESEARCH_UPDATE_READBACK"
+                    else {"result_hash": str(request.result_hash)}
+                )
+                offers = {"operation": "EVIDENCE_PREVIEW", **subject}
+                return {
+                    "status": operation,
+                    "strategy_package_id": "BAL",
+                    "update": {"target_session": "2026-12-07"},
+                    "review_selector": subject,
+                    "next_requests": {
+                        "evidence_preview": offers,
+                        "review": {"operation": "EVIDENCE_CRO", **subject},
+                    },
+                }
+            case "EVIDENCE_PREVIEW":
+                subject = self._subject(request)
+                prepare = {"operation": "EVIDENCE_PREPARE", **subject}
+                kind = next(iter(subject))
+                packing = {
+                    "carried": sorted(self.holdings[kind] & self.read),
+                    "issuer_listings": self.listings[kind],
+                }
+                return {
+                    "status": "EVIDENCE_PREPARATION_READY",
+                    "coverage": {"packing": packing},
+                    "next_requests": {"prepare": prepare},
+                }
+            case "EVIDENCE_PREPARE":
+                subject = self._subject(request)
+                left = self._left(next(iter(subject)))
+                bundle = {"operation": "AGENT_BUNDLE_PREPARE", "agent_role": "ANALYST", **subject}
+                return {
+                    "status": "EVIDENCE_PREPARED",
+                    "evidence_as_of": "2026-12-07T21:00:00+00:00",
+                    "next_requests": {
+                        f"analyst_bundle_{issuer.lower()}": {**bundle, "evidence_unit_id": issuer}
+                        for issuer in left
+                    },
+                }
+            case "AGENT_BUNDLE_PREPARE":
+                subject, role = self._subject(request), request.agent_role
+                unit = request.evidence_unit_id or role
+                self.folders[os.path.normcase(str(request.bundle_directory))] = (subject, unit)
+                if role == "ANALYST":
+                    self.briefed.append((next(iter(subject)), str(unit)))
+                return {
+                    "status": "BUNDLE_PREPARED",
+                    "files": [{"name": "README.md", "text": f"Read {unit}.\n"}],
+                }
+            case "ANALYST_READS":
+                return {"status": "ANALYST_READS", "analyst_reads": "SUBAGENTS"}
+            case "AGENT_ANSWER_SUBMIT":
+                subject, unit = self.folders[os.path.normcase(str(request.bundle_directory))]
+                role = "CRO" if unit == "CRO" else "ANALYST"
+                if role == "ANALYST":
+                    self.read.add(str(unit))
+                receipt = {"review_publication_hash": "blake3:" + "c" * 64} if role == "CRO" else {}
+                return {
+                    "status": "ACCEPTED",
+                    "agent_role": role,
+                    "receipt": receipt,
+                    "next_requests": {"book": {"operation": "EVIDENCE_CRO", **subject}},
+                }
+            case "EVIDENCE_CRO" if request.review_publication_hash:
+                return {"status": "EVIDENCE_CRO", "state": "PUBLISHED"}
+            case "EVIDENCE_CRO":
+                dossier = {"operation": "CRO_REVIEW_DOSSIER", **self._subject(request)}
+                return {"status": "EVIDENCE_CRO", "next_requests": {"dossier": dossier}}
+            case "CRO_REVIEW_DOSSIER":
+                cro = {"operation": "AGENT_BUNDLE_PREPARE", "agent_role": "CRO"}
+                return {
+                    "status": "DOSSIER",
+                    "next_requests": {"cro_bundle": {**cro, **self._subject(request)}},
+                }
+            case "CONTROLS":
+                activation = {"status": "ACTIVE", "book_task_id": self.book}
+                return {"status": "CONTROLS", "activation": activation}
+        raise AssertionError(operation)
+
+
+@pytest.fixture
+def scripted(tmp_path: Path) -> Iterator[Any]:
+    """The real Roads owner over a scripted Host, its walks on threads of their own as the
+    activity's wake thread runs them."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.roads import RoadLedger
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+
+    def start(
+        book: set[str],
+        date: set[str],
+        moved: dict[str, str] | None = None,
+        filed: set[str] | None = None,
+    ) -> tuple[_ScriptedHost, Roads]:
+        host = _ScriptedHost(tmp_path / "ws", book, date, moved or {}, filed or set())
+        roads = Roads(host, (EVIDENCE_REVIEW,), frozenset({TaskLifecycle.RUNNING}))
+        roads.ledger = RoadLedger("ws", log=lambda: log)
+        host.observer = SimpleNamespace(
+            queue_road_advance=lambda road: threading.Thread(
+                target=roads.advance, args=(road,)
+            ).start(),
+            queue_road_wake=lambda *_: None,
+        )
+        return host, roads
+
+    (tmp_path / "ws").mkdir()
+    create_data_root(tmp_path / "root")
+    with HostLog.open(tmp_path / "root") as log:
+        yield start
+
+
+def _read_and_send(roads: Roads, answer: dict[str, Any]) -> None:
+    """Each brief's reader writes its answer and sends it into the road, as `bundle submit`
+    does for a road's folder."""
+    held = answer["checkpoint"]
+    folders = [b["bundle_directory"] for b in held.get("analyst_bundles") or []]
+    folders = folders or [held["cro_bundle"]["bundle_directory"]]
+    for folder in folders:
+        (Path(folder) / "answer.json").write_text(json.dumps({"read": folder}), encoding="utf-8")
+        digest = folder_answer(folder)
+        assert digest is not None
+        assert roads.receive(answer["road_id"], answer["checkpoint_seq"], folder, digest[1], {})
+
+
+def _approve(roads: Roads, folder: Path, book: str) -> dict[str, Any]:
+    """The Host's approval at the activation: the road bound to the activated book alone."""
+    given = {"strategy_package_id": "BAL", "bundle_directory": str(folder), "book_task_id": book}
+    return roads.run(
+        road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
+        wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+
+
+_SAME: Final = {"u01", "u02", "u03"}
+_ONE_CHANGED: Final = {"u01", "u02", "u04"}
+_READ_AGAIN: Final = ["briefs", "date", "date_analyses"]
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize(
+    ("date", "changes", "steps", "held", "rebriefed"),
+    [
+        pytest.param(_ONE_CHANGED, {}, _READ_AGAIN, False, ["u04"], id="one-changed"),
+        pytest.param(_SAME, {}, ["briefs", "date"], False, [], id="none-changed"),
+        pytest.param(_ONE_CHANGED, {}, _READ_AGAIN, True, ["u04"], id="held-before-data-ready"),
+        pytest.param(
+            _SAME, {"moved": {"u03": "L-GOOG"}}, _READ_AGAIN, False, ["u03"], id="another-listing"
+        ),
+        pytest.param(_SAME, {"filed": {"u01"}}, _READ_AGAIN, False, ["u01"], id="a-new-filing"),
+    ],
+)
+def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_what_changed(
+    scripted: Any,
+    tmp_path: Path,
+    date: set[str],
+    changes: dict[str, Any],
+    steps: list[str],
+    held: bool,
+    rebriefed: list[str],
+) -> None:
+    """A lead sending only run requests gets the book's briefs before the update publishes,
+    then only the changed holding's, and the CRO's on the date's book to the published review."""
+    host, roads = scripted({"u01", "u02", "u03"}, date, **changes)
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
+        answer.get("failure_code"),
+        answer.get("checkpoint"),
+    )
+    assert host.briefed == [("result_hash", unit) for unit in ("u01", "u02", "u03")]
+    if not held:  # admitted beside the book: the road is handed it while it runs
+        assert roads.given(answer["road_id"], {"update_task_id": host.update}) is None
+    seen = [answer["step"]]
+    for _turn in range(6):
+        _read_and_send(roads, answer)
+        run = answer["next_requests"]["run"]
+        if seen == ["briefs"]:  # its answers filed, the road waits on the update's publication
+            deadline = time.monotonic() + 20
+            while host.read != {"u01", "u02", "u03"} and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert "RESEARCH_UPDATE_READBACK" not in host.sent
+            host.states[host.update] = "SUCCEEDED"
+            if held:  # admitted at its data-ready time, its Task's end already known
+                assert roads.given(run["road_id"], {"update_task_id": host.update}) is None
+                deadline = time.monotonic() + 20  # the hand-over alone moves it, no run read
+                while ("update_task_id", "u04") not in host.briefed:
+                    assert time.monotonic() < deadline, host.briefed
+                    time.sleep(0.05)
+            else:
+                roads.task_moved(host.update)
+        answer = roads.run(
+            road=None, given=None, road_id=run["road_id"], decision=None,
+            checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
+            caller="EXTERNAL_AUTOMATION",
+        )  # fmt: skip
+        if answer["status"] == "ENDED":
+            break
+        assert answer["status"] == "JUDGEMENT", (
+            answer.get("failure_code"),
+            answer.get("checkpoint"),
+        )
+        seen.append(answer["step"])
+        if answer["step"] == "date":  # the update it took: no other is handed over now
+            again = roads.given(answer["road_id"], {"update_task_id": str(uuid4())})
+            assert again is not None and again["failure_code"] == "road.input_used"
+    assert seen == steps, seen
+    assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
+    assert answer["checkpoint"]["publication"]["subject"] == {"update_task_id": host.update}
+    assert [unit for subject, unit in host.briefed if subject == "update_task_id"] == rebriefed
+    assert not host.partial  # no holding is briefed on an earlier read it reuses
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_date_only_review_keeps_its_update_and_a_first_use_takes_its_own_from_the_host(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A date-only review is keyed by its update; a first use's update comes from the Host only."""
+    from dataclasses import replace
+
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.roads import road_identity
+
+    def identity(**inputs: str) -> Any:
+        given = {"strategy_package_id": "BAL", "bundle_directory": "review", **inputs}
+        return road_identity("evidence-review", 3, given, EVIDENCE_REVIEW.late_of(given))
+
+    assert identity(update_task_id="a") != identity(update_task_id="b")
+    assert identity(book_task_id="k", update_task_id="a") == identity(book_task_id="k")
+    host, roads = scripted({"u01"}, {"u01"})
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book)
+    given = {"update_task_id": host.update}
+    by_id = roads.run(
+        road=None, given=given, road_id=answer["road_id"], decision=None, checkpoint=None,
+        wake=None, wait_seconds=1, caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+    joined = roads.run(
+        road="evidence-review",
+        given={
+            "strategy_package_id": "BAL",
+            "bundle_directory": str(tmp_path / "ws" / "review"),
+            "book_task_id": host.book,
+            **given,
+        },
+        road_id=None, decision=None, checkpoint=None, wake=None, wait_seconds=1,
+        caller="EXTERNAL_AUTOMATION",
+    )  # fmt: skip
+    assert by_id["failure_code"] == joined["failure_code"] == "road.inputs_invalid:update_task_id"
+    assert "update_task_id" not in roads.ledger.read(answer["road_id"]).inputs
+    assert roads.given(answer["road_id"], given) is None
+    roads.specs["evidence-review"] = replace(EVIDENCE_REVIEW, version=4)  # a newer release's
+    retired = roads.advance(answer["road_id"])
+    assert retired is not None and retired["failure_code"] == "road.version_retired:evidence-review"
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_first_use_review_refuses_a_book_its_activation_does_not_name(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A first use's road refuses a book its strategy's activation does not name."""
+    host, roads = scripted({"u01"}, {"u01"})
+    other = _approve(roads, tmp_path / "ws" / "another", str(uuid4()))
+    assert (other["status"], other["step"]) == ("REFUSED", "book"), other
+    assert other["checkpoint"]["failure_code"] == "road.subject_not_activated"
+    assert "RESULTS" not in host.sent  # no book read before its activation is checked

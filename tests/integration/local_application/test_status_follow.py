@@ -2265,6 +2265,7 @@ class _RoadHost(_FirstUseHost):
         super().__init__(workspace, stopped=("CONFIRMED_PENDING_REVALIDATION",))
         self.review = _ScriptedHost(workspace)
         self.held = False
+        self.road = True  # the Host starts the review road on the activated book
         self.packages = ["pkg"]
         self.first_use: str | None = None  # the package the installation names for a first use
         self.evidence_stops: list[dict[str, Any]] = []
@@ -2306,7 +2307,13 @@ class _RoadHost(_FirstUseHost):
                 plan = {"status": "HELD" if self.held else "PLANNED"}
                 update = {"plan": plan, **({} if self.held else {"run": {**task, "task_id": "u"}})}
                 answer = {"status": "ACTIVE", "strategy_package_id": "pkg", "update": update}
-            case "ROAD_RUN":  # the Host's review road on the date's update, at its briefs
+                if self.road:
+                    review = {"operation": "ROAD_RUN", "road_id": "r-1"}
+                    answer["next_requests"] = {"review": review}
+            case "ROAD_PROPOSE":  # the road a folder's checkpoints named, on its update
+                found = {"road_id": "r-1", "road_inputs": {"update_task_id": "u"}}
+                answer = {"status": "ROAD_PROPOSED", **(found if self.road else {})}
+            case "ROAD_RUN":  # the Host's review road on the activated book, at its briefs
                 checkpoint = {"next_action": "DISPATCH_ANALYSTS", "analyst_shares": [["a"]]}
                 answer = {"status": "JUDGEMENT", "road_id": "r-1", "checkpoint": checkpoint}
             case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
@@ -2341,7 +2348,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
 ) -> None:
     """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
     questions once as it opens, and carries the road to the review road the Host started on the
-    date's update, joined at its next checkpoint."""
+    activated book, joined at once, so its briefs reach the lead while the date's update runs."""
     host = _RoadHost(tmp_path / "workspace")
     # The installed two in their shipped order: the road takes the one the installation names.
     host.packages, host.first_use = ["pkg-2", "pkg"], "pkg"
@@ -2354,12 +2361,14 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     )
     assert sent.index("WORKSPACE_PREPARE_CONFIRM") < sent.index("RESEARCH_STRATEGY_CONTROLS")
     statuses = {d["task_id"] for d in host.sent if d["operation"] == "STATUS"}
-    assert {"t-resumed", "t-strategy", "t-book", "u"} <= statuses
+    assert {"t-resumed", "t-strategy", "t-book"} <= statuses
+    assert "u" not in statuses  # the road is joined at once, never after the update
     joined = next(d for d in host.sent if d["operation"] == "ROAD_RUN")
-    named = str((tmp_path / "analysts").resolve())  # `--dir`, named in the activation and the join
-    assert {k: v for k, v in joined.items() if k != "wait_seconds"} == (
-        client_module.first_use_review("pkg", "u", named)
-    )
+    named = str((tmp_path / "analysts").resolve())  # `--dir`, named in the activation
+    assert {k: v for k, v in joined.items() if k != "wait_seconds"} == {
+        "operation": "ROAD_RUN",
+        "road_id": "r-1",
+    }
     activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE")
     assert activated["bundle_directory"] == named
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
@@ -2373,8 +2382,8 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         i for i, line in enumerate(said) if line.get("operation") == "DATA_ISSUES"
     )
 
-    # A wake's rerun names the road's package and update: with both packages forward, it resumes
-    # that package's update to the review, building, booking and activating nothing again.
+    # A wake's rerun names the road's package and update: with both packages forward, it joins
+    # the road its folder names, building, booking and activating nothing again.
     host.prepared, sent_before = True, len(host.sent)
     host.forwards = [
         {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "activation": {"status": "ACTIVE"}},
@@ -2386,10 +2395,22 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert woken["status"] == "JUDGEMENT", woken
     again = {d["operation"] for d in host.sent[sent_before:]}
     assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE"}, again
+    assert "ROAD_PROPOSE" in again and not any(
+        d.get("task_id") == "u" for d in host.sent[sent_before:]
+    )
+    # A rerun on another update joins no road its folder names on "u": it reads its own update.
+    sent_before = len(host.sent)
+    other = _first_use(
+        host, bundle_root=tmp_path / "woken-analysts", strategy_package_id="pkg", update_task_id="v"
+    )
+    assert other["status"] == "JUDGEMENT", other
+    joined = [d for d in host.sent[sent_before:] if d["operation"] == "ROAD_RUN"]
+    assert [d.get("road_inputs", {}).get("update_task_id") for d in joined] == ["v"], joined
+    assert any(d.get("task_id") == "v" for d in host.sent[sent_before:])
     assert woken["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
 
     # Without --dir the first use ends at its prepared data, as it always has; a held update
-    # stops at the activation, which stands.
+    # still joins the road on the book, which reads it while the update waits for its data.
     host = _RoadHost(tmp_path / "workspace-2")
     stopped = _first_use(host)
     assert stopped["next_action"] == "BUILD_THE_STRATEGY"
@@ -2402,14 +2423,27 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     host = _RoadHost(tmp_path / "workspace-3")
     host.held = True
     held = _first_use(host, bundle_root=tmp_path / "analysts-3")
-    assert (
-        held["first_use"]["stopped_at"] == "activate" and held["update"]["plan"]["status"] == "HELD"
+    assert (held["status"], held["road_id"]) == ("JUDGEMENT", "r-1")
+    # With no road from the Host (the network not allowed), the update is followed to its end
+    # and the agent's own review runs on it; a held update then stops at the activation.
+    host = _RoadHost(tmp_path / "workspace-5")
+    host.road = False
+    own = _first_use(host, bundle_root=tmp_path / "analysts-5")
+    assert own["status"] == "JUDGEMENT", own
+    joined = next(d for d in host.sent if d["operation"] == "ROAD_RUN")
+    assert {k: v for k, v in joined.items() if k != "wait_seconds"} == (
+        client_module.first_use_review("pkg", str((tmp_path / "analysts-5").resolve()), update="u")
     )
+    assert any(d.get("task_id") == "u" for d in host.sent if d["operation"] == "STATUS")
+    host = _RoadHost(tmp_path / "workspace-6")
+    host.road, host.held = False, True
+    held = _first_use(host, bundle_root=tmp_path / "analysts-6")
+    assert held["first_use"]["stopped_at"] == "activate"
     assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates"]
+    assert [q["code"] for q in questions] == ["network.daily_updates", "review.analyst_reads"]
     assert questions[0]["words"] in stopped["first_use"]["ask_now"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"

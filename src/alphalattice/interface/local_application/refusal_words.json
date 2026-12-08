@@ -2234,6 +2234,11 @@
   "detail": "road.input_used",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.subject_not_activated": {
+  "message_id": "road.subject_not_activated",
+  "detail": "road.subject_not_activated",
+  "next_action": "READ_THE_STRATEGY_CONTROLS"
+ },
  "road.checkpoint_moved": {
   "message_id": "road.checkpoint_moved",
   "detail": "road.checkpoint_moved",

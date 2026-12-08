@@ -7702,7 +7702,7 @@
     "name": "coverage",
     "kind": "object",
     "required": true,
-    "meaning": "How the book splits into units of bounded work: the unit limit and count, how many are prepared, each unit with its issuers, and how they were packed."
+    "meaning": "How the book splits into units of bounded work: the unit limit and count, how many are prepared, each unit with its issuers, and how they were packed, with each scoped issuer's listings."
    },
    {
     "name": "source_mode",

@@ -177,6 +177,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "alternative_evidence.a_later_pass_reuses_only_whole_reads": {
+      "description": "Under an earlier pass's listings, an issuer reuses its earlier reads only when held by those listings with every filing read; otherwise it reads all again.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_later_unit_wait_ends_at_its_bound": {
       "description": "If later units waited on a first unit that never ends, a book's preparation would hang.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -3943,7 +3949,7 @@
       "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
     },
     "product_host.first_day_review_starts_beside_first_use": {
-      "description": "Activation under a first use's delegation starts the date's review road, installing Evidence while the update runs and reading the positions only once it publishes.",
+      "description": "Activation under a first use's delegation starts the review road, which reads the activated book's Evidence while the date's update runs and the date's positions only once they publish.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 10,

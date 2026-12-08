@@ -76,6 +76,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.goals import (
+    FIRST_USE_ANALYST_BUNDLES,
     FIRST_USE_HOURS,
     Goal,
     GoalAcceptedAnswerContext,
@@ -1573,7 +1574,12 @@ class GoalApplication:
                     answered = declaration.kind == "FIRST_USE" and first_use_answered(
                         self.workspace, self.clock
                     )
-                    return opened_goal(bound, request.goal_declaration, daily_answered=answered)
+                    return opened_goal(
+                        bound,
+                        request.goal_declaration,
+                        daily_answered=answered,
+                        analysts_answered=self._analysts_answered(),
+                    )
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
@@ -1604,7 +1610,19 @@ class GoalApplication:
                 else {}
             ),
         }
-        return opened_goal(result, request.goal_declaration)
+        return opened_goal(
+            result, request.goal_declaration, analysts_answered=self._analysts_answered()
+        )
+
+    def _analysts_answered(self) -> bool:
+        """The person's standing answer on who reads covers the first use's review: subagents,
+        offered at any size, for as many bundles as one run prepares. An earlier answer for
+        fewer bundles, or for in-session reading, which a large review does not offer, stays
+        recorded as it was, and the opening asks for the scope it leaves uncovered."""
+        from .evidence_review_bundles import analyst_reads  # lazy: a first use's open
+
+        kept = None if self.workspace is None else analyst_reads(self.workspace)
+        return kept is not None and kept[0] == "SUBAGENTS" and kept[1] >= FIRST_USE_ANALYST_BUNDLES
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:

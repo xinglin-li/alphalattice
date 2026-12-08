@@ -707,7 +707,9 @@ def first_update(
     so neither waits on the other. It is recorded under the first use, whose lead's goal wait sees
     it end, and the Host wakes a Codex lead's session when it does. A named date whose information
     is not yet available is held until it is (`ResearchUpdateAutomation.hold`) and then run once,
-    recorded under the goal while it stays open (`held`); the delegation still ends on time.
+    recorded under the goal while it stays open (`held`); the delegation still ends on time. The
+    first use's review road starts on the activated book first, admitted or held update alike,
+    and is handed the update once it is admitted.
     """
     if held:
         first_use = host.goals.store.head(held)
@@ -730,6 +732,15 @@ def first_update(
     )
     run, dated, road, road_refused = None, None, None, None
     try:
+        if live is not None:
+            try:
+                road = (
+                    _goal_road(host, live.goal_id)
+                    if held
+                    else _review_road(host, activated, live.goal_id)
+                )
+            except (ValueError, OSError, KeyError) as error:  # the update stands: said, not lost
+                road_refused = located_failure(error, "road.refused")
         dated = None if named is None else target_sessions(named, host.dispatcher.clock())
         plan = host.execute(
             PortfolioResearchOperationRequest(
@@ -748,11 +759,8 @@ def first_update(
             if plan.get("status") == "PLANNED"
             else None
         )
-        if run is not None and run.get("task_id") and live is not None:
-            try:
-                road = _review_road(host, activated, str(run["task_id"]), live.goal_id)
-            except (ValueError, OSError, KeyError) as error:  # the update stands: said, not lost
-                road_refused = located_failure(error, "road.refused")
+        if run is not None and run.get("task_id") and road is not None:
+            road_refused = host.roads.given(road, {"update_task_id": str(run["task_id"])})
     except (ValueError, OSError, KeyError) as error:
         # A date outside the calendar or an owner's refusal leaves the activation standing.
         failure = located_failure(error, "research_update.refused")
@@ -805,16 +813,24 @@ def _held_until(
     return {**plan, "held_until": at.isoformat(), "reading": dated.get("reading")}
 
 
-def _review_road(host: _Host, activated: dict[str, object], task: str, goal_id: UUID) -> str | None:
-    """The first use's review road on its date's update, approved by the Host as the update is
-    admitted, as the goal's requester and under its delegation, so neither the agent nor the
-    person starts it. It prepares in the folder the activation named, else the first use's own.
-    Its first step waits on the Evidence install the Host admitted at the book run's result
-    (`first_use_evidence.install_at_book`), handed over as a late input, and its book step holds
-    on the update's Task, so the review reads the date's positions only once their publication
-    is committed. The goal's ledger names the road, which a first-use stop cancels. With the
-    network not allowed (the person's own stop), none is approved: the review stays the agent's
-    to start, as before.
+def _goal_road(host: _Host, goal_id: UUID) -> str | None:
+    """The review road the first use's goal already started, which a held update is handed."""
+    entries = host.goals.store.attributed(goal_id)
+    named = [str(e["review_road"]) for e in entries if "review_road" in e]
+    return named[-1] if named else None
+
+
+def _review_road(host: _Host, activated: dict[str, object], goal_id: UUID) -> str | None:
+    """The first use's review road on the activated book, approved by the Host at the activation,
+    before its update is admitted or while it is held, as the goal's requester and under its
+    delegation, so neither the agent nor the person starts it. It prepares in the folder the
+    activation named, else the first use's own. Its first step waits on the Evidence install the
+    Host admitted at the book run's result (`first_use_evidence.install_at_book`), handed over as
+    a late input; the book's Evidence and Analysts then run, and its date step holds until the
+    Host hands it the admitted update (`Roads.given`) and that update's Task ends, so the review
+    reads the date's positions only once their publication is committed. The goal's ledger names
+    the road, which a first-use stop cancels. With the network not allowed (the person's own
+    stop), or no activated book, none is approved: the review stays the agent's to start.
     """
     from alphalattice.control.workspace_runtime.network_access import (  # lazy: activation only
         network_access,
@@ -830,7 +846,10 @@ def _review_road(host: _Host, activated: dict[str, object], task: str, goal_id: 
         return None
     folder = activated.get("bundle_directory")
     package = str(activated["strategy_package_id"])
-    document = first_use_review(package, task, None if folder is None else str(folder))
+    book = activated.get("book_task_id")
+    if not book:
+        return None
+    document = first_use_review(package, None if folder is None else str(folder), book=str(book))
     install = evidence_install_of(host.goals.store.attributed(goal_id))
     # The road is the goal's session's (a held update's own request names none): its person
     # questions and bundles are that session's, as the agent's own approval would make them.

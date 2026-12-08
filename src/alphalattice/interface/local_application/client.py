@@ -3007,14 +3007,18 @@ FIRST_USE_REVIEW: Final = "output/first-use/review"
 agent's run of the same road joins it."""
 
 
-def first_use_review(package: str, update: str, folder: str | None = None) -> dict[str, Any]:
-    """The first use's review road on the date's update: the request the Host approves once the
-    update is admitted, and the one the first use's own chain joins. Its bundles go to the folder
-    the activation named (`first-use prepare --dir`), else to the first use's own."""
+def first_use_review(
+    package: str, folder: str | None = None, *, book: str | None = None, update: str | None = None
+) -> dict[str, Any]:
+    """A first use's review road: the Host's, on the activated book (`book`, its run's Task),
+    approved at the activation and handed the date's update once admitted; or, where the Host
+    started none (the network not allowed), the agent's own on the date's update. Its bundles go
+    to the folder the activation named (`first-use prepare --dir`), else to the first use's own."""
     inputs = {
         "strategy_package_id": package,
         "bundle_directory": folder or FIRST_USE_REVIEW,
-        "update_task_id": update,
+        **({"book_task_id": book} if book else {}),
+        **({"update_task_id": update} if update else {}),
     }
     return {"operation": "ROAD_RUN", "road": _EVIDENCE_ROAD, "road_inputs": inputs}
 
@@ -3192,28 +3196,35 @@ def review_subject(
         run = chain.send("book", {"operation": "RUN", "spec": controls["template"]})
         if (ended := chain.followed("book", run)) is not None:
             return ended
-        # A book's Task names no result when it ends; the saved results do, by their Task.
-        result_hash = run.get("result_hash")
-        if run.get("task_id"):
-            results = chain.send("book_result", {"operation": "RESULTS"})
-            result_hash = next(
-                (
-                    row.get("result_hash")
-                    for row in results.get("results") or []
-                    if row.get("task_id") == run["task_id"]
-                ),
-                None,
-            )
-            if result_hash is None:
-                return chain.stop("book_result", results)
-        readback = chain.send("book_readback", {"operation": "REPORT", "result_hash": result_hash})
-        subject = {
-            "task_id": run.get("task_id"),
-            "result_hash": result_hash,
-            "disposition": run.get("disposition"),
-            "review_selector": readback.get("review_selector"),
-        }
+        return book_of(chain, run.get("task_id"), run.get("result_hash"), run.get("disposition"))
     return ReviewSubject(readback, subject, update)
+
+
+def book_of(
+    chain: _Chain, task: str | None, result_hash: str | None = None, disposition: Any = None
+) -> ReviewSubject | dict[str, Any]:
+    """A book run's subject: its result and report. A book's Task names no result when it ends;
+    the saved results do, by their Task."""
+    if task:
+        results = chain.send("book_result", {"operation": "RESULTS"})
+        result_hash = next(
+            (
+                row.get("result_hash")
+                for row in results.get("results") or []
+                if row.get("task_id") == task
+            ),
+            None,
+        )
+        if result_hash is None:
+            return chain.stop("book_result", results)
+    readback = chain.send("book_readback", {"operation": "REPORT", "result_hash": result_hash})
+    subject = {
+        "task_id": task,
+        "result_hash": result_hash,
+        "disposition": disposition,
+        "review_selector": readback.get("review_selector"),
+    }
+    return ReviewSubject(readback, subject, None)
 
 
 def review_preparation(
@@ -3445,6 +3456,29 @@ def review_continue(
                 **pending,
             }
     folders = _answer_folders(root, package) if answers is None else list(answers)
+    filed = file_answers(chain, folders, answers)
+    if isinstance(filed, dict):
+        return filed
+    receipts, roles, book = filed
+    evidence = chain.send("evidence", book)
+    return review_read(
+        chain,
+        package,
+        evidence,
+        receipts,
+        roles=roles,
+        root=root,
+        folders=folders,
+        cro_root=cro_root,
+    )
+
+
+def file_answers(
+    chain: _Chain, folders: list[Path], answers: Mapping[Path, Mapping[str, Any]] | None
+) -> tuple[list[dict[str, Any]], set[str], dict[str, Any]] | dict[str, Any]:
+    """Send each folder's answer, as it holds it or as `answers` gives it, and follow each
+    accepted publication to its end: the receipts, the roles that answered and the request that
+    reads the subject's Evidence; else the answer that stops it (corrections asked, a refusal)."""
     receipts: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
     published: list[dict[str, Any]] = []
@@ -3500,7 +3534,23 @@ def review_continue(
             return ended
     if book is None:
         return chain.stop("submit", published[-1])
-    evidence = chain.send("evidence", book)
+    return receipts, roles, book
+
+
+def review_read(
+    chain: _Chain,
+    package: str | None,
+    evidence: dict[str, Any],
+    receipts: list[dict[str, Any]],
+    *,
+    roles: set[str],
+    root: Path,
+    folders: list[Path],
+    cro_root: Path | None,
+) -> dict[str, Any]:
+    """The review's offer followed once its answers are filed (`roles`, none when a date's
+    positions left nothing to read): the CRO's bundle after the Analysts', the publication
+    after the CRO's."""
     if roles == {"CRO"}:
         return _review_published(chain, package, evidence, receipts)
     remaining = len(analyst_bundle_requests(evidence))
@@ -3853,9 +3903,23 @@ def _booked(
     chain: _Chain, args: argparse.Namespace, package: str, status: object, root: Path
 ) -> dict[str, Any] | None:
     """The road from `package`'s book: run when it has none yet, activated under the goal's
-    delegation with the review's folder named, the date's update followed to its end, then the
-    Host's review road on it, which prepares in `root`."""
+    delegation with the review's folder named, then the review road the Host started on the
+    activated book, joined at once, so its first briefs reach the lead while the date's update
+    runs or is held. Where the Host started none, the date's update is followed to its end and
+    the agent's own review road runs on it. Both prepare in `root`."""
     update = getattr(args, "update_task_id", None)
+    wake = None if chain.wake is None else chain.wake[0]
+    if update is not None:  # a rerun: the Host's road on this update, by its folder, else its own
+        locate = {
+            "operation": "ROAD_PROPOSE",
+            "road": _EVIDENCE_ROAD,
+            "bundle_directory": str(root),
+        }
+        located = chain.client.request(locate, timeout=_flow_allowance(chain.deadline, locate))
+        named = (located.get("road_inputs") or {}).get("update_task_id")
+        if outcome_of(located) == "OK" and located.get("road_id") and named == update:
+            joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
+            return road_run(chain.client, joined, chain.deadline, wake_thread=wake)
     if update is None:
         _bundle_output(root, {})  # a folder the review cannot take is refused before activation
         if status == "NO_BOOK_YET":
@@ -3872,6 +3936,10 @@ def _booked(
         if activate is None:
             return chain.stop("activation", controls)
         activated = chain.send("activate", {**activate, "bundle_directory": str(root)})
+        if outcome_of(activated) != "REFUSED" and (
+            review := chain.offered(activated, "review")
+        ):  # the Host's road on the activated book: its briefs come before the update ends
+            return road_run(chain.client, review, chain.deadline, wake_thread=wake)
         run = (activated.get("update") or {}).get("run") or {}
         if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
             return chain.stop("activate", activated)  # refused, or its date's update held
@@ -3884,8 +3952,9 @@ def _booked(
     chain.followed_answer = None
     if (ended := chain.followed("update", run)) is not None:
         return ended
-    # The Host started the date's review road when it admitted the update: join it.
-    return road_run(chain.client, first_use_review(package, update, str(root)), chain.deadline)
+    # The Host started no road: the agent's own review on the date's update.
+    document = first_use_review(package, str(root), update=update)
+    return road_run(chain.client, document, chain.deadline, wake_thread=wake)
 
 
 _ROUNDS: Final = 4

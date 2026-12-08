@@ -13,7 +13,7 @@ from uuid import UUID
 from .port import DoorRefusal
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from sqlite3 import Connection
 
 DECISIONS_DATABASE: Final = Path("runtime/decisions.sqlite3")
@@ -75,33 +75,54 @@ class Decisions:
         key: str | None = None,
     ) -> Decision:
         """Queue the exact question for a person, or give the immediate named refusal."""
+        return self.ask_all(kind, [(operation, request, key)], attended=attended)[0]
+
+    def ask_all(
+        self,
+        kind: DecisionKind,
+        asked: Sequence[tuple[str, Mapping[str, object], str | None]],
+        *,
+        attended: bool,
+    ) -> list[Decision]:
+        """Queue one request's questions, each `(operation, request, key)`, in one write, or give
+        the immediate named refusal; each answers as `ask` would."""
         if not attended:
             raise DoorRefusal(
                 "door.paid_run_approval_required"
                 if kind == "paid_run"
                 else "door.person_unavailable",
-                operation,
+                asked[0][0],
             )
+        with self._writing(asked[0][0]) as connection:
+            return [self._ask_row(connection, kind, *one) for one in asked]
+
+    def _ask_row(
+        self,
+        connection: Connection,
+        kind: DecisionKind,
+        operation: str,
+        request: Mapping[str, object],
+        key: str | None,
+    ) -> Decision:
         decision = Decision(self._mint(), kind, operation)
-        with self._writing(operation) as connection:
-            row = connection.execute(
-                "INSERT INTO decision (id, kind, operation, request, external_key) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(external_key) DO UPDATE "
-                "SET id = CASE WHEN decision.consumed = 1 THEN excluded.id ELSE decision.id END, "
-                "operation = CASE WHEN decision.consumed = 1 THEN excluded.operation "
-                "ELSE decision.operation END, "
-                "request = CASE WHEN decision.consumed = 1 OR decision.answer IS NULL "
-                "THEN excluded.request ELSE decision.request END, "
-                "answer = CASE WHEN decision.consumed = 1 THEN NULL ELSE decision.answer END, "
-                "consumed = 0 RETURNING id, operation",
-                (
-                    str(decision.id),
-                    kind,
-                    operation,
-                    json.dumps(dict(request), sort_keys=True),
-                    key if kind == "question" else None,
-                ),
-            ).fetchone()
+        row = connection.execute(
+            "INSERT INTO decision (id, kind, operation, request, external_key) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(external_key) DO UPDATE "
+            "SET id = CASE WHEN decision.consumed = 1 THEN excluded.id ELSE decision.id END, "
+            "operation = CASE WHEN decision.consumed = 1 THEN excluded.operation "
+            "ELSE decision.operation END, "
+            "request = CASE WHEN decision.consumed = 1 OR decision.answer IS NULL "
+            "THEN excluded.request ELSE decision.request END, "
+            "answer = CASE WHEN decision.consumed = 1 THEN NULL ELSE decision.answer END, "
+            "consumed = 0 RETURNING id, operation",
+            (
+                str(decision.id),
+                kind,
+                operation,
+                json.dumps(dict(request), sort_keys=True),
+                key if kind == "question" else None,
+            ),
+        ).fetchone()
         assert row is not None
         return Decision(UUID(row[0]), kind, str(row[1]))
 
