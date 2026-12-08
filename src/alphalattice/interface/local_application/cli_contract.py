@@ -234,9 +234,9 @@ and a goal holds what was done for it."""
 TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  # W3C, as text
 
 AGENT_HOST_WAITS: Final = {
-    "claude-code": "on Claude Code, run this command with the Bash tool's run_in_background and "
-    "act on its completion notice before reading output or checking its Task. Save the output and "
-    "use head or tail only on the saved file after completion",
+    "claude-code": "on Claude Code, run this command in the foreground with --max-wait 540 and "
+    "the Bash call's timeout at 600000, and act on its printed answer, which leads with its step; "
+    "an answer at its cap offers the same command again. Never save, cut or parse the answer",
     "codex": "on Codex with no active goal, register the wake with --notify codex-queue (activity "
     "wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an "
     "active goal (get_goal), keep this one call and read its output again at each yield: the "
@@ -2124,14 +2124,35 @@ def envelope(
     )
 
 
+STEP_FIELDS: Final = (
+    "status",
+    "next_action",
+    "detail",
+    "failure_code",
+    "waiting_on",
+    "wait_status",
+    "next_commands",
+    "next_templates",
+    "pm_key",
+)
+"""An answer's step, which every printed answer leads with: where it stands, the next move and
+its exact commands, whom a wait waits on, and the key a role's next command needs."""
+
+
 def answer_json(
     answer: Mapping[str, Any], *, default: Callable[[object], Any] | None = None
 ) -> str:
-    """Keep all envelope metadata ahead of data without changing keys or values."""
-    leading = ("status", "next_action", "task_id", "operation", "outcome", "output_file")
+    """Print the answer's step first, then its envelope metadata, then data, without changing
+    keys or values: an agent that reads only the head of the line still has its next move.
+    The step fields the owner keeps in `data` (a PM's key, a wait's status) lead `data`, and a
+    compact display's own `data`, where they live."""
+    leading = (*STEP_FIELDS, "task_id", "operation", "outcome", "output_file")
     fields = {**{name: answer[name] for name in leading if name in answer}, **answer}
     if "data" in fields:
-        fields["data"] = fields.pop("data")
+        data = _step_first(fields.pop("data"))
+        if isinstance(data, dict) and "data" in data:
+            data["data"] = _step_first(data["data"])
+        fields["data"] = data
     if READ_VIEW.get()[0] == "full" and "surface_version" not in fields:
         fields.update(deprecation_notices(fields.get("operation"), fields, {}))
     if READ_VIEW.get()[0] == "summary":
@@ -2139,6 +2160,13 @@ def answer_json(
         assert render is not None
         fields = render(fields, default=default)
     return json.dumps(fields, default=default)
+
+
+def _step_first(part: Any) -> Any:
+    """A mapping with its step fields first, its keys and values unchanged; anything else as is."""
+    if not isinstance(part, dict):
+        return part
+    return {**{name: part[name] for name in STEP_FIELDS if name in part}, **part}
 
 
 @functools.cache

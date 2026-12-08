@@ -38,6 +38,7 @@ from alphalattice.interface.local_application.cli_contract import (
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
+    STEP_FIELDS,
     WAIT_EXITS,
     WORKSPACE_FROM,
     WORKSPACE_HEADER,
@@ -1837,6 +1838,8 @@ _IMPORTANT: Final = frozenset(
         "choices",
         "source_inventory",
         "scope",
+        # The step every printed answer leads with (STEP_FIELDS): a PM's key, whom a wait waits on.
+        *STEP_FIELDS,
     }
 )
 """The fields a compact view always keeps whole: an answer's state, its way on and its limits."""
@@ -3690,7 +3693,7 @@ _NOT_RECORDED: Final = (
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
-        FIRST_USE_BACKGROUND,
+        FIRST_USE_LAUNCH,
         delegated_network,
         first_use_asks,
         target_sessions,
@@ -3782,7 +3785,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
                 }
                 if "next_command" in answer:
-                    answer["next_command_launch"] = FIRST_USE_BACKGROUND
+                    answer["next_command_launch"] = FIRST_USE_LAUNCH
                 return answer
         forward: dict[str, Any] = forwards[0] if forwards else {}
         package = forward.get("strategy_package_id")
@@ -3795,7 +3798,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 "<package>", str(package)
             )
     if "next_command" in answer:
-        answer["next_command_launch"] = FIRST_USE_BACKGROUND
+        answer["next_command_launch"] = FIRST_USE_LAUNCH
     return answer
 
 
@@ -4377,6 +4380,57 @@ def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> di
     return body if answered(read) else {**body, "wait_status": "MAX_WAIT_REACHED"}
 
 
+MEMBER_MAX_WAIT: Final = 540
+"""A member's printed wait's cap: under a Claude Code Bash call's ten minutes, so its answer, the
+same wait again when the cap comes first, returns inside the call."""
+
+
+def _member_wait(
+    args: argparse.Namespace,
+    document: Mapping[str, Any],
+    body: Mapping[str, Any],
+    delivered: frozenset[str] | None = None,
+) -> tuple[str, ...] | None:
+    """A keyed member's bounded wait while its step is a wait or its own wait's cap came first,
+    from the cursor past the addressed messages its printed answer delivers (`seen`): a wait
+    from an older cursor would return them again at once. Given what the printed answer shows
+    whole (`delivered`), the cursor stays before the first addressed message it does not, whose
+    text the answer's read offer holds, so the next wait returns it."""
+    fields = ("update_task_id", "committee_role", "committee_key")
+    given = [document.get(f) or getattr(args, f, None) for f in fields]
+    step = str(body.get("next_action") or "")
+    waits = step.startswith("WAIT_") or body.get("wait_status") == "MAX_WAIT_REACHED"
+    if not waits or not all(isinstance(value, str) for value in given):
+        return None
+    member = [str(value) for value in given]
+    asked = int(document.get("committee_seen") or getattr(args, "committee_seen", 0) or 0)
+    seen = int(body.get("seen") or asked)
+    if delivered is not None:
+        held = [
+            int(name[1:])
+            for name in body.get("for_you") or ()
+            if name not in delivered and int(name[1:]) > asked
+        ]
+        seen = max(asked, min(held) - 1) if held else seen
+    flags = ("--update", "--role", "--key")
+    named = [part for flag, value in zip(flags, member, strict=True) for part in (flag, value)]
+    return (*named, "--seen", str(seen), "--max-wait", str(MEMBER_MAX_WAIT))
+
+
+def _delivered(shown: Any) -> frozenset[str]:
+    """The floor messages a printed answer's data shows whole: one whose text the compact
+    display cut (`_omitted`), or one past the list it kept, is not delivered."""
+    messages = shown.get("messages") if isinstance(shown, dict) else None
+    if isinstance(messages, dict):  # a list whose tail the display left out
+        messages = messages.get("preview")
+    shown_whole = [
+        m
+        for m in (messages if isinstance(messages, list) else ())
+        if isinstance(m, dict) and isinstance(m.get("id"), str)
+    ]
+    return frozenset(m["id"] for m in shown_whole if not isinstance(m.get("text"), dict))
+
+
 AgentStep = Callable[[LocalResearchClient, argparse.Namespace], dict[str, Any]]
 AGENT_STEPS: Final[dict[str, AgentStep]] = {
     "first-use": _first_use_steps,
@@ -4492,6 +4546,9 @@ def run(
         ):
             wait = (*entry(client.workspace, options), "activity", "wait", "--task", task_id)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
+        if member_wait := _member_wait(args, document, body):
+            wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
+            commands = {"wait": join(list(wait), shell()), **(commands or {})}
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
@@ -4555,6 +4612,13 @@ def run(
             elif _size(selected) > room:
                 cut = compact_display(selected["value"], budget=room, section=selected["section"])
                 answer.update({**cut, "data": {**selected, "value": cut["data"]}})
+        if member_wait and answer.get("next_commands"):
+            # The cursor follows what this answer prints: the summary view projects later, so it
+            # delivers none of the floor's messages here.
+            delivered = frozenset() if display_view == "summary" else _delivered(answer["data"])
+            if printed := _member_wait(args, document, body, delivered):
+                wait = (*entry(client.workspace, options), "committee", "wait", *printed)
+                answer["next_commands"] |= {"wait": join(list(wait), shell())}
         _profile_hint(answer, body)
         print(
             answer_json(

@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import asdict, replace
@@ -766,7 +766,12 @@ def _read(store: GoalStore, now: list[datetime], role: str | None, seen: int) ->
     return committee.state(floor, role, seen, now[0])
 
 
-def _operate(store: GoalStore, now: list[datetime], fields: dict[str, Any]) -> dict[str, Any]:
+def _operate(
+    store: GoalStore,
+    now: list[datetime],
+    fields: dict[str, Any],
+    file_floor: Callable[[], None] = lambda: None,
+) -> dict[str, Any]:
     """One committee request through the Host's operation, from its member's own session."""
     role = fields.get("committee_role")
     session = RequestProvenance(session="s-1" if role == "PM" else f"child-{str(role).lower()}")
@@ -776,7 +781,7 @@ def _operate(store: GoalStore, now: list[datetime], fields: dict[str, Any]) -> d
         now[0],
         provenance=session,
         dated=lambda: None,
-        file_floor=lambda: None,
+        file_floor=file_floor,
     )
 
 
@@ -788,11 +793,16 @@ def _ask(store: GoalStore, now: list[datetime], role: str) -> dict[str, Any]:
     return _operate(store, now, read | {"committee_key": floor.key(role)})
 
 
-def _follow(store: GoalStore, now: list[datetime], offer: dict[str, Any]) -> dict[str, Any]:
+def _follow(
+    store: GoalStore,
+    now: list[datetime],
+    offer: dict[str, Any],
+    file_floor: Callable[[], None] = lambda: None,
+) -> dict[str, Any]:
     """Send an offered request as it stands, writing only the message text it leaves empty."""
     message = offer["committee_message"]
     written = message | {"text": message["text"] or "As offered."}
-    sent = _operate(store, now, offer | {"committee_message": written})
+    sent = _operate(store, now, offer | {"committee_message": written}, file_floor)
     assert sent["status"] == "COMMITTEE_MESSAGE_ACCEPTED", sent
     return sent
 
@@ -940,7 +950,9 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
     # The PM's own route rides with its key: its submit, the members started together.
     route = " ".join(opened["pm_route"])
     assert f"--role PM --key {floor.key('PM')}" in route and "VERDICT" in route
-    assert "schema show COMMITTEE_SUBMIT" in route and "together" in route
+    # Each answer offers the PM's next message and step: no schema or whole-floor read.
+    assert "together" in route and "--max-wait" in route
+    assert "schema show" not in route and "committee show" not in route
     assert committee.ALIAS_RULE in route  # the PM names by alias as its members do (#6)
     other = ask("COMMITTEE_OPEN", session="s-2")  # whose route it is, and the floor's read
     assert not {"pm_key", "pm_route"} & set(other) and other["detail"] == committee.OPENER_WORDS
@@ -1340,7 +1352,12 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
         file_floor=lambda: None,
     )
     assert opened["next_action"] == "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"
-    _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, before any wait
+    sent = _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, first
+    # Its answer is the PM's next step, so no read follows the PM's own message.
+    assert (sent["next_action"], sent["waiting_on"]) == (
+        "WAIT_FOR_THE_REVEAL",
+        ["ALPHA", "RISK", "CRO"],
+    )
     with pytest.raises(ValueError, match=r"message_refused:STANCES"):
         _say(store, now, "ALPHA", "PASS", text="Nothing to add.")
     for role in ("ALPHA", "RISK", "CRO"):
@@ -1384,10 +1401,19 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     assert list(owed["next_requests"]) == [
         f"rule:{late}:{o}" for o in sorted(committee.OUTCOMES["RULING"])
     ]
-    _follow(store, now, owed["next_requests"][f"rule:{late}:REJECT"])
-    closing = _ask(store, now, "PM")
-    assert (closing["floor_status"], closing["next_action"]) == ("SETTLED", "GIVE_THE_VERDICT")
-    _follow(store, now, closing["next_requests"]["verdict:PROCEED"])
+    filed: list[None] = []
+    closing = _follow(
+        store, now, owed["next_requests"][f"rule:{late}:REJECT"], lambda: filed.append(None)
+    )
+    assert (closing["waiting_on"], closing["next_action"]) == (["PM"], "GIVE_THE_VERDICT")
+    assert len(filed) == 1  # one filing attempt, through the read that answers the PM's step
+    # What the floor addresses to the PM comes with the cursor past it, so a wait from that
+    # cursor returns none of the same messages.
+    assert late in closing["for_you"] and closing["seen"] >= int(late[1:])
+    assert [m["id"] for m in closing["messages"]] == closing["for_you"]
+    assert _ask(store, now, "PM")["floor_status"] == "SETTLED"
+    closed = _follow(store, now, closing["next_requests"]["verdict:PROCEED"])
+    assert "report" in closed["next_requests"]  # the verdict's answer offers the report
     floor = committee.floor_of(store, TASK)
     assert floor is not None and floor.stage(now[0]) == "CLOSED"
     assert not floor.discussion_over(now[0])  # closed with its clock unread

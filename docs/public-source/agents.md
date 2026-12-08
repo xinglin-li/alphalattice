@@ -40,8 +40,8 @@ work. The Host checks the submission's shape and bindings: declared criteria,
 deliverable references, Task states and open problems. It does not judge an
 interpretation's truth. Follow the goal's **Timeline**, **Conversation** and **Results**.
 
-A Codex Task's registered wake is kept by the Host; Claude Code provides
-background completion notices.
+A Codex Task's registered wake is kept by the Host; on Claude Code the agent waits in
+the foreground, one bounded call at a time.
 
 **Team** and **Conversation** show recorded requests, prepared bundles, accepted
 answers, decision notes and observed usage. An Evidence Analyst or CRO submits

@@ -125,7 +125,7 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch
     first, *progress = map(json.loads, capsys.readouterr().err.splitlines())
     assert first["follow"]["operation"] == "STATUS" and "do not poll" in first["returns"]
     assert first["task_id"] == task_id and "output_file" not in first
-    assert "run_in_background" in first["returns"]
+    assert "--max-wait" in first["returns"]  # one bounded foreground call
     assert [line["current_stage"] for line in progress] == ["input", "features", None]
     assert [line["state"] for line in progress[:2]] == [["RUNNING", 0, 2]] * 2
     # On Codex it names both ways: the queued wake when idle, this one call under a goal.
@@ -2527,7 +2527,7 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
     assert answer["next_action"] == "BUILD_THE_STRATEGY"
     assert answer["next_command"] == road[1]["command"]
     launch = answer.get("next_command_launch", "")
-    assert "run_in_background" in launch and "--notify codex-queue" in launch
+    assert "--max-wait" in launch and "--notify codex-queue" in launch
     # regression (a fresh-folder first use): read again later, the road names the step the
     # workspace reached, an installed package's book run or the book it already holds.
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)

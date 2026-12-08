@@ -118,8 +118,9 @@ REVIEW_DETAIL = {
     "READ_EACH_BUNDLE_HERE": "Read each bundle yourself in this session, one after another, as "
     "the person chose: follow its README and submit its answer by its route. " + _CONTINUE,
     "DISPATCH_ANALYSTS": "Start one Analyst per share in `analyst_shares`, at most three, each "
-    "reading its share's bundles one after another and submitting each answer by its route; tell "
-    "the person one progress line as each finishes. " + _CONTINUE,
+    "reading its share's bundles one after another and submitting each answer by its route; on "
+    "Claude Code start them in the foreground in one message, so their answers return together. "
+    + _CONTINUE,
     "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
     "state.",
 }

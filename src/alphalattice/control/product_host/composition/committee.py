@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -800,12 +800,30 @@ def operate(
                 now,
                 provenance=provenance,
             )
-            with suppress(ValueError, OSError):
-                file_floor()
             accepted: dict[str, object] = {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
             accepted |= {"message_id": number}
-            if role != "PM" and request.committee_message.kind == "PASS":
-                accepted |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
+            if role != "PM":
+                with suppress(ValueError, OSError):
+                    file_floor()
+                if request.committee_message.kind == "PASS":
+                    accepted |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
+                return accepted
+            # The PM's next move is its keyed read's step, which files the floor once: its
+            # wait, a ruling, the verdict or, once closed, the report, with what the floor
+            # addresses to it and the cursor past those messages, so no read follows its own.
+            read = operate(
+                store,
+                replace(request, operation="COMMITTEE_READ", committee_message=None),
+                now,
+                provenance=provenance,
+                dated=dated,
+                file_floor=file_floor,
+            )
+            moves = ("next_action", "detail", "waiting_on", "next_requests", "for_you", "seen")
+            accepted |= {key: read[key] for key in moves if read.get(key) is not None}
+            if addressed := cast(list[str], read.get("for_you")):
+                messages = cast(list[dict[str, Any]], read["messages"])
+                accepted["messages"] = [m for m in messages if m["id"] in addressed]
             return accepted
         if request.operation == "COMMITTEE_OPEN":
             publication = dated()
@@ -2179,12 +2197,12 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
         "every member has spoken or passed its turn and no challenge stands unruled, or once the "
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",
-        f"Write each message as a YAML file (kind, text, positions, targets, reply_to; "
-        f"`{launch} schema show COMMITTEE_SUBMIT` shows every field) and send it with {send}. "
-        f"{ALIAS_RULE} Follow what is addressed to you with "
-        f"`{launch} committee wait --update {task} "
-        f"--role PM --key {key} --seen <seen>`; read the whole floor with "
-        f"`{launch} committee show --update {task}`.",
+        "Write each message as a YAML file from the template your last answer offers (kind, "
+        f"text, positions, targets, reply_to) and send it with {send}; its answer names your "
+        f"next step. {ALIAS_RULE} Follow what is addressed to you with one bounded wait in the "
+        f"foreground, `{launch} committee wait --update {task} --role PM --key {key} "
+        "--seen <seen> --max-wait 540`: it prints what is addressed to you with your next step, "
+        "so no schema or whole-floor read is needed.",
     )
 
 

@@ -234,8 +234,9 @@ before a second first use (`local_client.first_use_completed`), names the worksp
 and offers `research-update plan`. Only retry with `--new-research` when the person
 asks for separate research in one line.
 
-Start first use in the background with the exact sentence and date (today if omitted).
-On Claude Code, use Bash `run_in_background: true` for launch, continuations and waits.
+Start first use with the exact sentence and date (today if omitted). On Claude Code, run
+its launch, continuations and waits in the foreground with `--max-wait 540` (Bash `timeout`
+600000); an answer at its cap offers the same command again.
 On Codex, add `--notify codex-queue` if no goal is active. With a goal, start with a short
 shell yield and keep the session for the result.
 
@@ -357,8 +358,9 @@ each command answers at the next one:
 
 - `JUDGEMENT`: start one Evidence Analyst per share in `checkpoint.analyst_shares` (role
   rule above), all in one message; each submits its folders in turn and takes the Host's
-  corrections. Say one progress line (`reviewing 9 bundles (3/9)`). Each answer reaches the
-  road once accepted. Then send `run` (the second command): it answers with the CRO's bundle
+  corrections. On Claude Code start them in the foreground: their answers return together.
+  Each answer reaches the road once accepted. Then send `run` (the second command): it
+  answers with the CRO's bundle
   (`checkpoint.cro_bundle`), or `road.caller_step_owed` naming each `answer_<n>` still to
   send. Start the CRO the same way: its run answers `ENDED` once the review is published.
 - `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay
@@ -369,8 +371,8 @@ each command answers at the next one:
   corrections are in `checkpoint.corrections`: send them back, then the run request.
 - `ENDED`: the published review. Follow `checkpoint.next_action`.
 
-On Claude Code run each command in the background and act on its completion notice; on
-Codex add `--notify codex-queue` and run the line the Host queues at the next checkpoint.
+On Claude Code run each in the foreground with `--max-wait 540`, acting on its
+answer; on Codex add `--notify codex-queue` and run the line the Host queues at the next checkpoint.
 Never read the road's Tasks or wait on activity between checkpoints.
 `review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
 Without `--update` it reviews the whole-support book, when someone asks for that.
@@ -389,18 +391,17 @@ view of the date's positions and its `submit` and `wait` on the floor. Prepare t
 three (ALPHA, RISK, CRO), then in one turn start them using the role-selection rule above
 (each bundle's route runs two commands, which the registered CRO type's allowlist also covers),
 each with its bundle's path and, on Claude Code, with the Agent tool's `run_in_background`: a
-member started in the foreground holds your turn while it waits for the reveal, which waits for
-your stance. In that same turn submit your own stance,
-argued from `alphalattice committee show --update <task>`, which lists each member's questions with the
-floor's facts by their S alias. As PM you judge whether the book adds
+member started in the foreground holds your turn until the reveal, which waits for
+your stance. In that same turn send your stance from the open's template, argued from
+your published review. As PM you judge whether the book adds
 up: what changed and what it cost, its research envelope, whether it can be carried out,
 and what the committee hands on; its dates are in the CRO's process fact. The open's answer gives your PM key
 (`pm_key`), and your session's later open gives it again: pass it as `--key` with
 `--role PM`, and keep it out of every file a specialist reads; each specialist's
 key is in its own bundle. Each specialist
 moves itself: it submits its stance, waits, takes the one discussion turn its wait offers
-(`TAKE_YOUR_DISCUSSION_TURN`: speak or pass) and waits again; brief it to follow its route to the end. Keep `alphalattice committee
-wait --update <task> --role PM --key <key>` running in the background and rule
+(`TAKE_YOUR_DISCUSSION_TURN`: speak or pass) and waits again; brief it to follow its route to the end.
+Each PM message answers your next step; run its printed `wait` in the foreground and rule
 each challenge as it arrives (ADOPT, REJECT or FOR_THE_PERSON); the wait answers
 `settled` once every specialist has spoken or passed its turn and no challenge stands
 unruled, or once the floor's discussion window (`discussion_minutes` from the reveal) has passed,
@@ -430,12 +431,8 @@ holdings, with reasons from the materials: the report leads with those suggestio
 verdict, and ends with one line that also ends your reply to the person: the committee changed
 no number; whether to act on its suggestions is the person's decision. Ask the person
 about each item it hands them in one line, and relay their words as a
-PERSON_ANSWER. Then export the report from the closed floor:
-
-```powershell
-alphalattice committee show --update <task> --output "<workspace>/output/<session>/committee/floor.json"
-alphalattice request --from "<workspace>/output/<session>/committee/floor.json" --action report
-```
+PERSON_ANSWER. Then export the report: run the `report` command that your verdict's answer,
+or your keyed read of the closed floor, prints.
 
 The first use's report asks the person once (`ask_now`), in its words, whether each
 daily update also convenes the committee, and its next action, COMPLETE_THE_FIRST_USE_GOAL,

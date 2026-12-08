@@ -122,6 +122,9 @@ def summary_display(
     client._hold_next(shown, client.COMPACT_NEXT_BYTES, strict=True)
     if left := shown.get("next_left"):
         shown["next_page"] = {"full_answer": pointer, **left}
+    # The step and its commands right after the summary's own keys, as a whole answer leads.
+    first = ("representation", "message_id", "summary_detail", "full_answer", *contract.STEP_FIELDS)
+    shown = {**{key: shown[key] for key in (*first, *views) if key in shown}, **shown}
 
     def fill(items: dict[str, Any], first: tuple[str, ...] = ()) -> None:
         shown["data"] = {}
@@ -130,7 +133,7 @@ def summary_display(
             key=lambda item: (
                 item[0] not in first,
                 item[0] != "person_questions",
-                item[0] not in ("status", "failure_code", "detail", "next_action"),
+                item[0] not in contract.STEP_FIELDS,
                 item[0] not in client._IMPORTANT,
             ),
         ):

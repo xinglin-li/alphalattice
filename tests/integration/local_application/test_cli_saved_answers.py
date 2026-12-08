@@ -575,8 +575,20 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     assert cli.main(arguments, serve=lambda _: 99) == 0
     stdout = capsys.readouterr().out
     answer = json.loads(stdout)
-    assert list(answer)[:3] == ["status", "next_action", "task_id"]
-    assert list(answer)[3:6] == ["operation", "outcome", "output_file"]
+    # The step leads, its exact next command inside the head an agent's `cut` keeps.
+    assert list(answer)[:10] == [
+        "status",
+        "next_action",
+        "detail",
+        "failure_code",
+        "next_commands",
+        "next_templates",
+        "task_id",
+        "operation",
+        "outcome",
+        "output_file",
+    ]
+    assert stdout.index('"next_commands": {"') < 200 and answer["next_commands"]
     assert (answer["status"], answer["next_action"]) == ("ACCEPTED", "READ_TASK")
     shown_task = task[:12] if view == "compact" else task
     assert answer["task_id"] == shown_task and answer["outcome"] == "OK"
@@ -586,6 +598,57 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     assert list(answer)[-1] == "data"
     assert f'"output_file": {json.dumps(str(saved.resolve()))}' in stdout[:9000]
     assert json.loads(saved.read_text("utf-8")) == fake_host.answer
+    # A committee answer's step leads its data where the owner keeps it, in each view, and a
+    # waiting member's reply, or its wait whose cap came first, prints its bounded wait from
+    # the cursor past the messages it returned (3, not the request's 0).
+    stance = tmp_path / "stance.yaml"
+    stance.write_text("kind: STANCE\ntext: Hold.\n", "utf-8")
+    keyed = ["--update", "u", "--role", "PM", "--key", "k"]
+    floor = {"agenda": {"points": "x" * 40_000}, "seen": 3}
+    waiting = floor | {"status": "COMMITTEE_FLOOR", "next_action": "WAIT_FOR_THE_TURNS"}
+    waiting |= {"waiting_on": ["RISK"]}
+    opened = floor | {"status": "COMMITTEE_OPEN", "next_action": "SEND_YOUR_STANCE", "pm_key": "k"}
+    for shown in (view, "summary"):
+        for answered, command, code in (
+            (opened, ["committee", "open", "--update", "u"], 0),
+            (
+                waiting | {"status": "COMMITTEE_MESSAGE_ACCEPTED"},
+                ["committee", "submit", *keyed, "--file", str(stance)],
+                0,
+            ),
+            (waiting, ["committee", "wait", *keyed, "--max-wait", "0.05"], 3),  # PENDING
+        ):
+            fake_host.answer = answered
+            line = ["--workspace", str(tmp_path), "--view", shown, *command]
+            assert cli.main(line, serve=lambda _: 99) == code
+            printed = json.loads(capsys.readouterr().out)
+            fields = ("status", "next_action", "waiting_on", "wait_status", "pm_key")
+            step = [key for key in fields if key in printed["data"]]
+            assert list(printed["data"])[: len(step)] == step and len(step) >= 3
+            assert ("wait_status" in step) == (code == 3)
+            wait = (printed["next_commands"] or {}).get("wait", "")
+            member = "committee wait --update u --role PM --key k --seen 3 --max-wait 540"
+            assert wait.endswith(member) == ("waiting_on" in step)
+    # A revealed stance longer than the compact display shows whole keeps its read offer, and
+    # the printed wait's cursor stays before it, so the next wait returns it; the full view
+    # delivers all three, and its cursor passes them.
+    said = (("ALPHA", "Hold."), ("RISK", "R" * 4_000), ("CRO", "Keep."))
+    revealed = [
+        {"id": f"M{n}", "role": role, "kind": "STANCE", "text": text}
+        for n, (role, text) in enumerate(said, 1)
+    ]
+    addressed = {"seen": 4, "for_you": ["M1", "M2", "M3"], "messages": revealed}
+    fake_host.answer = waiting | addressed | {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
+    submit = ["committee", "submit", *keyed, "--file", str(stance)]
+    assert (
+        cli.main(["--workspace", str(tmp_path), "--view", view, *submit], serve=lambda _: 99) == 0
+    )
+    printed = json.loads(capsys.readouterr().out)
+    cut = view == "compact"
+    cursor = member.replace("--seen 3", f"--seen {1 if cut else 4}")
+    assert printed["next_commands"]["wait"].endswith(cursor)
+    assert ("messages.1.text" in printed.get("omitted_sections", [])) == cut, printed
+    assert printed.get("full_response") if cut else printed["data"]["messages"] == revealed
 
 
 def test_schema_show_writes_its_output_file(tmp_path: Path, capsys: Any) -> None:

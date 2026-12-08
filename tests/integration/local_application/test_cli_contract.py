@@ -1583,6 +1583,9 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
         size, summary = answer("--view", "summary", "--output", str(saved), "--format", format)
         assert summary["representation"] == "alphalattice.read-summary.v1"
         assert size <= 32768 and summary["message_id"] == "read.summary"
+        # The step and its commands follow the summary's own keys, ahead of the rest.
+        assert list(summary)[4:6] == ["status", "next_action"]
+        assert list(summary).index("next_commands") < list(summary).index("timing")
         assert summary["full_answer"] == {"file": str(saved.resolve())}
         assert summary["next_requests"]["show"] == offered["show"]
         assert "note" not in summary["next_requests"]

@@ -211,10 +211,11 @@ def delegated_network(
     return {}
 
 
-FIRST_USE_BACKGROUND: Final = (
-    "Run the command in the background. On Claude Code, set the Bash tool's run_in_background "
-    "to true and read your saved output on completion. On Codex, start the shell call with "
-    "a short yield and keep its session for the result. For first-use prepare without an "
+FIRST_USE_LAUNCH: Final = (
+    "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's "
+    "timeout at 600000, and act on its printed answer; an answer at its cap offers the same "
+    "command again. On Codex, start the shell call with a short yield and keep its session for "
+    "the result. For first-use prepare without an "
     "active Codex goal, use --notify codex-queue so the Host wakes you."
 )
 
@@ -244,7 +245,7 @@ def first_use_asks(
             {
                 "step": step,
                 "command": join([*prefix, *words], selected_shell),
-                "does": f"{does} {FIRST_USE_BACKGROUND}" if step == "prepare" else does,
+                "does": f"{does} {FIRST_USE_LAUNCH}" if step == "prepare" else does,
             }
             for step, words, does in road
         ],
