@@ -536,10 +536,13 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
             setup.materialize(args)
         assert str(refused.value) == "evidence_review.semantic_capability_not_ready"
         missing_runtime.setattr(setup, "load", lambda: True)
+        assert setup.materialize(args)["status"] == "EVIDENCE_SOURCE_PREFLIGHT"  # packs absent
+        args.preflight = False  # the install path still refuses absent packs
         with pytest.raises(
             ValueError, match=r"model_store\.pack_not_installed:.*:ABSENT"
         ) as absent:
             setup.materialize(args)
+        args.preflight = True
         # The explicit input survives a different application default during recovery.
         missing_runtime.setenv("ALPHALATTICE_MODEL_STORE", str(default_store))
         refused = setup.setup_refusal(args, absent.value, now=datetime.now(UTC))
