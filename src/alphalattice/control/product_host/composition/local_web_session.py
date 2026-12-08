@@ -1594,7 +1594,10 @@ class LocalPortfolioWebSession:
             return False
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: stop
 
-        retire_idle_workers()  # the spare kept workers finished Tasks left
+        try:
+            retire_idle_workers(deadline)  # the spare kept workers finished Tasks left
+        except child_process.TreeNotStopped:
+            return False
         if self.activity is not None:
             # After the worker: its command-return observation is the last
             # append this service makes. Closed before the lease is released.

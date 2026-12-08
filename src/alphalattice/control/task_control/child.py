@@ -36,7 +36,7 @@ from concurrent import futures
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
@@ -815,37 +815,63 @@ def _hold(
         scope.callback(ended, future)
 
 
-def _retire_idle(worker: _WorkerKey, pool: ProcessPoolExecutor, *, scheduled: bool = True) -> None:
-    """Retire a kept worker that took no call since its idle wait began."""
-    with worker._lock if isinstance(worker, KeptWorker) else nullcontext():
+def _retire_idle(
+    worker: _WorkerKey,
+    pool: ProcessPoolExecutor,
+    *,
+    scheduled: bool = True,
+    deadline: float | None = None,
+) -> None:
+    """Retire a kept worker that took no call since its idle wait began, by `deadline` (else the
+    call close allowance): its lock, its tree's stop and its join each end by it. One the Host's
+    stop retires (not `scheduled`) stays owned until its join succeeds, so a retry finds it.
+
+    Raises:
+        TreeNotStopped: The worker's lock or its process outlived the deadline.
+    """
+    by = _new_close_deadline() if deadline is None else deadline
+    lock = worker._lock if isinstance(worker, KeptWorker) else None
+    if lock is not None and not lock.acquire(timeout=max(0.0, by - time.monotonic())):
+        raise child_process.TreeNotStopped("spawn.tree_not_stopped: a kept worker is still held")
+    try:
         with _WORKER_LOCK:
             if scheduled and _IDLE.get(pool) is not threading.current_thread():
                 return  # Cancelled while it waited for the lock.
             _cancel_idle(pool)
             if _BUSY.get(pool) or _WORKERS.get(worker) is not pool:
                 return
-            if not isinstance(worker, KeptWorker):
+            if scheduled and lock is None:
                 del _WORKERS[worker]
                 _BUSY.pop(pool, None)
-        if isinstance(worker, KeptWorker):
-            _terminate_processes(pool)
-            _retire_worker(worker, pool, wait_for_exit=True)
+        if lock is not None:
+            _terminate_processes(pool, deadline=by)
+            _retire_worker(worker, pool, wait_for_exit=True, deadline=by)
+        elif scheduled:
+            pool.shutdown(wait=False, cancel_futures=False)
         else:
-            pool.shutdown(wait=not scheduled, cancel_futures=False)
+            _retire_worker(worker, pool, wait_for_exit=True, deadline=by)
+    finally:
+        if lock is not None:
+            lock.release()
 
 
-def retire_idle_workers() -> None:
-    """Join the Host's idle reusable workers and its spares. Active and task-owned pools stay
-    held."""
+def retire_idle_workers(deadline: float | None = None) -> None:
+    """Join the Host's idle reusable workers and its spares by `deadline` (the Host's stop's;
+    else the call close allowance). Active and task-owned pools stay held.
+
+    Raises:
+        TreeNotStopped: A worker's process outlived the deadline.
+    """
+    by = _new_close_deadline() if deadline is None else deadline
     with _WORKER_LOCK:
         idle = [(worker, pool) for worker, pool in _WORKERS.items() if not _BUSY.get(pool)]
         for pool in list(_SPARES):
             _retiring(pool)
         spares = list(_RETIRING)  # each retirement in flight or whose shutdown failed
     for pool in spares:
-        _stop_spare(pool)
+        _stop_spare(pool, deadline=by)
     for worker, pool in idle:
-        _retire_idle(worker, pool, scheduled=False)
+        _retire_idle(worker, pool, scheduled=False, deadline=by)
 
 
 def _hand_back(owned: _TaskWorkers) -> None:
@@ -931,10 +957,13 @@ def _retire_spare(pool: ProcessPoolExecutor) -> None:
     _stop_spare(pool)
 
 
-def _stop_spare(pool: ProcessPoolExecutor) -> None:
-    """End a retiring spare as an idle kept worker retires, and only once its shutdown has
-    succeeded take it out of `_RETIRING`; one that raises stays for the Host's stop to join."""
-    pool.shutdown(wait=True, cancel_futures=True)
+def _stop_spare(pool: ProcessPoolExecutor, *, deadline: float | None = None) -> None:
+    """End a retiring spare as an idle kept worker retires: its processes signalled, then joined
+    by `deadline` (else the call close allowance). Only once its shutdown has succeeded is it
+    taken out of `_RETIRING`; one that raises stays for the Host's stop to join."""
+    by = _new_close_deadline() if deadline is None else deadline
+    _terminate_processes(pool, deadline=by)
+    _join_worker(pool, cancel_futures=True, deadline=by)
     with _WORKER_LOCK:
         exited = _RETIRING.pop(pool, None)
     if exited is not None:
@@ -1121,9 +1150,10 @@ def _ended_wedged(submitted: _Submitted) -> ChildInterrupted:
     )
 
 
-def _terminate_processes(pool: ProcessPoolExecutor) -> None:
-    """Signal the processes this exact pool still owns before joining its manager."""
-    spawn.stop_pool(pool)
+def _terminate_processes(pool: ProcessPoolExecutor, *, deadline: float | None = None) -> None:
+    """Signal the processes this exact pool still owns before joining its manager, their
+    descendants awaited by `deadline` (else the spawn owner's own allowance)."""
+    spawn.stop_pool(pool, deadline=deadline)
 
 
 def _ended(

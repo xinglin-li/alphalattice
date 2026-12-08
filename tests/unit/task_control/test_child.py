@@ -181,7 +181,9 @@ def test_a_worker_that_makes_no_progress_is_ended_and_its_call_interrupted(
     clock, cpu, ends = count(0, 100), iter(used), []
     monkeypatch.setattr(child.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(child, "cpu_seconds_of", lambda _pid: next(cpu))
-    monkeypatch.setattr(child.spawn, "stop_pool", lambda _pool: ends.append("terminated"))
+    monkeypatch.setattr(
+        child.spawn, "stop_pool", lambda _pool, **_kwargs: ends.append("terminated")
+    )
 
     class _Running:
         def result(self, timeout: float) -> dict:
