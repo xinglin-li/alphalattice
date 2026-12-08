@@ -2229,6 +2229,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "evaluation.the_path_explorer_follows_a_lost_connection": {
+      "description": "If the path explorer resent a request whose connection was lost, cut work could run twice, and a served Host that died would read as a missing Task.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "execution.a_kept_call_stops_when_its_bell_rings_with_its_flag": {
       "description": "A kept call stops once its worker's bell rings with the call's own flag set; a ring for another call leaves it running, and its end releases the listener.",
       "owner": "alphalattice.kernel.execution",

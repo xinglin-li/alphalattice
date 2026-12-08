@@ -99,7 +99,10 @@ def covariance_chunk_versions(
         if not any(profiles):
             return packed_only
         catalog_identity = FileDigestTrust.identity(catalog)
-        archive = catalog_archive_sources(catalog, _COVARIANCE_TABLES)
+        port = history.store() if history.holding() is not None else None
+        archive = catalog_archive_sources(
+            catalog, _COVARIANCE_TABLES, native=None if port is None else port.lake
+        )
         if catalog_identity is None or archive is None:
             return packed_only
         tables, by_artifact = archive

@@ -1121,6 +1121,121 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         history.close_history()
 
 
+_ENGINE_HELD_CATALOG = """
+import subprocess, sys
+from contextlib import closing
+from pathlib import Path
+from alphalattice.control.workspace_runtime import reader_threads
+from alphalattice.foundation.data_layer import root as data_root
+from alphalattice.foundation.data_layer import backup, panel_catalog
+from alphalattice.kernel import storage
+storage.install_driver(reader_threads.DRIVER)
+reads = []
+read = panel_catalog.catalog_part_sources
+panel_catalog.catalog_part_sources = lambda *a, **k: reads.append(1) or read(*a, **k)
+root, artifact, probe, repository = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
+def guarded():
+    return subprocess.run(
+        [sys.executable, "-c", probe, str(root / "machine" / "catalog.sqlite-shm")],
+        stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=60, check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout.strip()
+lake = data_root.duckdb_session(root)
+data_root.attach_catalog(lake, root, read_only=True)
+with closing(lake.cursor()) as reader, storage.transaction(reader):
+    storage.first(reader.execute("SELECT count(*) FROM lake.results.panel_part"))
+    before = guarded()
+    panel_catalog.require_panel_extents(reader, root, [(artifact, 1)], (("turn",), None))
+    read = guarded()
+    backup.backup_data_root(root, repository)
+    print(len(reads), before, read, guarded())
+"""
+
+_DMS_PROBE = """
+import sys
+with open(sys.argv[1], "r+b") as index:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            index.seek(128)
+            msvcrt.locking(index.fileno(), msvcrt.LK_NBLCK, 1)
+            index.seek(128)
+            msvcrt.locking(index.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.lockf(index, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 128)
+            fcntl.lockf(index, fcntl.LOCK_UN, 1, 128)
+    except OSError:
+        print("held")
+    else:
+        print("free")
+"""
+
+
+def _check_a_panel_admission_read_keeps_the_engines_wal_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Beside DuckDB's open catalog, the Panel's admission read goes through that engine. A second
+    SQLite library's close would drop the process's POSIX locks, the engine's hold on its WAL index
+    among them, and the next opener would truncate the index the engine maps: a SIGBUS on the
+    engine's read. Another process probes that hold (byte 128 of the index) inside the engine's
+    transaction: before and after the read, and after a machine backup of the same root."""
+    import subprocess
+    import sys
+    from contextlib import closing
+
+    import pyarrow as pa
+
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer import root as data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+    from alphalattice.kernel import storage
+    from tests._support.history_fixtures import open_store_fixture
+
+    del monkeypatch
+    root = tmp_path / "data"
+    create_data_root(root)
+    rows = pa.table({"session_date": [date(2024, 1, 2)], "listing_id": ["first"]})
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+        part = port.publish_panel_part(
+            rows, content_hash=_hash("engine-held catalog"), workspace="w1"
+        )
+        port.lake.execute(
+            "CALL ducklake_flush_inlined_data('lake', schema_name => ?, table_name => ?)",
+            ("results", "panel_part"),
+        ).complete()
+    held = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _ENGINE_HELD_CATALOG,
+            *(str(root), part.artifact_id, _DMS_PROBE, str(tmp_path / "backups")),
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=300,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert (held.returncode, held.stdout.split()) == (0, ["1", "held", "held", "held"]), (
+        held.stderr[-4000:]
+    )
+    with (
+        HostLog.open(root) as log,
+        closing(open_store_fixture(root, log)) as port,
+        closing(port.lake.cursor()) as reader,
+        storage.transaction(reader),
+    ):
+        at = storage.first(reader.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
+        ((artifact, paths, extent),) = data_root.catalog_part_sources(
+            root / "machine" / "catalog.sqlite", "results.panel_part", at, native=reader
+        )
+        assert (artifact, extent, len(paths)) == (part.artifact_id, 1, 1)
+        assert all((root / path).is_file() for path in paths)
+
+
 @pytest.mark.proves("feature_engine.panel_publication_requires_committed_proofs")
 @pytest.mark.parametrize(
     "check",
@@ -1153,6 +1268,9 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         pytest.param(
             _check_an_active_snapshot_without_a_semantic_index_is_not_terminal,
             id="semantic-handoff",
+        ),
+        pytest.param(
+            _check_a_panel_admission_read_keeps_the_engines_wal_index, id="engine-held-catalog"
         ),
     ],
 )

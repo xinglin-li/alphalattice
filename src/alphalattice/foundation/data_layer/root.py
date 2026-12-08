@@ -29,7 +29,7 @@ from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from typing import Any, BinaryIO, Final, Literal
+from typing import Any, BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -146,9 +146,10 @@ def world_table_ids(connection: Any, *, attached: bool = False) -> dict[str, str
     """Resolve world tables from SQLite or from a reader's already attached log."""
     schema = "log." if attached else ""
     return dict(
-        connection.execute(
-            f"SELECT name, definition_id FROM {schema}definition_name WHERE family = 'world_table'"
-        ).fetchall()
+        _rows(
+            connection,
+            f"SELECT name, definition_id FROM {schema}definition_name WHERE family = 'world_table'",
+        )
     )
 
 
@@ -648,22 +649,57 @@ def owed_events(info: str) -> list[dict[str, Any]]:
 
 _FILE_PARTS: Final = "s.path,s.path_is_relative,t.path,t.path_is_relative,f.path,f.path_is_relative"
 _REFERENCED: Final = (
-    " FROM ducklake_{table} f "
-    "LEFT JOIN ducklake_table t ON t.table_id=f.table_id "
+    " FROM {m}ducklake_{table} f "
+    "LEFT JOIN {m}ducklake_table t ON t.table_id=f.table_id "
     "AND t.begin_snapshot<=f.begin_snapshot "
     "AND (t.end_snapshot IS NULL OR t.end_snapshot>f.begin_snapshot) "
-    "LEFT JOIN ducklake_schema s ON s.schema_id=t.schema_id "
+    "LEFT JOIN {m}ducklake_schema s ON s.schema_id=t.schema_id "
     "AND s.begin_snapshot<=f.begin_snapshot "
     "AND (s.end_snapshot IS NULL OR s.end_snapshot>f.begin_snapshot)"
 )
 
 
-def _catalog_data_path(con: sqlite3.Connection, catalog: Path) -> PurePosixPath:
-    (value,) = next(
-        con.execute(
-            "SELECT CASE WHEN count(*) = 1 THEN min(value) END FROM ducklake_metadata"
-            " WHERE key='data_path' AND scope IS NULL"
-        )
+_METADATA_LAKE: Final = "__ducklake_metadata_lake.main."
+"""Where a DuckDB connection that attached the catalog as `lake` reads its metadata tables: through
+the engine's own SQLite library (`_metadata`)."""
+
+
+def _metadata(con: Any) -> str:
+    """The metadata tables' prefix for `con`: none on the catalog's own SQLite connection."""
+    return "" if isinstance(con, sqlite3.Connection) else _METADATA_LAKE
+
+
+def _rows(con: Any, sql: str, params: Sequence[object] = ()) -> Iterable[tuple[Any, ...]]:
+    """`sql`'s rows on either SQLite library: the catalog's own cursor, or DuckDB's whole result,
+    finished before the connection's next statement."""
+    if isinstance(con, sqlite3.Connection):
+        return con.execute(sql, params)
+    return con.execute(sql, params).fetchall()
+
+
+def _first(con: Any, sql: str) -> tuple[Any, ...] | None:
+    """`sql`'s first row, its statement finished on either library."""
+    if isinstance(con, sqlite3.Connection):  # a SQLite cursor leaves no unfinished result
+        return next(con.execute(sql), None)
+    return storage.first(con.execute(sql))
+
+
+def _among(con: Any, values: Sequence[object]) -> tuple[str, object]:
+    """A list membership subquery for `con`, with the one parameter it binds."""
+    if isinstance(con, sqlite3.Connection):
+        return "(SELECT value FROM json_each(?))", json.dumps(list(values))
+    return "(SELECT unnest(?))", list(values)
+
+
+def _catalog_data_path(con: Any, catalog: Path) -> PurePosixPath:
+    (value,) = cast(
+        tuple[Any, ...],
+        _first(
+            con,
+            "SELECT CASE WHEN count(*) = 1 THEN min(value) END FROM "
+            + _metadata(con)
+            + "ducklake_metadata WHERE key='data_path' AND scope IS NULL",
+        ),
     )
     if not isinstance(value, str):
         raise backup_refusal(
@@ -681,10 +717,11 @@ def catalog_table_files(catalog: Path) -> dict[str, tuple[str, ...]]:
 
 
 def catalog_archive_sources(
-    catalog: Path, tables: tuple[str, ...]
+    catalog: Path, tables: tuple[str, ...], *, native: Any = None
 ) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[str, ...]]] | None:
-    """Bind archive artifacts to the files of their committed admissions."""
-    sources = _catalog_archive_sources(catalog, tables)
+    """Bind archive artifacts to the files of their committed admissions, read on a cursor of
+    `native` where this process holds the catalog through DuckDB (`catalog_part_sources`)."""
+    sources = _catalog_archive_sources(catalog, tables, native=native)
     if sources is None:
         return None
     bindings, parts = sources
@@ -695,10 +732,24 @@ CatalogPartSources = tuple[tuple[str, tuple[str, ...], int], ...]
 
 
 def catalog_part_sources(
-    catalog: Path, table: str, snapshot: int, *, held: sqlite3.Connection | None = None
+    catalog: Path,
+    table: str,
+    snapshot: int,
+    *,
+    held: sqlite3.Connection | None = None,
+    native: Any = None,
 ) -> CatalogPartSources:
-    """Read complete single-artifact admissions and their extents at the held snapshot."""
-    sources = _catalog_archive_sources(catalog, (table,), snapshot=snapshot, held=held)
+    """Read complete single-artifact admissions and their extents at the held snapshot: on the
+    `held` SQLite connection, else on a cursor of `native`, a DuckDB connection with the catalog
+    attached as `lake`, else on a SQLite connection of its own.
+
+    A process that holds the catalog through DuckDB reads it through `native` on POSIX: there a
+    second SQLite library's open sees none of this process's locks, so it truncates the WAL index
+    the engine has mapped (the engine's next read is a SIGBUS), and its close drops the engine's
+    locks."""
+    sources = _catalog_archive_sources(
+        catalog, (table,), snapshot=snapshot, held=held, native=native
+    )
     if sources is None:
         return ()
     _, parts = sources
@@ -711,6 +762,7 @@ def _catalog_archive_sources(
     *,
     snapshot: int | None = None,
     held: sqlite3.Connection | None = None,
+    native: Any = None,
 ) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[tuple[str, ...], int]]] | None:
     """Find the current committed archive, or one held version of single-artifact parts."""
     part_table = tables[0].removeprefix("results.") if snapshot is not None else None
@@ -719,31 +771,38 @@ def _catalog_archive_sources(
     connection = (
         nullcontext(held)
         if held is not None
+        else closing(storage.cursor(native))
+        if native is not None
         else closing(sqlite3.connect(sqlite_read_only_uri(checked_backup_path(catalog)), uri=True))
     )
     with connection as con, storage.transaction(con, begin="BEGIN"):
+        m = _metadata(con)
         if snapshot is not None:
-            current = next(con.execute("SELECT max(snapshot_id) FROM ducklake_snapshot"))
+            current = _first(con, f"SELECT max(snapshot_id) FROM {m}ducklake_snapshot")
             if current != (snapshot,):
                 return None
+        named, listed = _among(con, tables)
         bindings = tuple(
-            con.execute(
+            _rows(
+                con,
                 "SELECT s.schema_id, t.table_id, t.begin_snapshot"
-                " FROM ducklake_table t JOIN ducklake_schema s USING (schema_id)"
+                f" FROM {m}ducklake_table t JOIN {m}ducklake_schema s USING (schema_id)"
                 " WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL"
-                " AND s.schema_name || '.' || t.table_name IN (SELECT value FROM json_each(?))"
+                f" AND s.schema_name || '.' || t.table_name IN {named}"
                 " ORDER BY s.schema_name, t.table_name",
-                (json.dumps(tables),),
+                (listed,),
             )
         )
         if len(bindings) != len(tables) or any(
             _catalog_file_rows(con, catalog, "delete_file", tables)
         ):
             return None
-        inlined = con.execute(
-            "SELECT DISTINCT table_name FROM ducklake_inlined_data_tables"
-            " WHERE table_id IN (SELECT value FROM json_each(?))",
-            (json.dumps([table_id for _, table_id, _ in bindings]),),
+        named, listed = _among(con, [table_id for _, table_id, _ in bindings])
+        inlined = _rows(
+            con,
+            f"SELECT DISTINCT table_name FROM {m}ducklake_inlined_data_tables"
+            f" WHERE table_id IN {named}",
+            (listed,),
         )
         for (name,) in inlined:
             if not isinstance(name, str) or not name or "\0" in name:
@@ -752,18 +811,20 @@ def _catalog_archive_sources(
                 )
             quoted = name.replace('"', '""')
             # A registration may name an empty table even when DuckLake inlining is disabled.
-            if con.execute(f'SELECT 1 FROM main."{quoted}" LIMIT 1').fetchmany(1):
+            if _first(con, f'SELECT 1 FROM {m or "main."}"{quoted}" LIMIT 1') is not None:
                 return None
         paths: dict[int, set[str]] = {}
         counts: dict[int, Counter[str]] = {}
         for name, snapshot, count, path in _catalog_file_rows(con, catalog, "data_file", tables):
             paths.setdefault(snapshot, set()).add(path)
             counts.setdefault(snapshot, Counter())[name.removeprefix("results.")] += count
-        rows = con.execute(
-            "SELECT snapshot_id, commit_extra_info FROM ducklake_snapshot_changes"
+        named, listed = _among(con, list(paths))
+        rows = _rows(
+            con,
+            f"SELECT snapshot_id, commit_extra_info FROM {m}ducklake_snapshot_changes"
             " WHERE commit_message = 'admission' AND commit_extra_info IS NOT NULL"
-            " AND snapshot_id IN (SELECT value FROM json_each(?))",
-            (json.dumps(list(paths)),),
+            f" AND snapshot_id IN {named}",
+            (listed,),
         )
         by_artifact: dict[str, set[str]] = {}
         extents: Counter[str] = Counter()
@@ -811,23 +872,24 @@ def _catalog_table_files(
 
 
 def _catalog_file_rows(
-    con: sqlite3.Connection, catalog: Path, kind: str, active_tables: tuple[str, ...]
+    con: Any, catalog: Path, kind: str, active_tables: tuple[str, ...]
 ) -> Iterator[tuple[str, int, int, str]]:
     """Read the catalog's physical file paths and the snapshots that admitted them."""
     base = _catalog_data_path(con, catalog)
+    named, listed = _among(con, active_tables)
     selected = (
-        " WHERE f.end_snapshot IS NULL AND s.schema_name || '.' || t.table_name IN"
-        " (SELECT value FROM json_each(?))"
+        f" WHERE f.end_snapshot IS NULL AND s.schema_name || '.' || t.table_name IN {named}"
         if active_tables
         else ""
     )
     count = "f.record_count" if kind == "data_file" else "f.delete_count"
-    rows = con.execute(
+    rows = _rows(
+        con,
         f"SELECT s.schema_name,t.table_name,f.begin_snapshot,{count},"
         + _FILE_PARTS
-        + _REFERENCED.format(table=kind)
+        + _REFERENCED.format(table=kind, m=_metadata(con))
         + selected,
-        (json.dumps(active_tables),) if active_tables else (),
+        (listed,) if active_tables else (),
     )
     for schema, table, snapshot, records, *parts in rows:
         found: set[str] = set()
@@ -849,7 +911,7 @@ def catalog_paths(catalog: Path) -> set[str]:
         sqlite3.connect(sqlite_read_only_uri(checked_backup_path(catalog)), uri=True)
     ) as con:
         base = _catalog_data_path(con, catalog)
-        files = "SELECT " + _FILE_PARTS + _REFERENCED
+        files = "SELECT " + _FILE_PARTS + _REFERENCED.replace("{m}", "")
         refused = catalog_files(
             con.execute(files.format(table="data_file")), base, catalog, found
         ) or catalog_files(con.execute(files.format(table="delete_file")), base, catalog, found)

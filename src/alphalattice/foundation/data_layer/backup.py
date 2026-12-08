@@ -13,6 +13,8 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
@@ -20,6 +22,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
@@ -191,6 +194,32 @@ def copy_files(
         place(source, target, verify=partial(_verify_file, entry=entry, read=read))
         copied.append(handle)
     return tuple(copied)
+
+
+_SNAPSHOT_APART: Final = """
+import sqlite3, sys
+from contextlib import closing
+source, target = sys.argv[1:]
+with closing(sqlite3.connect(source, uri=True)) as src, closing(sqlite3.connect(target)) as dst:
+    src.backup(dst, pages=128)
+    print(dst.execute("PRAGMA journal_mode = DELETE").fetchone()[0])
+"""
+
+
+def _snapshot_apart(source: Path, target: Path) -> None:
+    """Copy the live catalog from a process of its own. This process may hold it through
+    DuckDB's SQLite: on POSIX a second library's open here truncates the WAL index the engine
+    maps and its close drops the engine's locks, where another process's open respects them."""
+    paths = [sqlite_read_only_uri(_real(source)), str(_real(target))]
+    copied = spawn.run(
+        [sys.executable, "-I", "-c", _SNAPSHOT_APART, *paths],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if copied.returncode or copied.stdout.split() != ["delete"]:
+        raise sqlite3.OperationalError(f"{source}: {copied.stderr.strip()}")
 
 
 def _snapshot(source: Path, target: Path) -> None:
@@ -400,7 +429,8 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             make_body_directory(partial / "machine")
             for database in DATABASES:
                 saved = partial / "machine" / database
-                _snapshot(root / "machine" / database, saved)
+                copy = _snapshot_apart if database == "catalog.sqlite" else _snapshot
+                copy(root / "machine" / database, saved)
                 if os.name != "nt":
                     sync_body(saved)
             head = _head(partial / "machine/log.sqlite")

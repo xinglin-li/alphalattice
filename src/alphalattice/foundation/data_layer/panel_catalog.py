@@ -780,7 +780,7 @@ def _panel_admissions(
             if read is not None:
                 return read(at)
             return catalog_part_sources(
-                root / "machine" / "catalog.sqlite", "results.panel_part", at
+                root / "machine" / "catalog.sqlite", "results.panel_part", at, native=reader
             )
 
     return key, verified_request_value(
