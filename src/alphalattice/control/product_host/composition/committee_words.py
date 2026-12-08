@@ -92,6 +92,17 @@ TAKE_TURN: Final = (
     "pass; never wait again with your turn open."
 )
 """The open turn's words, with the discussion window's close."""
+RULE_OWED: Final = (
+    "A challenge addressed to you stands unruled: send one offered ruling for each (ADOPT, REJECT "
+    "or FOR_THE_PERSON), its words written, now. Inside the discussion window the debate settles "
+    "only once you have; past it, the offered verdict closes the floor with it unruled."
+)
+"""The PM's words while it owes a ruling on a debating floor."""
+GIVE_VERDICT: Final = (
+    "The debate has settled: give the VERDICT now, one offered outcome with its words written. "
+    "It closes the floor."
+)
+"""The PM's words once the debate has settled and the verdict is its step."""
 
 COMPLETE_FIRST_USE: Final = "The first use's road ends here: complete its goal."
 """What the first use's last answer says while its goal stands open."""

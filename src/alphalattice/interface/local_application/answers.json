@@ -10966,13 +10966,13 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`TAKE_YOUR_DISCUSSION_TURN` once the stances are revealed and this member's one turn is open, inside the discussion window: send the offered challenge (its words written) or a REPLY, or the offered pass, then wait again. Past the window the turn has passed (silent) and nothing is offered."
+    "meaning": "`TAKE_YOUR_DISCUSSION_TURN` once the stances are revealed and this member's one turn is open, inside the discussion window: send the offered challenge (its words written) or a REPLY, or the offered pass, then wait again. Past the window the turn has passed (silent) and nothing is offered. For the PM: `RULE_THE_CHALLENGES` while a challenge stands unruled, its verdict offered beside the rulings once the window has passed, then `GIVE_THE_VERDICT` once the debate has settled; none while a specialist's turn is the step, when its wait waits."
    },
    {
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "While the member's discussion turn is open, `challenge`: its CHALLENGE on what it objects to, its text to write, and `pass`: its PASS, ready to send as it stands; once the floor closed, `report`: the delivery that carries it as commentary."
+    "meaning": "While the member's discussion turn is open, `challenge`: its CHALLENGE on what it objects to, its text to write, and `pass`: its PASS, ready to send as it stands; for the PM, `rule:<challenge>:<outcome>`: each RULING it owes, its text to write, then `verdict:<outcome>`: its VERDICT, its text to write; once the floor closed, `report`: the delivery that carries it as commentary."
    }
   ]
  },

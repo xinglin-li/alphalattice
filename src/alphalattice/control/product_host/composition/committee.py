@@ -61,6 +61,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     DAILY_ASK,
     DAILY_ASK_HOW,
     DAILY_WORDS,
+    GIVE_VERDICT,
     LEAD_PUBLISHED,
     MEMBER_COMMANDS,
     NO_NUMBER,
@@ -72,6 +73,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     RELAY_WORD,
     ROUTE_END,
     ROUTE_STANCE,
+    RULE_OWED,
     RULE_WORDS,
     SUGGESTIONS,
     TAKE_TURN,
@@ -831,6 +833,12 @@ def operate(
         read["next_action"] = "TAKE_YOUR_DISCUSSION_TURN"
         read["detail"] = TAKE_TURN.format(at=floor_status(found, now)["discussion_closes_at"])
         offered |= _turn_offers(found, request, task)
+    elif read["stage"] == "DEBATE" and role == "PM":
+        step = _pm_step(
+            found, {"committee_role": role, "committee_key": request.committee_key}, now
+        )
+        offered |= step.pop("next_requests", {})
+        read |= step
     return {
         "status": "COMMITTEE_FLOOR",
         **floor_status(found, now),
@@ -853,6 +861,44 @@ def _turn_offers(
         "challenge": sent
         | {"committee_message": {"kind": "CHALLENGE", "text": None, "targets": objects}},
         "pass": sent | {"committee_message": {"kind": "PASS", "text": "Nothing to add."}},
+    }
+
+
+def _pm_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The PM's step on a debating floor, so its read names the floor's next mover: each ruling
+    it owes while the floor debates, beside the verdict once the debate has settled (past the
+    discussion window an unruled challenge no longer holds it); nothing while a specialist's turn
+    is the step, when its wait waits."""
+    sent = member | {"update_task_id": floor.opened["update_task_id"]}
+    owed = sorted(_owed_challenges(floor, "PM"), key=lambda alias: int(alias[1:]))
+    offers = _rulings(owed, sent)
+    if settled(floor, now):
+        offers |= {
+            f"verdict:{outcome}": {
+                "operation": "COMMITTEE_SUBMIT",
+                **sent,
+                "committee_message": {"kind": "VERDICT", "text": None, "outcome": outcome},
+            }
+            for outcome in sorted(OUTCOMES["VERDICT"])
+        }
+    elif not owed:
+        return {}
+    step = ("RULE_THE_CHALLENGES", RULE_OWED) if owed else ("GIVE_THE_VERDICT", GIVE_VERDICT)
+    return {"next_action": step[0], "detail": step[1], "next_requests": offers}
+
+
+def _rulings(owed: Sequence[str], member: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each owed ruling as a template: once per challenge and outcome, its words left to the
+    PM."""
+    return {
+        f"rule:{challenge}:{outcome}": {
+            "operation": "COMMITTEE_SUBMIT",
+            **member,
+            "committee_message": {"kind": "RULING", "text": None, "reply_to": challenge}
+            | {"outcome": outcome, "targets": [], "positions": {}},
+        }
+        for challenge in owed
+        for outcome in sorted(OUTCOMES["RULING"])
     }
 
 
@@ -1123,16 +1169,7 @@ def _owed(
         sent = message.model_dump(mode="json") | {"text": renamed}
         return {"corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}}
     owed = [] if floor is None or message is None or rule != "UNRULED" else _unruled(floor, message)
-    return {
-        f"rule:{challenge}:{outcome}": {
-            "operation": "COMMITTEE_SUBMIT",
-            **member,
-            "committee_message": {"kind": "RULING", "text": None, "reply_to": challenge}
-            | {"outcome": outcome, "targets": [], "positions": {}},
-        }
-        for challenge in owed
-        for outcome in sorted(OUTCOMES["RULING"])
-    }
+    return _rulings(owed, member)
 
 
 def _within_agenda(

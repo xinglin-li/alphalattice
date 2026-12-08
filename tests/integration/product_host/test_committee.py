@@ -766,6 +766,37 @@ def _read(store: GoalStore, now: list[datetime], role: str | None, seen: int) ->
     return committee.state(floor, role, seen, now[0])
 
 
+def _operate(store: GoalStore, now: list[datetime], fields: dict[str, Any]) -> dict[str, Any]:
+    """One committee request through the Host's operation, from its member's own session."""
+    role = fields.get("committee_role")
+    session = RequestProvenance(session="s-1" if role == "PM" else f"child-{str(role).lower()}")
+    return committee.operate(
+        store,
+        Request(**fields),
+        now[0],
+        provenance=session,
+        dated=lambda: None,
+        file_floor=lambda: None,
+    )
+
+
+def _ask(store: GoalStore, now: list[datetime], role: str) -> dict[str, Any]:
+    """A member's floor read, with its own key."""
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    read = {"operation": "COMMITTEE_READ", "update_task_id": TASK, "committee_role": role}
+    return _operate(store, now, read | {"committee_key": floor.key(role)})
+
+
+def _follow(store: GoalStore, now: list[datetime], offer: dict[str, Any]) -> dict[str, Any]:
+    """Send an offered request as it stands, writing only the message text it leaves empty."""
+    message = offer["committee_message"]
+    written = message | {"text": message["text"] or "As offered."}
+    sent = _operate(store, now, offer | {"committee_message": written})
+    assert sent["status"] == "COMMITTEE_MESSAGE_ACCEPTED", sent
+    return sent
+
+
 def _stances(store: GoalStore, now: list[datetime]) -> None:
     for role in committee.ROLES:
         _say(store, now, role, "STANCE")
@@ -1286,32 +1317,44 @@ def test_a_specialist_speaks_three_times_after_its_stance_and_only_the_pm_rules(
 def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
-    """requirement (PASS): after the reveal each specialist takes its turn or passes it; the floor
-    settles once all have and no challenge stands unruled, and the report reads a pass in words."""
+    """requirement (PASS): the floor settles once each specialist has spoken or passed and the PM,
+    its reads offering each owed ruling then its verdict, has ruled, closing inside its window."""
     store, now = _floor(tmp_path, readback)
     _say(store, now, "PM", "STANCE")
     with pytest.raises(ValueError, match=r"message_refused:STANCES"):
         _say(store, now, "ALPHA", "PASS", text="Nothing to add.")
     _stances(store, now)
+    revealed = _ask(store, now, "PM")  # the specialists move: the PM's wait waits
+    assert (revealed["waiting_on"], revealed["next_requests"]) == (["ALPHA", "RISK", "CRO"], {})
+    turns = {role: _ask(store, now, role) for role in ("ALPHA", "RISK", "CRO")}
+    assert {r["next_action"] for r in turns.values()} == {"TAKE_YOUR_DISCUSSION_TURN"}
     with pytest.raises(ValueError, match=r"message_refused:TURN"):  # a pass names nothing
         _say(store, now, "CRO", "PASS", text="Nothing to add.", targets=("T1",))
-    passed = [_say(store, now, role, "PASS", text="Nothing to add.") for role in ("ALPHA", "CRO")]
+    offered = (turns[role]["next_requests"]["pass"] for role in ("ALPHA", "CRO"))
+    passed = [_follow(store, now, offer)["message_id"] for offer in offered]
     assert _say(store, now, "ALPHA", "PASS", text="Nothing to add.") == passed[0]  # a replay
     for kind, fields in (("PASS", {}), ("CHALLENGE", {"targets": ("T1",)})):
         with pytest.raises(ValueError, match=r"message_refused:TURN"):  # its turn has ended
             _say(store, now, "ALPHA", kind, text="Still nothing.", **fields)
     assert not _read(store, now, "PM", 4)["settled"]  # RISK has not taken its turn
-    late = _say(store, now, "RISK", "CHALLENGE", targets=("T1",))
+    late = _follow(store, now, turns["RISK"]["next_requests"]["challenge"])["message_id"]
     with pytest.raises(ValueError, match=r"message_refused:TURN"):  # it spoke its turn
         _say(store, now, "RISK", "PASS", text="Nothing to add.")
     assert not _read(store, now, "PM", 4)["settled"]  # its challenge stands unruled
     with pytest.raises(ValueError, match=r"message_refused:ROLE"):
         _say(store, now, "PM", "PASS", text="Nothing to add.")
-    _say(store, now, "PM", "RULING", reply_to=late, outcome="REJECT")
-    assert _read(store, now, "PM", 4)["settled"]
-    _say(store, now, "PM", "VERDICT", outcome="PROCEED")
+    owed = _ask(store, now, "PM")  # the PM moves: its ruling is offered, not left to the clock
+    assert (owed["waiting_on"], owed["next_action"]) == (["PM"], "RULE_THE_CHALLENGES")
+    assert list(owed["next_requests"]) == [
+        f"rule:{late}:{o}" for o in sorted(committee.OUTCOMES["RULING"])
+    ]
+    _follow(store, now, owed["next_requests"][f"rule:{late}:REJECT"])
+    closing = _ask(store, now, "PM")
+    assert (closing["floor_status"], closing["next_action"]) == ("SETTLED", "GIVE_THE_VERDICT")
+    _follow(store, now, closing["next_requests"]["verdict:PROCEED"])
     floor = committee.floor_of(store, TASK)
-    assert floor is not None
+    assert floor is not None and floor.stage(now[0]) == "CLOSED"
+    assert not floor.discussion_over(now[0])  # closed with its clock unread
     rows = committee.commentary(floor, now[0]) or []
     passed = [r for r in rows if r["attribution_word"] == "{member} passed its discussion turn"]
     assert {r["attribution_words"]["member"] for r in passed} == {"ALPHA", "CRO"}
@@ -1438,6 +1481,13 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     assert all(kind in passed["detail"].rpartition(":")[2] for kind in passed["may_send"])
     now[0] += timedelta(minutes=committee.DISCUSSION_MINUTES + 1)
     assert _read(store, now, "PM", seen)["settled"]
+    past = _ask(store, now, "PM")  # the owed ruling stays offered, the verdict beside it
+    rulings = [f"rule:{challenge}:{o}" for o in sorted(committee.OUTCOMES["RULING"])]
+    verdicts = [f"verdict:{o}" for o in sorted(committee.OUTCOMES["VERDICT"])]
+    assert (past["next_action"], list(past["next_requests"])) == (
+        "RULE_THE_CHALLENGES",
+        rulings + verdicts,
+    )
     expired = cro_read()  # regression (pre-release review): no turn offered past its window
     assert (expired["floor_status"], expired["waiting_on"]) == ("WINDOW_PASSED", ["PM"])
     assert "next_action" not in expired and "pass" not in expired["next_requests"], expired
@@ -1449,7 +1499,7 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
         store, late, now[0], provenance=session, dated=lambda: None, file_floor=lambda: None
     )
     assert refused["rule"] == "LATE" and refused["detail"], refused
-    _say(store, now, "PM", "VERDICT", outcome="PROCEED_WITH_NOTES")
+    _follow(store, now, past["next_requests"]["verdict:PROCEED_WITH_NOTES"])
     closed = _read(store, now, None, 0)
     assert closed["verdict"]["outcome"] == "PROCEED_WITH_NOTES"
     floor = committee.floor_of(store, TASK)
