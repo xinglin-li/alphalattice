@@ -202,7 +202,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.publication.finalization_ledger import (
     PortfolioFinalizationStore,
 )
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Timers, child_process, execution_port
@@ -1727,10 +1730,10 @@ def runs_beside(
     for preparation, risk, kind in ((other, task, task_study), (task, other, other_study)):
         if kind == RISK_EXPERIMENT_KIND and _reads_returns_of(preparation, risk):
             return returns_ready is not None and returns_ready(preparation, risk)
-    return (runs_beside_others(task) and runs_beside_others(other)) or {
-        task_study,
-        other_study,
-    } == {ALPHA_EXPERIMENT_KIND, RISK_EXPERIMENT_KIND}
+    return (runs_beside_others(task) and runs_beside_others(other)) or any(
+        {task_study, other_study} == {ALPHA_EXPERIMENT_KIND, risk}
+        for risk in (RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND)
+    )
 
 
 def _reads_returns_of(preparation: TaskRecord, risk: TaskRecord) -> bool:

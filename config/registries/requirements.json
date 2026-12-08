@@ -2895,6 +2895,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "local_application.risk_return_reports_show_the_sealed_binding": {
+      "description": "The return-preparation export names the sealed Risk input binding and records zero covariance estimates.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.smoke_diagnostics_keep_no_command_output": {
       "description": "If a release smoke's failed expectation printed a command's output, a detached start that succeeded would put its Workbench session key into retained test and Verify logs.",
       "owner": "alphalattice.interface.local_application",
@@ -4243,6 +4249,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "risk_research.default_covariance_recipe_keeps_its_seal": {
+      "description": "The default covariance recipe retains its exact field-based seal.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "unit",
+      "seconds": 1
+    },
     "risk_research.every_declared_estimator_keeps_the_capability_contract": {
       "description": "Every Risk capability the entry points declare owns an adapter with a BLAKE3 binding, and a catalog admits the capability's route.",
       "owner": "alphalattice.investment.risk_research",
@@ -4268,6 +4280,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The store's module opens the data layer's history, whose SQLite log the unit layer admits no dependency on."
+    },
+    "risk_research.return_preparation_keeps_its_sealed_body": {
+      "description": "A return-only Risk Program computes zero covariance matrices and reopens the exact surface and input binding it published.",
+      "owner": "alphalattice.investment.risk_research",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Execution and verification share real persisted return chunks, the return manifest and the Risk input binding."
     },
     "sector_research.every_declared_method_keeps_the_adapter_contract": {
       "description": "Every Sector method the entry points declare loads to an adapter with a BLAKE3 binding whose one frozen recipe a catalog seals.",

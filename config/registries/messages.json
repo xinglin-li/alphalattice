@@ -2,6 +2,12 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "workbench.risk.return_preparation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Risk return preparation", "zh-CN": "风险收益率准备" }
+    },
     "alpha_research.negative_holm_confirmed": {
       "owner": "alphalattice.investment.alpha_research",
       "kind": "MESSAGE",

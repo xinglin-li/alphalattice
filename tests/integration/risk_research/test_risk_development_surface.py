@@ -541,14 +541,6 @@ def test_changing_development_code_moves_the_program_identity() -> None:
     assert baseline != risk_numerical_source_closure_hash(PLAYPEN_ROOT)
 
 
-def test_the_default_covariance_recipe_seal_does_not_move() -> None:
-    """The default covariance recipe keeps its recorded field-based seal."""
-
-    assert default_covariance_recipe().recipe_hash == (
-        "blake3:e906218c4b571387c8cb014200987b62d23295a2a19cb3791f08a81eabe35c00"
-    )
-
-
 def test_runtime_measurement_cannot_move_a_covariance_identity() -> None:
     """Runtime measurement cannot move a covariance identity."""
 

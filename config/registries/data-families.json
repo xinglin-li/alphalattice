@@ -2604,7 +2604,7 @@
       "readers": []
     },
     "risk-returns": {
-      "summary": "Risk return chunks (catalog rows; Parquet in a 0.2.10 workspace) and their manifest",
+      "summary": "Risk return chunks (catalog rows; Parquet in a 0.2.10 workspace), their manifest and the strategy return input binding",
       "class": "derived",
       "tier": 4,
       "home": "catalog results.risk_return and log artifact",
@@ -2614,9 +2614,11 @@
         "artifacts:data-operations/risk-returns"
       ],
       "authority_owners": [
-        "risk_research.surfaces.RiskReturnArtifactStore"
+        "risk_research.surfaces.RiskReturnArtifactStore",
+        "risk_research.surfaces.RiskArtifactStore"
       ],
       "writers": [
+        "risk_research.experiments.return_preparation:RiskReturnPreparation",
         "risk_research.surfaces.returns:RiskReturnArtifactStore"
       ],
       "readers": [
@@ -2631,6 +2633,7 @@
         "product_host.research_authoring.risk_handoff",
         "risk_research.experiments.development",
         "risk_research.experiments.execution",
+        "risk_research.experiments.return_preparation",
         "risk_research.experiments.window"
       ]
     },

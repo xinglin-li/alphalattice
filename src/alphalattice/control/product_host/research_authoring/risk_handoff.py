@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -51,7 +51,10 @@ from alphalattice.investment.risk_research.estimators.catalog import (
     build_installed_risk_estimator_catalog,
 )
 from alphalattice.investment.risk_research.estimators.domains import COVARIANCE_RECIPE_SCHEMA_ID
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.investment.risk_research.experiments.development import RiskDevelopmentCancelled
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     admit_kept_covariance,
@@ -74,6 +77,8 @@ from alphalattice.investment.risk_research.surfaces.returns import (
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
+    DeskExperimentCompiler,
+    DeskExperimentExecutor,
     ResearchExperimentEnvelope,
     ResolvedListingScope,
     ResolvedResearchAuthority,
@@ -209,13 +214,19 @@ class _ReturnInputs:
 
 
 def risk_controls(
-    session: WorkspaceApplicationSession, binding: ResearchWorkspaceExperimentInput
+    session: WorkspaceApplicationSession,
+    binding: ResearchWorkspaceExperimentInput,
+    *,
+    kind: str = RISK_EXPERIMENT_KIND,
+    windows: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Project installed Risk parameter choices and causal lookback/realized-session bounds.
 
     Args:
         session: Retained workspace task session.
         binding: Exact admitted research input.
+        kind: The offered Risk operation on this input.
+        windows: Matured book windows and their required return history.
 
     Returns:
         Risk draft/template and installed parameter/date controls with development-only claim
@@ -232,22 +243,33 @@ def risk_controls(
     )
     if not eligible:
         raise AuthoringError("risk_research.insufficient_input_history")
-    catalog = build_installed_risk_estimator_catalog()
-    domain = catalog.parameter_domain(COVARIANCE_RECIPE_SCHEMA_ID)
+    returns_only = kind == RISK_RETURN_PREPARATION_KIND
+    domain = (
+        None
+        if returns_only
+        else build_installed_risk_estimator_catalog().parameter_domain(COVARIANCE_RECIPE_SCHEMA_ID)
+    )
     envelope = input_experiment_envelope(
         bundle,
-        kind=RISK_EXPERIMENT_KIND,
+        kind=kind,
         maximum_candidates=1,
         seed=CANONICAL_NO_RANDOMNESS_SEED,
     )
     template = {"experiment": envelope}
-    envelope["sessions"].update(
-        start=str(eligible[max(0, len(eligible) - 21)]), end=str(eligible[-1])
+    start = (
+        min(window["formation_history"]["start"] or window["start"] for window in windows)
+        if windows
+        else str(eligible[max(0, len(eligible) - 21)])
     )
-    parameters = {axis.name: axis.default for axis in domain.axes if len(axis.admissible) > 1}
-    template["risk"] = {
-        "estimator": {"capability": domain.recipe_schema_id, "parameters": parameters}
-    }
+    end = max(window["end"] for window in windows) if windows else str(eligible[-1])
+    envelope["sessions"].update(start=start, end=end)
+    template["risk"] = {}
+    if domain is not None:
+        parameters = {axis.name: axis.default for axis in domain.axes if len(axis.admissible) > 1}
+        template["risk"]["estimator"] = {
+            "capability": domain.recipe_schema_id,
+            "parameters": parameters,
+        }
     controls = [
         {
             "path": ["experiment", "sessions", key],
@@ -271,13 +293,17 @@ def risk_controls(
             "value": axis.default,
             "help": "Only the installed Risk parameter domain is admitted.",
         }
-        for axis in domain.axes
+        for axis in (domain.axes if domain is not None else ())
         if len(axis.admissible) > 1
     )
     controls.append(
         {
             "path": ["experiment", "sessions", "as_of", "session"],
-            "label": "Diagnostic cutoff (official close)",
+            "label": (
+                "Return cutoff (official close)"
+                if returns_only
+                else "Diagnostic cutoff (official close)"
+            ),
             "type": "date",
             "value": envelope["sessions"]["as_of"]["session"],
             "max": str(bundle.sessions[-1]),
@@ -288,12 +314,12 @@ def risk_controls(
         "status": "READY",
         "input_id": binding.input_id,
         "input_binding_hash": binding.binding_hash,
-        "method": RISK_EXPERIMENT_KIND,
+        "method": kind,
         "template": template,
         "yaml": yaml.safe_dump(template, sort_keys=False),
         "controls": controls,
         "limits": [
-            "DEVELOPMENT_DIAGNOSTICS_ONLY",
+            "RETURN_SURFACE_ONLY" if returns_only else "DEVELOPMENT_DIAGNOSTICS_ONLY",
             "CURRENT_UNIVERSE_NON_PIT",
             "NO_PORTFOLIO_ALLOCATION_CHANGE",
         ],
@@ -335,6 +361,9 @@ def risk_workflow(
     from alphalattice.investment.risk_research.experiments.execution import (  # lazy: a Risk run
         RiskExperimentExecutor,
     )
+    from alphalattice.investment.risk_research.experiments.return_preparation import (  # lazy: run
+        RiskReturnPreparation,
+    )
 
     from .execution import _sector_by_listing_id  # lazy: execution
 
@@ -342,9 +371,9 @@ def risk_workflow(
     source, _ = factor_input_paths(session.workspace, binding.binding_hash)
     normalized = normalize_input_document(document, binding, bundle, section_name="risk")
     envelope = ResearchExperimentEnvelope.create(**normalized["experiment"])
-    if (
-        envelope.kind != RISK_EXPERIMENT_KIND
-        or envelope.sessions.as_of.phase.name != "OFFICIAL_CLOSE"
+    returns_only = envelope.kind == RISK_RETURN_PREPARATION_KIND
+    if envelope.kind not in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND} or (
+        envelope.sessions.as_of.phase.name != "OFFICIAL_CLOSE"
     ):
         raise AuthoringError("risk_research.official_close_development_required")
     authority = WorkspaceResearchAuthorityResolver(workspace=source).resolve(envelope)
@@ -445,12 +474,6 @@ def risk_workflow(
             "execution_input_binding_hash": source_hash,
         }
     )
-    catalog = build_installed_risk_estimator_catalog()
-    enforce_execution_policy(
-        envelope=envelope,
-        planned_numerical_calls=len(formations),
-        adapter_bindings=tuple(v.describe_numerical_binding() for v in catalog.adapters),
-    )
     artifact_root = (
         session.workspace / "artifacts/research-risk-inputs" / blake3_filename(source_hash)
     )
@@ -477,28 +500,43 @@ def risk_workflow(
         reader,
         cancelled,
     )
-    executor = RiskExperimentExecutor(
-        surface_provider=return_inputs,
-        scope_provider=return_inputs.for_authority,
-        return_reader=reader,
-        sector_by_listing_id=sector_labels,
-        freshness_probe=freshness,
-        estimators=catalog,
-        develop=_developed_in_child(
-            session.workspace,
-            artifact_root,
-            returns_ready if not authority.listing_scopes else None,
-        ),
-    )
-    if cancelled is not None:
-        executor.set_cancellation_check(cancelled)
+    executors: tuple[DeskExperimentExecutor, ...]
+    compilers: tuple[DeskExperimentCompiler, ...]
+    if returns_only:
+        preparation = RiskReturnPreparation(
+            return_inputs.for_authority, reader, cancelled=cancelled
+        )
+        executors, compilers = (preparation,), (preparation,)
+    else:
+        catalog = build_installed_risk_estimator_catalog()
+        enforce_execution_policy(
+            envelope=envelope,
+            planned_numerical_calls=len(formations),
+            adapter_bindings=tuple(v.describe_numerical_binding() for v in catalog.adapters),
+        )
+        executor = RiskExperimentExecutor(
+            surface_provider=return_inputs,
+            scope_provider=return_inputs.for_authority,
+            return_reader=reader,
+            sector_by_listing_id=sector_labels,
+            freshness_probe=freshness,
+            estimators=catalog,
+            develop=_developed_in_child(
+                session.workspace,
+                artifact_root,
+                returns_ready if not authority.listing_scopes else None,
+            ),
+        )
+        if cancelled is not None:
+            executor.set_cancellation_check(cancelled)
+        executors, compilers = (executor,), (RiskExperimentCompiler(catalog),)
     workflow = build_research_program_workflow(
         workspace=source,
         workspace_root=session.workspace,
-        executors=(executor,),
-        compilers=(RiskExperimentCompiler(catalog),),
+        executors=executors,
+        compilers=compilers,
         authority=PreparedInputAuthority(envelope, authority),
-        verifier_kinds=(RISK_EXPERIMENT_KIND,),
+        verifier_kinds=(envelope.kind,),
     )
     preview = {
         "statistical_start": str(formations[0]),
@@ -510,7 +548,7 @@ def risk_workflow(
         "lookback_sessions": REQUIRED_LOOKBACK_SESSIONS,
         "sector_revision": sector_revision,
         "source_hash": source_hash,
-        "expected_numerical_calls": len(formations),
+        "expected_numerical_calls": 0 if returns_only else len(formations),
         "interval_semantics": (
             "Exact evaluated formations with causal lookback and one realized next session."
         ),

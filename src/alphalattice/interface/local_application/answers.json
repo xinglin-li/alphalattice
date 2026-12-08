@@ -2669,7 +2669,7 @@
     "name": "risk_tasks",
     "kind": "array",
     "required": true,
-    "meaning": "The completed Risk covariance studies, each as a saved-study row; a declaration picks one."
+    "meaning": "The completed Risk return-preparation and covariance studies, each as a saved-study row; a declaration picks one."
    },
    {
     "name": "missing_components",
@@ -2687,7 +2687,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "`plan`, whose declaration the reader writes; and for each missing component, `component:<id>`, its first step: its lifecycle study's controls once its training inputs are prepared, else their plan; and `risk`, the Risk study's controls, until a completed Risk study covers `risk_windows`."
+    "meaning": "`plan`, whose declaration the reader writes; and for each missing component, `component:<id>`, its first step: its lifecycle study's controls once its training inputs are prepared, else their plan; and `risk`, the return-preparation controls until a Risk parent covers `risk_windows`. The `covariance` controls remain available for a covariance-sized book."
    },
    {
     "name": "claim",

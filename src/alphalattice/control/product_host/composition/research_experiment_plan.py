@@ -40,7 +40,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.research_experim
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     PortfolioExperimentSource,
 )
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.protocols.actor_execution.contracts import ActorSubmissionBinding
 from alphalattice.protocols.research_authoring.contracts import (
@@ -150,6 +153,7 @@ class ExperimentPlan(BaseModel):  # type: ignore[misc]
                 ALPHA_EXPERIMENT_KIND,
                 PORTFOLIO_EXPERIMENT_KIND,
                 RISK_EXPERIMENT_KIND,
+                RISK_RETURN_PREPARATION_KIND,
             }
             or (self.program.kind == ALPHA_EXPERIMENT_KIND)
             != (
@@ -210,6 +214,7 @@ def _task_contract(
                 "Run installed Risk diagnostics over a sealed research input; "
                 "no allocation or activation."
             ),
+            RISK_RETURN_PREPARATION_KIND: "Prepare the sealed Risk returns for strategy research.",
         }[plan.program.kind],
     )
     workflow = ResearchPlan.from_stages(

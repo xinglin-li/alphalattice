@@ -17433,6 +17433,14 @@
 "owner": "risk_research",
 "category": "FAILED_PRECONDITION"
 },
+"risk_research.return_preparation_evidence_invalid": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION"
+},
+"risk_research.return_preparation_parameters_invalid": {
+"owner": "risk_research",
+"category": "INVALID_ARGUMENT"
+},
 "risk_research.return_scope_outside_request": {
 "owner": "risk_research",
 "category": "FAILED_PRECONDITION"

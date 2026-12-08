@@ -85,7 +85,7 @@ def test_strategy_controls_offer_each_missing_components_first_step(tmp_path: Pa
     assert again["next_requests"]["risk"] == {
         "operation": "EXPERIMENT_CONTROLS",
         "research_input_id": None,
-        "experiment_kind": "risk.covariance-development",
+        "experiment_kind": "risk.return-surface",
     }
     studies.append(RISK)
     assert "risk" not in owner.controls()["next_requests"]
@@ -103,7 +103,7 @@ def test_strategy_controls_offer_the_risk_study_until_one_covers_the_window(
     assert controls["next_requests"]["risk"] == {
         "operation": "EXPERIMENT_CONTROLS",
         "research_input_id": None,
-        "experiment_kind": "risk.covariance-development",
+        "experiment_kind": "risk.return-surface",
     }
     studies.append(RISK)
     assert "risk" not in owner.controls()["next_requests"]
@@ -122,9 +122,16 @@ def _history_covers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.parametrize("live_risk", [False, True], ids=["completed", "sealed-returns"])
+@pytest.mark.parametrize(
+    ("risk_kind", "live_risk"),
+    [
+        pytest.param("risk.covariance-development", False, id="completed-covariance"),
+        pytest.param("risk.covariance-development", True, id="live-covariance-sealed-returns"),
+        pytest.param("risk.return-surface", False, id="completed-return-preparation"),
+    ],
+)
 def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live_risk: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, risk_kind: str, live_risk: bool
 ) -> None:
     """requirement (fewer agent steps): one completed study per component and one Risk study
     covering the calibrated study's window, on one input, fill the plan's declaration
@@ -142,6 +149,7 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
     )
     risk = {
         **RISK,
+        "kind": risk_kind,
         "task_id": RISK_TASK,
         "input_binding_hash": binding,
         "research_lane": "PROMOTION",
@@ -175,6 +183,17 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
         ),
         tasks=lambda: (),
     )
+    if risk_kind == "risk.return-surface":
+        assert "risk" not in filled["next_requests"]
+        assert filled["next_requests"]["covariance"] == {
+            "operation": "EXPERIMENT_CONTROLS",
+            "research_input_id": None,
+            "experiment_kind": "risk.covariance-development",
+        }
+        risk["lifecycle"] = "RUNNING"
+        with pytest.raises(ValueError, match=r"^research_strategy\.completed_parent_required$"):
+            owner.plan(declaration)
+        risk["lifecycle"] = "SUCCEEDED"
     answer = owner.plan(declaration)
     plan = owner.last_plan
     assert plan is not None and answer["plan_hash"] == plan.plan_hash

@@ -27,6 +27,7 @@ from alphalattice.kernel.identity import BLAKE3_PATTERN
 _HASH_PATTERN = BLAKE3_PATTERN
 
 RISK_EXPERIMENT_KIND = "risk.covariance-development"
+RISK_RETURN_PREPARATION_KIND = "risk.return-surface"
 """The authored kind this Desk answers for.
 
 Declared here rather than in the compiler because the *verifier* needs it too,

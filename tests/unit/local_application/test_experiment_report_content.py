@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 
+import pytest
+
 from alphalattice.interface.local_application.evidence_cro import render_review_export
 from alphalattice.interface.local_application.experiment_report import render_experiment_report
 
@@ -41,6 +43,40 @@ def test_report_context_preserves_support_zero_missing_and_untrusted_text():
     assert "<dt>Numerical calls in this read</dt><dd>0</dd>" in rendered
     assert "<td>Not available</td>" in rendered and "EXPERIMENT_CURATION" in rendered
     assert body == before
+
+
+@pytest.mark.proves("local_application.risk_return_reports_show_the_sealed_binding")
+def test_completed_return_preparation_exports_its_sealed_risk_binding():
+    body = {
+        "status": "EXPERIMENT_PUBLISHED",
+        "program": {"kind": "risk.return-surface"},
+        "risk_input": {
+            "input_binding_hash": "sealed-input",
+            "authority_hash": "sealed-authority",
+            "return_surface_hash": "sealed-surface",
+            "return_epoch_hash": "sealed-epoch",
+            "panel_snapshot_hash": "source-panel",
+            "return_surface_source_watermark_hash": "source-watermark",
+            "formation_sessions": ["2026-06-16", "2026-06-17"],
+        },
+        "execution_numerical_call_count": 0,
+    }
+
+    report = render_experiment_report(body)
+    assert "<h1>Sealed Risk returns</h1>" in report
+    assert "Factor research evidence" not in report
+    assert "<dt>Covariance estimates</dt><dd>0</dd>" in report
+    for value in (
+        "sealed-input",
+        "sealed-authority",
+        "sealed-surface",
+        "sealed-epoch",
+        "source-panel",
+        "source-watermark",
+        "2026-06-16",
+        "2026-06-17",
+    ):
+        assert value in report
 
 
 def test_unpublished_task_export_is_not_an_empty_factor_result():

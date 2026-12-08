@@ -1234,7 +1234,7 @@ def test_a_strategy_short_of_its_risk_window_names_it_and_offers_the_risk_study(
 
 
 def test_strategy_risk_recovery_keeps_history_ranges_and_selected_input(tmp_path, monkeypatch):
-    "Risk recovery carries its selected input and exact history, skipping absent formations."
+    "Return preparation recovery keeps its chosen input and skips absent formations."
     from alphalattice.control.product_host.composition.operation_route_families import (
         host_door,
     )
@@ -1247,6 +1247,11 @@ def test_strategy_risk_recovery_keeps_history_ranges_and_selected_input(tmp_path
         publish_research_workspace_manifest,
     )
     from alphalattice.control.product_host.data_preparation import research_strategy as module
+    from alphalattice.control.product_host.research_authoring import risk_handoff
+    from alphalattice.foundation.market_data_ops.sources.membership import (
+        MembershipEpoch,
+        MembershipSchedule,
+    )
     from alphalattice.interface.local_application.portfolio_research import (
         PortfolioResearchOperationRequest,
     )
@@ -1312,11 +1317,36 @@ def test_strategy_risk_recovery_keeps_history_ranges_and_selected_input(tmp_path
         "end": str(calendar[calendar.index(first) - 1]),
         "required_return_sessions": module.RISK_HISTORY_SESSIONS,
     }
+    # The later membership epoch is admitted on this input, but the book ends before it.
+    membership = MembershipSchedule(
+        sessions=calendar,
+        epochs=(
+            MembershipEpoch(calendar[0], last, ("A", "B")),
+            MembershipEpoch(last + timedelta(days=1), calendar[-1], ("A",)),
+        ),
+        basis_ranges=(),
+        bootstrap=None,
+        journal_sequence=1,
+        admitted_listing_ids=("A",),
+    )
+    bundle = SimpleNamespace(sessions=calendar, panel_snapshot_hash=binding)
+    monkeypatch.setattr(risk_handoff, "read_factor_bundle", lambda *_: bundle)
+    selected_input = manifest.experiment_inputs[1]
+    offered = risk_handoff.risk_controls(owner.session, selected_input, windows=[window])
+    offered_sessions = offered["template"]["experiment"]["sessions"]
+    assert {
+        membership.members(day)
+        for day in calendar
+        if offered_sessions["start"] <= str(day) <= offered_sessions["end"]
+    } == {("A", "B")}
+    assert offered_sessions["end"] == str(last)
+    ordinary = risk_handoff.risk_controls(owner.session, selected_input)
+    assert ordinary["template"]["experiment"]["sessions"]["end"] == str(calendar[-2])
     assert recovery["next_requests"]["risk"] == {
         "operation": "EXPERIMENT_CONTROLS",
         "research_input_id": "selected",
         "input_binding_hash": binding,
-        "experiment_kind": "risk.covariance-development",
+        "experiment_kind": "risk.return-surface",
     }
     axis = calendar[calendar.index(first) - module.RISK_HISTORY_SESSIONS :]
     assert "risk" not in owner.controls(binding)["next_requests"]

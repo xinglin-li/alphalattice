@@ -24,6 +24,10 @@ from alphalattice.foundation.feature_engine.publication.temporal_statement impor
     TemporalStatement,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import read_market_profile
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 
 
 class ResearchTimingSummary(TypedDict):
@@ -201,9 +205,13 @@ def research_timing(
         )
     # Risk evaluates its own next-session return surface, not the Panel's
     # forward open-to-open target. Never label a covariance diagnostic as a trade.
-    if kind == "risk.covariance-development":
+    if kind in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}:
         result["outcome"] = {
-            "status": "RISK_DIAGNOSTIC_NOT_EXECUTION",
+            "status": (
+                "RISK_RETURN_SURFACE"
+                if kind == RISK_RETURN_PREPARATION_KIND
+                else "RISK_DIAGNOSTIC_NOT_EXECUTION"
+            ),
             "latest_outcome_session": preview.get("latest_outcome_session"),
             "lookback_sessions": preview.get("lookback_sessions"),
         }

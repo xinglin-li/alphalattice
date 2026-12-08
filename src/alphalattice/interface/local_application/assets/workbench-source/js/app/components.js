@@ -2148,6 +2148,7 @@ const CODE_WORDS = {
   "ALPHA_FIT_AND_SCORE": "Alpha fit and score",
   "MODEL_FIT_AND_SCORE": "Model fit and score",
   "RISK_MODEL": "Risk model",
+  "RISK_RETURN_SURFACE": "workbench.risk.return_preparation",
   "FACTOR_SCREEN": "Factor screen",
   "ALPHA_FIT": "Alpha fit",
   "FEATURE_VALUES": "Feature values",

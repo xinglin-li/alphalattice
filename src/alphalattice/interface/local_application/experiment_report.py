@@ -429,6 +429,8 @@ def render_experiment_report(body: dict[str, Any]) -> str:
             + _next_steps(body)
             + "</html>"
         )
+    if body.get("program", {}).get("kind") == "risk.return-surface":
+        return _risk_return_report(body)
     if body.get("program", {}).get("kind") == "risk.covariance-development":
         return _risk_report(body)
     if body.get("program", {}).get("kind") == "portfolio.policy-development":
@@ -436,6 +438,35 @@ def render_experiment_report(body: dict[str, Any]) -> str:
     if body.get("program", {}).get("kind") == "alpha.model-development":
         return _alpha_report(body)
     return _factor_report(body)
+
+
+def _risk_return_report(body: dict[str, Any]) -> str:
+    binding = body["risk_input"]
+    formations = binding["formation_sessions"]
+    return (
+        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        "<title>Sealed Risk returns</title><style>"
+        "body{font:16px system-ui;margin:2rem;max-width:1100px}dd{overflow-wrap:anywhere}</style>"
+        "<h1>Sealed Risk returns</h1>"
+        + _study_context(body)
+        + _facts(
+            {
+                "Risk input binding": binding["input_binding_hash"],
+                "Program authority": binding["authority_hash"],
+                "Return surface": binding["return_surface_hash"],
+                "Return epoch": binding["return_epoch_hash"],
+                "Source Panel": binding["panel_snapshot_hash"],
+                "Market source watermark": binding["return_surface_source_watermark_hash"],
+                "First formation": formations[0],
+                "Last formation": formations[-1],
+                "Published formations": len(formations),
+                "Covariance estimates": body["execution_numerical_call_count"],
+            }
+        )
+        + _next_steps(body)
+        + "</html>"
+    )
 
 
 def risk_report_section(body: dict[str, Any], projection: dict[str, Any] | None = None) -> str:
