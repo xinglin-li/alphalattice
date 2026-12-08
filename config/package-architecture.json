@@ -580,6 +580,17 @@
       "physical_namespace_target": "alphalattice.kernel.clock"
     },
     {
+      "package_id": "files",
+      "product_area": "kernel",
+      "capability_owner": "Kernel Files Port",
+      "role": "CROSS_DOMAIN_PROTOCOL",
+      "dependency_level": -5,
+      "authority_kind": "KERNEL_PORT",
+      "allowed_peer_dependencies": [],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.kernel.files"
+    },
+    {
       "package_id": "config",
       "product_area": "kernel",
       "capability_owner": "Kernel Config Port",
@@ -719,6 +730,8 @@
   },
   "deferred_imports": {
     "alphalattice.capabilities.domain_contracts.arrow_identity": "Load Arrow row encoding and hashing only when a reader or Feature worker has a batch to hash.",
+    "alphalattice.control.product_host.composition.roads": "Load the road executor at the Host's first road call or its start's road resume.",
+    "alphalattice.control.product_host.composition.evidence_road": "Load the registered roads' steps with the Host's road owner, at the first road call or its start's road resume.",
     "alphalattice.capabilities.domain_contracts.environment": "Read the existing file-trust switch only when proving the editable Host build.",
     "alphalattice.capabilities.domain_contracts.runtime_resources": "Enumerate the checkout's declared runtime resources when identifying an editable Host build.",
     "alphalattice.capabilities.data.errors": "Load typed data startup failures only for Host launch, beyond the thin CLI.",
@@ -763,6 +776,7 @@
     "alphalattice.control.product_host.composition.daily_portfolio_sizing": "Load the selected Portfolio sizing owner when decision advancement is first composed.",
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
+    "alphalattice.control.product_host.composition.entry": "Load the shared workspace binder after the MCP entry has reserved protocol stdout.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
     "alphalattice.control.product_host.composition.evidence_review_application": "Compose a workspace Evidence review when admitted.",
     "alphalattice.control.product_host.composition.evidence_review_bundles": "Read or change the Analyst's answer-read setting.",
@@ -820,6 +834,7 @@
     "alphalattice.control.workspace_runtime.artifacts": "Resolve the workspace artifact store in the Sector publication command.",
     "alphalattice.control.workspace_runtime.database": "Hand a held market database off to a child process only when a call goes to one; task control imports no DuckDB otherwise.",
     "alphalattice.control.workspace_runtime.storage.footprint": "Load the file-ownership registry when a storage status read needs its categories.",
+    "alphalattice.investment.sector_research.models.legacy_excess_ema": "Verify the original EMA seal when a workspace copy carries a Sector result.",
     "alphalattice.investment.sector_research.experiments.service": "Load the Sector experiment and its numerical adapters only for the publication command.",
     "alphalattice.capabilities.domain_contracts.spawn": "Load process supervision only when locating a CLI executable outside PATH.",
     "alphalattice.foundation.data_layer.upgrade": "Load migration composition only when a verified first-start family is requested; ordinary Portfolio reads do not run an upgrade.",
@@ -841,6 +856,7 @@
     "alphalattice.control.observation_runtime.telemetry.progress": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.committee": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.evidence_review_delivery": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
+    "alphalattice.control.product_host.composition.first_use_evidence": "Admit the first use's Evidence install at its book run, or read the install it admitted, only under a first use.",
     "alphalattice.control.product_host.composition.first_use_road": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.control.product_host.composition.foundation_summary": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.control.product_host.composition.local_web_session": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -884,6 +900,7 @@
     "alphalattice.interface.local_application.experiment_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.goals": "Load research goal orchestration when the first-use command runs.",
     "alphalattice.interface.local_application.labels": "Load the installed label catalog when an answer needs to render an installed name.",
+    "alphalattice.interface.local_application.mcp_stdio": "Load the MCP SDK and Host client after the protocol descriptor is isolated from startup diagnostics.",
     "alphalattice.interface.local_application.native_bridge": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.native_setup": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -933,6 +950,7 @@
     "alphalattice.capabilities.data.calendar": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.foundation.data_layer.arrays": "Load the array door only when a lane is kept, read, carried or settled; dependencies: numpy, pyarrow and blake3.",
     "alphalattice.foundation.data_layer.inputs": "Load the research-input door only when a binding is kept, held, read, carried or upgraded; dependency: blake3.",
+    "alphalattice.foundation.data_layer.panel_storage": "Load the Panel verifier to keep or carry a legacy research input; dependency: pyarrow.",
     "alphalattice.foundation.data_layer.kept_files": "Load a workspace's kept files only when one is read, written, carried or named at admission; it loads the array door.",
     "alphalattice.foundation.data_layer.history": "Load the Host's history only for a step a Host records; it brings the OpenTelemetry SDK.",
     "alphalattice.foundation.data_layer.log": "Record a kept worker in its data root only when its first call names the root; the data-layer package it loads brings blake3 and DuckDB, which a worker's start does not need.",
@@ -1004,6 +1022,7 @@
     "alphalattice.investment.portfolio_strategy_lab.evaluation.evidence": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.portfolio_strategy_lab.research_loop.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.risk_research.experiments.execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.investment.risk_research.experiments.return_preparation": "Load the Risk return publisher and verifier when a return preparation is planned, run or read.",
     "alphalattice.investment.risk_research.surfaces.artifacts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.risk_research.surfaces.factors": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.risk_research.surfaces.grouped": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
@@ -1013,6 +1032,9 @@
   "private_import_fences": {
     "alphalattice.control.product_host.composition.decision_advancement::<module>": {
       "alphalattice.control.data_platform.readiness._latest_common_us_session": "The common US session boundary is retained until a public equivalent is proved."
+    },
+    "alphalattice.control.product_host.composition.evidence_road::<module>": {
+      "alphalattice.interface.local_application.client._Chain": "The road issues the CLI review's own steps through the review's chain, overriding only how a request is sent and a Task is followed."
     },
     "alphalattice.control.product_host.composition.portfolio_research_operations::<module>": {
       "alphalattice.interface.local_application.portfolio_research._spec_document": "The exact request serialization, including omitted fields, remains the equality fence."
@@ -1252,18 +1274,6 @@
       "count": 2,
       "reason": "shipped resources checked against the package's declared digests: a release boundary"
     },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::TradabilityArtifactStore._stored::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/capabilities/portfolio_inputs/tradability/surface.py::_chunk_identity::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/control/product_host/research_authoring/factor_inputs.py::_seal_factor_inputs.legacy_rows::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
-    },
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::prepare_portfolio_market_inputs::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1275,14 +1285,6 @@
     "src/alphalattice/control/task_control/upgrade.py::_stored_heartbeats::connect": {
       "count": 1,
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._validate_feature_input::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver._validate_feature_panel_chunk::lake-file": {
-      "count": 1,
-      "reason": "the workspace artifact store's own file outside the data layer; it moves with its family into the lake (L3)"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
       "count": 2,
@@ -1320,37 +1322,17 @@
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.load_local_qa_preparation::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_local_qa_preparation::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.publish_local_qa_preparation::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore.resolve_chunk::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_local_qa_ipc::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/foundation/causal_outcomes/execution/readers.py::execution_outcome_upgrade_family.legacy_tables::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
     "src/alphalattice/foundation/data_layer/arrays.py::_prove::file-verification": {
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
+    },
+    "src/alphalattice/foundation/data_layer/inputs.py::view::unrecorded-seal": {
+      "count": 2,
+      "reason": "a view places links to a kept binding's members, each the bytes its manifest's digest names; it writes no new bytes, so there is no new seal to record"
     },
     "src/alphalattice/foundation/data_layer/store.py::StorePort.telemetry_batch::catalog-write": {
       "count": 1,
@@ -1360,57 +1342,13 @@
       "count": 1,
       "reason": "accepts a body sealed before the logical digest over its Arrow IPC bytes, sealing nothing new; it goes with those bodies"
     },
-    "src/alphalattice/foundation/feature_engine/panels/development_input.py::CompositeDevelopmentFeatureReader.batches::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize::lake-file": {
-      "count": 2,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
     "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize::unrecorded-seal": {
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::lake-file": {
-      "count": 2,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::_write_parquet::lake-file": {
+    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::DevelopmentFeatureOverlayService.materialize_prepared::unrecorded-seal": {
       "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::load_development_raw_formula_surface::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::read_raw_development_feature_overlay::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader._admitted_batches::lake-file": {
-      "count": 4,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader._validate_chunk_content::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader.identity_batches::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/reader.py::FeaturePanelReader.listing_axis::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/recovery_binding.py::PanelRecoveryBindingPublisher.publish::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/foundation/feature_engine/panels/rematerialization.py::ArtifactOnlyPanelRematerializer.rematerialize::lake-file": {
-      "count": 2,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
+      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
     "src/alphalattice/foundation/feature_engine/storage/repositories.py::PanelStateRepository.feature_input_case_documents::attach-file": {
       "count": 1,
@@ -1420,133 +1358,25 @@
       "count": 1,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
     },
-    "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::SessionMarkArtifactStore._stored::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
     "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::MarketDataRepository.raw_bar_sessions_by_listing::attach-file": {
       "count": 2,
       "reason": "a SQL statement held in a name its scope binds more than once, which the guard cannot read; one binding per statement makes it readable"
-    },
-    "src/alphalattice/foundation/research_foundation/runtime/delta_service.py::PreResearchDeltaService._panel_storage_evidence::lake-file": {
-      "count": 1,
-      "reason": "the feature panel's own file outside the data layer; it moves with the panel family into the lake (L1)"
-    },
-    "src/alphalattice/investment/alpha_research/candidates/artifacts.py::AlphaGoalResearchArtifactStore.load_sector_ema_manifest::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/candidates/artifacts.py::AlphaGoalResearchArtifactStore.publish_sector_ema_surface::lake-file": {
-      "count": 2,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._frozen_payload_with_identity::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
     },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._load_lane::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._publish_development_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._resolve_development_chunk::lake-file": {
-      "count": 2,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore._stage_catalog_chunks::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.import_packed::file-verification": {
       "count": 1,
       "reason": "the development artifact store, which no Daily reads"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_campaign_prediction_surface::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_score_aggregation_surface::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_total_return_simple_return_lane::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.load_total_return_target_surface::lake-file": {
-      "count": 3,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
     },
     "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_panel_score_authority_group::file-verification": {
       "count": 1,
       "reason": "the development artifact store, which no Daily reads"
     },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_staged_development::file-verification": {
-      "count": 1,
-      "reason": "the development artifact store, which no Daily reads"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.publish_staged_development::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::AlphaDevelopmentArtifactStore.resolve_validation_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha development store's own file outside the data layer; it moves with its store into the lake (L5)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_artifacts.py::DynamicPanelArtifactStore.load_fold_context_manifest::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_artifacts.py::DynamicPanelArtifactStore.load_surface_manifest::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_development.py::DynamicPanelAlphaDevelopmentService.resolve_source::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/experiments/selected_scores.py::_resolve_selected_folds::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.resolve_current_candidate_score_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/artifacts.py::AlphaCurrentArtifactStore.resolve_current_score_chunk::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/workspace_history.py::_WorkspaceObservationHistoryStore._part::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
-    "src/alphalattice/investment/alpha_research/publication/workspace_history.py::_WorkspaceObservationHistoryStore.retention::lake-file": {
-      "count": 1,
-      "reason": "the Alpha publication and strategy-build inputs' own file outside the data layer; it moves with their family into the lake (L2)"
-    },
     "src/alphalattice/investment/alpha_research/scores/heterogeneous_replay.py::_immutable_scores::file-verification": {
       "count": 1,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/investment/risk_research/surfaces/returns.py::RiskReturnArtifactStore._stored::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.load::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
-    },
-    "src/alphalattice/investment/sector_research/inputs/storage.py::SectorContextStore.publish::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/investment/sector_research/inputs/surface.py::_payload::lake-file": {
-      "count": 1,
-      "reason": "an outcome, tradability, risk, sector or session-mark store's own file outside the data layer; it moves with its family into the lake (L4)"
     },
     "src/alphalattice/kernel/door/decisions.py::Decisions.pending_plugin_activations::attach-file": {
       "count": 1,

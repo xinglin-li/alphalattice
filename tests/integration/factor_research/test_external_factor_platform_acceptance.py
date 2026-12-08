@@ -14,7 +14,7 @@ is never product-installed, never product-admitted, never scientifically
 selected, and never current. The last case exists to make that impossible to
 blur.
 
-One session-scoped workspace, because a Panel's factor axis is fixed when its
+One shared workspace, because a Panel's factor axis is fixed when its
 closure opens, and one module-scoped run over it, because the deterministic
 program is the expensive part and every case after the first is asking a question
 about the same graph.
@@ -176,8 +176,11 @@ def external_outcomes(
     return external_factor_workspace
 
 
-@pytest.fixture(scope="session")
-def optimal_external_workspace(tmp_path_factory: pytest.TempPathFactory) -> RealRiskWorkspace:
+@pytest.fixture(scope="module")
+def optimal_external_workspace(
+    tmp_path_factory: pytest.TempPathFactory, outcome_catalog_root: Path
+) -> RealRiskWorkspace:
+    """Build the Panel on the same Data catalog its outcome publisher will read."""
     return build_real_risk_workspace(
         tmp_path_factory.mktemp("development-external-factor"),
         symbols=DEVELOPMENT_SYMBOLS,

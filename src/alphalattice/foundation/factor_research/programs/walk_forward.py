@@ -171,9 +171,15 @@ def _target_schedule(surface: FactorTargetSurface) -> dict[date, tuple[date, dat
     distinct = table.group_by("formation_session").aggregate(
         [(column, "count_distinct", pc.CountOptions(mode="all")) for column in _SCHEDULE_COLUMNS]
     )
-    for column in _SCHEDULE_COLUMNS:
-        if not pc.all(pc.equal(distinct[f"{column}_count_distinct"], 1)).as_py():
-            raise FactorWalkForwardBoundaryError("factor_research.label_availability_axis_mismatch")
+    aligned = pc.and_(
+        pc.equal(distinct["holding_end_session_count_distinct"], 1),
+        pc.and_(
+            pc.equal(distinct["holding_end_open_at_count_distinct"], 1),
+            pc.equal(distinct["formation_close_at_count_distinct"], 1),
+        ),
+    )
+    if not pc.all(aligned).as_py():
+        raise FactorWalkForwardBoundaryError("factor_research.label_availability_axis_mismatch")
     first = table.group_by("formation_session", use_threads=False).aggregate(
         [(column, "first") for column in _SCHEDULE_COLUMNS]
     )

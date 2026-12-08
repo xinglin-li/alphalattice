@@ -568,6 +568,15 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="A new/empty folder or this review's own output, one subfolder per unit.",
         )
         child.add_argument(
+            "--cro-dir",
+            dest="cro_root",
+            type=Path,
+            help=(
+                "The CRO's bundle folder, new/empty, chosen now: the road writes the CRO's bundle "
+                "there once the Analysts' answers are in, else beside --dir's folder."
+            ),
+        )
+        child.add_argument(
             "--update",
             dest="update_task_id",
             help="Review this update Task's published positions, bound by their publication, "
@@ -598,7 +607,8 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             type=Path,
             help=(
                 "A new/empty folder, or one an earlier CRO bundle holds: this one then goes in a "
-                "folder inside it."
+                "folder inside it. A review road took its CRO folder at its start "
+                "(strategy-book review --cro-dir); it refuses another."
             ),
         )
         child.add_argument(
@@ -846,8 +856,18 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             )
         for name in others:
             child.add_argument(*_flags(noun, name), dest=name, help=_field_help(name, required))
+        if operations == ("ROAD_RUN",):
+            child.add_argument(
+                "--notify",
+                choices=("codex-queue",),
+                help="Register the road's wake with the Host for this Codex thread "
+                "(CODEX_THREAD_ID) and return at once; the Host queues one line when the road "
+                "reaches its next checkpoint.",
+            )
         if "person_confirmation" in others:
             _person_confirmation_options(child)
+            if operations == ("ANALYST_READS_SET",):
+                child.add_argument("--question-id", help="The id of the road's offered question.")
         child.add_argument(
             "--from",
             dest="from_answer",
@@ -2145,27 +2165,32 @@ def delivery_lost(arguments: list[str], error: DeliveryLost) -> int:
         ANSWER_LANGUAGE.reset(language)
 
 
+def workspace_data_root_refusal(error: WorkspaceDataRootRefusal) -> dict[str, object]:
+    """Render the recorded root and its recovery in the current answer language."""
+    words = refusal_words(error.failure_code)
+    detail = error.detail or str(worded(words["detail"]))
+    body: dict[str, object] = {
+        "status": "REFUSED",
+        "failure_code": error.failure_code,
+        "next_action": error.next_action or words["next_action"],
+        "detail": detail,
+    }
+    if error.recorded is not None:
+        body["recorded_data_root"] = error.recorded
+        body["detail"] = detail.format(
+            root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
+        )
+    if error.offered_data_root is not None:
+        body["offered_data_root"] = error.offered_data_root
+    return body
+
+
 def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRefusal) -> int:
     """Report the root refusal in the language selected for either CLI entry."""
     reading = READ_VIEW.set(READ_VIEW.get())
     language = ANSWER_LANGUAGE.set(_line_context(arguments))
     try:
-        words = refusal_words(error.failure_code)
-        detail = error.detail or str(worded(words["detail"]))
-        body: dict[str, object] = {
-            "status": "REFUSED",
-            "failure_code": error.failure_code,
-            "next_action": error.next_action or words["next_action"],
-            "detail": detail,
-        }
-        if error.recorded is not None:
-            body["recorded_data_root"] = error.recorded
-            body["detail"] = detail.format(
-                root=error.recorded, option=f"{DATA_ROOT_OPTION} <absolute-folder>"
-            )
-        if error.offered_data_root is not None:
-            body["offered_data_root"] = error.offered_data_root
-        print(json.dumps(body))
+        print(json.dumps(workspace_data_root_refusal(error)))
         return 2
     finally:
         ANSWER_LANGUAGE.reset(language)
@@ -2411,7 +2436,8 @@ def _line_context(arguments: Sequence[str]) -> Literal["en", "zh"]:
 _FLOOR_NAME: Final = re.compile(r"[Mm]\d+")
 """A committee floor message's name: M and its number."""
 FLAG_ALIASES: Final[dict[tuple[str, str], tuple[str, ...]]] = {
-    ("research-update", "task_id"): ("--update",)
+    ("research-update", "task_id"): ("--update",),
+    ("road", "road_decision"): ("--decision",),
 }
 """Flags agents name for a field: a research update's Task is the update, as the committee's
 verbs call it."""
@@ -2648,6 +2674,9 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     said, asked = given.pop("person_confirmation", None), getattr(args, "person_asked", None)
     repeat = getattr(args, "person_repeat", None)
     question_code = getattr(args, "person_question_code", None)
+    question_id = getattr(args, "question_id", None)
+    if question_id is not None and said is None:
+        parser.error("--question-id requires --person-said")
     asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
 
     def document() -> dict[str, Any]:
@@ -2706,6 +2735,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
                 "words": said,
                 "decision_hash": decision_hash(line),
                 **({"question_code": question_code} if question_code is not None else {}),
+                **({"question_id": question_id} if question_id is not None else {}),
                 **({"nonce": repeat} if repeat else {}),
             },
         }

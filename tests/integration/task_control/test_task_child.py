@@ -1471,7 +1471,7 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
     or at the Host's stop retires, a start publishing none until each shutdown succeeds; one whose
     shutdown fails stays for the Host's stop to join. A stop accepted before a spare's transfer
     leaves it with the Host. Under a short memory meter the Task joins them."""
-    pools, order, exits, failing = [], [], threading.Event(), set()
+    pools, order, bounds, exits, failing = [], [], [], threading.Event(), set()
     exits.set()  # a spare's process exits at once, unless a case holds it
 
     class Pool:
@@ -1489,6 +1489,8 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             return future
 
         def shutdown(self, *, wait, cancel_futures):
+            if not wait:  # the join by a deadline asks first, then waits on the manager
+                return
             exits.wait(10)
             if self in failing:  # its tree outlives this shutdown
                 failing.discard(self)
@@ -1498,7 +1500,12 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             self._processes.clear()
 
     monkeypatch.setattr(child.child_process, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(child.spawn, "stop_pool", lambda pool, **_kwargs: None)
+
+    def stop_pool(pool, *, deadline=None):
+        order.append("signalled")
+        bounds.append(deadline)
+
+    monkeypatch.setattr(child.spawn, "stop_pool", stop_pool)
     idle = 0.0 if case in {"idle", "retiring"} else 180
     monkeypatch.setattr(child, "KEPT_WORKER_IDLE_SECONDS", idle)
     meter = child._MEMORY_METER.get("short")
@@ -1561,7 +1568,12 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
             assert child._WORKERS.get(1) is None  # and publishes nothing a caller could take
             exits.set()
             starter.join(10)
-            assert order == ["joined", "joined", "started"] and not child._RETIRING
+            assert [step for step in order if step != "signalled"] == [
+                "joined",
+                "joined",
+                "started",
+            ]
+            assert order.count("signalled") == 2 and not child._RETIRING
             return
         if case == "idle":  # each spare's wait ends at once
             joined = lambda _: all(pool.joined for pool in first)
@@ -1596,9 +1608,31 @@ def _check_spare_workers(monkeypatch, case: str) -> None:
         elif case == "cap":
             assert task(2, narrower) == [first[0]]
             assert list(child._SPARES) == [first[0]] and first[1].joined
-        else:  # the Host stops with its spares alive
+        else:  # the Host stops with its spares alive: each signalled, then joined by its deadline
+            exits.clear()  # a spare's process outlives the stop's deadline
+            for pool in first:
+                pool._executor_manager_thread = threading.Thread(target=exits.wait, daemon=True)
+                pool._executor_manager_thread.start()
+            began = time.monotonic()
+            with pytest.raises(child_process.TreeNotStopped):
+                child.retire_idle_workers(began + 0.2)
+            assert time.monotonic() - began < 5 and order == ["signalled"]
+            assert bounds == [began + 0.2]  # the tree's stop ends by the stop's deadline too
+            exits.set()
             child.retire_idle_workers()
-            assert not child._SPARES and all(pool.joined for pool in first)
+            assert not child._SPARES and not child._RETIRING and all(p.joined for p in first)
+            # The Host's own positional worker past the deadline stays owned until its join
+            # succeeds, so a retry joins it.
+            exits.clear()
+            positional = child._worker(5, threads=1)
+            positional._executor_manager_thread = threading.Thread(target=exits.wait, daemon=True)
+            positional._executor_manager_thread.start()
+            with pytest.raises(child_process.TreeNotStopped):
+                child.retire_idle_workers(time.monotonic() + 0.2)
+            assert child._WORKERS[5] is positional and not positional.joined
+            exits.set()
+            child.retire_idle_workers()
+            assert 5 not in child._WORKERS and positional.joined
     finally:
         exits.set()
         child.install_memory_check(meter or (lambda: False))
@@ -1649,6 +1683,22 @@ def _check_idle_worker_retirement(monkeypatch) -> None:
     try:
         first = worker.call(f"{HERE}:doubled", {"value": 4})
         assert first["value"] == 8 and worker.is_alive()
+        held, release = threading.Event(), threading.Event()
+
+        def hold() -> None:  # an idle retirement of its own holds the worker's lock
+            with worker._lock:
+                held.set()
+                release.wait(10)
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        assert held.wait(10)
+        began = time.monotonic()
+        with pytest.raises(child_process.TreeNotStopped):
+            child.retire_idle_workers(began + 0.3)
+        assert time.monotonic() - began < 2  # the stop waits for the lock only to its deadline
+        release.set()
+        holder.join(10)
         child.retire_idle_workers()
         assert not worker.is_alive()
         resumed = worker.call(f"{HERE}:doubled", {"value": 4})

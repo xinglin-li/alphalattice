@@ -13,7 +13,6 @@ from typing import Any, Literal, cast, overload
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import (
@@ -21,9 +20,9 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
@@ -154,7 +153,7 @@ class RiskReturnArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     @staticmethod
@@ -376,10 +375,7 @@ class RiskReturnArtifactStore:
         the chunk's identity and its declared coverage."""
         target = self._chunk_path(chunk.content_hash)
         try:
-            content, _ = verified_bytes(target)
-            table = pq.read_table(
-                pa.BufferReader(content), columns=_schema().names
-            ).combine_chunks()
+            table = history.read_legacy_surface_chunk(target, _schema().names, verify_bytes=True)
         except Exception as error:
             raise RiskReturnSurfaceError("risk_research.return_chunk_tampered") from error
         metadata = table.schema.metadata or {}

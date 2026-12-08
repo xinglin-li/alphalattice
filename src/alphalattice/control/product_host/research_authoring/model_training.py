@@ -14,16 +14,24 @@ from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
+    workspace_training_observation_predecessor,
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     read_workspace_component_inputs,
-    workspace_score_source_identity,
+)
+from alphalattice.control.product_host.maintenance.data_update import (
+    InputStatus,
+    installed_data_update_binding,
+    read_input_status,
 )
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
 )
-from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+from alphalattice.control.workspace_runtime.content_store import (
+    verified_array_read_scope,
+    verified_request_value,
+)
 from alphalattice.foundation.feature_engine.catalog.contracts import desktop_core_feature_bundle
 from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
     SPARSE_SESSION_AMPLITUDE_REQUIRED_FORMULA_IDS,
@@ -176,8 +184,25 @@ def prepare_component_training_inputs(
     with span("verify", "factor_bundle"):
         bundle = read_factor_bundle(workspace, input_binding_hash)
     root, _ = factor_input_paths(workspace, input_binding_hash)
-    with span("hash", "score_source_identity"):
-        source_identity = workspace_score_source_identity(root)
+    binding = installed_data_update_binding(root)
+    freshly_read = False
+
+    def read_status() -> InputStatus:
+        nonlocal freshly_read
+        status = read_input_status(root, binding)
+        freshly_read = True
+        return status
+
+    with span("hash", "score_source_identity"), verified_array_read_scope():
+        inputs = verified_request_value(
+            ("training-input-status", root, bundle.binding_hash, binding.content_hash),
+            read_status,
+            nbytes=lambda status: 1024 * (1 + len(status.manifest.listings)),
+            copy_mutable=True,
+        )
+        if not freshly_read:
+            inputs = inputs.recheck()
+        source_identity = inputs.source_identity
     factor_ids = frozen_training_factor_ids()
     features = tuple(
         sorted({name for component in components for name in component.ordered_feature_ids})
@@ -193,6 +218,7 @@ def prepare_component_training_inputs(
             expected_source_hash=source_identity,
             ordered_feature_ids=features,
             training_factor_ids=factor_ids,
+            inputs=inputs,
         )
     if training is None or training.ordered_factor_ids != factor_ids:
         raise ValueError("model_training.training_source_axis_mismatch")
@@ -206,16 +232,26 @@ def prepare_component_training_inputs(
     sessions, listing_ids = source.formation_sessions, source.ordered_listing_ids
     result = []
     rejected_vintages: list[tuple[str, str, str]] = []
-    # Every component reads the same frozen observations: one decode of each block serves all.
     with verified_array_read_scope():
+        predecessor = workspace_training_observation_predecessor(
+            workspace,
+            store=store,
+            input_binding_hash=input_binding_hash,
+            source_identity_hash=source_identity,
+        )
         for component in components:
             if cancelled():
                 raise ValueError("model_training.cancelled_at_safe_checkpoint")
             with span("features", "component_lifecycle"):
                 with span("materialize", "training_observations"):
                     observations = publish_component_training_observations(
-                        store, component=component, source=source, training=training
+                        store,
+                        component=component,
+                        source=source,
+                        training=training,
+                        predecessor=predecessor,
                     )
+                predecessor = observations.observation_hash
                 if component is components[-1]:
                     # The readback uses the sealed artifact. Only its axes are needed here.
                     del source, training

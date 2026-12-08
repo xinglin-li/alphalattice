@@ -581,6 +581,21 @@
   "detail": "This goal is closed; its sealed record is unchanged. Read the goal with its offered request. Where a retry is offered, send it without the global --goal selector to use the session's own goal. For an operation on the closed goal itself, use the schema to open a follow-up with `parent_goal_id`.",
   "next_action": "READ_THE_GOAL_OR_OPEN_A_FOLLOW_UP"
  },
+ "goal.page_token_invalid": {
+  "message_id": "goal.page_token_invalid.detail",
+  "detail": "The Goal page token is invalid. Start the listing with the same selectors and a page size.",
+  "next_action": "RESTART_GOAL_LIST"
+ },
+ "goal.page_token_scope_mismatch": {
+  "message_id": "goal.page_token_scope_mismatch.detail",
+  "detail": "The Goal page token belongs to another workspace, selector set or representation. Start a listing in the requested scope.",
+  "next_action": "RESTART_GOAL_LIST"
+ },
+ "goal.page_token_stale": {
+  "message_id": "goal.page_token_stale.detail",
+  "detail": "The Goal listing changed after the previous page. Start the listing again with the same selectors.",
+  "next_action": "RESTART_GOAL_LIST"
+ },
  "goal.reference_operation_not_admitted": {
   "message_id": "goal.reference_operation_not_admitted.detail",
   "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
@@ -850,6 +865,11 @@
  "research_authoring.experiment_section_missing": {
   "detail": "A declaration holds an `experiment` section at its top level; `alphalattice study controls` answers a template that has one.",
   "next_action": "CORRECT_DECLARATION_AND_REPLAN"
+ },
+ "research_authoring.panel_clock_authority_unverified": {
+  "message_id": "research_authoring.panel_clock_authority_unverified",
+  "detail": "research_authoring.panel_clock_authority_unverified",
+  "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
  },
  "research_experiment.agent_execution_not_admitted": {
   "detail": "An installed agent runs or curates a study only under its execution binding, which this request lacks; send it through the CLI in the agent's own session.",
@@ -1528,7 +1548,13 @@
   "next_action": "WAIT_IN_THE_TURN"
  },
  "local_client.codex_unreachable": {
-   "detail": "The Host cannot reach Codex: Codex refused before reading its own sessions, as it does for a Host running inside an agent's sandbox, so no wake can be queued (`codex_reach.detail` holds what Codex said). Wait inside this turn with `activity wait --task <id>`; the Task's work is unchanged.",
+   "message_id": "local_client.codex_unreachable",
+   "detail": "local_client.codex_unreachable",
+   "next_action": "WAIT_IN_THE_TURN"
+ },
+ "local_client.codex_thread_not_found": {
+   "message_id": "local_client.codex_thread_not_found",
+   "detail": "local_client.codex_thread_not_found",
    "next_action": "WAIT_IN_THE_TURN"
  },
  "alpha_modeling.lightgbm_thread_canary_mismatch": {
@@ -2158,7 +2184,8 @@
   "next_action": "ASK_THE_LEAD_TO_PREPARE_A_FRESH_BUNDLE"
  },
  "research_update.workspace_transition_required": {
-  "detail": "The workspace's inputs have an unfinished transition or data decision. The current positions are kept. Follow the offered input owner's request, then plan this date again.",
+  "message_id": "research_update.workspace_transition_required",
+  "detail": "research_update.workspace_transition_required",
   "next_action": "SETTLE_INPUTS_THEN_PLAN_THE_DATE"
  },
  "goal.conclusion_requires_evidence": {
@@ -2172,5 +2199,75 @@
    "activity": {"operation": "ACTIVITY_RECENT"},
    "tasks": {"operation": "TASKS"}
   }
+ },
+ "road.road_required": {
+  "message_id": "road.road_required",
+  "detail": "road.road_required",
+  "next_action": "NAME_THE_ROAD_OR_ITS_ID"
+ },
+ "road.unknown": {
+  "message_id": "road.unknown",
+  "detail": "road.unknown",
+  "next_action": "PROPOSE_A_REGISTERED_ROAD"
+ },
+ "road.inputs_invalid": {
+  "message_id": "road.inputs_invalid",
+  "detail": "road.inputs_invalid",
+  "next_action": "PROPOSE_A_REGISTERED_ROAD"
+ },
+ "road.inputs_required": {
+  "message_id": "road.inputs_required",
+  "detail": "road.inputs_required",
+  "next_action": "PROPOSE_A_REGISTERED_ROAD"
+ },
+ "road.no_checkpoint": {
+  "message_id": "road.no_checkpoint",
+  "detail": "road.no_checkpoint",
+  "next_action": "RUN_THE_ROAD"
+ },
+ "road.answers_need_correction": {
+  "message_id": "road.answers_need_correction",
+  "detail": "road.answers_need_correction",
+  "next_action": "CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN"
+ },
+ "road.input_used": {
+  "message_id": "road.input_used",
+  "detail": "road.input_used",
+  "next_action": "RUN_THE_ROAD"
+ },
+ "road.subject_not_activated": {
+  "message_id": "road.subject_not_activated",
+  "detail": "road.subject_not_activated",
+  "next_action": "READ_THE_STRATEGY_CONTROLS"
+ },
+ "road.checkpoint_moved": {
+  "message_id": "road.checkpoint_moved",
+  "detail": "road.checkpoint_moved",
+  "next_action": "RUN_THE_ROAD"
+ },
+ "road.caller_step_owed": {
+  "message_id": "road.caller_step_owed",
+  "detail": "road.caller_step_owed",
+  "next_action": "SEND_THE_OWED_STEPS"
+ },
+ "road.version_retired": {
+  "message_id": "road.version_retired",
+  "detail": "road.version_retired",
+  "next_action": "APPROVE_THE_ROAD_AGAIN"
+ },
+ "road.step_stopped": {
+  "message_id": "road.step_stopped",
+  "detail": "road.step_stopped",
+  "next_action": "READ_THE_CHECKPOINT"
+ },
+ "road.no_answer": {
+  "message_id": "road.no_answer",
+  "detail": "road.no_answer",
+  "next_action": "TELL_YOUR_LEAD"
+ },
+ "road.operation_unknown": {
+  "message_id": "road.operation_unknown",
+  "detail": "road.operation_unknown",
+  "next_action": "READ_CAPABILITIES_SCHEMA"
  }
 }

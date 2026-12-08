@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -106,6 +106,10 @@ from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_autho
 )
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
+)
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
 )
 from alphalattice.investment.risk_research.experiments.window import REQUIRED_LOOKBACK_SESSIONS
 from alphalattice.investment.risk_research.surfaces.returns import CausalRiskReturnReader
@@ -314,6 +318,69 @@ def _contract(plan: ResearchStrategyPlan, caller: str):  # type: ignore[no-untyp
     return envelope, goal, workflow
 
 
+def _economic_schedule(workspace: Path, alpha: Mapping[str, Any]) -> tuple[Any, ...]:
+    """The calibrated Alpha study's matured economic formations, as preparation reads them."""
+    bundle = read_factor_bundle(workspace, str(alpha["input_binding_hash"]))
+    return tuple(
+        local_research_economic_schedule(
+            first=date.fromisoformat(str(alpha["sessions"]["start"])),
+            last=date.fromisoformat(str(alpha["sessions"]["end"])),
+            through=bundle.sessions[-1],
+        )
+    )
+
+
+def risk_windows(
+    workspace: Path, alphas: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], tuple[date, ...]]:
+    """Each completed calibrated Alpha study's window a Risk study must cover."""
+    windows = []
+    formations: list[date] = []
+    for alpha in alphas:
+        if not _calibrated(alpha.get("component_recipe_id")):
+            continue
+        try:
+            schedule = _economic_schedule(workspace, alpha)
+        except (KeyError, OSError, ValueError):
+            continue
+        if schedule:
+            calendar = read_factor_bundle(workspace, str(alpha["input_binding_hash"])).sessions
+            if schedule[0].formation_session not in calendar:
+                continue
+            first = calendar.index(schedule[0].formation_session)
+            formations.extend(point.formation_session for point in schedule)
+            history_start = first - RISK_HISTORY_SESSIONS + REQUIRED_LOOKBACK_SESSIONS
+            windows.append(
+                {
+                    "alpha_task_id": str(alpha["task_id"]),
+                    "start": schedule[0].formation_session.isoformat(),
+                    "end": schedule[-1].formation_session.isoformat(),
+                    "formation_history": {
+                        "start": calendar[history_start].isoformat()
+                        if history_start >= 0
+                        else None,
+                        "end": calendar[first - 1].isoformat() if first else None,
+                        "required_return_sessions": RISK_HISTORY_SESSIONS,
+                    },
+                }
+            )
+    return windows, tuple(formations)
+
+
+def book_lifecycle_parents(
+    rows: Iterable[dict[str, Any]], binding: str, component: str
+) -> list[dict[str, Any]]:
+    """Select the completed, promoted lifecycle study for an exact book component."""
+    return [
+        row
+        for row in rows
+        if row.get("lifecycle") == "SUCCEEDED"
+        and row.get("research_lane") == "PROMOTION"
+        and row.get("input_binding_hash") == binding
+        and row.get("component_recipe_id") == component
+    ]
+
+
 class ResearchStrategyPreparation:
     """Own local research authority preparation and explicit non-default strategy installation."""
 
@@ -334,6 +401,7 @@ class ResearchStrategyPreparation:
         clock: Callable[[], datetime],
         read_experiment: Callable[[UUID], dict[str, Any]],
         list_experiments: Callable[[], dict[str, Any]],
+        live_risk_returns: Callable[[UUID, str], tuple[Path, str] | None] | None = None,
     ):
         """Wire retained task session and exact completed-study readers.
 
@@ -342,9 +410,11 @@ class ResearchStrategyPreparation:
             clock: Explicit observed-time source.
             read_experiment: Deterministic exact study readback callback.
             list_experiments: Deterministic retained study metadata callback.
+            live_risk_returns: The Risk writer's already proved, sealed return manifest reference.
         """
         self.session, self.clock, self.read_experiment = session, clock, read_experiment
         self.list_experiments = list_experiments
+        self.live_risk_returns = live_risk_returns
         self.last_plan: ResearchStrategyPlan | None = None
         # Every plan an answer named, by its hash, sealed on disk until it expires: a run
         # from any of them, after a restart too, reopens it and checks it again.
@@ -405,11 +475,27 @@ class ResearchStrategyPreparation:
             (component for component in required if component not in held),
             key=lambda component: not _calibrated(component),
         )
-        risks = [row for row in completed if row["kind"] == "risk.covariance-development"]
-        # One completed study per component and one covering Risk study, on one input, are the
-        # plan's only possible parents; the Risk study covers those parents' windows.
+        risks = [
+            row
+            for row in completed
+            if row["kind"] in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}
+        ]
+        live_risks = [
+            row
+            for row in rows
+            if row["lifecycle"] == "RUNNING"
+            and row["kind"] == RISK_EXPERIMENT_KIND
+            and row.get("research_lane") != "EXPLORATION"
+            and (input_binding_hash is None or row.get("input_binding_hash") == input_binding_hash)
+        ]
+        # Default and unsized books need a return epoch. Legacy completed covariance studies
+        # also supply one, and a live covariance study can still serve an installed book.
         parents = [[row for row in alphas if row["component_recipe_id"] == c] for c in required]
-        windows, covering = self._covering(risks, [row for rows in parents for row in rows])
+        windows, covering = self._covering(
+            [*risks, *live_risks],
+            [row for rows in parents for row in rows],
+            allow_live=True,
+        )
         declaration = self._declaration(parents, covering, windows)
         # Each promoted study drafts a strategy of its own: its model's lifecycle study, then the
         # plan over it and the covering Risk study.
@@ -463,25 +549,32 @@ class ResearchStrategyPreparation:
             "next_requests": {
                 **self._component_routes(missing, input_binding_hash),
                 **({} if covering else {"risk": self._risk_route(input_binding_hash)}),
+                "covariance": self._risk_route(input_binding_hash, kind=RISK_EXPERIMENT_KIND),
                 "plan": {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": declaration},
             },
             "claim": (
-                "Select exact completed parents on the same input; "
+                "Select exact Alpha results and sealed Risk returns on the same input; "
                 "preparation does not run a Portfolio."
             ),
         }
 
     def _covering(
-        self, risks: list[dict[str, Any]], alphas: list[dict[str, Any]]
+        self,
+        risks: list[dict[str, Any]],
+        alphas: list[dict[str, Any]],
+        *,
+        allow_live: bool = False,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """The windows these Alpha parents name and the completed Risk studies covering them.
 
-        A completed Risk study covers until a calibrated Alpha parent names its window, and then
-        only with the return history each of its formations needs.
+        A completed Risk study covers until a calibrated Alpha parent names its window. Once
+        the window is known, the strategy requires the return history each formation needs.
         """
-        windows, formations = self._risk_windows(alphas)
+        windows, formations = risk_windows(self.session.workspace, alphas)
         covering = []
         for risk in risks:
+            if not windows and risk["lifecycle"] != "SUCCEEDED":
+                continue
             if not all(
                 str(risk["sessions"]["start"]) <= window["start"]
                 and str(risk["sessions"]["end"]) >= window["end"]
@@ -490,8 +583,10 @@ class ResearchStrategyPreparation:
                 continue
             if windows:
                 try:
-                    root, surface = risk_return_surface(
-                        self.session.workspace, self.read_experiment(UUID(str(risk["task_id"])))
+                    root, surface = self._risk_returns(
+                        UUID(str(risk["task_id"])),
+                        str(risk.get("input_binding_hash")),
+                        allow_live=allow_live and risk["lifecycle"] == "RUNNING",
                     )
                     if (
                         risk_history_shortfall(
@@ -503,7 +598,29 @@ class ResearchStrategyPreparation:
                 except (KeyError, OSError, ValueError):
                     continue
             covering.append(risk)
-        return windows, covering
+        prepared_inputs = {
+            row.get("input_binding_hash")
+            for row in covering
+            if row["kind"] == RISK_RETURN_PREPARATION_KIND
+        }
+        return windows, [
+            row
+            for row in covering
+            if row["kind"] == RISK_RETURN_PREPARATION_KIND
+            or row.get("input_binding_hash") not in prepared_inputs
+        ]
+
+    def _risk_returns(
+        self, task_id: UUID, input_binding_hash: str, *, allow_live: bool
+    ) -> tuple[Path, Any]:
+        """Read the active writer's exact surface, or the completed study's usual readback."""
+        if (
+            allow_live
+            and self.live_risk_returns is not None
+            and (reference := self.live_risk_returns(task_id, input_binding_hash))
+        ):
+            return risk_return_surface(self.session.workspace, {}, reference)
+        return risk_return_surface(self.session.workspace, self.read_experiment(task_id))
 
     @staticmethod
     def _declaration(
@@ -545,62 +662,15 @@ class ResearchStrategyPreparation:
             else {"research_input_id": None}
         )
 
-    def _risk_route(self, input_binding_hash: str | None = None) -> dict[str, object]:
-        """The Risk study's controls on the input, its window from `risk_windows`."""
+    def _risk_route(
+        self, input_binding_hash: str | None = None, *, kind: str = RISK_RETURN_PREPARATION_KIND
+    ) -> dict[str, object]:
+        """The Risk controls on the input, its window from `risk_windows`."""
         return {
             "operation": "EXPERIMENT_CONTROLS",
             **self._selector(input_binding_hash),
-            "experiment_kind": "risk.covariance-development",
+            "experiment_kind": kind,
         }
-
-    def _economic_schedule(self, alpha: Mapping[str, Any]) -> tuple[Any, ...]:
-        """The calibrated Alpha study's matured economic formations, as preparation reads them."""
-        bundle = read_factor_bundle(self.session.workspace, str(alpha["input_binding_hash"]))
-        return tuple(
-            local_research_economic_schedule(
-                first=date.fromisoformat(str(alpha["sessions"]["start"])),
-                last=date.fromisoformat(str(alpha["sessions"]["end"])),
-                through=bundle.sessions[-1],
-            )
-        )
-
-    def _risk_windows(
-        self, alphas: list[dict[str, Any]]
-    ) -> tuple[list[dict[str, Any]], tuple[date, ...]]:
-        """Each completed calibrated Alpha study's window a Risk study must cover."""
-        windows = []
-        formations: list[date] = []
-        for alpha in alphas:
-            if not _calibrated(alpha.get("component_recipe_id")):
-                continue
-            try:
-                schedule = self._economic_schedule(alpha)
-            except (KeyError, OSError, ValueError):
-                continue
-            if schedule:
-                calendar = read_factor_bundle(
-                    self.session.workspace, str(alpha["input_binding_hash"])
-                ).sessions
-                if schedule[0].formation_session not in calendar:
-                    continue
-                first = calendar.index(schedule[0].formation_session)
-                formations.extend(point.formation_session for point in schedule)
-                history_start = first - RISK_HISTORY_SESSIONS + REQUIRED_LOOKBACK_SESSIONS
-                windows.append(
-                    {
-                        "alpha_task_id": str(alpha["task_id"]),
-                        "start": schedule[0].formation_session.isoformat(),
-                        "end": schedule[-1].formation_session.isoformat(),
-                        "formation_history": {
-                            "start": calendar[history_start].isoformat()
-                            if history_start >= 0
-                            else None,
-                            "end": calendar[first - 1].isoformat() if first else None,
-                            "required_return_sessions": RISK_HISTORY_SESSIONS,
-                        },
-                    }
-                )
-        return windows, tuple(formations)
 
     def _component_routes(
         self, missing: list[str], input_binding_hash: str | None = None
@@ -647,7 +717,7 @@ class ResearchStrategyPreparation:
         self,
         selection: PortfolioBookRequest,
         rows: dict[str, dict[str, Any]],
-    ) -> SelectedPortfolioBook:
+    ) -> SelectedPortfolioBook | dict[str, object]:
         if isinstance(selection, PortfolioBookDraft):
             return self._selected_draft(selection, rows)
         row = rows.get(str(selection.task_id), {})
@@ -671,7 +741,7 @@ class ResearchStrategyPreparation:
 
     def _selected_draft(
         self, draft: PortfolioBookDraft, rows: dict[str, dict[str, Any]]
-    ) -> SelectedPortfolioBook:
+    ) -> SelectedPortfolioBook | dict[str, object]:
         """Seal the chosen declaration over the promoted authorities the draft names."""
         if draft.policy is not None and any(
             getattr(draft, name) != PortfolioExperimentSpec.model_fields[name].default
@@ -697,13 +767,33 @@ class ResearchStrategyPreparation:
         surface_hash = None
         risk_program_hash = None
         if sizing_reads_risk and risk_id is None:
-            raise ValueError("portfolio_research.risk_study_required")
+            component = study_component_id(alpha["program_hash"])
+            binding = alpha["input_binding_hash"]
+            parents = book_lifecycle_parents(rows.values(), binding, component)
+            if len(parents) != 1:
+                return self._book_lifecycle_required(draft, binding, component)
+            windows, _ = risk_windows(self.session.workspace, parents)
+            code = "portfolio_research.risk_study_required"
+            return {
+                "status": "REFUSED",
+                "failure_code": code,
+                **refusal_words(code),
+                "risk_windows": windows,
+                "next_requests": {
+                    "risk": {
+                        **self._risk_route(binding, kind=RISK_EXPERIMENT_KIND),
+                        "research_input_id": alpha["input_id"],
+                        "component_id": component,
+                    }
+                },
+            }
         if risk_id is not None:
             risk = self._promoted_book_parent(
                 rows,
                 risk_id,
-                "risk.covariance-development",
+                RISK_EXPERIMENT_KIND,
                 "research_strategy.portfolio_risk_authority_retired",
+                allow_returns=not sizing_reads_risk,
             )
             if risk.get("input_binding_hash") != alpha.get("input_binding_hash"):
                 raise ValueError("research_strategy.portfolio_parent_mismatch")
@@ -736,41 +826,53 @@ class ResearchStrategyPreparation:
 
     @staticmethod
     def _promoted_book_parent(
-        rows: dict[str, dict[str, Any]], task_id: UUID, kind: str, refusal: str
+        rows: dict[str, dict[str, Any]],
+        task_id: UUID,
+        kind: str,
+        refusal: str,
+        *,
+        allow_returns: bool = False,
     ) -> dict[str, Any]:
         row = rows.get(str(task_id), {})
+        kinds = {kind, RISK_RETURN_PREPARATION_KIND} if allow_returns else {kind}
         if (
-            row.get("kind") != kind
+            row.get("kind") not in kinds
             or row.get("lifecycle") != "SUCCEEDED"
             or row.get("research_lane") != "PROMOTION"
         ):
             raise ValueError(f"{refusal}:{task_id}")
         return row
 
+    def _book_lifecycle_required(
+        self, selection: PortfolioBookRequest, binding: str, component: str
+    ) -> dict[str, object]:
+        """Offer the book's lifecycle study before the Risk window can be named."""
+        code = "research_strategy.portfolio_lifecycle_parent_required"
+        return {
+            "status": "REFUSED",
+            "failure_code": code,
+            **refusal_words(code),
+            "component_id": component,
+            "portfolio_book": selection.model_dump(mode="json"),
+            "next_requests": self._component_routes([component], binding),
+        }
+
     def _book_preparation(
         self, book: SelectedPortfolioBook, rows: dict[str, dict[str, Any]]
     ) -> dict[str, object]:
         component = study_component_id(book.alpha_program_hash)
-        completed = [
-            row
-            for row in rows.values()
-            if row.get("lifecycle") == "SUCCEEDED"
-            and row.get("research_lane") == "PROMOTION"
-            and row.get("input_binding_hash") == book.input_binding_hash
-        ]
-        parents = [row for row in completed if row.get("component_recipe_id") == component]
+        parents = book_lifecycle_parents(rows.values(), book.input_binding_hash, component)
         if len(parents) != 1:
-            code = "research_strategy.portfolio_lifecycle_parent_required"
-            return {
-                "status": "REFUSED",
-                "failure_code": code,
-                **refusal_words(code),
-                "component_id": component,
-                "portfolio_book": book.selection.model_dump(mode="json"),
-                "next_requests": self._component_routes([component], book.input_binding_hash),
-            }
+            return self._book_lifecycle_required(book.selection, book.input_binding_hash, component)
         if book.risk_task_id is None:
-            risks = [row for row in completed if row.get("kind") == "risk.covariance-development"]
+            risks = [
+                row
+                for row in rows.values()
+                if row.get("lifecycle") == "SUCCEEDED"
+                and row.get("research_lane") == "PROMOTION"
+                and row.get("input_binding_hash") == book.input_binding_hash
+                and row.get("kind") in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}
+            ]
             windows, covering = self._covering(risks, parents)
             if request := self._declaration([parents], covering, windows):
                 return {**request, "portfolio_book": book.selection.model_dump(mode="json")}
@@ -800,7 +902,7 @@ class ResearchStrategyPreparation:
                 "research_strategy.portfolio_alpha_authority_retired",
             ),
             (
-                "risk.covariance-development",
+                RISK_EXPERIMENT_KIND,
                 book.risk_task_id,
                 book.risk_program_hash,
                 "research_strategy.portfolio_risk_authority_retired",
@@ -808,7 +910,13 @@ class ResearchStrategyPreparation:
         ):
             if task_id is None:
                 continue
-            row = ResearchStrategyPreparation._promoted_book_parent(rows, task_id, kind, refusal)
+            row = ResearchStrategyPreparation._promoted_book_parent(
+                rows,
+                task_id,
+                kind,
+                refusal,
+                allow_returns=kind == RISK_EXPERIMENT_KIND and book.risk_surface_hash is None,
+            )
             if (
                 row.get("program_hash") != program_hash
                 or row.get("input_binding_hash") != book.input_binding_hash
@@ -846,7 +954,10 @@ class ResearchStrategyPreparation:
                 else request.portfolio_book
             )
             assert selection is not None
-            selected_book = self._selected_book(selection, rows)
+            book = self._selected_book(selection, rows)
+            if isinstance(book, dict):
+                return book
+            selected_book = book
             if request is None:
                 document = self._book_preparation(selected_book, rows)
                 if document.get("status") == "REFUSED":
@@ -870,7 +981,7 @@ class ResearchStrategyPreparation:
                 self._require_book_parents(selected_book, rows)
         if len(set(request.alpha_task_ids)) != len(request.alpha_task_ids):
             raise ValueError("research_strategy.duplicate_parent")
-        for task_id in (*request.alpha_task_ids, request.risk_task_id):
+        for task_id in request.alpha_task_ids:
             task = self.session.task_control_registry.task(task_id)
             if task.lifecycle is not TaskLifecycle.SUCCEEDED:
                 raise ValueError("research_strategy.completed_parent_required")
@@ -883,13 +994,26 @@ class ResearchStrategyPreparation:
         }
         selected = [rows[str(task)].get("component_recipe_id") for task in request.alpha_task_ids]
         drafted = len(selected) == 1 and _is_study(selected[0])
+        risk = rows.get(str(request.risk_task_id), {})
+        risk_task = self.session.task_control_registry.task(request.risk_task_id)
+        allow_live = (
+            risk.get("kind") == RISK_EXPERIMENT_KIND
+            and selected_book is None
+            and not drafted
+            and risk_task.lifecycle is TaskLifecycle.RUNNING
+        )
+        if not allow_live and risk_task.lifecycle is not TaskLifecycle.SUCCEEDED:
+            raise ValueError("research_strategy.completed_parent_required")
+        if risk.get("input_binding_hash") != request.input_binding_hash:
+            raise ValueError("research_strategy.parent_input_mismatch")
+        _require_promoted(risk)
         if selected_book is not None and (
             not drafted or study_component_id(selected_book.alpha_program_hash) != selected[0]
         ):
             raise ValueError("research_strategy.portfolio_parent_mismatch")
-        if (not drafted and (set(selected) != expected or len(selected) != len(expected))) or rows[
-            str(request.risk_task_id)
-        ]["kind"] != "risk.covariance-development":
+        if (not drafted and (set(selected) != expected or len(selected) != len(expected))) or (
+            risk.get("kind") not in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}
+        ):
             raise ValueError("research_strategy.parent_kind_or_component_mismatch")
         bundle = read_factor_bundle(self.session.workspace, request.input_binding_hash)
         primary = next(
@@ -898,12 +1022,12 @@ class ResearchStrategyPreparation:
             if _calibrated(row.get("component_recipe_id"))
             and row["task_id"] in {str(v) for v in request.alpha_task_ids}
         )
-        schedule = self._economic_schedule(
-            {**primary, "input_binding_hash": request.input_binding_hash}
+        schedule = _economic_schedule(
+            self.session.workspace, {**primary, "input_binding_hash": request.input_binding_hash}
         )
         if not schedule:
             raise ValueError("research_strategy.matured_economic_support_absent")
-        risk_period = rows[str(request.risk_task_id)]["sessions"]
+        risk_period = risk["sessions"]
         risk_start = date.fromisoformat(str(risk_period["start"]))
         risk_end = date.fromisoformat(str(risk_period["end"]))
         needed = (schedule[0].formation_session, schedule[-1].formation_session)
@@ -916,8 +1040,8 @@ class ResearchStrategyPreparation:
             )
         # The Risk history every formation needs before it, judged by the one owner the
         # materialization reads, so a plan admits only what its preparation runs.
-        surface_root, surface = risk_return_surface(
-            self.session.workspace, self.read_experiment(request.risk_task_id)
+        surface_root, surface = self._risk_returns(
+            request.risk_task_id, request.input_binding_hash, allow_live=allow_live
         )
         short = risk_history_shortfall(
             CausalRiskReturnReader(surface_root).available_sessions(surface),
@@ -1078,7 +1202,7 @@ class ResearchStrategyPreparation:
         )
 
     def admit(self, plan: ResearchStrategyPlan, caller: str) -> CommandAdmission:
-        """Require current preparation scope and exclusive task ownership under the mutation gate.
+        """Admit current preparation beside the exact Risk writer that proved its returns.
 
         Args:
             plan: Explicit sealed research strategy plan.
@@ -1106,6 +1230,12 @@ class ResearchStrategyPreparation:
                     TaskLifecycle.CANCELLED,
                     TaskLifecycle.BLOCKED,
                 }:
+                    if (
+                        task.lifecycle is TaskLifecycle.RUNNING
+                        and task.task_id == plan.request.risk_task_id
+                        and self._live_return_reference(plan) is not None
+                    ):
+                        continue
                     raise ValueError(
                         f"research_strategy.finish_or_recover_existing_task:{task.task_id}"
                     )
@@ -1114,6 +1244,12 @@ class ResearchStrategyPreparation:
                 input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
             ).record
             return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+
+    def _live_return_reference(self, plan: ResearchStrategyPlan) -> tuple[Path, str] | None:
+        """The source reference for a preparation that only uses the Risk returns."""
+        if plan.selected_book is not None or self.live_risk_returns is None:
+            return None
+        return self.live_risk_returns(plan.request.risk_task_id, plan.request.input_binding_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Bind exact plan schema, workflow, authored request and installed execution identity.
@@ -1174,6 +1310,7 @@ class ResearchStrategyPreparation:
                 read_experiment=self.read_experiment,
                 implementation_hash=plan.implementation_hash,
                 observed_at=self.clock(),
+                live_returns=self._live_return_reference(plan),
                 cancelled=lambda: (
                     self.session.task_control_registry.task(task.task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED

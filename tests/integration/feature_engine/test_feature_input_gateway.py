@@ -19,8 +19,12 @@ from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
 from alphalattice.control.workspace_runtime import artifacts
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactResolver,
+    feature_panel_manifest_identity,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     TemporalKnowledgeBoundary,
@@ -54,6 +58,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.feature_input_gateway.gateway_support import (
     AS_OF,
     NOW,
@@ -610,8 +615,11 @@ def test_undated_quarantine_readback_does_not_migrate_or_invent_past_scope(tmp_p
         sessions=(AS_OF - timedelta(days=10), AS_OF),
         listing_ids=tuple(item.listing_id for item in manifest.listings),
     )
-    assert scope[0].first_session == scope[0].last_session == AS_OF
-    assert "LEGACY_UNDATED_QUALITY_SCOPE" in scope[0].reason_codes
+    (restriction,) = scope
+    assert restriction.listing_id == quarantine.listing_id
+    assert restriction.first_session == restriction.last_session == AS_OF
+    assert restriction.evidence_hash == quarantine.quarantine_hash
+    assert restriction.reason_codes == (*quarantine.reason_codes, "LEGACY_UNDATED_QUALITY_SCOPE")
     with market._connect(read_only=True) as connection:
         assert "effective_session" not in {
             row[1]
@@ -1564,6 +1572,7 @@ def test_unique_verified_alias_and_last_known_good_are_host_bound() -> None:
 
 
 def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
+    history.workspace_on_log(root.parent, root.parent.name)
     resolver = PanelArtifactResolver(root)
     reader_temporal = TemporalKnowledgeBoundary(
         market_as_of_session=date(2026, 1, 2),
@@ -1628,6 +1637,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
                 "schema_hash": current_schema_hash,
             },
         )
+        assert artifact.storage is not None
         sessions = table.column("session_date").to_pylist()
         chunks.append(
             {
@@ -1638,6 +1648,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
                 "chunk_hash": chunk_hash,
                 "metadata_hash": artifact.metadata_hash,
                 "uri": artifact.uri,
+                "storage": artifact.storage.to_payload(),
             }
         )
     temporal = reader_temporal.identity_payload()
@@ -1686,7 +1697,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
             },
         },
     }
-    snapshot_hash = canonical_hash(payload)
+    snapshot_hash = feature_panel_manifest_identity(payload, ensure_ascii=False)
     artifact = resolver.publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": snapshot_hash}, snapshot_hash=snapshot_hash
     )
@@ -1703,7 +1714,7 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
 
 
 def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_reads(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, panel_machine
 ) -> None:
     resolver, manifest_ref = _publish_reader_fixture(tmp_path / "artifacts")
     request = FeaturePanelReadRequest(
@@ -1974,9 +1985,9 @@ def test_failure_receipt_reader_refuses_a_document_that_lost_its_shape(tamper, r
 
 
 def test_materialized_qualification_is_scoped_and_requires_real_unavailability_evidence() -> None:
+    import pyarrow.compute as pc
 
     from alphalattice.foundation.feature_engine.inputs.quality import qualify_materialized_features
-    from alphalattice.foundation.feature_engine.storage.contracts import FeatureIneligibilityRun
 
     session = NOW.date()
     catalog = "a" * 64
@@ -1998,33 +2009,61 @@ def test_materialized_qualification_is_scoped_and_requires_real_unavailability_e
             "volume_formula": None,
         },
     ]
-    reason = FeatureIneligibilityRun(
-        run_id="fixture-run",
-        listing_id="B",
-        catalog_hash=catalog,
-        factor_id="volume_formula",
-        reason="zero_denominator",
-        first_session=session,
-        last_session=session,
-        first_observation_count=21,
-        observation_cap=21,
-        materialization_receipt_hash="d" * 64,
-        updated_at=NOW,
+    reason = pa.table(
+        {
+            "listing_id": ["B", "B"],
+            "catalog_hash": [catalog, catalog],
+            "factor_id": ["volume_formula", "volume_formula"],
+            "reason": ["earlier_reason", "zero_denominator"],
+            "first_session": [session, session],
+            "last_session": [session, session],
+        }
     )
     table = pa.Table.from_pylist(rows)
     inputs = dict(session=session, catalog_hash=catalog, listing_ids=("A", "B", "C"), rows=table)
-    prices = qualify_materialized_features(**inputs, factor_ids=("price",), ineligibility=())
+    prices = qualify_materialized_features(
+        **inputs, factor_ids=("price",), ineligibility=pa.table({})
+    )
     assert prices.eligible_listing_ids == ("A", "B")
     assert prices.pending_listing_ids == ("C",) and not prices.exclusions
     mixed = qualify_materialized_features(
         **inputs,
         factor_ids=("price", "volume_formula"),
-        ineligibility=(reason,),
+        ineligibility=reason,
     )
     assert mixed.eligible_listing_ids == ("A",)  # A finite zero is not an undefined formula.
     assert mixed.pending_listing_ids == ("C",)
     assert mixed.exclusions == (("B", (("volume_formula", "zero_denominator"),)),)
     assert mixed.summary()["nominal_count"] == 3 and mixed.evidence_hash != prices.evidence_hash
+
+    missing_price = reason.slice(0, 1).set_column(
+        reason.schema.get_field_index("factor_id"), "factor_id", pa.array(["price"])
+    )
+    missing_price = missing_price.set_column(
+        reason.schema.get_field_index("reason"), "reason", pa.array(["missing_price"])
+    )
+    two_missing = table.set_column(
+        table.schema.get_field_index("price"), "price", pa.array([1.0, None])
+    )
+    lookup_shapes = []
+    index_in = pc.index_in
+
+    def observe_index_in(values, *, value_set, **options):
+        if pa.types.is_int64(value_set.type):
+            lookup_shapes.append((len(values), len(value_set)))
+        return index_in(values, value_set=value_set, **options)
+
+    with pytest.MonkeyPatch.context() as observe:
+        observe.setattr(pc, "index_in", observe_index_in)
+        qualified = qualify_materialized_features(
+            **(inputs | {"rows": two_missing}),
+            factor_ids=("price", "volume_formula"),
+            ineligibility=pa.concat_tables([reason, missing_price]),
+        )
+    assert qualified.exclusions == (
+        ("B", (("price", "missing_price"), ("volume_formula", "zero_denominator"))),
+    )
+    assert lookup_shapes == [(2, 3)], lookup_shapes
     for undefined in (float("nan"), float("inf"), float("-inf")):
         values = table.set_column(
             table.schema.get_field_index("volume_formula"),
@@ -2035,7 +2074,7 @@ def test_materialized_qualification_is_scoped_and_requires_real_unavailability_e
             qualify_materialized_features(
                 **(inputs | {"rows": values}),
                 factor_ids=("price", "volume_formula"),
-                ineligibility=(reason,),
+                ineligibility=reason,
             )
             == mixed
         )
@@ -2043,5 +2082,9 @@ def test_materialized_qualification_is_scoped_and_requires_real_unavailability_e
         qualify_materialized_features(
             **inputs,
             factor_ids=("volume_formula",),
-            ineligibility=(replace(reason, catalog_hash="f" * 64),),
+            ineligibility=reason.set_column(
+                reason.schema.get_field_index("catalog_hash"),
+                "catalog_hash",
+                pa.array(["f" * 64] * 2),
+            ),
         )

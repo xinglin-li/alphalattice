@@ -8,7 +8,6 @@ the machine. Task Control reads it each time it admits a Task.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.kernel.resources import inherited_posix_cpu_count, logical_cpu_count
 
 if TYPE_CHECKING:
@@ -31,8 +31,13 @@ QUEUE_SETTING_DIRECTORY = "execution"
 QUEUE_SETTING_FILE = "task-queue.json"
 MAXIMUM_TASKS_WAITING = 64
 PROCESSORS_PER_WAITING_PLACE = 4
-"""`auto` gives one waiting place per four processors, at least one: a machine that drains a
-backlog faster holds a longer one for the same wait."""
+"""`auto` gives one waiting place per four processors, at least `FIRST_DAY_TASKS_WAITING`: a
+machine that drains a backlog faster holds a longer one for the same wait."""
+FIRST_DAY_TASKS_WAITING = 3
+"""The Tasks a first use or Daily the Host drives can have waiting at once, from the first day's
+own submissions: the Evidence install at the book run's end (`first_use_evidence.install_at_book`),
+the date's update (`research_update_automation.first_update`), and its review road's Evidence
+preparation. `auto` holds them all on any machine; an explicit setting stays the operator's."""
 MAXIMUM_TASKS_RUNNING = 8
 PROCESSORS_FOR_TWO_RUNNING = 8
 """`auto` runs two Tasks at once from eight processors, else one. Only Tasks that may run
@@ -139,7 +144,7 @@ def write_queue_setting(
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f"{path.name}.{uuid4().hex}.partial")
     staged.write_text(setting.model_dump_json(), encoding="utf-8")
-    os.replace(staged, path)
+    replace_with_retry(staged, path)
     return setting
 
 
@@ -148,9 +153,10 @@ def waiting_places(setting: TaskQueueSetting) -> tuple[int, str]:
     if setting.tasks_waiting != "auto":
         return setting.tasks_waiting, f"set to {setting.tasks_waiting}"
     processors = inherited_posix_cpu_count()
-    places = max(1, processors // PROCESSORS_PER_WAITING_PLACE)
+    places = max(FIRST_DAY_TASKS_WAITING, processors // PROCESSORS_PER_WAITING_PLACE)
     return places, (
-        f"auto: one waiting place per {PROCESSORS_PER_WAITING_PLACE} of the {processors} processors"
+        f"auto: one waiting place per {PROCESSORS_PER_WAITING_PLACE} of the {processors}"
+        f" processors, at least the first day's {FIRST_DAY_TASKS_WAITING}"
     )
 
 

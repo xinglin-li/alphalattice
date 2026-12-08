@@ -4,7 +4,6 @@ across the year boundary, offline."""
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -16,11 +15,17 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.history_runtime import workspace_on_log
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelCatalogChunk,
+    PanelPart,
+    open_panel_manifest_part,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
-from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe
 from tests.feature_engine.panel_workspace import capture_panel_closure, clipping_evidence
 from tests.portfolio_strategy_lab.host_requests import _json
@@ -74,9 +79,12 @@ def _year_end_provider(now: datetime) -> development_universe.DevelopmentProvide
     )
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def year_end(tmp_path_factory):
-    """Build the development cohort at the test's year-end clock outside the golden cache."""
+    """Build the development cohort at the test's year-end clock outside the golden cache.
+
+    Built on the test's own machine: its Panel parts and its workspace's record live on that
+    machine's log, which a wider-scoped build would leave on another data root."""
 
     from tests.researcher_methodology_surface import real_workspace as owner
 
@@ -88,26 +96,29 @@ def year_end(tmp_path_factory):
         built = build_real_risk_workspace(
             tmp_path_factory.mktemp("data-update-year-end"), fresh=True, symbols=SYMBOLS
         )
-        publish_research_workspace_manifest(built.workspace, _manifest("data-update-qa"))
+        # The fresh build recorded the workspace on the log by its folder; the manifest keeps
+        # that id, so the catalog finds the workspace its parts are held for.
+        workspace_id = workspace_on_log(built.workspace, "")
+        publish_research_workspace_manifest(built.workspace, _manifest(workspace_id))
         _seed_foundation(built.workspace, built.panel_snapshot_hash)
         set_parallel_test_budget(built.workspace)
     return built.workspace
 
 
-def _chunk_file(workspace: Path, chunk: dict) -> Path:
-    return (
-        workspace
-        / "artifacts/feature-panel/chunks"
-        / f"{blake3_filename(chunk['chunk_hash'])}.parquet"
-    )
+def _part(workspace: Path, chunk: dict) -> PanelPart:
+    """The body Data holds for one manifest entry, opened as every reader opens it."""
+    return open_panel_manifest_part(PanelArtifactResolver(workspace / "artifacts"), chunk)
+
+
+def _artifact_id(workspace: Path, chunk: dict) -> str:
+    """The Data artifact a part is held as: the same id is the same body, never rewritten."""
+    part = _part(workspace, chunk)
+    assert isinstance(part, PanelCatalogChunk), chunk
+    return part.binding.artifact_id
 
 
 def _row_hashes(workspace: Path, chunk: dict) -> dict[tuple[date, str], str]:
-    import pyarrow.parquet as pq
-
-    table = pq.read_table(
-        _chunk_file(workspace, chunk), columns=["session_date", "listing_id", "row_hash"]
-    )
+    table = _part(workspace, chunk).rows(["session_date", "listing_id", "row_hash"])
     return {
         (session, listing): row_hash
         for session, listing, row_hash in zip(
@@ -139,7 +150,7 @@ def _lifecycles(workspace: Path) -> dict[str, tuple[str, str | None]]:
 
 
 def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_boundary(
-    year_end, tmp_path, monkeypatch
+    year_end, monkeypatch
 ):
     """Three day journey reuses partitions and corrects across the year boundary."""
 
@@ -150,8 +161,8 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
         ArtifactOnlyPanelRematerializer,
     )
 
-    workspace = tmp_path / "workspace"
-    shutil.copytree(year_end, workspace)
+    # The test's own build: Data holds its parts for this folder, so the test runs in it.
+    workspace = year_end
     manifest = bind_existing_data_workspace(workspace)
     market = MarketDataRepository(workspace)
     corrected_listing = next(
@@ -169,9 +180,8 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     # Read each comparison input while its generation is still active.
     baseline_tail = _row_hashes(workspace, baseline_by_year[years[-1]])
     baseline_binding = str(baseline["panel_binding_hash"])
-    files_before = {
-        chunk["chunk_hash"]: _chunk_file(workspace, chunk).stat().st_mtime_ns
-        for chunk in baseline["chunks"]
+    artifacts_before = {
+        chunk["chunk_hash"]: _artifact_id(workspace, chunk) for chunk in baseline["chunks"]
     }
     resolver = ArtifactResolver(workspace / "artifacts")
     captured_baseline, _ = capture_panel_closure(market.path, resolver)
@@ -223,7 +233,7 @@ def test_three_day_journey_reuses_partitions_and_corrects_across_the_year_bounda
     for chunk in day_one["chunks"][:-1]:
         assert chunk == baseline_by_year[_span(chunk)]
         assert chunk["origin_binding_hash"] == baseline_binding
-        assert _chunk_file(workspace, chunk).stat().st_mtime_ns == files_before[chunk["chunk_hash"]]
+        assert _artifact_id(workspace, chunk) == artifacts_before[chunk["chunk_hash"]]
     current = day_one["chunks"][-1]
     assert int(current["year"]) == 2026
     assert current["origin_binding_hash"] == day_one_binding

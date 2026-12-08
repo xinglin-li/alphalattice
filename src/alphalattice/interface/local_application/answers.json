@@ -57,7 +57,13 @@
     "name": "next_cursor",
     "kind": "string|null",
     "required": true,
-    "meaning": "Where the next page reads on, as `history_cursor`; none on the last page."
+    "meaning": "Where history pagination reads on with `history_cursor`; null when there is no further history page or the request uses token pagination."
+   },
+   {
+    "name": "next_page_token",
+    "kind": "string",
+    "required": false,
+    "meaning": "Continue the same Goal listing revision by passing this opaque value as `page_token` with the same workspace and selectors. Present when token pagination has another page."
    },
    {
     "name": "claim",
@@ -2663,7 +2669,7 @@
     "name": "risk_tasks",
     "kind": "array",
     "required": true,
-    "meaning": "The completed Risk covariance studies, each as a saved-study row; a declaration picks one."
+    "meaning": "The completed Risk return-preparation and covariance studies, each as a saved-study row; a declaration picks one."
    },
    {
     "name": "missing_components",
@@ -2681,7 +2687,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "`plan`, whose declaration the reader writes; and for each missing component, `component:<id>`, its first step: its lifecycle study's controls once its training inputs are prepared, else their plan; and `risk`, the Risk study's controls, until a completed Risk study covers `risk_windows`."
+    "meaning": "`plan`, whose declaration the reader writes; and for each missing component, `component:<id>`, its first step: its lifecycle study's controls once its training inputs are prepared, else their plan; and `risk`, the return-preparation controls until a Risk parent covers `risk_windows`. The `covariance` controls remain available for a covariance-sized book."
    },
    {
     "name": "claim",
@@ -2826,6 +2832,12 @@
     "kind": "array",
     "required": false,
     "meaning": "The strategy packages the installation makes selectable, by id."
+   },
+   {
+    "name": "first_use_strategy_package_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The installed package a first use checks and activates, when the installation serves it."
    },
    {
     "name": "book_weight_rules",
@@ -7690,7 +7702,7 @@
     "name": "coverage",
     "kind": "object",
     "required": true,
-    "meaning": "How the book splits into units of bounded work: the unit limit and count, how many are prepared, each unit with its issuers, and how they were packed."
+    "meaning": "How the book splits into units of bounded work: the unit limit and count, how many are prepared, each unit with its issuers, and how they were packed, with each scoped issuer's listings."
    },
    {
     "name": "source_mode",
@@ -8702,7 +8714,7 @@
     "name": "message",
     "kind": "string",
     "required": true,
-    "meaning": "The Host's reply to the agent, in words: what to correct, or that the answer was taken and the receipt goes back to the lead."
+    "meaning": "The Host's reply to the agent, in words: what to correct, that the answer was taken and the receipt goes back to the lead, or that a review road received it and files it itself."
    },
    {
     "name": "next_action",
@@ -8756,7 +8768,7 @@
     "name": "receipt",
     "kind": "object",
     "required": false,
-    "meaning": "What the agent returns to its lead: `agent_role`, `verdict`, `task_id`, and how many items were accepted and dropped; once the Host has taken the answer."
+    "meaning": "What the agent returns to its lead: `agent_role`, `verdict`, `task_id`, the `review_publication_hash` of the review it published once that exists, and how many items were accepted and dropped; once the Host has taken the answer; absent when a review road received the answer, which files it itself."
    },
    {
     "name": "task_id",
@@ -10784,13 +10796,19 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "Each specialist's bundle (`bundle:ALPHA`, `bundle:RISK`, `bundle:CRO`): its view of the date's positions and how it speaks on the floor; for a session that did not open the floor, also `read`, the floor's read."
+    "meaning": "For the session that opened the floor: while the round is blind, `stance`, the PM's STANCE, its text and positions to write, beside, inside the stance window, each specialist's bundle (`bundle:ALPHA`, `bundle:RISK`, `bundle:CRO`): its view of the date's positions and how it speaks on the floor; once revealed, the PM's own offers as its floor read gives them (each owed ruling, the verdict once settled); once closed, `read`, the floor's read with its report. For a session that did not open the floor, the three bundles and `read`, the floor's read."
+   },
+   {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "For the session that opened the floor, its next step at the floor's stage, so an open after a lost context resumes it: `START_THE_MEMBERS_THEN_SEND_YOUR_STANCE` while the PM's stance is owed inside the stance window (prepare the three bundles, start the members together, then send the PM's own offered stance at once, before any wait: the round reveals only once the PM's stance is in), `SEND_YOUR_STANCE` alone past that window, when no member's stance can arrive; `WAIT_FOR_THE_REVEAL` once it is in; once revealed, the PM's floor read's step: `RULE_THE_CHALLENGES`, `GIVE_THE_VERDICT` or `WAIT_FOR_THE_TURNS`."
    },
    {
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "For a session that did not open the floor: the PM's key and route are that session's, its wait goes on there, and this session reads the floor."
+    "meaning": "For the session that opened the floor, its next steps and why its stance cannot wait; for another session: the PM's key and route are that session's, its wait goes on there, and this session reads the floor."
    }
   ]
  },
@@ -10807,6 +10825,18 @@
     "kind": "string",
     "required": true,
     "meaning": "The message's id on the floor."
+   },
+   {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "`YOUR_TURN_IS_IN` once a specialist's PASS is on the floor: it has nothing to add, so nothing more on the floor is its own and it returns without waiting again."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step in words."
    }
   ]
  },
@@ -10954,13 +10984,13 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`TAKE_YOUR_DISCUSSION_TURN` once the stances are revealed and this member's one turn is open, inside the discussion window: send the offered challenge (its words written) or a REPLY, or the offered pass, then wait again. Past the window the turn has passed (silent) and nothing is offered."
+    "meaning": "The reader's next step, or whom its wait waits on (a `WAIT_` step). While the round is blind: `SEND_YOUR_STANCE` while this member's stance is owed and still admitted (the PM's always, as the round never reveals without it; a specialist's only inside the stance window), else `WAIT_FOR_THE_REVEAL`, its `detail` naming the stances the reveal still waits on, as `waiting_on` does. Once revealed, `TAKE_YOUR_DISCUSSION_TURN` while this member's one turn is open, inside the discussion window: send the offered challenge (its words written) or a REPLY, or the offered pass; a specialist whose stance missed its window still has its turn, with no pass offered, since a pass needs a stance. After a pass, `YOUR_TURN_IS_IN`: nothing more on the floor is this member's, so it returns without waiting again; after a CHALLENGE or REPLY its wait answers on what the floor addresses to it, up to its message cap. Past the window an untaken turn has passed (silent) and nothing is offered. For the PM: `WAIT_FOR_THE_TURNS` while the specialists' turns are the step, its `detail` naming them; `RULE_THE_CHALLENGES` while a challenge stands unruled, its verdict offered beside the rulings once the window has passed; then `GIVE_THE_VERDICT` once the debate has settled. A member's wait answers on any step but a `WAIT_` one."
    },
    {
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "While the member's discussion turn is open, `challenge`: its CHALLENGE on what it objects to, its text to write, and `pass`: its PASS, ready to send as it stands; once the floor closed, `report`: the delivery that carries it as commentary."
+    "meaning": "While the reader's stance is owed, `stance`: its STANCE, its text and positions to write; while the member's discussion turn is open, `challenge`: its CHALLENGE on what it objects to, its text to write, and `pass`: its PASS, ready to send as it stands; for the PM, `rule:<challenge>:<outcome>`: each RULING it owes, its text to write, then `verdict:<outcome>`: its VERDICT, its text to write; once the floor closed, `report`: the delivery that carries it as commentary."
    }
   ]
  },
@@ -11066,7 +11096,7 @@
     "name": "analyst_reads",
     "kind": "string",
     "required": true,
-    "meaning": "`SUBAGENTS` when each Analyst bundle is read by its own subagent; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
+    "meaning": "`SUBAGENTS` when at most three Analyst subagents read the bundles, each its share; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
    },
    {
     "name": "answered_for",
@@ -11112,7 +11142,7 @@
     "name": "analyst_reads",
     "kind": "string",
     "required": true,
-    "meaning": "`SUBAGENTS` when each Analyst bundle is read by its own subagent; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
+    "meaning": "`SUBAGENTS` when at most three Analyst subagents read the bundles, each its share; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
    },
    {
     "name": "answered_for",
@@ -11951,6 +11981,168 @@
     "kind": "object",
     "required": true,
     "meaning": "The run's receipt: its `invocation_id`, its `idempotency_key` (named by the capability, its code, its parameters and its inputs' versions), its `status`, its `output`, a staging write's committed `staging_manifest` and `provenance_ids`, and its `wall_ms` and `peak_bytes`."
+   }
+  ]
+ },
+ "ROAD_PROPOSE": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`ROAD_PROPOSED`."
+   },
+   {
+    "name": "road",
+    "kind": "string",
+    "required": true,
+    "meaning": "The registered road."
+   },
+   {
+    "name": "version",
+    "kind": "integer",
+    "required": true,
+    "meaning": "The road's version, part of its identity."
+   },
+   {
+    "name": "road_inputs",
+    "kind": "object",
+    "required": true,
+    "meaning": "The road's inputs as bound: its declared names, none empty."
+   },
+   {
+    "name": "road_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The road approved on these inputs and not ended; with `--dir`, the newest road whose checkpoints named that folder. Absent when there is none."
+   },
+   {
+    "name": "steps",
+    "kind": "array",
+    "required": true,
+    "meaning": "Each step in order: its `step`, its `kind` (`task`, `read`, `judgement` or `person`), the `operations` it issues and the steps it follows (`after`)."
+   },
+   {
+    "name": "checkpoint_seq",
+    "kind": "integer",
+    "required": false,
+    "meaning": "With `--dir`: the checkpoint the located road holds."
+   },
+   {
+    "name": "answers_awaited",
+    "kind": "array",
+    "required": false,
+    "meaning": "With `--dir`: the answer folders that checkpoint names whose answers, as the folders hold them now, the road has not received."
+   },
+   {
+    "name": "step",
+    "kind": "string",
+    "required": false,
+    "meaning": "With `--dir`: the road step that checkpoint was recorded at."
+   }
+  ]
+ },
+ "ROAD_RUN": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "The one answer the agent acts on: `JUDGEMENT` (briefs for its own sub-agents), `PERSON_DECISION`, `REFUSED`, `ENDED`, or `STILL_RUNNING` when `--max-wait` came first and the walk goes on."
+   },
+   {
+    "name": "road_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The road, approved once: a second approval on the same inputs joins it."
+   },
+   {
+    "name": "road",
+    "kind": "string",
+    "required": false,
+    "meaning": "The registered road."
+   },
+   {
+    "name": "step",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step the answer comes from."
+   },
+   {
+    "name": "checkpoint_seq",
+    "kind": "integer",
+    "required": false,
+    "meaning": "The checkpoint, as a decision on it names it (`--road-checkpoint`); a decision naming one the road has moved on from is refused, and a run naming it with no decision answers at the next checkpoint past it, as the answer's run request does, or `road.caller_step_owed` at once while the road still waits there on the caller's own step."
+   },
+   {
+    "name": "checkpoint",
+    "kind": "object",
+    "required": false,
+    "meaning": "References to what the step's owners recorded, never their outputs: for the evidence review, its `next_action`, `detail`, each Analyst bundle's folder and answer file, the CRO's bundle, the folders whose answers the road files (`answer_folders`), the receipts, the corrections an owner asked for (each folder's role, the owner's problems and the rounds it still reads), the published review's `publication` (`review_publication_hash`), the book's run and result hash, the Evidence preparation, and the person's question when one is asked, the requests a published review offers next (`next_requests`: its committee or activation); an ended road's own references."
+   },
+   {
+    "name": "answers_awaited",
+    "kind": "integer",
+    "required": false,
+    "meaning": "At a checkpoint whose answers the road files: how many answer folders it names."
+   },
+   {
+    "name": "answers_received",
+    "kind": "integer",
+    "required": false,
+    "meaning": "Of those folders, how many answers the road has received; it goes on once each answer is in as its folder holds it."
+   },
+   {
+    "name": "failure_code",
+    "kind": "string",
+    "required": false,
+    "meaning": "A refusal's code, with the step's own answer under `checkpoint`."
+   },
+   {
+    "name": "running_task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step's Task the walk waits on, while it runs."
+   },
+   {
+    "name": "wake",
+    "kind": "string",
+    "required": false,
+    "meaning": "`REGISTERED`: the road's Codex wake is queued at its next checkpoint."
+   },
+   {
+    "name": "outcome",
+    "kind": "string",
+    "required": false,
+    "meaning": "An ended road's end: `ENDED` or `CANCELLED`."
+   }
+  ]
+ },
+ "ROAD_CANCEL": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`ROAD_CANCELLED`."
+   },
+   {
+    "name": "road_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The road, ended `CANCELLED`."
+   },
+   {
+    "name": "road",
+    "kind": "string",
+    "required": true,
+    "meaning": "The registered road."
+   },
+   {
+    "name": "cancelled_task_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The step's Task asked to stop at its safe point, or null when none ran."
    }
   ]
  },

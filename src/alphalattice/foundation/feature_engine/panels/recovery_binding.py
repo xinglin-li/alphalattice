@@ -5,9 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import date
 
-import pyarrow.parquet as pq
-
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_parts
 from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
     PanelColumnClosureHead,
     PanelRecoveryClosureBinding,
@@ -54,13 +53,8 @@ class PanelRecoveryBindingPublisher:
         head = heads[0]
         sector_map = self._ledger.sector_map_for_head(head=head, sector_revision=sector_revision)
         sessions: set[date] = set()
-        for chunk in chunks:
-            path = self._resolver.resolve_feature_panel_chunk_ref(
-                uri=str(chunk["uri"]),
-                content_hash=str(chunk["chunk_hash"]),
-                metadata_hash=str(chunk["metadata_hash"]),
-            )
-            session_column = pq.read_table(path, columns=["session_date"])["session_date"]
+        for part in open_panel_manifest_parts(self._resolver, chunks):
+            session_column = part.rows(["session_date"])["session_date"]
             sessions.update(session_column.unique().to_pylist())
         binding = identified(
             PanelRecoveryClosureBinding,

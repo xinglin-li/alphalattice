@@ -155,7 +155,7 @@ class ExecutionPort(Protocol):
         """Stream a Task's memmapped fold results from its own processes."""
         ...
 
-    def kept_worker_admission(self) -> KeptWorkerAdmission | None:
+    def kept_worker_admission(self, *, minimum: int = 2) -> KeptWorkerAdmission | None:
         """Read this Task's admitted kept workers and their call factory."""
         ...
 

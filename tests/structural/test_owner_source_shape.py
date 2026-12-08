@@ -1229,6 +1229,39 @@ def test_the_workspace_runtime_composes_the_canonical_store() -> None:
     assert set(stores) == {"resolve_task_control_database(database.workspace)"}
 
 
+@pytest.mark.proves("files.only_the_files_owner_replaces_a_file")
+def test_only_the_files_owner_replaces_a_file() -> None:
+    """A raw replace refuses a reader's handle at once on Windows; every replace goes through
+    `alphalattice.kernel.files`, which waits the held reader out."""
+    from devtools.architecture.structural import raw_replaces
+
+    sources = {
+        path.relative_to(PLAYPEN_ROOT).as_posix(): path.read_text(encoding="utf-8")
+        for path in (PLAYPEN_ROOT / "src").rglob("*.py")
+    }
+    offenders = raw_replaces(sources)
+    assert offenders == [], f"files.raw_replace: replace through kernel.files: {offenders}"
+    forms = {  # each spelling of a raw replace the guard refuses, read through the imports
+        "import os as o\no.replace(a, b)\n": 2,
+        "from os import (\n    replace,\n)\nreplace(a, b)\n": 4,
+        "from os import replace as move\nmove(a, b)\n": 2,
+        "import os\nswap = os.replace\n": 2,
+        "staged.replace(target)\n": 1,
+    }
+    for text, line in forms.items():
+        assert raw_replaces({"src/alphalattice/x.py": text}) == [f"src/alphalattice/x.py:{line}"]
+    kept = "import os\nos.replace(a, b)\n"  # the owner's own
+    assert raw_replaces({"src/alphalattice/kernel/files/__init__.py": kept}) == []
+    assert raw_replaces({"src/alphalattice/x.py": "name.replace('-', '_')\n"}) == []
+    scoped = (  # a later function's local import cannot hide the module's binding: refused by name
+        "import os as ops\n"
+        "def publish(a, b):\n    ops.replace(a, b)\n"
+        "def read():\n    import json as ops\n    return ops\n"
+    )
+    found = raw_replaces({"src/alphalattice/x.py": scoped})
+    assert found[0] == "src/alphalattice/x.py:1 (ops is bound to json, os)", found
+
+
 def test_no_production_site_spells_the_task_database_as_a_literal() -> None:
     """Seventeen agreeing strings were what allowed one of them to disagree."""
 

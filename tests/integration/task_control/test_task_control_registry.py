@@ -24,7 +24,7 @@ from alphalattice.control.product_host.composition.application_session import (
 from alphalattice.control.product_host.composition.task_recovery import (
     build_task_recovery_view,
 )
-from alphalattice.control.task_control import child
+from alphalattice.control.task_control import child, queue
 from alphalattice.control.task_control.contracts import (
     FAILURE_CODE_MAX_LENGTH,
     ResearchGoal,
@@ -41,6 +41,7 @@ from alphalattice.control.task_control.contracts import (
     failure_code_from,
 )
 from alphalattice.control.task_control.queue import (
+    FIRST_DAY_TASKS_WAITING,
     read_queue_setting,
     waiting_places,
     write_queue_setting,
@@ -594,7 +595,7 @@ def test_board_snapshot_keeps_many_references_and_a_confirmed_version_binds_at_t
 
 
 def test_the_queue_keeps_the_operators_places_and_a_recovery_holds_no_running_place(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """requirement (LAWS PA2): how many Tasks wait is the operator's setting, a full queue
     is refused before a request's planning work, and a Task waiting for its recovery lets the
@@ -602,7 +603,10 @@ def test_the_queue_keeps_the_operators_places_and_a_recovery_holds_no_running_pl
 
     now = datetime(2026, 8, 5, 15, tzinfo=UTC)
     assert read_queue_setting(tmp_path / "runtime").tasks_waiting == "auto"
-    assert waiting_places(read_queue_setting(tmp_path / "runtime"))[0] >= 1
+    # `auto` holds every Task a first day starts at once, on four processors as on sixteen.
+    for processors, places in ((4, FIRST_DAY_TASKS_WAITING), (16, 4)):
+        monkeypatch.setattr(queue, "inherited_posix_cpu_count", lambda count=processors: count)
+        assert waiting_places(read_queue_setting(tmp_path / "runtime"))[0] == places
     with pytest.raises(ValueError, match="tasks_waiting_invalid"):
         write_queue_setting(tmp_path / "runtime", 0, chosen_by="HUMAN", chosen_at=now)
     write_queue_setting(tmp_path / "runtime", "2", chosen_by="HUMAN", chosen_at=now)

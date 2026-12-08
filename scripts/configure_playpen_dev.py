@@ -8,8 +8,10 @@ from pathlib import Path
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 
+@maintainer_entry
 def main() -> int:
     hook = PLAYPEN_ROOT / ".githooks" / "pre-commit"
     if not hook.is_file():

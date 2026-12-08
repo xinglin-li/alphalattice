@@ -10,6 +10,10 @@ import pyarrow.compute as pc
 import pytest
 
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelPartRead,
+    open_panel_manifest_part,
+)
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
     CurrentUniverseMaintenanceStatus,
@@ -25,8 +29,8 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
 
@@ -177,12 +181,13 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
     assert store.revision_count("listing-aapl") == 0  # the stored bars stand
 
 
-def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(tmp_path: Path) -> None:
+def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
+    tmp_path: Path, panel_machine
+) -> None:
     """The 3:1 then 1:2 cutoff rebuilds only reached Panel parts, matching cold.
     Two real cold materializations cover quarter locality and cost over ten seconds."""
     import numpy as np
     import pandas as pd
-    import pyarrow.parquet as pq
 
     from alphalattice.control.data_platform.maintenance.contracts import (
         ListingMarketDataChange,
@@ -218,10 +223,8 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(tmp_path: 
                " adjusted_close * ? WHERE listing_id = ?", price, name=name)  # fmt: skip
 
     def panel(space, published):  # type: ignore[no-untyped-def]
-        chunks = space.market_data.workspace / "artifacts/feature-panel/chunks"
         frames = [
-            pq.read_table(chunks / f"{blake3_filename(c['chunk_hash'])}.parquet")
-            for c in published["chunks"]
+            open_panel_manifest_part(space.resolver, chunk).rows() for chunk in published["chunks"]
         ]
         frame = pd.concat(item.to_pandas() for item in frames).set_index(
             ["session_date", "listing_id"]
@@ -303,31 +306,41 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(tmp_path: 
     )
 
 
-def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_path, monkeypatch):
+def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(
+    tmp_path, panel_machine, monkeypatch, request
+):
     """One share of re-rounding is within Feature agreement but amplifies in a narrow Panel.
     Real stored history, cold publication and repair cost over ten seconds."""
+    from contextlib import ExitStack
     from types import SimpleNamespace
 
     import numpy as np
     import pandas as pd
-    import pyarrow.parquet as pq
 
+    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
     from alphalattice.control.data_platform.maintenance import contracts, invalidation, rebase_reach
     from tests.feature_engine import panel_workspace as fixture
 
-    manifest, day = fixture.fixture_manifest(), fixture.SESSIONS[300]
+    # The raw series warms the installed catalog before the Panel's tested session.
+    sessions = fixture.SESSIONS[:276]
+    manifest, day = fixture.fixture_manifest(listing_count=5), sessions[-1]
+    history_start = day
     listing, factor = manifest.listings[0].listing_id, "volume_zscore_21"
     volumes = pd.DataFrame(
         [
             (item.listing_id, session, 10**12 + (j % 31) * 10**10 + i * (j % 11) * 2)
             for i, item in enumerate(manifest.listings)
-            for j, session in enumerate(fixture.SESSIONS[:301])
+            # Keep the terminal volume cycle at the same phase in the shorter history.
+            for j, session in enumerate(sessions, start=25)
         ],
         columns=["listing_id", "session_date", "volume"],
     )
     spaces = [fixture.panel_workspace(tmp_path / name, manifest, end=day, spy=fixture_digest("a"))
               for name in ("kept", "cold")]  # fmt: skip
+    held_databases = ExitStack()
+    request.addfinalizer(held_databases.close)
     for space in spaces:
+        held_databases.enter_context(space.market_data.database.hold())
         with space.market_data.database.transaction() as db:
             db.register("narrow", volumes)
             db.execute(
@@ -337,8 +350,15 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
             db.unregister("narrow")
     space, cold = spaces
     service = space.service
-    build = dict(spy=fixture_digest("a"), as_of=day, observed_at=fixture.NOW, refresh_sector=True)
-    _, held = fixture.build_and_publish(space, manifest, **build)
+    build = dict(
+        spy=fixture_digest("a"),
+        history_start=history_start,
+        as_of=day,
+        observed_at=fixture.NOW,
+        refresh_sector=True,
+    )
+    with stage_digests():
+        _, held = fixture.build_and_publish(space, manifest, **build)
     for target in spaces:
         with target.market_data.database.transaction() as db:
             db.execute(
@@ -346,7 +366,8 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
                 " WHERE listing_id = ? AND session_date = ?",
                 [listing, day],
             )
-    _, fresh = fixture.build_and_publish(cold, manifest, **build)
+    with stage_digests():
+        _, fresh = fixture.build_and_publish(cold, manifest, **build)
 
     def value(target, published):
         chunk = next(
@@ -354,11 +375,9 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
             for c in published["chunks"]
             if c["first_session"] <= day.isoformat() <= c["last_session"]
         )
-        chunks = target.market_data.workspace / "artifacts/feature-panel/chunks"
-        table = pq.read_table(
-            chunks / f"{blake3_filename(chunk['chunk_hash'])}.parquet",
-            columns=[factor],
-            filters=[("listing_id", "=", listing), ("session_date", "=", day)],
+        part = open_panel_manifest_part(target.resolver, chunk)
+        table = next(
+            part.batches([factor], read=PanelPartRead(sessions=(day,), listings=(listing,)))
         )
         return table.column(factor)[0].as_py(), target.feature_state.feature_rows(
             listing_ids=(listing,), catalog_hash=service.catalog.binding.catalog_hash,
@@ -409,19 +428,21 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(tmp_pat
         invalidation.FeatureInvalidationTopology(service.catalog)
         .plan(
             contracts.MarketDataChangeSet(changes),
-            history_start=fixture.SESSIONS[0],
+            history_start=history_start,
             as_of_session=day,
         )
         .invalidations
     )
-    _, repaired = fixture.build_and_publish(
-        space, manifest, **build | {"refresh_sector": False}, invalidations=effects
-    )
+    with stage_digests():
+        _, repaired = fixture.build_and_publish(
+            space, manifest, **build | {"refresh_sector": False}, invalidations=effects
+        )
     assert value(space, repaired) == (expected, expected_feature)
 
 
 def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them(
     tmp_path: Path,
+    panel_machine,
     monkeypatch,
 ) -> None:
     """Real Feature writes repair a split before cancellation; a later request must still

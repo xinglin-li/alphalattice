@@ -34,6 +34,7 @@ from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts.environment import held_offline
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -84,7 +85,7 @@ def _publish_immutable(root: Path, name: str, content: bytes, *, conflict: str) 
         return
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     staged.write_bytes(content)
-    os.replace(staged, target)
+    replace_with_retry(staged, target)
 
 
 class ResearchEvidenceStore:

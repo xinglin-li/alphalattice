@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "feature_engine.factor_value.SESSION_OBSERVATION",
+   "predecessor": "blake3:bca55fcabe1b339d6257250ef0d382ae941d5dbef36e60b693658d4c36606953",
+   "successor": "blake3:7e1a648a41a60017d52313965b72f226acbc4d9fd657afb20fb6808b32cc95e6",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5726376fe7cf800ce0c315c57a8c89c910d9d68366abe6d840fed5d14a0a860f",
+   "successor": "blake3:74af81880e2d460a42a5771ca17dcbac9648c1bc63be3901871864c019aa0396",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:0e0107e88b862157fa3e07130a5dcbc3ed875290298c5c33ad403f764438f68d",
+   "successor": "blake3:77c44777a62518a3a4d583e3057dba2ef906f957cec85702d1261b57c561afe3",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:14bb90286f9b5deb70cf60405c09c6e604ad497b1ab3f3c545a7780e417975c8",
+   "successor": "blake3:a28dd1f0b66bd1f4f1c5b85e51e14f4413c64bdecb863b5dd04e8ea79fbaace5",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:4074a3d1ee129de082764e9dacfc5d15d0a9fe1133760526e68e64cea8751747",
+   "successor": "blake3:cac16a2d8c4d8bb4fa7539348b4a0d96a5233d37c08e94d0565838c664c0885b",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:ae712cd66080e4683c7f098ea3173010f8e74c003282fb1d245bab3a40f2fed3",
+   "successor": "blake3:522b6b40750a1ef5ca092da81ed1bc13da958acf0141428a1d28852108f0579d",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:e4e504c2b4f002b29f18c4d39cc7f379e0c38751de7a776774890c07b194d98f",
+   "successor": "blake3:0bd0c68c1f8d66b62333cb4ad8e5d47f9bcad7fbc5fa2d2e874a35603e2a7fca",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:37120c2d04290d7bebc6da786a5c849293fbf06ea0bb09e6adb61457fa8ef84f",
+   "successor": "blake3:5e780c91fd426806a4f7f7d4dd6082ee3fb9e157756041117d350abf5276fc8d",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:3953d98552ac09c7593052808674aa27c05bd78dabc2a39157a030ff4d3cc4ca",
+   "successor": "blake3:707eaa9dabc7fbfc0f34df63eb46f066bd780d1d0efa2550f692412255bd4324",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:2857d20b44068085e6a10188929403d367a662ab319a3ab51378f5154e632250",
+   "successor": "blake3:65b25f5ff77585f3f7ff4f6c6d7b9f2d5ffa0dedd6f6b9374d2156fe1fdc89e7",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:06caefa813befe9a8833a18420c2448ac7cb9b6bdc7c3400c0e6a273e5530b32",
+   "successor": "blake3:8033e60c73f9a3107820311ba6738ec722f39f211a04e21d6ff40bd528fd38ff",
+   "change": "A daily update publishes its new feature values once, not per batch",
+   "reason": "A Feature build publishes its closure and proofs once per bounded group instead of every eight listings; the digests are byte-identical, the roles move only through their source fingerprints, and the development replay reads all 47,372 records equal."
+  }
+ ]
+}

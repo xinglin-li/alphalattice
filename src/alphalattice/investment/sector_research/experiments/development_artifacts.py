@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     switched_source_identity,
 )
@@ -559,7 +560,7 @@ class SectorDevelopmentArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     def _publish(self, *, category: str, value: BaseModel, identity_field: str) -> str:

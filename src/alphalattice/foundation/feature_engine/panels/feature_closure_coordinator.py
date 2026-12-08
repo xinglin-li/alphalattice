@@ -41,7 +41,7 @@ from alphalattice.foundation.feature_engine.publication.current_storage import (
 )
 from alphalattice.foundation.feature_engine.publication.persistence import (
     FeatureClosureDisposition,
-    admitted_writes,
+    group_admitted,
 )
 from alphalattice.foundation.feature_engine.storage.contracts import (
     FeatureMaterializationWrite,
@@ -105,7 +105,7 @@ class FeatureBaseClosureCoordinator:
         )
         if not bounded:
             raise ValueError("Feature closure persistence batch is empty")
-        if len(bounded) > admitted_writes(len(self._factor_ids)):
+        if not group_admitted(bounded, len(self._factor_ids)):
             raise ValueError("Feature closure persistence batch exceeds the admitted bound")
         catalogs = {write.catalog_hash for write in bounded}
         if len(catalogs) != 1:
@@ -260,13 +260,18 @@ class FeatureBaseClosureCoordinator:
     def complete_first_loads(
         self, catalog_hashes: Sequence[str], *, connection: duckdb.DuckDBPyConnection
     ) -> None:
-        """Advance each part's head to the digest of every row its first load wrote."""
+        """Advance each part's head to the digest of every row its first load wrote; a load that
+        wrote none (no listing had a session to compute) leaves its genesis head as it was."""
         for catalog_hash in catalog_hashes:
             first_load = self._ledger.pending_first_load(catalog_hash)
             if first_load is None or (
                 self._first_loads.get(catalog_hash) != first_load.first_load_hash
             ):
                 raise ValueError("feature_closure.recovery_required")
+            if not self._source.feature_row_count(catalog_hash=catalog_hash, connection=connection):
+                self._ledger.clear_first_load(first_load)
+                del self._first_loads[catalog_hash]
+                continue
             state = self._source.feature_row_hash_digest_state(
                 catalog_hash=catalog_hash, connection=connection
             )

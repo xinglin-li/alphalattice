@@ -1055,11 +1055,11 @@
         "artifacts",
         "experiment"
       ],
-      "semantic_role": "Keep the sole compatibility Parquet body for an admitted immutable Panel part",
-      "authority_owner": "data_layer.panel_storage.publish_panel_chunk_file",
+      "semantic_role": "Verify an existing sealed Panel Parquet part for read-only legacy access",
+      "authority_owner": "data_layer.panel_storage.open_panel_chunk_file",
       "retention_owner": "data_layer",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
+      "artifact_relationship": "CURRENT_PUBLICATION_WITH_FROZEN_LEGACY_READBACK",
       "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
     },
     {

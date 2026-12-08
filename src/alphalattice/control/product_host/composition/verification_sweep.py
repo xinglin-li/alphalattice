@@ -17,7 +17,6 @@ an export of it refuses on its own full proof.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from threading import Lock
@@ -25,6 +24,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -311,7 +311,7 @@ class StudyVerificationSweep:
         path = self.root / f"{blake3_filename(digest)}.json"
         staged = path.with_name(f"{path.name}.partial")
         staged.write_text(json.dumps(report, sort_keys=True), encoding="utf-8")
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         record_sealed(path, digest)
         return str(digest)
 

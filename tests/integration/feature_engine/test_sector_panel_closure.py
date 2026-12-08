@@ -10,9 +10,17 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactResolver,
+    feature_panel_manifest_identity,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    open_panel_manifest_part,
+    panel_reachability,
+)
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.contracts import (
     canonical_hash,
@@ -44,8 +52,8 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     SectorObservation,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 
 NOW = datetime(2026, 8, 3, 12, tzinfo=UTC)
 
@@ -295,7 +303,8 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(tmp_path, refres
         assert result.failure_code == "data.rate_limited" and result.retry_after_at is not None
 
 
-def test_reachability_reports_orphans_without_deleting(tmp_path) -> None:
+def test_reachability_reports_orphans_without_deleting(tmp_path, panel_machine) -> None:
+    history.workspace_on_log(tmp_path, tmp_path.name)
     resolver = PanelArtifactResolver(tmp_path / "artifacts")
 
     def publish(seed: str):
@@ -318,12 +327,21 @@ def test_reachability_reports_orphans_without_deleting(tmp_path) -> None:
                 "calendar_year": "2026",
             },
         )
+        assert chunk.storage is not None
         payload = {
             "kind": "FeaturePanelSnapshotManifest",
-            "chunks": [{"chunk_hash": chunk_hash, "uri": chunk.uri}],
+            "chunks": [
+                {
+                    "chunk_hash": chunk_hash,
+                    "uri": chunk.uri,
+                    "metadata_hash": chunk.metadata_hash,
+                    "row_count": table.num_rows,
+                    "storage": chunk.storage.to_payload(),
+                }
+            ],
             "safe_summary": {"seed": seed},
         }
-        snapshot_hash = canonical_hash(payload)
+        snapshot_hash = feature_panel_manifest_identity(payload, ensure_ascii=False)
         artifact = resolver.publish_feature_panel_manifest(
             payload={**payload, "snapshot_hash": snapshot_hash},
             snapshot_hash=snapshot_hash,
@@ -332,16 +350,12 @@ def test_reachability_reports_orphans_without_deleting(tmp_path) -> None:
 
     rooted, rooted_chunk = publish("rooted")
     orphan, orphan_chunk = publish("orphan")
-    report = resolver.feature_panel_reachability(root_manifest_uris=(rooted.uri,))
+    report = panel_reachability(resolver, root_manifest_uris=(rooted.uri,))
     assert rooted.uri in report.reachable
     assert rooted_chunk.uri in report.reachable
     assert orphan.uri in report.unreferenced
     assert orphan_chunk.uri in report.unreferenced
     assert resolver.inspect_feature_panel_snapshot(rooted.uri) == {"seed": "rooted"}
     # Classification is observational. No method in this case can remove the orphan.
-    orphan_path = (
-        resolver.root
-        / "feature-panel/chunks"
-        / f"{blake3_filename(orphan_chunk.content_hash)}.parquet"
-    )
-    assert orphan_path.exists()
+    orphan_manifest = resolver.load_feature_panel_manifest(orphan.uri)
+    assert open_panel_manifest_part(resolver, orphan_manifest["chunks"][0]).row_count == 1

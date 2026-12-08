@@ -1590,14 +1590,21 @@ def test_resumed_quality_audit_holds_no_writable_connection(
 
 
 @pytest.mark.proves("market_data_ops.history_download_refills_under_the_provider_limit")
-@pytest.mark.parametrize("form", ["slow", "limit", "late-limit", "listing-failed"])
+@pytest.mark.parametrize(
+    "form",
+    ["slow", "during-apply", "checkpoint", "audit-limit", "limit", "late-limit", "listing-failed"],
+)
 def test_history_download_streams_with_a_bounded_provider_width(
     tmp_path, session_dates, form, monkeypatch
 ):
     """Use a fake provider through the real onboarding and durable deferral boundary."""
-    symbols = tuple(f"S{index:02d}" for index in range(26 if form == "slow" else 8))
+    symbols = tuple(f"S{index:02d}" for index in range({"slow": 26, "checkpoint": 4}.get(form, 8)))
     beyond_old_chunk = threading.Event()
     slow_released_by_peer = []
+    applying = threading.Event()
+    refilled = threading.Event()
+    refill_observed = []
+    audit_symbols = []
     elapsed = 0.0
     late_seconds = 420.0
     limited = form in {"limit", "late-limit"}
@@ -1606,10 +1613,19 @@ def test_history_download_streams_with_a_bounded_provider_width(
             onboarding_module, "time", SimpleNamespace(perf_counter=lambda: elapsed)
         )
 
+    def observe_apply(stage, _seconds, _metrics):
+        if stage == "raw_persistence" and not applying.is_set():
+            applying.set()
+            refill_observed.append(refilled.wait(timeout=4.0))
+
     class Fixture(HydrationFixtureProvider):
         def fetch_hydration(self, **kwargs):
             nonlocal elapsed
             symbol = kwargs["provider_symbol"]
+            if form in {"during-apply", "checkpoint", "audit-limit"} and symbol not in symbols[:2]:
+                assert applying.wait(timeout=4.0)
+                if symbol == symbols[3 if form == "checkpoint" else 4]:
+                    refilled.set()
             if form == "slow":
                 if symbol == symbols[0]:
                     slow_released_by_peer.append(beyond_old_chunk.wait(timeout=4.0))
@@ -1622,7 +1638,22 @@ def test_history_download_streams_with_a_bounded_provider_width(
                 raise ProviderFetchError("data.rate_limited", "fixture 429", retryable=True)
             if form == "listing-failed" and symbol == symbols[0]:
                 raise ProviderFetchError("data.empty_payload", "fixture empty", retryable=False)
-            return super().fetch_hydration(**kwargs)
+            evidence = super().fetch_hydration(**kwargs)
+            if form == "audit-limit" and symbol in symbols[:2]:
+                return replace(evidence, adjusted_closes=())
+            return evidence
+
+        def fetch_adjusted_close_history(self, **kwargs):
+            if form == "audit-limit":
+                audit_symbols.append(kwargs["provider_symbol"])
+                if len(audit_symbols) == 1:
+                    raise ProviderFetchError(
+                        "data.rate_limited", "audit fixture 429", retryable=True
+                    )
+                if len(audit_symbols) == 2:
+                    applying.set()
+                    refill_observed.append(refilled.wait(timeout=4.0))
+            return super().fetch_adjusted_close_history(**kwargs)
 
     provider = Fixture(session_dates, provider_wide_failures=0)
     store = MarketDataRepository(tmp_path / "workspace")
@@ -1632,9 +1663,25 @@ def test_history_download_streams_with_a_bounded_provider_width(
         profile_path=PROFILE,
         provider=provider,
         as_of_session=AS_OF,
+        hydration_chunk_size=2 if form in {"during-apply", "checkpoint", "audit-limit"} else 25,
+        hydration_workers=3 if form in {"during-apply", "checkpoint", "audit-limit"} else 6,
+        timing_sink=observe_apply if form in {"during-apply", "checkpoint"} else None,
     )
-    outcome = onboarding.run(observed_at=OBSERVED_AT)
-    if limited:
+    outcome = onboarding.run(
+        observed_at=OBSERVED_AT, checkpoint=(lambda: False) if form == "checkpoint" else None
+    )
+    if form == "checkpoint":
+        assert refill_observed == [True]
+        assert outcome.status is CurrentUniverseOnboardingStatus.RUNNING
+        assert outcome.feature_ready == 2
+        states = store.current_universe_onboarding_listings(onboarding.onboarding_id)
+        assert {item.symbol for item in states if item.state == "PENDING"} == set(symbols[2:])
+    elif form == "audit-limit":
+        assert set(audit_symbols[:2]) == set(symbols[:2])
+        assert outcome.status is CurrentUniverseOnboardingStatus.DEFERRED
+        assert outcome.failure_code == "data.rate_limited"
+        assert refill_observed == [False]
+    elif limited:
         assert outcome.status is CurrentUniverseOnboardingStatus.DEFERRED
         assert outcome.failure_code == "data.rate_limited"
         assert outcome.next_workers == 3
@@ -1660,6 +1707,8 @@ def test_history_download_streams_with_a_bounded_provider_width(
         assert outcome.feature_ready == expected
         if form == "slow":
             assert slow_released_by_peer == [True]
+        elif form == "during-apply":
+            assert refill_observed == [True]
         else:
             (failure,) = [
                 item

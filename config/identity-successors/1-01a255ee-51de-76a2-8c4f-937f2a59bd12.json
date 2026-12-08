@@ -1,0 +1,104 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "feature_engine.factor_value.ABSOLUTE_STATE",
+   "predecessor": "blake3:f7dbe0b7e77ee80f9d70b845f9442f1d468e811423ee4db4189b3165a9d36c66",
+   "successor": "blake3:9db15ef2224856dfe2a908c026a7e12196e8227f478905a4a5b41f20a1ca9110",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.DOWNSIDE_TAIL",
+   "predecessor": "blake3:d347d46ca18df45b3597ba857c7200bdef20e9a98ad4538a3d88bef6cc288b3e",
+   "successor": "blake3:e5a3aa593291a8a986f1f2caa38d3adeccc121fd92231ae96233e5bf017880e4",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.FACTOR_FORMULA",
+   "predecessor": "blake3:c574aa7019f5d431f4cbb1afd2d1c94c6d4001b3eba3d970b9c38e08dbc3ec45",
+   "successor": "blake3:33d247b758202f23c475fb17d62c1becd7e63fe5f92730be8cb5bc9906ad72e7",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.OPEN_INTRADAY",
+   "predecessor": "blake3:2512b580ee915dee6bb7244c1e17eca00cc75c13f494f2007efe4ee3bcf53ff7",
+   "successor": "blake3:c8f72c9511be129c712338abdddecc01e427b8fd8bbffa33bb1b7b9c84c39abe",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.RESIDUAL_REVERSAL",
+   "predecessor": "blake3:664fd4f17b63d7f351f7dc76584602d4cdcc0864cdfb1353351910681495b9b8",
+   "successor": "blake3:6c1d06b46ce1f9915cb57368f4bfdfe73fb9d1e3c6d6362d53209dedc7de2f0d",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.SECTOR_LEADER_LAG",
+   "predecessor": "blake3:872051a016cf657188c5c68835289a5893e20dfba69b06e69e08da952cb72b8b",
+   "successor": "blake3:1b859f1c9fef1d8ca0c4f4dfc5e56517b230b017213133d235884532baa25dde",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_LIQUIDITY",
+   "predecessor": "blake3:eae5f88ab5b0d3a4c3f0bf8e041b4123142920d34a0ebe750c570e9f84b85383",
+   "successor": "blake3:be025eaedace953b40ecb049142432475facb959e204335d643a6523239a9859",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_OBSERVATION",
+   "predecessor": "blake3:ec67ee8920e4f9d3b9f74ea63eb3df52f9349c4ce8c153502769d4381cd52a13",
+   "successor": "blake3:1ea5d1c315cbd8d631ed6f4c4e626f268c4dda375a28db303aeb6ce3ed3a6346",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.STATE_INTERACTION",
+   "predecessor": "blake3:907ed6c192eb714490f87deb895865f2bed95f7c8cbe7b447cf7e81c641794cf",
+   "successor": "blake3:094aee16aeb94edd3bc490c3a9f1bcc6f7fa7031b7e686eeba62c2f876cba023",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "feature_engine.factor_value.controls",
+   "predecessor": "blake3:e3d599038140727a7a30a2a8a9fa1ff8990f28259d72fd10fca2062b8dda64a1",
+   "successor": "blake3:d3fe0d9278280fd973e84ee3e9e5b577982e1e4588daa28be225c9b74f523487",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:e9ea69ec7ad42b49753fec7a16e63a35291934c2ddee17dc1a368defc1ae43b1",
+   "successor": "blake3:5ce3057377a5c7f71090bd6a0f927aa880e4799e040991598e4bc0462458c3fa",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:cf9791040c83e48cf9ddd1a6b8f1498404c00f5d0f2541064596ebf9adc3e45e",
+   "successor": "blake3:4a1daeddc5b56edaef4a53401582b7145caa7aec388e9fba00b9d7644af13ff8",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:2cc2c5b47e166630585b30bf2a957afe763f33346fcd2a9bb4395677d77f8a23",
+   "successor": "blake3:625716a0f3da433fd80a4f13deb97b2a09e05984a92cc25fafa04ba475151490",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:96ea3d35ee3edcfb14fdbfa3ef8f20d107f35f616e1fc5df63ebcf8784d72254",
+   "successor": "blake3:fa86646e5b8cc7431429bcbac79fbb9b079c76d3d410e131d0e94780cc0a13b5",
+   "change": "Reduce repeated Feature work during first-use preparation",
+   "reason": "The listing materializer reuses its own fitted residuals and rolling means and selects sessions by date membership. Every stored Feature value, ineligibility, cutoff set and row identity is equal across 1,188,649 rows, and the canonical replay reads all equal. The fourteen roles move only by their source, through recorded successors. A Claude review passed it, and the edge-window case is added."
+  }
+ ]
+}

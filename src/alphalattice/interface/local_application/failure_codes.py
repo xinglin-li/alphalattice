@@ -19,7 +19,7 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
@@ -28,6 +28,9 @@ from alphalattice.interface.local_application.thin_cli import HostContact, host_
 from alphalattice.kernel.identity import identity_blake3
 
 from .cli_contract import command_table, error_projection, refusal_words, schema_error_path
+
+if TYPE_CHECKING:
+    from pydantic import ValidationError
 
 FAILURE_DETAIL_WITHHELD = "activity.failure_detail_withheld"
 """Served or persisted in place of any failure text that is not a typed product code."""
@@ -70,6 +73,18 @@ def host_contact_error(contact: HostContact) -> LocalResearchClientError:
             "address": contact.record["url"],
         }
     return error
+
+
+def client_recovery_fields(error: LocalResearchClientError) -> dict[str, Any]:
+    """Carry the bounded recovery fields the client made available to its caller."""
+    return {
+        **(error.occupied_host or {}),
+        **{
+            name: value
+            for name in ("document_location", "document_size", "short_reference")
+            if (value := getattr(error, name)) is not None
+        },
+    }
 
 
 def safe_failure_code(value: object) -> str | None:
@@ -205,8 +220,13 @@ def public_failure(error: BaseException, fallback: str) -> str:
 
     if isinstance(error, ValidationError):
         fields = []
-        for item in error.errors():
-            location = ".".join(str(part) for part in item.get("loc", ()))
+        schema = error.__dict__.get("request_location_schema")
+        prefix = error.__dict__.get("request_location_prefix", ())
+        for item in error.errors(include_input=False, include_url=False):
+            path = (*prefix, *item["loc"])
+            location = ".".join(
+                map(str, schema_error_path(path, schema)[0] if schema is not None else path)
+            )
             cause = (item.get("ctx") or {}).get("error")
             reason = (
                 owner_failure_code(cause)
@@ -249,23 +269,30 @@ def untyped_failure(code: str) -> bool:
     return bool(_UNTYPED.match(code))
 
 
-def within(error: BaseException, *place: str) -> BaseException:
-    """A nested document's refusal, located under the field that holds it.
+def _request_schema(request: Mapping[str, object]) -> dict[str, Any]:
+    from .portfolio_research import request_document_schema  # lazy: invalid requests only
 
-    Args:
-        error: The nested document's contract refusal; any other error is returned as it is.
-        place: The holding field's path, e.g. ``("request",)``.
+    operation = request.get("operation")
+    contract = command_table()["fields"].get(operation, {}) if isinstance(operation, str) else {}
+    return request_document_schema(frozenset(contract.get("allowed", ())))
 
-    Returns:
-        The same refusal with each item's location prefixed by `place`.
-    """
-    from pydantic import ValidationError  # lazy: only nested refusals need model inspection.
 
-    if not isinstance(error, ValidationError):
-        return error
-    lines: list[Any] = [{**item, "loc": (*place, *item["loc"])} for item in error.errors()]
-    located: BaseException = ValidationError.from_exception_data(error.title, lines)
-    return located
+def bind_request_failure(
+    error: ValidationError, request: Mapping[str, object], *, wrapper: str | None = None
+) -> None:
+    """Keep the failing operation's schema and wrapper with its original validation error."""
+    schema = _request_schema(request)
+    if wrapper is not None:
+        schema = {"properties": {wrapper: schema}, "$defs": schema.get("$defs", {})}
+        error.__dict__["request_location_prefix"] = (wrapper,)
+    error.__dict__["request_location_schema"] = schema
+
+
+def bound_failure_details(error: BaseException, code: str) -> dict[str, object]:
+    """Project a bound validation failure without altering its transport refusal code."""
+    if "request_location_schema" not in error.__dict__:
+        return {}
+    return located_failure(error, code)
 
 
 def located_failure(
@@ -289,14 +316,11 @@ def located_failure(
         failure = {"failure_code": public_failure(error, fallback)}
         return {**failure, **error_projection(failure)}
 
-    if fallback == "local_client.request_invalid" and schema is None and request is not None:
-        from .portfolio_research import request_document_schema  # lazy: invalid requests only
-
-        operation = request.get("operation")
-        contract = (
-            command_table()["fields"].get(operation, {}) if isinstance(operation, str) else {}
-        )
-        schema = request_document_schema(frozenset(contract.get("allowed", ())))
+    bound_schema = error.__dict__.get("request_location_schema")
+    if schema is None:
+        schema = bound_schema
+    if schema is None and fallback == "local_client.request_invalid" and request is not None:
+        schema = _request_schema(request)
 
     fields: list[list[str]] = []
     paths: list[tuple[Any, ...]] = []
@@ -304,8 +328,10 @@ def located_failure(
     allowed: dict[str, list[str]] = {}
     words: list[str] = []
     items = error.errors(include_input=False, include_url=False)
-    located = [tuple(str(part) for part in item.get("loc", ())) for item in items]
-    for item, place in zip(items, located, strict=True):
+    prefix = error.__dict__.get("request_location_prefix", ())
+    locations = [(*prefix, *item["loc"]) for item in items]
+    located = [tuple(map(str, path)) for path in locations]
+    for item, path, place in zip(items, locations, located, strict=True):
         kind = str(item.get("type", "invalid"))
         # A list whose item failed counts only the items that passed: its "too short" is that
         # failure again, never a reason of its own.
@@ -314,8 +340,8 @@ def located_failure(
         ):
             continue
         location = (
-            [str(part) for part in schema_error_path(item["loc"], schema)[0]]
-            if fallback == "local_client.request_invalid" and schema is not None
+            [str(part) for part in schema_error_path(path, schema)[0]]
+            if schema is not None
             else list(place)
         )
         cause = (item.get("ctx") or {}).get("error")
@@ -332,13 +358,18 @@ def located_failure(
             r"portfolio_research\.operation_field_(required|not_allowed):(.+)", reason
         )
         if named:
-            paths.extend((*item["loc"], name) for name in named[2].split(","))
+            paths.extend((*path, name) for name in named[2].split(","))
             words.append(_contract_fields(named, location, cause, (fields, reasons, allowed)))
             continue
-        paths.append(item["loc"])
+        paths.append(path)
         fields.append(location)
         reasons[".".join(location)] = reason
-        said = reason if kind == "value_error" else str(item.get("msg", kind))
+        # A bound validator's diagnostic can also include supplied text for built-in kinds.
+        said = (
+            reason
+            if bound_schema is not None or kind == "value_error"
+            else str(item.get("msg", kind))
+        )
         # An owner's code says what its rule expects, in its own words.
         expected = refusal_words(code).get("detail") if code is not None else None
         words.append(f"{'.'.join(location)}: {said}" + (f" ({expected})" if expected else ""))

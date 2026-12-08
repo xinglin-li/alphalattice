@@ -51,7 +51,7 @@ async function fetchMock(url,init={}) {
   const held=gates[route];if(held){delete gates[route];held.entered=true;await held.promise;}
   const body=responses[route]?.(new URLSearchParams(query||''));
   if(body===undefined)throw Error('probe: no response for '+route);
-  return {ok:true,text:async()=>JSON.stringify(body)};
+  return {ok:true,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify(body)};
 }
 const el=()=>({classList:{add(){},remove(){},toggle(){}},open:false,close(){this.open=false;},show(){this.open=true;},showModal(){this.open=true;},contains:()=>false,innerHTML:'',scrollTop:0,querySelectorAll:()=>[],querySelector:()=>null,matches:()=>false,addEventListener(){},focus(){}});
 // The inspector's Task body as the paint sees it (Window.openInspector below writes it): it counts

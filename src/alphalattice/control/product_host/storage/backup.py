@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     recorded_data_root,
@@ -381,14 +382,14 @@ class _Objects:
         if not target.is_file():
             target.parent.mkdir(parents=True, exist_ok=True)
             if exported and source.stat().st_nlink == 1:
-                os.replace(source, target)
+                replace_with_retry(source, target)
                 return digest, target.stat().st_size
             staged = target.with_suffix(".partial")
             _copy_file(source, staged)
             if _digest_file(staged, kind="object") != digest:
                 staged.unlink()
                 raise WorkspaceBackupError("workspace_backup.object_changed_while_copied")
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         return digest, target.stat().st_size
 
 
@@ -531,7 +532,7 @@ class WorkspaceBackups:
         path = generations / f"{stamp}-{blake3_hex(generation.generation_hash)[:16]}.json"
         staged = path.with_suffix(".partial")
         staged.write_text(generation.model_dump_json(indent=1), encoding="utf-8")
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         self._keep(generations_kept)
         return generation
 
@@ -1307,7 +1308,7 @@ def _record_attempt(workspace: Path, status: str, code: str | None, at: datetime
     payload = {"status": status, "failure_code": code, "at": at.isoformat()}
     staged = path.with_suffix(".partial")
     staged.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-    os.replace(staged, path)
+    replace_with_retry(staged, path)
 
 
 def last_automatic_attempt(workspace: Path) -> dict[str, object] | None:

@@ -12,6 +12,7 @@ import math
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -283,6 +284,12 @@ _INSTALLED_AUTHORITY = (
 DOSSIER_STANDINGS = frozenset({"REFUSED_EVIDENCE_CUTOFFS_DIFFER", "REFUSED_DOSSIER_INVALID"})
 """A dossier the book's current analyses cannot make: a refusal at every read on the review
 route, and at the book's readback its standing, never a failed read."""
+
+
+CARRIED_LISTINGS: ContextVar[frozenset[str] | None] = ContextVar("carried_listings", default=None)
+"""The listings an earlier pass of this review read, while its later pass prepares: set by the
+first use's road at its date (`evidence_road`); an issuer then reuses its reads only as
+`_source_counts` allows."""
 
 
 def _stamp(moment: datetime) -> str:
@@ -607,6 +614,12 @@ def agent_answer_result(
                     else {}
                 ),
                 "task_id": task,
+                # The review this answer published, by its owner's hash, once it exists.
+                **(
+                    {"review_publication_hash": body["review_publication_hash"]}
+                    if isinstance(body.get("review_publication_hash"), str)
+                    else {}
+                ),
                 "accepted_items": accepted,
                 "dropped_items": len(dropped),
                 **left,
@@ -1132,6 +1145,9 @@ class EvidenceReviewApplication:
     source."""
     network_delegation: Callable[[str], str | None] = lambda _caller: None
     """Validated authority supplied by the goal owner; never inferred from source consent."""
+    install_delegation: Callable[[str, str], str | None] = lambda _setup, _caller: None
+    """The delegation an offered install's setup is admitted under now for this caller, by the
+    install's own admission (its owner supplies it); None where that install would be refused."""
     _unit_obligation_cache: dict[
         tuple[str, datetime],
         dict[tuple[str, ...], tuple[str, AlternativeEvidenceResearchObligation]],
@@ -1163,7 +1179,7 @@ class EvidenceReviewApplication:
             return
         # Policy/resources bind one source turn; a mixed read is refused at execution.
         adapter.resources, self.evidence_policy = (
-            (replace(adapter.resources, live_source=None), self.recorded_policy)
+            (replace(adapter.resources, live_source=None, campaign=None), self.recorded_policy)
             if admission is None
             else on_official_source(adapter.resources, self.recorded_policy, admission)
         )
@@ -1247,7 +1263,11 @@ class EvidenceReviewApplication:
             return
         admission, self._source_admission, self._source_state = self._source_admission, None, None
         if admission is not None and admission.source is not None:
-            admission.source.close()
+            ledger = admission.campaign_ledger
+            if ledger is None:
+                admission.source.close()
+            else:  # in the campaign's turn: an acquisition still spending keeps both until it ends
+                ledger.released_after(admission.source.close)
 
     def __post_init__(self) -> None:
         # Each review keeps its day as it is published, so a book's review is
@@ -1461,7 +1481,9 @@ class EvidenceReviewApplication:
     ) -> LogicalSourceCounts:
         """Each issuer's logical source count at the cutoff, with its basis, the issuers that
         filed nothing and, with `carry`, those whose every filing was read earlier. No
-        inventory request, no acquisition."""
+        inventory request, no acquisition. Under a review's earlier pass (`CARRIED_LISTINGS`), an
+        issuer reuses its reads only when every listing it is held by was held then and every
+        filing it holds was read; any other reads all again."""
 
         adapter = self.evidence_task_adapter
         if adapter is None:
@@ -1475,6 +1497,13 @@ class EvidenceReviewApplication:
             policy_budget=policy.source_policy.maximum_documents_per_issuer,
             window_days=policy.source_policy.sec_recent_8k_days,
             carry=carry,
+            carry_only=None
+            if (held := CARRIED_LISTINGS.get()) is None
+            else frozenset(
+                issuer.entity_id
+                for issuer in scope.selected_issuers
+                if set(issuer.listing_ids) <= held
+            ),
         )
 
     def _units(
@@ -1954,6 +1983,17 @@ class EvidenceReviewApplication:
         ]
         return source_offered_installs(self.workspace, self.opened(book), book, quiet)
 
+    def _delegated_install(self, answer: dict[str, object], caller: str) -> dict[str, object]:
+        """The answer, with the caller's first-use delegation named beside its offered install
+        only where the Host would admit that exact install under it now (`install_delegation`):
+        never past the person's stop or their consent, and never once the goal no longer
+        delegates. The road downloads packs on that name."""
+        offered = cast(dict[str, Any], answer.get("next_requests") or {}).get("install")
+        if not isinstance(offered, dict):
+            return answer
+        delegation = self.install_delegation(str(offered["evidence_setup"]), caller)
+        return answer if delegation is None else {**answer, "delegation": delegation}
+
     def next_install(self, way: dict[str, Any], task_id: UUID, code: str) -> dict[str, Any]:
         """A stopped install's way on, the next issuers where it found none filed."""
         if not code.startswith(QUIET_INSTALL):
@@ -1991,7 +2031,7 @@ class EvidenceReviewApplication:
         if isinstance(chosen, ReviewOutcome):
             book = self.default_selector(selector)
             opened = self.opened(book) if chosen.disposition == SOURCE_MISSING else None
-            return prerequisites_missing(
+            missing = prerequisites_missing(
                 self.workspace,
                 chosen.disposition,
                 chosen.detail,
@@ -2001,9 +2041,11 @@ class EvidenceReviewApplication:
                 listings=None if opened is None else book_listing_count(opened),
                 scope=self._acquisition_scope,
             )
+            return self._delegated_install(missing, caller)
         adapter = self.evidence_task_adapter
         if adapter is None or self.evidence_publications is None:
-            return adapter_absent(self.workspace, chosen, self.opened(chosen))
+            absent = adapter_absent(self.workspace, chosen, self.opened(chosen))
+            return self._delegated_install(absent, caller)
         if matter_selection_retired(self.evidence_policy.matter_selection):
             return {
                 "status": "EVIDENCE_PREREQUISITES_MISSING",
@@ -2220,6 +2262,10 @@ class EvidenceReviewApplication:
                 "source_count_basis": basis,
                 "nothing_filed": list(run.nothing_filed),
                 "carried": list(run.carried),
+                # Evidence carries by issuer; a reader of the carry checks it by listing.
+                "issuer_listings": {
+                    issuer.entity_id: list(issuer.listing_ids) for issuer in scope.selected_issuers
+                },
                 "read_earlier": len(run.read_filings),
                 "rule": (
                     "An issuer's recent filings are selected under its own policy budget "

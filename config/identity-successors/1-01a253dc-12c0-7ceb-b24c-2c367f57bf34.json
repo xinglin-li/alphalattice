@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0d5833006477af61bb7556b5c46e87b9fd9f138d3dcf3d9f18a60981ee17bb25",
+   "successor": "blake3:08b1c4e50e2c88f552484712b1635cc8e64aebc1a0989ad01e48141826f64a00",
+   "change": "Strategy build starts while the Risk study's covariance still runs",
+   "reason": "The default Strategy preparation reads the sealed Risk return surface while the covariance study runs; the preparation closure and the covariance implementation move by source only, and the canonical replay reads all stored results equal, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:2f077d8b0aa135da46898c0dc7e22bcda40952c0fc09439423e63b7251a40dc2",
+   "successor": "blake3:24c5716d55af475cf59c2102867be497e02a032d87391a4c645a2d10b4295810",
+   "change": "Strategy build starts while the Risk study's covariance still runs",
+   "reason": "The default Strategy preparation reads the sealed Risk return surface while the covariance study runs; the preparation closure and the covariance implementation move by source only, and the canonical replay reads all stored results equal, so stored results are unchanged"
+  }
+ ]
+}

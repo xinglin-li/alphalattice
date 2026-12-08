@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import platform
 import re
 import shutil
@@ -17,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 from zipfile import ZipFile
+
+from alphalattice.kernel.files import replace_with_retry
 
 ROOT = Path(__file__).resolve().parents[3]
 REGISTRY_INPUTS = (
@@ -41,7 +42,7 @@ def _publish(path: Path, content: bytes) -> None:
         try:
             stream.write(content)
             stream.close()
-            os.replace(temporary, path)
+            replace_with_retry(temporary, path)
         finally:
             stream.close()
             temporary.unlink(missing_ok=True)

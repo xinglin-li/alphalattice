@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import re
 from collections.abc import Callable, MutableMapping
 from datetime import datetime
@@ -31,6 +30,7 @@ from alphalattice.capabilities.alpha_modeling.model_contract import check_model,
 from alphalattice.capabilities.alpha_modeling.runtime.numerical_environment import (
     resolve_alpha_model_numerical_environment,
 )
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 REGISTRY = Path("runtime") / "extensions" / "alpha-models.json"
@@ -115,7 +115,7 @@ class ModelExtensionRegistry(_Contract):
             encoding="utf-8",
             newline="\n",
         )
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
 
 
 def activated_models(workspace: Path) -> tuple[str, ...]:

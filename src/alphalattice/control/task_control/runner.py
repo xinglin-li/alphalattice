@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     ScopedStageDigests,
     StageDigests,
+    open_stage_digests,
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping, checkpoint
@@ -193,10 +194,13 @@ def _untyped_stage_cause(error: BaseException, *, detail: str = "") -> StageFail
     )
 
 
+type _StageScope = Callable[[], AbstractContextManager[object]]
+
+
 def _bounded_raise(
     attempt: int,
     call: Callable[[], StageExecutionResult],
-    scope: Callable[[], AbstractContextManager[object]] | None = None,
+    scope: _StageScope | None = None,
 ) -> StageExecutionResult:
     """Run one stage, inside `scope` when one is given; on its last allowed attempt, an
     unnamed raise blocks it with its type."""
@@ -378,6 +382,9 @@ class _RunnerContext:
     adapter: TaskDomainAdapter
     clock: Callable[[], datetime]
     pool: _WorkPool
+    stage_scope: _StageScope | None
+    digests: StageDigests | None = None
+    """The execution's own holder, each stage's `task` (`open_task_digests`)."""
 
 
 _OWNER_CODE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
@@ -513,7 +520,7 @@ class TaskControlRunner:
         width: int | None = None,
         task_scope: Callable[[TaskRecord], AbstractContextManager[object]] | None = None,
         stage_gate: Callable[[TaskRecord], str | None] | None = None,
-        stage_scope: Callable[[], AbstractContextManager[object]] | None = None,
+        stage_scope: Callable[[], AbstractContextManager[_StageScope]] | None = None,
         execution_timeout: float | None = None,
     ) -> None:
         """Bind the installed adapters, business authority and operational heartbeat owner.
@@ -533,9 +540,8 @@ class TaskControlRunner:
             stage_gate: Asked before each stage starts; a refusal code it returns blocks the
                 stage, recoverably, before any of its work (an execution check, never a
                 result: the Host's memory check).
-            stage_scope: Entered around each stage's work when the stage runs alone on the
-                runner's thread (the Host's storage measurement); concurrent work items
-                run without it, each exactly as before.
+            stage_scope: The Host's storage measurement. Serial stages each open their own
+                scope. A wider pool enters the scope yielded by one opening per invocation.
 
         Raises:
             ValueError: The heartbeat interval is not positive.
@@ -688,13 +694,23 @@ class TaskControlRunner:
                 _declared_width(adapter, task, self.width),
                 {item.stage_id: ordinal for ordinal, item in enumerate(task.plan.work_items)},
             )
-            context = _RunnerContext(
-                registry=self.registry, adapter=adapter, clock=self.clock, pool=pool
-            )
             # The runner's own record transitions between phases share one digest holder: a
             # record it writes or reads again in this execution is not hashed again.
             try:
-                with stage_digests():
+                scope = (
+                    self.stage_scope()
+                    if pool.width > 1 and self.stage_scope is not None
+                    else nullcontext(self.stage_scope)
+                )
+                with stage_digests(), scope as stage_scope:
+                    context = _RunnerContext(
+                        registry=self.registry,
+                        adapter=adapter,
+                        clock=self.clock,
+                        pool=pool,
+                        stage_scope=stage_scope,
+                        digests=open_stage_digests(),
+                    )
                     while (step := self._step(task_id, execution.execution_id, context)) is True:
                         pass
             except BaseException:
@@ -866,7 +882,7 @@ class TaskControlRunner:
             # This attempt, after the stage's interrupted ones in a row.
             attempt = registry.consecutive_interruptions(task_id, definition.stage_id) + 1
             refused = None if self.stage_gate is None else self.stage_gate(task)
-            digests = ScopedStageDigests()
+            digests = ScopedStageDigests(task=context.digests)
             pool.digests[definition.stage_id] = digests
             pool.start(
                 definition,
@@ -892,7 +908,7 @@ class TaskControlRunner:
                             StageDisposition.BLOCKED,
                             failure_code=refused,
                         ),
-                        None if context.pool.width > 1 else self.stage_scope,
+                        context.stage_scope,
                     ),
                     digests,
                 ),

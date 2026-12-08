@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
@@ -17,8 +16,11 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
+from alphalattice.control.workspace_runtime.content_store import verified_request_proofs
+from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history, risk_history
 from alphalattice.foundation.market_data_ops.storage.world import world_listing
 from alphalattice.investment.risk_research.contracts import (
@@ -67,7 +69,7 @@ class RiskArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     @staticmethod
@@ -368,6 +370,50 @@ class RiskArtifactStore:
             mode="r",
             shape=(chunk.matrix_count, chunk.packed_value_count // chunk.matrix_count),
         )
+
+    def verify_covariances(
+        self, chunks: Sequence[tuple[HistoricalCovarianceChunk, tuple[str, ...]]]
+    ) -> None:
+        """Prove a sealed archive without keeping matrices or allocating lease buffers."""
+        bindings = tuple(
+            (chunk.content_hash, self.coordinate_key(self.coordinate_axis(chunk, listings)))
+            for chunk, listings in chunks
+        )
+        targets = tuple(
+            self._path("covariance/chunks", chunk.content_hash, "bin") for chunk, _ in chunks
+        )
+
+        def versions() -> tuple[tuple[object, ...] | None, ...]:
+            catalog = risk_history.covariance_chunk_versions(bindings)
+            identities: list[tuple[object, ...] | None] = []
+            for (chunk, _), binding, target, source in zip(
+                chunks, bindings, targets, catalog, strict=True
+            ):
+                if source is None:
+                    identities.append(None)
+                    continue
+                try:
+                    present, stamp = file_proof_version(target)
+                except OSError:
+                    identities.append(None)
+                    continue
+                if present and stamp is None:
+                    identities.append(None)
+                    continue
+                identity = stage_digest(
+                    ("risk-covariance-chunk", self.root, chunk.content_hash),
+                    (binding, chunk.uri, source, stamp),
+                    canonical_hash,
+                )
+                identities.append(("risk-covariance", str(self.root), identity))
+            return tuple(identities)
+
+        def check(index: int) -> None:
+            packed = self.packed_covariance(*chunks[index])
+            if isinstance(packed, np.memmap):
+                packed._mmap.close()
+
+        verified_request_proofs(versions(), check, versions)
 
     def chunk_path(self, chunk: HistoricalCovarianceChunk) -> Path:
         """Verify packed chunk URI, declared byte length and payload digest.

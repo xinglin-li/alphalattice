@@ -33,6 +33,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
@@ -366,7 +367,7 @@ def _publish_json(
         return  # a held record with other bytes is never named: the bytes are written below
     staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     staged.write_bytes(content)
-    os.replace(staged, target)
+    replace_with_retry(staged, target)
     record_sealed(target, identity)
 
 

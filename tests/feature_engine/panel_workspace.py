@@ -9,6 +9,7 @@ nothing here is product authority.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -16,11 +17,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
@@ -410,6 +413,17 @@ class PanelWorkspace:
     provider: FixtureProvider | DevelopmentProvider
 
 
+@pytest.fixture
+def panel_machine(tmp_path: Path) -> Iterator[None]:
+    """Scope the Data writer to a test that builds Panel artifacts."""
+    from tests._support.surfaces_0210 import surface_history
+
+    workspace = tmp_path / "panel-machine"
+    workspace.mkdir()
+    with surface_history(workspace):
+        yield
+
+
 def panel_workspace(
     root: Path,
     manifest: UniverseManifest,
@@ -422,7 +436,10 @@ def panel_workspace(
     """The fixture workspace at ``root``: seeded through ``end``, or reopened as it stands."""
     if provider is None:
         provider = FixtureProvider(tuple(item.symbol for item in manifest.listings))
-    market_data = MarketDataRepository(root / "workspace")
+    folder = root / "workspace"
+    folder.mkdir(parents=True, exist_ok=True)
+    history.workspace_on_log(folder, folder.name)
+    market_data = MarketDataRepository(folder)
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     if seed:
@@ -485,6 +502,7 @@ def build_and_publish(
     *,
     spy: str,
     as_of: date,
+    history_start: date = SESSIONS[0],
     observed_at: datetime,
     invalidations: tuple[FeatureInvalidation, ...] = (),
     refresh_sector: bool,
@@ -493,7 +511,7 @@ def build_and_publish(
         manifest_revision=manifest.revision_sha256,
         catalog=workspace.service.catalog.binding,
         spy_revision=spy,
-        history_start=SESSIONS[0],
+        history_start=history_start,
         as_of_session=as_of,
         invalidations=invalidations,
     )
@@ -502,7 +520,7 @@ def build_and_publish(
     )
     assert outcome.status is FeatureBuildStatus.COMPLETED, outcome
     published = workspace.publisher.publish(
-        manifest=manifest, history_start=SESSIONS[0], as_of_session=as_of, observed_at=observed_at
+        manifest=manifest, history_start=history_start, as_of_session=as_of, observed_at=observed_at
     )
     return outcome, workspace.resolver.load_feature_panel_manifest(published.artifact.uri)
 

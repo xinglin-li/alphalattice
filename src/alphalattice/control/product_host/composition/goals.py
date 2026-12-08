@@ -76,6 +76,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
 )
 from alphalattice.interface.local_application.goals import (
+    FIRST_USE_ANALYST_BUNDLES,
     FIRST_USE_HOURS,
     Goal,
     GoalAcceptedAnswerContext,
@@ -1049,11 +1050,24 @@ class GoalApplication:
             {field.name: getattr(request, field.name) for field in fields(request)}, confirmation
         )
         assert session is not None
+        road_binding: dict[str, object] = {}
         if confirmation.question_code == ANALYST_READS_QUESTION:
-            question = self.store.decisions.pending_question(
-                question_key(ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id),
-                request.operation,
-            )
+            parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
+            if confirmation.question_id is None:
+                question = self.store.decisions.pending_question(
+                    question_key(*parts), request.operation
+                )
+            else:
+                selected = self.store.decisions.question_by_id(
+                    confirmation.question_id, "ANALYST_READS", settled=False
+                )
+                if selected is None:
+                    raise ValueError("person_confirmation.analyst_offer_changed")
+                queued_key, question = selected
+                road = question.get("road_id")
+                if not road or queued_key != question_key(*parts, road=road):
+                    raise ValueError("person_confirmation.analyst_offer_changed")
+                road_binding = {"road_id": road, "question_key": queued_key}
             if (
                 question is None
                 or confirmation.question not in (question["words"], question["words_zh"])
@@ -1065,9 +1079,10 @@ class GoalApplication:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
-        key = canonical_hash(
-            [decision, confirmation.words, confirmation.question, confirmation.nonce]
-        )
+        binding = [decision, confirmation.words, confirmation.question, confirmation.nonce]
+        if road_binding:
+            binding.append(confirmation.question_id)
+        key = canonical_hash(binding)
         record: dict[str, object] = {
             "question": confirmation.question,
             "words": confirmation.words,
@@ -1081,7 +1096,7 @@ class GoalApplication:
         used = self.store.reserve_relay(key, record, operation=request.operation)
         if used is not None:
             raise ValueError(f"person_confirmation.already_used:{used['nonce']}")
-        return {**record, "key": key}
+        return {**record, "key": key, **road_binding}
 
     def attribute(
         self,
@@ -1397,6 +1412,8 @@ class GoalApplication:
                 cursor=request.history_cursor,
                 agent_session=request.agent_session,
                 task_id=request.task_id,
+                page_size=request.page_size,
+                page_token=request.page_token,
             )
         if request.operation == "GOAL_OPEN":
             return self._open(request, caller, provenance)
@@ -1557,7 +1574,12 @@ class GoalApplication:
                     answered = declaration.kind == "FIRST_USE" and first_use_answered(
                         self.workspace, self.clock
                     )
-                    return opened_goal(bound, request.goal_declaration, daily_answered=answered)
+                    return opened_goal(
+                        bound,
+                        request.goal_declaration,
+                        daily_answered=answered,
+                        analysts_answered=self._analysts_answered(),
+                    )
                 raise ValueError("goal.already_open_revise_it")
             if (dated := undated(self.workspace, declaration, self.clock())) is not None:
                 return dict(dated)
@@ -1588,7 +1610,19 @@ class GoalApplication:
                 else {}
             ),
         }
-        return opened_goal(result, request.goal_declaration)
+        return opened_goal(
+            result, request.goal_declaration, analysts_answered=self._analysts_answered()
+        )
+
+    def _analysts_answered(self) -> bool:
+        """The person's standing answer on who reads covers the first use's review: subagents,
+        offered at any size, for as many bundles as one run prepares. An earlier answer for
+        fewer bundles, or for in-session reading, which a large review does not offer, stays
+        recorded as it was, and the opening asks for the scope it leaves uncovered."""
+        from .evidence_review_bundles import analyst_reads  # lazy: a first use's open
+
+        kept = None if self.workspace is None else analyst_reads(self.workspace)
+        return kept is not None and kept[0] == "SUBAGENTS" and kept[1] >= FIRST_USE_ANALYST_BUNDLES
 
     def _bind(self, goal: Goal, session: GoalSession | None) -> dict[str, Any]:
         if session is None:

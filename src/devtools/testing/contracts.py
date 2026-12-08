@@ -119,12 +119,13 @@ class _LibraryImportClock:
         def exec_module(module: ModuleType) -> None:
             del loader.exec_module  # the loader's own method again
             self.timing = True
-            started = time.perf_counter()
+            started, cpu = time.perf_counter(), time.thread_time()
             try:
                 inner(module)
             finally:
                 self.timing = False
                 self.contract.library_import_seconds += time.perf_counter() - started
+                self.contract.library_import_cpu_seconds += time.thread_time() - cpu
 
         loader.exec_module = exec_module
         return spec
@@ -155,6 +156,8 @@ class LayerContract:
         self._opening = threading.local()
         self.library_import_seconds = 0.0
         """The time a library's first import took while this test ran (`_LibraryImportClock`)."""
+        self.library_import_cpu_seconds = 0.0
+        """That import's own CPU seconds, the credit against the test's own CPU seconds."""
         self.backends = (
             backend_catalog() if layer == "unit" and backends is None else backends or ()
         )

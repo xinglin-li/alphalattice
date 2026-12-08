@@ -17,6 +17,9 @@ from dataclasses import dataclass
 
 PRIMITIVE = "src/alphalattice/capabilities/domain_contracts/waits.py"
 WAIT = "alphalattice.capabilities.domain_contracts.waits"
+KERNEL_PAUSE = "src/alphalattice/kernel/files/__init__.py"
+"""The kernel files owner retries a held replace below the layer the wait primitive sits in, so
+its ``pause`` is the one other sleep; every other rule still holds there."""
 RULES = {
     "while-true": f"a while True loop outside the wait primitive: state its end in the loop's "
     f"test, bound its passes or attempts with a for, or wait through {WAIT}.wait_until",
@@ -244,6 +247,8 @@ def findings(path: str, text: str) -> list[Finding]:
         if _wall_deadline(node):
             hits.append((node, "wall-clock-deadline"))
         hits += _under_lock(node, subprocesses)
+    if path == KERNEL_PAUSE:
+        hits = [(node, rule) for node, rule in hits if rule != "sleep-outside-wait"]
     unique = {(id(node), rule): (getattr(node, "lineno", 1), rule) for node, rule in hits}
     return [Finding(path, line, rule) for line, rule in sorted(unique.values())]
 

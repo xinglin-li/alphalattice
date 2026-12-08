@@ -29,7 +29,7 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
-from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, join, shell
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
@@ -63,6 +63,8 @@ from alphalattice.protocols.actor_execution.bundles import (
 )
 
 from .evidence_review_application import BUNDLE_CATEGORY, ReviewOutcome, agent_answer_result
+from .plain_refusals import refused
+from .roads import ROAD_STEP
 
 if TYPE_CHECKING:
     from .evidence_review_application import EvidenceReviewApplication
@@ -652,7 +654,8 @@ ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
 ANALYST_SESSION_BYTES: Final = 300_000
 """Conservative fit from the observed 1.27 MB review taking about four session windows."""
 ANALYST_READS_WORDS: Final = {
-    "SUBAGENTS": "Each Analyst bundle is read by its own subagent, started from its shipped role.",
+    "SUBAGENTS": "At most three Analyst subagents read the bundles, each its share, started from "
+    "its shipped role.",
     "IN_SESSION": "The lead session reads each Analyst bundle itself, one after another.",
     "UNANSWERED": "Never answered: a review that hands out more than one bundle asks the person.",
 }
@@ -741,6 +744,8 @@ def analyst_reads_offer(question: dict[str, Any]) -> dict[str, object]:
         f'--person-said "<their words>" --asked {join([question["words"]], shell())} '
         f"--question-code {ANALYST_READS_QUESTION}"
     )
+    if question_id := question.get("question_id"):
+        relay += f" --question-id {question_id}"
     return {
         "ask_now": [ANALYST_READS_ASK_HOW, question["words"], relay],
         "person_questions": [question],
@@ -765,7 +770,12 @@ def analyst_reads_answer(
         Its standing, the count it covers and the request that turns it; with more than one
         bundle and no answer covering them, `ask_now` and the coded question.
     """
-    kept = analyst_reads(workspace)
+    step = ROAD_STEP.get()
+    kept = (
+        step.analyst_reads
+        if bundles is not None and step is not None and step.analyst_reads is not None
+        else analyst_reads(workspace)
+    )
     mode, count = kept or ("UNANSWERED", None)
     answer: dict[str, object] = {
         "status": "ANALYST_READS",
@@ -790,10 +800,13 @@ def analyst_reads_answer(
         bundles == 1 and (fits or bundle_bytes is None)
     ):
         return answer
+    provenance = REQUEST_PROVENANCE.get()
+    if step and not (provenance and provenance.goal_id and provenance.session):
+        return refused("person_confirmation.session_required")
     question = _analyst_question(bundles, bundle_bytes, modes)
     if bundle_directory is not None:
         question["bundle_directory"] = bundle_directory
-    return answer | analyst_reads_offer(question)
+    return answer | ({"person_questions": [question]} if step else analyst_reads_offer(question))
 
 
 def set_analyst_reads(

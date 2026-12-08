@@ -14,17 +14,13 @@ their name and keeps its structural checks.
 
 from __future__ import annotations
 
-import base64
 import copy
 import functools
-import inspect
 import json
-import marshal
 import os
 import shutil
-import zipfile
 from collections import OrderedDict
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import Context, ContextVar
@@ -32,17 +28,13 @@ from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
-from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
-from types import CodeType
-from typing import Any, Final, cast
+from typing import Any, Final, Protocol, cast
 from uuid import UUID, uuid4
 
 import numpy as np
 import numpy.typing as npt
-import pyarrow as pa
-import pyarrow.parquet as pq
 from pydantic import BaseModel
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
@@ -50,13 +42,14 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     open_stage_digests,
     stage_digests,
 )
-from alphalattice.capabilities.domain_contracts.environment import recorded_environment
+from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     open_source_role_acquisition,
     source_role_acquisition,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.capabilities.domain_contracts.waits import CEILING, pause
+from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.workspace_runtime.verified_facts import (
     _FULL_PROOF,
     file_fact,
@@ -70,11 +63,9 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_model_file_seal,
     write_sealed_file,
 )
-from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ExecutionStopped, execution_port
 from alphalattice.kernel.identity import (
     FileDigestTrust,
-    Stamp,
     blake3_filename,
     blake3_from_filename,
     change_xxh3_128_hex,
@@ -86,9 +77,8 @@ from alphalattice.kernel.identity import (
 )
 from alphalattice.kernel.resources import worker_width
 
-_WINDOWS_REPLACE_ATTEMPTS = 6
+_SHARED_REPLACE_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 _VERIFIED_MODEL_CACHE_LIMIT = 128
-_CODECS = frozenset({"SNAPPY", "ZSTD", "GZIP", "LZ4", "BROTLI"})  # a held body's codecs
 _VERIFIED_MODEL_KEY = tuple[object, ...]
 _VERIFIED_MODEL_SCOPE: ContextVar[dict[_VERIFIED_MODEL_KEY, BaseModel] | None] = ContextVar(
     "content_store_verified_models", default=None
@@ -126,7 +116,7 @@ _VERIFIED_ARRAY_PROCESS_CACHE_HITS = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_MISSES = 0
 _VERIFIED_ARRAY_PROCESS_CACHE_EVICTIONS = 0
 _VERIFIED_PROOF_CACHE_LIMIT = 4096
-_VERIFIED_PROOF_SCOPE: ContextVar[set[tuple[object, ...]] | None] = ContextVar(
+_VERIFIED_PROOF_SCOPE: ContextVar[BoundedMemo[tuple[object, ...], None] | None] = ContextVar(
     "content_store_verified_proofs", default=None
 )
 _VERIFIED_PROOF_CACHE: OrderedDict[tuple[object, ...], None] = OrderedDict()
@@ -419,49 +409,81 @@ def verified_array_read_scope() -> Iterator[None]:
         return
     scope: OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] = OrderedDict()
     token = _VERIFIED_ARRAY_SCOPE.set(scope)
-    proof_token = _VERIFIED_PROOF_SCOPE.set(set())
+    proofs: BoundedMemo[tuple[object, ...], None] = BoundedMemo(
+        capacity=_VERIFIED_PROOF_CACHE_LIMIT
+    )
+    proof_token = _VERIFIED_PROOF_SCOPE.set(proofs)
     try:
         yield
     finally:
         with _VERIFIED_ARRAY_CACHE_LOCK:
             scope.clear()
         _VERIFIED_PROOF_SCOPE.reset(proof_token)
+        proofs.close()
         _VERIFIED_ARRAY_SCOPE.reset(token)
 
 
-def verified_request_proof(identity: tuple[object, ...], check: Callable[[], None]) -> None:
-    """Keep a successful proof of sealed bytes without retaining the numerical values.
+def verified_request_proof(identity: tuple[object, ...], check: Callable[[], bool | None]) -> None:
+    """Keep a successful proof of sealed bytes without retaining the numerical values."""
+    verified_request_proofs((identity,), lambda _index: check())
 
-    Owners bind the key to their namespace, resolved paths and content commitments. Failed
-    checks are never remembered, and full proof runs the check once per proof. The separate
-    4,096-entry proof LRU cannot be evicted by large decoded arrays.
-    """
+
+def verified_request_proofs(
+    identities: tuple[tuple[object, ...] | None, ...],
+    check: Callable[[int], bool | None],
+    confirm: Callable[[], tuple[tuple[object, ...] | None, ...]] | None = None,
+) -> None:
+    """Prove each missing version, then confirm the batch against one fresh observation."""
     proved = _FULL_PROOF.get()
-    if proved is not None:
-        if proved.get(("request-proof", identity), _ABSENT) is not _ABSENT:
-            return
-        with span("verify", "request_proof"):
-            check()
-        proved["request-proof", identity] = None
-        return
     # An enclosing source build owns the version check and stores the complete proof.
-    scope = None if _VERIFIED_SOURCE_BUILD.get() else _VERIFIED_PROOF_SCOPE.get()
+    scope = (
+        None if proved is not None or _VERIFIED_SOURCE_BUILD.get() else _VERIFIED_PROOF_SCOPE.get()
+    )
+    checked = []
+    for index, identity in enumerate(identities):
+        if identity is not None:
+            if proved is not None and ("request-proof", identity) in proved:
+                continue
+            if scope is not None:
+                if identity in scope:
+                    continue
+                with _VERIFIED_PROOF_CACHE_LOCK:
+                    if identity in _VERIFIED_PROOF_CACHE:
+                        _VERIFIED_PROOF_CACHE.move_to_end(identity)
+                        scope[identity] = None
+                        continue
+        with span("verify", "request_proof"):
+            if check(index) is not False and identity is not None:
+                checked.append((index, identity))
+    if not checked or (proved is None and scope is None):
+        return
+    after = identities if confirm is None else confirm()
+    kept = tuple(identity for index, identity in checked if identity == after[index])
+    if proved is not None:
+        for identity in kept:
+            proved["request-proof", identity] = None
     if scope is not None:
-        if identity in scope:
-            return
-        with _VERIFIED_PROOF_CACHE_LOCK:
-            if identity in _VERIFIED_PROOF_CACHE:
-                _VERIFIED_PROOF_CACHE.move_to_end(identity)
-                scope.add(identity)
-                return
-    with span("verify", "request_proof"):
-        check()
-    if scope is not None:
-        scope.add(identity)
-        with _VERIFIED_PROOF_CACHE_LOCK:
+        for identity in kept:
+            scope[identity] = None
+        remember_verified_request_proofs(kept)
+
+
+def completed_request_proofs() -> tuple[tuple[object, ...], ...]:
+    """Carry the identities a full proof just verified across its private worker boundary."""
+    proved = _FULL_PROOF.get()
+    if proved is None:
+        return ()
+    identities = [key[1] for key in proved if len(key) == 2 and key[0] == "request-proof"]
+    return cast(tuple[tuple[object, ...], ...], tuple(identities[-_VERIFIED_PROOF_CACHE_LIMIT:]))
+
+
+def remember_verified_request_proofs(identities: tuple[tuple[object, ...], ...]) -> None:
+    """Admit completed checks to ordinary reads; a full proof still starts cold."""
+    with _VERIFIED_PROOF_CACHE_LOCK:
+        for identity in identities:
             _VERIFIED_PROOF_CACHE[identity] = None
             _VERIFIED_PROOF_CACHE.move_to_end(identity)
-            while len(_VERIFIED_PROOF_CACHE) > _VERIFIED_PROOF_CACHE_LIMIT:
+            if len(_VERIFIED_PROOF_CACHE) > _VERIFIED_PROOF_CACHE_LIMIT:
                 _VERIFIED_PROOF_CACHE.popitem(last=False)
 
 
@@ -691,12 +713,16 @@ def _remember_process_value(key: _VERIFIED_ARRAY_KEY, value: object, size: int) 
 
 
 def verified_npz_arrays(
-    payload: bytes | memoryview, *, identity: tuple[object, ...], sealed: bool = False
+    payload: bytes | memoryview,
+    *,
+    identity: tuple[object, ...],
+    decode: Callable[[bytes | memoryview], tuple[tuple[str, npt.NDArray[Any]], ...]],
+    sealed: bool = False,
 ) -> dict[str, npt.NDArray[Any]]:
     """Reuse a sealed NPZ decode in its request, or in the process memo for a top-level owner.
 
     ``identity`` names the owner namespace, the artifact's content hash and its resolved
-    path. This grants no current-pointer authority; it only avoids repeating NPZ inflation.
+    path. The array door supplies decode, which is part of the cache key.
     ``sealed`` says the payload was read through the array door, which proved it, or trusted its
     writer's seal, against the content hash ``identity`` carries: its bytes are not hashed again.
 
@@ -707,7 +733,7 @@ def verified_npz_arrays(
 
     def build_arrays() -> tuple[tuple[str, npt.NDArray[Any]], ...]:
         with span("serialize", "npz_decode"):
-            return immutable_npz_arrays(payload)
+            return decode(payload)
 
     nested = _VERIFIED_SOURCE_BUILD.get()
     # Another source owner in this request can share this decode. Unless the door proved the
@@ -715,11 +741,11 @@ def verified_npz_arrays(
     # replacement or restore even when the caller supplies the same name; the key holds no copy
     # of them. The enclosing source remains the only process owner of its result.
     if not nested:
-        key: tuple[object, ...] = ("npz-arrays", *identity)
+        key: tuple[object, ...] = ("npz-arrays", decode, *identity)
     elif sealed:
-        key = (_REQUEST_ONLY_NPZ, *identity)
+        key = (_REQUEST_ONLY_NPZ, decode, *identity)
     else:
-        key = (_REQUEST_ONLY_NPZ, *identity, tagged_blake3(integrity_blake3(payload)))
+        key = (_REQUEST_ONLY_NPZ, decode, *identity, tagged_blake3(integrity_blake3(payload)))
     cached = verified_request_value(
         key,
         build_arrays,
@@ -727,84 +753,6 @@ def verified_npz_arrays(
         _request_only=nested,
     )
     return dict(cached)
-
-
-def proved_array_bytes(path: Path, digest: str) -> bytes | None:
-    """Read the named array body once and keep only the bytes that prove its declared digest."""
-    with storage.outside(path):
-        return FileDigestTrust.proven_bytes(path, digest)
-
-
-def proved_array_snapshot(path: Path, digest: str) -> tuple[Stamp, bytes] | None:
-    """Prove one array body and keep its change stamp for a deferred decode."""
-    with storage.outside(path):
-        _, before = FileDigestTrust.version(path)
-        if before is None:
-            return None
-        payload = FileDigestTrust.proven_bytes(path, digest)
-        if payload is None or FileDigestTrust.version(path) != (True, before):
-            return None
-        return before, payload
-
-
-def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
-    """Encode arrays in their supplied order using NumPy's NPZ format."""
-    stream = BytesIO()
-    np.savez(stream, **arrays)
-    return stream.getvalue()
-
-
-def stable_npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
-    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
-    payload = BytesIO()
-    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
-        for name, values in arrays.items():
-            member = BytesIO()
-            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
-            archive.writestr(
-                zipfile.ZipInfo(f"{name}.npy", (1980, 1, 1, 0, 0, 0)), member.getvalue()
-            )
-    return payload.getvalue()
-
-
-def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
-    """Keep the archive's arrays in its order, backed by immutable bytes."""
-    return tuple(iter_immutable_npz_arrays(payload))
-
-
-def iter_immutable_npz_arrays(
-    payload: bytes | memoryview,
-) -> Generator[tuple[str, npt.NDArray[Any]]]:
-    """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
-    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
-        for member in archive.zip.infolist():
-            if not member.filename.endswith(".npy"):
-                raise ValueError(f"{member.filename} is not an array")
-            yield (
-                member.filename.removesuffix(".npy"),
-                immutable_npy_array(archive.zip.read(member)),
-            )
-
-
-def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
-    """View an NPY body's ordinary values directly in immutable bytes."""
-    header = BytesIO(payload)
-    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
-    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
-    if dtype is None or dtype.hasobject:
-        header.seek(0)
-        decoded = np.lib.format.read_array(header, allow_pickle=False)
-        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
-    count = int(np.prod(shape, dtype=np.int64))
-    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
-    return array.reshape(shape, order="F" if fortran else "C")
-
-
-_NPY_HEADERS: Final = {
-    (1, 0): np.lib.format.read_array_header_1_0,
-    (2, 0): np.lib.format.read_array_header_2_0,
-}
-"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 @contextmanager
@@ -923,89 +871,65 @@ def replace_shared_file(staged: Path, destination: Path) -> None:
 
     Windows refuses to replace a file another handle holds open, and a Host's concurrent reads
     hold one while they read: the replace waits out short backoffs before it gives up.
-    Elsewhere the first replace stands.
     """
-    for attempt in range(_WINDOWS_REPLACE_ATTEMPTS):
-        try:
-            os.replace(staged, destination)
-            return
-        except PermissionError:
-            if os.name != "nt" or attempt + 1 == _WINDOWS_REPLACE_ATTEMPTS:
-                raise
-            pause(0.01 * (2**attempt))
+    replace_with_retry(staged, destination, delays=_SHARED_REPLACE_DELAYS)
 
 
 class ContentAddressedStoreError(ValueError):
     """Stable refusal for identity reuse, absence, or tamper."""
 
 
-def columns_digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
-    """Name numerical columns by BLAKE3 over their ordered C-order buffers."""
-    with span("hash", "columns"):
-        digest = integrity_blake3()
-        for values in columns.values():
-            digest.update(memoryview(np.ascontiguousarray(values)).cast("B"))
-        return tagged_blake3(digest)
+type ArrayColumns = Mapping[str, npt.NDArray[Any]]
 
 
-_INSTALLED_COLUMNS_DIGEST = columns_digest
+class ColumnArrayPort(Protocol):
+    """The data layer operations used by a store that addresses legacy column files."""
+
+    def column_buffers(
+        self, columns: ArrayColumns
+    ) -> tuple[dict[str, npt.NDArray[Any]], list[int]]: ...
+
+    def digest(self, columns: ArrayColumns) -> str: ...
+
+    def reuse_column_file(
+        self, path: Path, columns: ArrayColumns, content_digest: str, *, keep_fact: bool
+    ) -> None: ...
+
+    def write_column_file(
+        self,
+        path: Path,
+        columns: ArrayColumns,
+        shape: list[int],
+        content_digest: str,
+        *,
+        held: Path | None,
+        place: Callable[[bytes], object],
+        keep_fact: bool,
+    ) -> None: ...
+
+    def read_column_file(self, path: Path) -> dict[str, npt.NDArray[Any]]: ...
+
+    def prove_column_file(
+        self, path: Path, content_digest: str, *, keep_fact: bool
+    ) -> dict[str, npt.NDArray[Any]]: ...
 
 
-def _column_fact_kind(codes: tuple[CodeType, ...], toolchain: tuple[object, ...]) -> str:
-    """The actual loaded proof code and toolchain, included in a reusable column fact."""
-
-    def normalized(code: CodeType) -> CodeType:
-        constants = tuple(
-            normalized(value) if isinstance(value, CodeType) else value for value in code.co_consts
-        )
-        if code.co_flags & inspect.CO_HAS_DOCSTRING:
-            constants = (None, *constants[1:])  # docstrings do not decide a proof
-        return code.replace(co_consts=constants, co_filename="", co_firstlineno=1, co_linetable=b"")
-
-    payload = [
-        toolchain,
-        [base64.b64encode(marshal.dumps(normalized(code))).decode("ascii") for code in codes],
-    ]
-    return "columns-v2:" + json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
-
-
-def _column_kind(store: ContentAddressedStore) -> str | None:
-    if (
-        columns_digest is not _INSTALLED_COLUMNS_DIGEST
-        or type(store) is not ContentAddressedStore
-        or (
-            getattr(store._columns, "__func__", None) is not _INSTALLED_COLUMN_READER
-            or getattr(store._stable_columns, "__func__", None)
-            is not _INSTALLED_STABLE_COLUMN_READER
-        )
-    ):
-        return None  # an overridden reader has no declared producer closure
-    functions = (
-        columns_digest,
-        store._columns,
-        store._stable_columns,
-        FileDigestTrust.fresh_digest,
-    )
-    if any(
-        getattr(getattr(function, "__func__", function), "__closure__", None)
-        for function in functions
-    ):
-        return None  # captured runtime state is not described by the code object
-    codes = tuple(
-        getattr(getattr(function, "__func__", function), "__code__", None) for function in functions
-    )
-    if not all(isinstance(code, CodeType) for code in codes):
-        return None  # an unknown producer cannot reuse a held proof
-    environment = recorded_environment(("numpy", "pyarrow"))
-    toolchain = (
-        environment["python"],
-        environment["implementation"],
-        environment["platform"],
-        environment["architecture"],
-        environment["byte_order"],
-        tuple(sorted(cast(dict[str, str], environment["packages"]).items())),
-    )
-    return _column_fact_kind(cast(tuple[CodeType, ...], codes), toolchain)
+@contextmanager
+def _column_refusals(target: Path) -> Iterator[None]:
+    try:
+        yield
+    except FileNotFoundError as error:
+        raise ContentAddressedStoreError(
+            f"content_store.artifact_missing:{blake3_from_filename(target.stem)}"
+        ) from error
+    except OSError as error:
+        raise ContentAddressedStoreError("content_store.artifact_tampered") from error
+    except AlphaLatticeError as error:
+        if error.failure.code == "data_layer.array_digest_reused":
+            raise ContentAddressedStoreError("content_store.identity_reused") from error
+        if error.failure.code != "data_layer.array_tampered":
+            raise
+        raise ContentAddressedStoreError("content_store.artifact_tampered") from error
 
 
 class ContentAddressedStore:
@@ -1090,7 +1014,7 @@ class ContentAddressedStore:
             path.parent.mkdir(parents=True, exist_ok=True)
             staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
             staged.write_bytes(content)
-            os.replace(staged, path)
+            replace_with_retry(staged, path)
             staged.unlink(missing_ok=True)
 
     def publish_keyed_file(self, path: Path, content: bytes) -> None:
@@ -1300,32 +1224,30 @@ class ContentAddressedStore:
             ),
         )
 
-    def publish_columns(self, *, category: str, columns: Mapping[str, npt.NDArray[Any]]) -> str:
+    def publish_columns(
+        self, *, category: str, columns: ArrayColumns, array_port: ColumnArrayPort
+    ) -> str:
         """Write numerical columns of one shape as one Parquet table, named by their digest.
 
         Each column is stored flat, the shape in the table's metadata. Plain encoding, never a
         dictionary, keeps every value's bits, NaN payloads and signed zeros included, so the
         digest holds on every read.
         """
-        arrays = {name: np.ascontiguousarray(values) for name, values in columns.items()}
-        shapes = {array.shape for array in arrays.values()}
-        if len(shapes) != 1:
-            raise ContentAddressedStoreError("content_store.columns_invalid")
-        content_hash = columns_digest(arrays)
+        try:
+            arrays, shape = array_port.column_buffers(columns)
+        except AlphaLatticeError as error:
+            if error.failure.code != "data_layer.array_invalid":
+                raise
+            raise ContentAddressedStoreError("content_store.columns_invalid") from error
+        with span("hash", "columns"):
+            content_hash = array_port.digest(arrays)
         target = self.artifact_path(
             category=category, content_hash=content_hash, extension="parquet"
         )
-        kind = _column_kind(self)
+        keep_fact = type(self) is ContentAddressedStore
         if target.is_file():
-            if kind is None or file_fact(target, kind) != content_hash:
-                stat = os.stat(target)
-                existing, content = self._stable_columns(target)
-                if b"".join(v.tobytes() for v in existing.values()) != b"".join(
-                    array.tobytes() for array in arrays.values()
-                ):
-                    raise ContentAddressedStoreError("content_store.identity_reused")
-                if kind is not None:
-                    record_file_fact(target, kind, content_hash, stat=stat, _content=content)
+            with _column_refusals(target):
+                array_port.reuse_column_file(target, arrays, content_hash, keep_fact=keep_fact)
             return content_hash
         if self._column_body(target, content_hash) != target:
             return content_hash
@@ -1349,32 +1271,15 @@ class ContentAddressedStore:
                             _address=content_hash,
                         )
                         return content_hash
-        with span("serialize", "columns"):
-            table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
-            table = table.replace_schema_metadata({"shape": json.dumps(list(shapes.pop()))})
-            # Encoded as the held body is, its codec read from its footer alone (an earlier body
-            # Snappy; none held, unreadable or new: uncompressed, as the array door writes), so
-            # equal columns are equal bytes and the held body is linked.
-            codec = "none"
-            if held is not None and held.is_file():
-                try:
-                    footer = pq.ParquetFile(held).metadata
-                    written = str(footer.row_group(0).column(0).compression)
-                    codec = written.lower() if written in _CODECS else codec
-                except (OSError, ValueError, IndexError, pa.ArrowException):
-                    codec = "none"
-            sink = pa.BufferOutputStream()
-            pq.write_table(table, sink, use_dictionary=False, compression=codec)
-        payload = sink.getvalue().to_pybytes()
-        self._place(target, payload, held)
-        if kind is not None:
-            record_file_fact(
-                target,
-                kind,
-                content_hash,
-                written=True,
-                _content=tagged_blake3(integrity_blake3(payload)),
-            )
+        array_port.write_column_file(
+            target,
+            arrays,
+            shape,
+            content_hash,
+            held=held,
+            place=lambda payload: self._place(target, payload, held),
+            keep_fact=keep_fact,
+        )
         return content_hash
 
     def _column_body(self, target: Path, content_hash: str) -> Path:
@@ -1398,27 +1303,28 @@ class ContentAddressedStore:
         )
         return self._column_body(target, content_hash).is_file()
 
-    def load_columns(self, *, category: str, content_hash: str) -> dict[str, npt.NDArray[Any]]:
+    def load_columns(
+        self, *, category: str, content_hash: str, array_port: ColumnArrayPort
+    ) -> dict[str, npt.NDArray[Any]]:
         """Read one table's columns, flat; in full proof, prove its digest names them."""
         target = self.artifact_path(
             category=category, content_hash=content_hash, extension="parquet"
         )
         target = self._column_body(target, content_hash)
-        if _FULL_PROOF.get() is None:
-            return self._columns(target)
-        kind = _column_kind(self)
-        stat = os.stat(target) if target.is_file() else None
-        columns, content = self._stable_columns(target)
-        if kind is None or file_fact(target, kind, _content=content) != content_hash:
-            if columns_digest(columns) != content_hash:
-                raise ContentAddressedStoreError("content_store.artifact_tampered")
-            if stat is not None and kind is not None:
-                record_file_fact(target, kind, content_hash, stat=stat, _content=content)
-        return columns
+        with _column_refusals(target):
+            if _FULL_PROOF.get() is None:
+                return array_port.read_column_file(target)
+            return array_port.prove_column_file(
+                target, content_hash, keep_fact=type(self) is ContentAddressedStore
+            )
 
-    def load_packed_bytes(self, *, category: str, content_hash: str) -> bytes:
+    def load_packed_bytes(
+        self, *, category: str, content_hash: str, array_port: ColumnArrayPort
+    ) -> bytes:
         """Return the stored columns' C-order bytes, in order."""
-        columns = self.load_columns(category=category, content_hash=content_hash)
+        columns = self.load_columns(
+            category=category, content_hash=content_hash, array_port=array_port
+        )
         return b"".join(values.tobytes() for values in columns.values())
 
     def publish_document(
@@ -1456,44 +1362,6 @@ class ContentAddressedStore:
             if tagged_blake3(integrity_blake3(payload)) != content_hash:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
         return payload
-
-    def _columns(self, target: Path) -> dict[str, npt.NDArray[Any]]:
-        try:
-            # A Parquet file opens and closes with its magic; the reader checks only the end.
-            with span("read", "columns"):
-                with target.open("rb") as handle:
-                    if handle.read(4) != b"PAR1":
-                        raise ContentAddressedStoreError("content_store.artifact_tampered")
-                table = pq.read_table(target)
-                return {
-                    name: np.ascontiguousarray(table.column(name).to_numpy())
-                    for name in table.column_names
-                }
-        except FileNotFoundError as error:
-            raise ContentAddressedStoreError(
-                f"content_store.artifact_missing:{blake3_from_filename(target.stem)}"
-            ) from error
-        except (OSError, pa.ArrowException) as error:
-            raise ContentAddressedStoreError("content_store.artifact_tampered") from error
-
-    def _stable_columns(self, target: Path) -> tuple[dict[str, npt.NDArray[Any]], str]:
-        """Bind a decoded table to its bytes without keeping a changed read as a proof."""
-        try:
-            before = FileDigestTrust.fresh_digest(target)
-            columns = self._columns(target)
-            if FileDigestTrust.fresh_digest(target) != before:
-                raise ContentAddressedStoreError("content_store.artifact_tampered")
-            return columns, before
-        except FileNotFoundError as error:
-            raise ContentAddressedStoreError(
-                f"content_store.artifact_missing:{blake3_from_filename(target.stem)}"
-            ) from error
-        except OSError as error:
-            raise ContentAddressedStoreError("content_store.artifact_tampered") from error
-
-
-_INSTALLED_COLUMN_READER = ContentAddressedStore._columns
-_INSTALLED_STABLE_COLUMN_READER = ContentAddressedStore._stable_columns
 
 
 @dataclass(frozen=True, slots=True)
@@ -1742,14 +1610,15 @@ __all__ = [
     "CommittedKind",
     "ContentAddressedStore",
     "ContentAddressedStoreError",
-    "columns_digest",
+    "completed_request_proofs",
     "full_content_proof",
     "full_proof",
-    "immutable_npz_arrays",
+    "remember_verified_request_proofs",
     "verified_array_read_scope",
     "verified_model_read_scope",
     "verified_npz_arrays",
     "verified_request_proof",
+    "verified_request_proofs",
     "verified_request_value",
     "verified_source_observations",
     "verified_source_proof",

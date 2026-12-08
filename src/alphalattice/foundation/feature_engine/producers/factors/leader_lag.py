@@ -78,7 +78,7 @@ def sector_leader_lag_5(source: pd.DataFrame, specification: FactorSpec) -> pd.S
     frame["session_date"] = pd.to_datetime(frame["session_date"])
     frame = frame.sort_values(["session_date", "listing_id"], kind="mergesort")
     sessions = tuple(sorted(frame["session_date"].unique()))
-    output = pd.Series(np.nan, index=frame.index, dtype=float)
+    output = pd.Series(np.nan, index=frame.index.unique(), dtype=float)
     for session_position in range(25, len(sessions)):
         t = sessions[session_position]
         leader_formation = sessions[session_position - 5]
@@ -116,16 +116,29 @@ def sector_leader_lag_5(source: pd.DataFrame, specification: FactorSpec) -> pd.S
             leaders = tuple(listing for listing in ranked if np.isfinite(adv[listing]))[
                 :leader_count
             ]
-            if len(leaders) < 2 or not np.isfinite(returns.reindex(leaders).to_numpy(float)).all():
+            leader_returns = returns.reindex(leaders).to_numpy(float)
+            if len(leaders) < 2 or not np.isfinite(leader_returns).all():
                 continue
-            for index, row in current.loc[current["listing_id"].isin(members)].iterrows():
-                listing = str(row["listing_id"])
-                own = float(returns.get(listing, np.nan))
-                peers = tuple(item for item in leaders if item != listing)
-                if not peers or not np.isfinite(own):
-                    continue
-                output.loc[index] = float(np.mean(returns.reindex(peers).to_numpy(float)) - own)
-    frame["_value"] = output
+            # The off-diagonal rows keep the original order of each leader's peers.
+            others = ~np.eye(len(leaders), dtype=bool)
+            peer_means = (
+                np.broadcast_to(leader_returns, others.shape)[others]
+                .reshape(len(leaders), len(leaders) - 1)
+                .mean(axis=1)
+            )
+            member_rows = current.loc[current["listing_id"].isin(members), "listing_id"]
+            listing_ids = member_rows.astype(str)
+            own = returns.reindex(listing_ids).to_numpy(float)
+            peers = (
+                pd.Series(peer_means, index=leaders)
+                .reindex(listing_ids, fill_value=float(np.mean(leader_returns)))
+                .to_numpy(float)
+            )
+            present = np.isfinite(own)
+            values = pd.Series(peers[present] - own[present], index=member_rows.index[present])
+            values = values.loc[~values.index.duplicated(keep="last")]
+            output.loc[values.index] = values.to_numpy()
+    frame["_value"] = output.reindex(frame.index).to_numpy()
     restored = frame.sort_values("_position", kind="mergesort")
     return pd.Series(restored["_value"].to_numpy(dtype=float), index=source.index)
 

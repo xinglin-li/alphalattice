@@ -30,9 +30,10 @@ artifact_id: recomputed over the profile, the digest the read asks for and the b
 must equal the profile's. A wrong dtype or shape, a changed body, or a profile that names another
 array's body under the asked digest is refused by name. The proof is taken once: a body its writer
 placed and sealed (`record_sealed`) is trusted while the trust record holds that seal for its
-file, the file's stamp settled before the read and unchanged after it (`seal_read`). A changed
-stamp, no record, a body still staged, or a full proof (LAWS.md EV2) proves it again, and `verify`
-always does. A read that proves a body under such a stamp records the seal, so a body its writer
+file, the file's stamp unchanged across the read (`seal_read`). The publishing scope can use the
+writer's exact stamp before it settles. A changed stamp, no record, a body still staged, or a
+full proof (LAWS.md EV2) proves it again, and `verify` always does. A read that proves a body under
+such a stamp records the seal, so a body its writer
 did not seal is proved once, then trusted in every process. The seal is a form no earlier release
 recorded (`SEAL_FORM`): a body a start placed from staging is never sealed unproved, and an older
 release's entry, which such a placement may have written, is not taken. A lane file read in
@@ -41,14 +42,20 @@ place (`read_file`) is proved by its SHA-256 against its name.
 
 from __future__ import annotations
 
+import base64
+import inspect
 import json
+import marshal
 import os
 import threading
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager
+import zipfile
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Final
+from types import CodeType
+from typing import Any, Final, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -56,17 +63,34 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.environment import recorded_environment
+from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_fact,
+    file_read_stamp,
+    record_file_fact,
+    record_sealed_file,
+    verified_file_digest,
+    write_sealed_file,
+)
 from alphalattice.foundation.data_layer.chain import canonical
-from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
 from alphalattice.foundation.data_layer.root import (
+    MappedBody,
     copy_body,
     make_body_directory,
+    mapped_body,
     publish_body,
     sync_body,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
+    FileDigestTrust,
+    Sealed,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     blake3_hex,
@@ -74,10 +98,12 @@ from alphalattice.kernel.identity import (
     integrity_blake3,
     record_sealed,
     seal_bytes,
+    seal_file,
     seal_kept,
     seal_read,
     tagged_blake3,
 )
+from alphalattice.kernel.resources import current_resource_lease
 
 TYPE: Final = "array"
 """The artifact type of every array the door keeps."""
@@ -108,6 +134,98 @@ _writing = threading.Lock()
 _unplaced: dict[Path, Path] = {}
 """This process's bodies whose profiles wait in the log's open batch, by their place: each is
 staged until its profile commits."""
+
+_placing = threading.Lock()
+"""Orders a staged body's read before or after its placement (`_current_body`, `_settled`):
+Windows refuses to rename a file that an open mapping holds."""
+
+
+def proved_array_bytes(path: Path, digest: str) -> bytes | None:
+    """Read the named array body once and keep only the bytes that prove its declared digest."""
+    with storage.outside(path):
+        return FileDigestTrust.proven_bytes(path, digest)
+
+
+def proved_array_snapshot(path: Path, digest: str) -> tuple[Stamp, bytes] | None:
+    """Prove one array body and keep its change stamp for a deferred decode."""
+    with storage.outside(path):
+        _, before = FileDigestTrust.version(path)
+        if before is None:
+            return None
+        payload = FileDigestTrust.proven_bytes(path, digest)
+        if payload is None or FileDigestTrust.version(path) != (True, before):
+            return None
+        return before, payload
+
+
+def read_sealed_parquet(path: Path, digest: str, *, columns: Sequence[str]) -> pa.Table:
+    """Read a legacy array projection from the same open file that proves its seal."""
+    with storage.outside(path), mapped_body(path) as body:
+        stamp = file_read_stamp(body.handle)
+        if FileDigestTrust.fresh_digest(path, handle=body.handle, mapped=body.view()) != digest:
+            raise _tampered(digest)
+        table: pa.Table = body.read(columns=list(columns))
+        if file_read_stamp(body.handle) != stamp:
+            raise _tampered(digest)
+    return table
+
+
+def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """Encode arrays in their supplied order using NumPy's NPZ format."""
+    stream = BytesIO()
+    np.savez(stream, **arrays)
+    return stream.getvalue()
+
+
+def stable_npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
+    """An npz of `arrays` whose bytes depend on their values alone, so equal blocks share a file."""
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", zipfile.ZIP_STORED) as archive:
+        for name, values in arrays.items():
+            member = BytesIO()
+            np.lib.format.write_array(member, np.ascontiguousarray(values), allow_pickle=False)
+            archive.writestr(zipfile.ZipInfo(f"{name}.npy"), member.getvalue())
+    return payload.getvalue()
+
+
+def immutable_npz_arrays(payload: bytes | memoryview) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
+    """Keep the archive's arrays in its order, backed by immutable bytes."""
+    return tuple(iter_immutable_npz_arrays(payload))
+
+
+def iter_immutable_npz_arrays(
+    payload: bytes | memoryview,
+) -> Generator[tuple[str, npt.NDArray[Any]]]:
+    """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
+    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
+        for member in archive.zip.infolist():
+            if not member.filename.endswith(".npy"):
+                raise ValueError(f"{member.filename} is not an array")
+            yield (
+                member.filename.removesuffix(".npy"),
+                immutable_npy_array(archive.zip.read(member)),
+            )
+
+
+def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
+    """View an NPY body's ordinary values directly in immutable bytes."""
+    header = BytesIO(payload)
+    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
+    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
+    if dtype is None or dtype.hasobject:
+        header.seek(0)
+        decoded = np.lib.format.read_array(header, allow_pickle=False)
+        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
+    count = int(np.prod(shape, dtype=np.int64))
+    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
+    return array.reshape(shape, order="F" if fortran else "C")
+
+
+_NPY_HEADERS: Final = {
+    (1, 0): np.lib.format.read_array_header_1_0,
+    (2, 0): np.lib.format.read_array_header_2_0,
+}
+"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
@@ -195,31 +313,20 @@ class Described:
         and max would copy it twice, a reader proves it by its BLAKE3 instead, and Parquet drops
         them past 4 KiB. A body written compressed earlier reads as before."""
         statistics = self.profile["kind"] != PACKED
-        pq.write_table(
-            self.table(),
-            sink,
-            use_dictionary=False,
-            compression=compression,
-            write_statistics=statistics,
-        )
+        _encode_table(self.table(), sink, compression, statistics=statistics)
 
 
 def describe(columns: Mapping[str, npt.NDArray[Any]]) -> Described:
     """Numerical columns of one shape as one array: its profile, the digest documents cite, its
     artifact_id and its body. Refused by name unless the columns are one or more of one shape."""
-    arrays = {name: np.ascontiguousarray(values) for name, values in columns.items()}
-    shapes = {array.shape for array in arrays.values()}
-    if not arrays or len(shapes) != 1:
-        raise DataError(
-            "an array's columns are one or more of one shape", code="data_layer.array_invalid"
-        )
+    arrays, shape = column_buffers(columns)
     described = {
         "kind": "columns",
-        "shape": list(shapes.pop()),
+        "shape": shape,
         "columns": [[name, array.dtype.str] for name, array in arrays.items()],
     }
     buffers = [memoryview(array).cast("B") for array in arrays.values()]
-    return _described(described, buffers, lambda: _columns_table(arrays, described))
+    return _described(described, buffers, lambda: _columns_table(arrays, shape))
 
 
 def describe_packed(payload: bytes | memoryview) -> Described:
@@ -297,40 +404,45 @@ def verify(
         raise _tampered(content_digest)
     _require_present(known, content_digest)
     target = root / "blobs" / artifact_id
-    _verify_saved_body(known, content_digest, body or _unplaced.get(target, target))
+    opened = _current_body(target) if body is None else mapped_body(body)
+    _verify_saved_body(known, content_digest, opened)
 
 
-def _verify_saved_body(known: dict[str, Any], content_digest: str, path: Path) -> None:
-    """Hash the sealed column bytes in their original column-major order."""
-    found = integrity_blake3()
+def _verify_saved_body(
+    known: dict[str, Any], content_digest: str, opened: AbstractContextManager[MappedBody]
+) -> None:
+    """Hash the sealed column bytes in their original column-major order, decoded from the
+    body's mapping (`opened`) one column batch at a time."""
     try:
-        with path.open("rb") as source, closing(pq.ParquetFile(source, pre_buffer=False)) as reader:
-            if known["kind"] == PACKED:
-                found.update(
-                    _packed_bytes(known, _packed_batch(reader, content_digest), content_digest)
-                )
-            else:
-                schema = reader.schema_arrow
-                _column_shape(known, schema, reader.metadata.num_rows, content_digest)
-                for name, dtype in known["columns"]:
-                    field = schema.field(name).type
-                    empty = pa.array([], type=field).to_numpy(zero_copy_only=False)
-                    if empty.dtype.str != dtype:
-                        raise _mismatch(content_digest, f"the dtype of {name}")
-                    # The hash is over entire columns in order. Read one column in small batches.
-                    batch_rows = max(1, VERIFY_BATCH_BYTES // empty.dtype.itemsize)
-                    for batch in reader.iter_batches(
-                        batch_size=batch_rows, columns=[name], use_threads=False
-                    ):
-                        values = batch.column(0).to_numpy(zero_copy_only=False)
-                        if values.dtype.str != dtype:
-                            raise _mismatch(content_digest, f"the dtype of {name}")
-                        found.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+        with opened as body:
+            found = _saved_column_digest(known, content_digest, body.parquet())
     except FileNotFoundError as error:
         raise _missing_body(content_digest) from error
     except (OSError, pa.ArrowException) as error:
         raise _tampered(content_digest) from error
-    _prove(known, found.digest(), content_digest, require_content=True)
+    _prove(known, found, content_digest, require_content=True)
+
+
+def _saved_column_digest(known: dict[str, Any], content_digest: str, reader: Any) -> bytes:
+    found = integrity_blake3()
+    if known["kind"] == PACKED:
+        found.update(_packed_bytes(known, _packed_batch(reader, content_digest), content_digest))
+        return found.digest()
+    schema = reader.schema_arrow
+    _column_shape(known, schema, reader.metadata.num_rows, content_digest)
+    for name, dtype in known["columns"]:
+        field = schema.field(name).type
+        empty = pa.array([], type=field).to_numpy(zero_copy_only=False)
+        if empty.dtype.str != dtype:
+            raise _mismatch(content_digest, f"the dtype of {name}")
+        # The hash is over entire columns in order. Read one column in small batches.
+        batch_rows = max(1, VERIFY_BATCH_BYTES // empty.dtype.itemsize)
+        for batch in reader.iter_batches(batch_size=batch_rows, columns=[name], use_threads=False):
+            values = batch.column(0).to_numpy(zero_copy_only=False)
+            if values.dtype.str != dtype:
+                raise _mismatch(content_digest, f"the dtype of {name}")
+            found.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+    return found.digest()
 
 
 def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, list[str]]:
@@ -376,10 +488,22 @@ def settle(root: Path, read: Read, collect: Callable[[str], bool]) -> dict[str, 
 def keep_file(
     root: Path, log: HostLog, path: Path, *, workspace: str | None, durable: bool = True
 ) -> str:
-    """Keep a carried lane after proving the digest named by its file."""
+    """Keep a carried lane after proving the digest named by its file: a packed lane is kept
+    from its mapping, with no copy read first."""
     expected = _carried_digest(path)
-    found = _decoded(path)
-    array = describe_packed(found) if isinstance(found, bytes) else describe(found)
+    with mapped_body(path) as body:
+        return _keep_carried(root, log, expected, _decoded(body, path), workspace, durable)
+
+
+def _keep_carried(
+    root: Path,
+    log: HostLog,
+    expected: str,
+    found: dict[str, npt.NDArray[Any]] | memoryview,
+    workspace: str | None,
+    durable: bool,
+) -> str:
+    array = describe_packed(found) if isinstance(found, memoryview) else describe(found)
     if array.content_digest != expected:
         raise _tampered(expected)
     return _keep(root, log, array, workspace, durable)
@@ -388,7 +512,8 @@ def keep_file(
 def read_file(path: Path) -> dict[str, npt.NDArray[Any]] | bytes:
     """Prove a carried Parquet table or packed lane against its filename."""
     expected = _carried_digest(path)
-    found = _decoded(path)
+    with mapped_body(path) as body:
+        found = _owned(_decoded(body, path))
     cited = _cited([memoryview(found)]) if isinstance(found, bytes) else digest(found)
     if cited != expected:
         raise _tampered(expected)
@@ -405,18 +530,23 @@ def _carried_digest(path: Path) -> str:
     return digest
 
 
-def _decoded(path: Path) -> dict[str, npt.NDArray[Any]] | bytes:
+def _decoded(body: MappedBody, path: Path) -> dict[str, npt.NDArray[Any]] | memoryview:
+    """A carried lane from its mapping: a packed lane as a view of it, a table decoded."""
     if path.suffix == ".bin":
-        return path.read_bytes()
+        return memoryview(body.view()).toreadonly()
     try:
-        table = pq.ParquetFile(path).read()
+        table = body.read()
         shape = json.loads((table.schema.metadata or {}).get(b"shape", b"null"))
-        return {
-            name: np.ascontiguousarray(table.column(name).to_numpy()).reshape(shape)
-            for name in table.column_names
-        }
+        return {name: array.reshape(shape) for name, array in _flat_columns(table).items()}
     except (OSError, ValueError, TypeError, pa.ArrowException) as error:
         raise _tampered(path.stem) from error
+
+
+def _owned(
+    found: dict[str, npt.NDArray[Any]] | memoryview,
+) -> dict[str, npt.NDArray[Any]] | bytes:
+    """A lane that outlives its mapping: a packed one's bytes, the returned value itself."""
+    return found.tobytes() if isinstance(found, memoryview) else found
 
 
 def carry(read: Read, root: Path, workspace: str, copy: Path) -> int:
@@ -508,9 +638,8 @@ def _keep(
                 _restore(log, target, known, array, workspace, capacity)
             elif known["body_state"] == "present":
                 if target not in _unplaced and not target.is_file():
-                    staged, _size = _write_staged(target, array, capacity)
-                    publish_body(staged, target, synced=True)
-                    record_sealed(target, _artifact_seal(artifact))
+                    staged, _size, sealed = _write_staged(target, array, capacity)
+                    publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
                 _hold(log, artifact, workspace)
             else:
                 raise DataError(
@@ -518,7 +647,7 @@ def _keep(
                     code="data_layer.array_collected",
                 )
         else:
-            staged, size = _write_staged(target, array, capacity)
+            staged, size, sealed = _write_staged(target, array, capacity)
             _unplaced[target] = staged
             current = log.read(
                 "SELECT version FROM definition_current"
@@ -542,9 +671,7 @@ def _keep(
                     ("artifact", artifact),
                     attrs,
                     workspace=workspace,
-                    committed=lambda done: _settled(
-                        target, staged, seal=_artifact_seal(artifact), committed=done
-                    ),
+                    committed=lambda done: _settled(target, staged, seal=sealed, committed=done),
                 )
             except BaseException:
                 del _unplaced[target]  # refused: its staged body goes at the next start
@@ -569,16 +696,16 @@ def _restore(
         with log.unit():
             settle_body: Callable[[bool], None] | None = None
             if target.is_file():
-                _verify_saved_body(known, array.content_digest, target)
+                _verify_saved_body(known, array.content_digest, mapped_body(target))
             else:
                 recorded = log.read(
                     "SELECT size_bytes FROM artifact WHERE artifact_id = ?", (artifact,)
                 )
-                staged, _ = _write_staged(target, array, capacity, recorded[0][0])
+                staged, _, sealed = _write_staged(target, array, capacity, recorded[0][0])
                 _unplaced[target] = staged
 
                 def publish(done: bool) -> None:
-                    _settled(target, staged, seal=_artifact_seal(artifact), committed=done)
+                    _settled(target, staged, seal=sealed, committed=done)
 
                 settle_body = publish
             if log.lineage("event_type", event) is None:
@@ -629,7 +756,7 @@ def _write_staged(
     array: Described,
     capacity: Callable[[int], None] | None,
     recorded: int | None = None,
-) -> tuple[Path, int]:
+) -> tuple[Path, int, Sealed]:
     """Write and sync a body beside its place, encoded once. `capacity` admits its exact size
     before a byte is written, so a refusal stages nothing and charges no disk: the body is then
     encoded in memory, admitted, and written as it is. A restored body (`recorded`, its catalog
@@ -658,22 +785,47 @@ def _write_staged(
             staged.write_bytes(body)
             size = len(body)
         sync_body(staged)
+        with staged.open("rb") as written:
+            sealed = Sealed(_artifact_seal(array.artifact_id), file_read_stamp(written))
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
-    return staged, size
+    return staged, size, sealed
 
 
-def _settled(target: Path, staged: Path, *, seal: str, committed: bool) -> None:
+def _settled(
+    target: Path,
+    staged: Path,
+    *,
+    seal: str | Sealed,
+    committed: bool,
+    carried: bool = False,
+) -> None:
     """A body into place once its profile has committed. A body whose event rolled back, or whose
     rename failed, is this process's no longer: it stays staged for start's `settle`, which
     collects it without a profile and places it with one, and a later keep places it too."""
-    try:
-        if committed:
-            publish_body(staged, target, synced=True)
-            record_sealed(target, seal)
-    finally:
-        del _unplaced[target]
+    with _placing:
+        try:
+            if committed:
+                if isinstance(seal, Sealed):
+                    if carried:
+                        if FileDigestTrust.stamp(staged) != seal.stamp:
+                            checked = seal_file(staged)
+                            if checked.digest != seal.digest:
+                                raise DataError(
+                                    f"Invalid kept body {seal.digest}",
+                                    code="data_layer.input_invalid",
+                                )
+                            seal = checked
+                        publish_body(staged, target, synced=True)
+                        record_sealed_file(target, seal, published=True, durable=False)
+                    else:
+                        publish_body(staged, target, sealed=seal, whole_file=False, synced=True)
+                else:
+                    publish_body(staged, target, synced=True)
+                    record_sealed(target, seal)
+        finally:
+            del _unplaced[target]
 
 
 def _artifact_seal(artifact_id: str) -> str:
@@ -684,16 +836,34 @@ def _artifact_seal(artifact_id: str) -> str:
     return tagged_blake3(seal)
 
 
-def _read(root: Path, artifact: str) -> bytes:
-    """An array's body: where it is staged while its profile waits to commit, else in place."""
-    target = root / "blobs" / artifact
-    staged = _unplaced.get(target)
-    if staged is None:
-        return target.read_bytes()
-    try:
-        return staged.read_bytes()
-    except FileNotFoundError:  # its batch committed meanwhile: placed
-        return target.read_bytes()
+def _staged_table(root: Path, artifact: str, packed: bool, content_digest: str) -> Any:
+    """An array's body decoded where it is staged while its profile waits to commit, else in
+    place."""
+    with _current_body(root / "blobs" / artifact) as body:
+        return _body_table(body, packed, content_digest, artifact)
+
+
+@contextmanager
+def _current_body(target: Path) -> Iterator[MappedBody]:
+    """`target`'s body mapped where it stands: staged while its profile waits to commit, read
+    under `_placing`, which its placement takes too, else in place."""
+    with _placing:
+        staged = _unplaced.get(target)
+        if staged is not None:
+            with mapped_body(staged) as body:
+                yield body
+            return
+    with mapped_body(target) as body:
+        yield body
+
+
+def _body_table(body: MappedBody | bytes, packed: bool, content_digest: str, artifact: str) -> Any:
+    """Decode a mapped body or the exact wire kept for an unsettled packed body."""
+    with span("serialize", "parquet_decode"):
+        if isinstance(body, bytes):
+            with closing(pq.ParquetFile(pa.BufferReader(body), pre_buffer=False)) as reader:
+                return _packed_batch(reader, content_digest)
+        return _packed_batch(body.parquet(), content_digest) if packed else body.read()
 
 
 def _place(target: Path, payload: bytes | memoryview) -> None:
@@ -701,10 +871,260 @@ def _place(target: Path, payload: bytes | memoryview) -> None:
     publish_body(staged, target, sealed=seal_bytes(staged, payload))
 
 
-def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], described: dict[str, Any]) -> Any:
+# Content-addressed column files predate the catalog's artifact profiles. Their
+# callers still place and name the files; they use this door for the same body wire and proof.
+_HELD_CODECS = frozenset({"SNAPPY", "ZSTD", "GZIP", "LZ4", "BROTLI"})
+
+
+def column_buffers(
+    columns: Mapping[str, npt.NDArray[Any]],
+) -> tuple[dict[str, npt.NDArray[Any]], list[int]]:
+    """Take contiguous buffers and their common shape, refusing empty or inconsistent columns."""
+    arrays = {name: np.ascontiguousarray(values) for name, values in columns.items()}
+    shapes = {array.shape for array in arrays.values()}
+    if len(shapes) != 1:
+        raise DataError(
+            "an array's columns are one or more of one shape", code="data_layer.array_invalid"
+        )
+    return arrays, list(shapes.pop())
+
+
+def read_parquet_file(
+    path: Path, digest: str | None = None, *, columns: Sequence[str] | None = None
+) -> pa.Table:
+    """Decode a whole Parquet file, or its `columns`, on this thread from the mapping that proves
+    it: against its file seal `digest` through the trust door on the same open file when given;
+    a body whose identity its columns carry is proved by its reader."""
+    with mapped_body(path) as body:
+        if digest is not None and (
+            verified_file_digest(path, handle=body.handle, mapped=body.view()) != digest
+        ):
+            raise _tampered(digest)
+        table: pa.Table = body.read(columns=None if columns is None else list(columns))
+    return table
+
+
+def parquet_table(payload: bytes | memoryview) -> pa.Table:
+    """Decode a kept Parquet body in hand, its schema metadata kept."""
+    return pq.read_table(pa.BufferReader(payload))
+
+
+def parquet_bytes(table: pa.Table) -> bytes:
+    """`table` encoded as a Zstandard Parquet body in hand."""
+    output = pa.BufferOutputStream()
+    pq.write_table(table, output, compression="zstd")
+    return bytes(output.getvalue().to_pybytes())
+
+
+def write_parquet_file(path: Path, table: pa.Table) -> str:
+    """Write `table` as a Zstandard Parquet file sealed as it is written; return its file seal."""
+    return cast(
+        str, write_sealed_file(path, lambda out: pq.write_table(table, out, compression="zstd"))
+    )
+
+
+def _encode_table(table: Any, sink: Any, codec: str, *, statistics: bool) -> None:
+    pq.write_table(
+        table, sink, use_dictionary=False, compression=codec, write_statistics=statistics
+    )
+
+
+def _held_codec(held: Path | None) -> str:
+    # Encode like the held body so the placer can share equal files. New bodies are uncompressed.
+    if held is not None and held.is_file():
+        try:
+            written = str(pq.ParquetFile(held).metadata.row_group(0).column(0).compression)
+            if written in _HELD_CODECS:
+                return written.lower()
+        except (OSError, ValueError, IndexError, pa.ArrowException):
+            pass
+    return "none"
+
+
+def write_column_file(
+    path: Path,
+    columns: Mapping[str, npt.NDArray[Any]],
+    shape: list[int],
+    content_digest: str,
+    *,
+    held: Path | None,
+    place: Callable[[bytes], object],
+    keep_fact: bool,
+) -> None:
+    """Encode the columns as the door writes them and seal the bytes placed by the caller."""
+    kind = _column_kind() if keep_fact else None
+    with span("serialize", "columns"):
+        table = _columns_table(columns, shape)
+        sink = pa.BufferOutputStream()
+        _encode_table(table, sink, _held_codec(held), statistics=True)
+    payload = sink.getvalue().to_pybytes()
+    place(payload)
+    if kind is not None:
+        record_file_fact(
+            path,
+            kind,
+            content_digest,
+            written=True,
+            _content=tagged_blake3(integrity_blake3(payload)),
+        )
+
+
+def _flat_columns(table: Any) -> dict[str, npt.NDArray[Any]]:
+    return {
+        name: np.ascontiguousarray(table.column(name).to_numpy()) for name in table.column_names
+    }
+
+
+def read_observation_columns(
+    body: Path | memoryview, content_digest: str
+) -> tuple[tuple[int, int], dict[str, npt.NDArray[Any]]]:
+    """Read a sealed observation matrix over its original two axes and ordered lanes."""
+    file_backed = isinstance(body, Path)
+    with ExitStack() as stack:
+        if isinstance(body, Path):
+            reader = stack.enter_context(mapped_body(body)).parquet()
+        else:
+            reader = stack.enter_context(closing(pq.ParquetFile(pa.BufferReader(body))))
+        metadata = reader.metadata
+        shape = json.loads((metadata.metadata or {})[b"shape"])
+        if (
+            not isinstance(shape, list)
+            or len(shape) != 2
+            or any(type(value) is not int or value < 1 for value in shape)
+            or metadata.num_rows != shape[0] * shape[1]
+        ):
+            raise _tampered(content_digest)
+        columns = _flat_columns(reader.read(use_threads=not file_backed and pa.cpu_count() > 1))
+    if (
+        not columns
+        or any(values.dtype != np.dtype("float64") for values in columns.values())
+        or digest(columns) != content_digest
+    ):
+        raise _tampered(content_digest)
+    return (shape[0], shape[1]), columns
+
+
+def read_column_file(path: Path, body: MappedBody | None = None) -> dict[str, npt.NDArray[Any]]:
+    """Read the legacy addressed table's columns flat from its mapping, `body` when the caller
+    holds one, keeping the two format checks."""
+    if body is None:
+        with mapped_body(path) as mapped:
+            return read_column_file(path, mapped)
+    try:
+        with span("read", "columns"):
+            if body.view()[:4].to_pybytes() != b"PAR1":
+                raise _tampered(path.stem)
+            return _flat_columns(body.read())
+    except pa.ArrowException as error:
+        raise _tampered(path.stem) from error
+
+
+def _stable_columns(path: Path) -> tuple[dict[str, npt.NDArray[Any]], str]:
+    """Bind the decoded table to the bytes proved: one mapping of one open file, hashed afresh
+    and decoded, with no changed read kept as a proof (its stamp moved during the read)."""
+    with mapped_body(path) as body:
+        stamp = file_read_stamp(body.handle)
+        proved = FileDigestTrust.fresh_digest(path, handle=body.handle, mapped=body.view())
+        columns = read_column_file(path, body)
+        if file_read_stamp(body.handle) != stamp:
+            raise _tampered(path.stem)
+    return columns, proved
+
+
+_INSTALLED_COLUMN_PROOF = (digest, _cited, read_column_file, _flat_columns, _stable_columns)
+
+
+def prove_column_file(
+    path: Path, content_digest: str, *, keep_fact: bool
+) -> dict[str, npt.NDArray[Any]]:
+    """Read flat columns and prove them against the digest in their address."""
+    kind = _column_kind() if keep_fact else None
+    stat = os.stat(path) if path.is_file() else None
+    columns, content = _stable_columns(path)
+    if kind is None or file_fact(path, kind, _content=content) != content_digest:
+        with span("hash", "columns"):
+            found = digest(columns)
+        if found != content_digest:
+            raise _tampered(content_digest)
+        if stat is not None and kind is not None:
+            record_file_fact(path, kind, content_digest, stat=stat, _content=content)
+    return columns
+
+
+def reuse_column_file(
+    path: Path,
+    columns: Mapping[str, npt.NDArray[Any]],
+    content_digest: str,
+    *,
+    keep_fact: bool,
+) -> None:
+    """Confirm a placed legacy file can be reused at this address."""
+    kind = _column_kind() if keep_fact else None
+    if kind is not None and file_fact(path, kind) == content_digest:
+        return
+    stat = os.stat(path)
+    existing, content = _stable_columns(path)
+    if b"".join(values.tobytes() for values in existing.values()) != b"".join(
+        values.tobytes() for values in columns.values()
+    ):
+        raise DataError(
+            f"array digest {content_digest} already names other bytes",
+            code="data_layer.array_digest_reused",
+        )
+    if kind is not None:
+        record_file_fact(path, kind, content_digest, stat=stat, _content=content)
+
+
+def _column_fact_kind(codes: tuple[CodeType, ...], toolchain: tuple[object, ...]) -> str:
+    """The actual loaded proof code and toolchain, included in a reusable column fact."""
+
+    def normalized(code: CodeType) -> CodeType:
+        constants = tuple(
+            normalized(value) if isinstance(value, CodeType) else value for value in code.co_consts
+        )
+        if code.co_flags & inspect.CO_HAS_DOCSTRING:
+            constants = (None, *constants[1:])  # docstrings do not decide a proof
+        return code.replace(co_consts=constants, co_filename="", co_firstlineno=1, co_linetable=b"")
+
+    payload = [
+        toolchain,
+        [base64.b64encode(marshal.dumps(normalized(code))).decode("ascii") for code in codes],
+    ]
+    return "columns-v2:" + json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+
+
+def _column_kind() -> str | None:
+    """Name the installed producer closure used to key legacy column proofs."""
+    functions = (digest, _cited, read_column_file, _flat_columns, _stable_columns)
+    if functions != _INSTALLED_COLUMN_PROOF:
+        return None  # an overridden reader has no declared producer closure
+    functions = (*functions, FileDigestTrust.fresh_digest)
+    if any(
+        getattr(getattr(function, "__func__", function), "__closure__", None)
+        for function in functions
+    ):
+        return None  # captured runtime state is not described by the code object
+    codes = tuple(
+        getattr(getattr(function, "__func__", function), "__code__", None) for function in functions
+    )
+    if not all(isinstance(code, CodeType) for code in codes):
+        return None  # an unknown producer cannot reuse a held proof
+    environment = recorded_environment(("numpy", "pyarrow"))
+    toolchain = (
+        environment["python"],
+        environment["implementation"],
+        environment["platform"],
+        environment["architecture"],
+        environment["byte_order"],
+        tuple(sorted(cast(dict[str, str], environment["packages"]).items())),
+    )
+    return _column_fact_kind(cast(tuple[CodeType, ...], codes), toolchain)
+
+
+def _columns_table(arrays: Mapping[str, npt.NDArray[Any]], shape: list[int]) -> Any:
     """The columns as one table over their own buffers: Arrow wraps a contiguous numeric array."""
     table = pa.table({name: array.reshape(-1) for name, array in arrays.items()})
-    return table.replace_schema_metadata({"shape": json.dumps(described["shape"])})
+    return table.replace_schema_metadata({"shape": json.dumps(shape)})
 
 
 def _packed_table(payload: bytes | memoryview) -> Any:
@@ -719,55 +1139,151 @@ type _Prove = Callable[[list[memoryview]], None]
 """A read body's proof: its bytes against its artifact_id, unless already sealed."""
 
 
+type _DecodedArray = tuple[Stamp | bytes, Any]
+
+
+def _decoded_size(entry: _DecodedArray) -> int:
+    proof, table = entry
+    return int(table.get_total_buffer_size()) + (len(proof) if isinstance(proof, bytes) else 0)
+
+
+class DecodedArrayBodies:
+    """Decoded Arrow buffers for one data root's open Host history."""
+
+    def __init__(self) -> None:
+        # Share the registered Host budget with the Tasks; make large bodies disposable.
+        capacity = (spawn.tree_memory("host").budget_bytes or 0) // 32
+        self._capacity = capacity
+        self.tables = BoundedMemo[str, _DecodedArray](
+            owner_lifetime=True,
+            byte_capacity=self._capacity,
+            retained_size_estimate=lambda _key, value: _decoded_size(value),
+        )
+        self._locks = tuple(threading.Lock() for _ in range(32))
+
+    def lock(self, artifact: str) -> AbstractContextManager[bool]:
+        """Join concurrent readers of the same sealed identity."""
+        return self._locks[hash(artifact) % len(self._locks)]
+
+    def admits_wire(self, size: int) -> bool:
+        """Take a snapshot of an unsettled body's wire only within the existing allowance."""
+        return size <= self._capacity and self.fits_task(size)
+
+    def remember(self, artifact: str, proof: Stamp | bytes, table: Any) -> None:
+        """Retain the proved body within the Host's share and any explicit Task grant."""
+        entry = proof, table
+        if self.fits_task(_decoded_size(entry)):
+            self.tables[artifact] = entry
+
+    @staticmethod
+    def fits_task(size: int) -> bool:
+        """An unmetered Task takes the Host's bound."""
+        grant = current_resource_lease()
+        limit = grant.amounts.memory_bytes if grant is not None else 0
+        return not limit or size <= limit
+
+
 @contextmanager
 def _body(
     root: Path, read: Read, content_digest: str
 ) -> Iterator[tuple[dict[str, Any], Any, _Prove]]:
     """The profile the digest names, the body's table, and its proof, taken while the file the
-    table was read from is still open. The bytes are proved unless the trust record holds the
-    array's seal for the settled stamp observed before the read and the stamp stays unchanged.
-    A proof of bytes read under such an unchanged stamp records the seal, so the next read
-    trusts it. A staged body is always proved and records nothing."""
+    table was read from is still open; the table is decoded from the file's mapping, released
+    once it is decoded. The bytes are proved unless the trust record holds the
+    array's seal for the stamp observed before the read and the stamp stays unchanged.
+    A proof of bytes read under such an unchanged stamp records the seal. The Host can carry
+    the decoded buffers while that stamp holds. During the unsettled window, reuse a packed
+    decode only while the open file agrees byte for byte with the proved wire. A staged body
+    is always proved and records nothing."""
     known = profile(read, content_digest)
     if known is None:
         raise DataError(f"no array is named {content_digest}", code="data_layer.array_missing")
     _require_present(known, content_digest)
-    target = root / "blobs" / known["artifact_id"]
-    seal = _artifact_seal(known["artifact_id"])
+    artifact = known["artifact_id"]
+    target = root / "blobs" / artifact
+    seal = _artifact_seal(artifact)
     packed = known["kind"] == PACKED
-    source = None
-    held, opened = False, None
-    try:
-        if target in _unplaced:
-            with closing(
-                pq.ParquetFile(pa.BufferReader(_read(root, known["artifact_id"])))
-            ) as reader:
-                table = _packed_batch(reader, content_digest) if packed else reader.read()
-        else:
-            source = target.open("rb")
-            held, opened = seal_read(target, seal, source)
-            with closing(pq.ParquetFile(source, pre_buffer=not packed)) as reader:
-                table = _packed_batch(reader, content_digest) if packed else reader.read()
-    except (OSError, pa.ArrowException, DataError) as error:
-        if source is not None:
-            source.close()
-        if isinstance(error, DataError):
-            raise
-        if isinstance(error, FileNotFoundError):
-            raise _missing_body(content_digest) from error
-        raise _tampered(content_digest) from error
-    if source is None:
-        yield known, table, lambda buffers: _prove(known, _buffer_digest(buffers), content_digest)
-        return
-    with source:
-        unchanged = seal_kept(source, opened)
+    with ExitStack() as reading:
+        source = None
+        opened = cached = None
+        held = racy = False
+        memo = None
+        wire: bytes | None = None
+        try:
+            if target in _unplaced:
+                table = _staged_table(root, artifact, packed, content_digest)
+            else:
+                source = reading.enter_context(target.open("rb"))
+                held, opened, racy = seal_read(target, seal, source)
+                if (opened is not None or (packed and racy)) and (
+                    memo := decoded_array_bodies(root, DecodedArrayBodies)
+                ) is not None:
+                    reading.enter_context(memo.lock(artifact))
+                    cached = memo.tables.get(artifact)
+                    if (
+                        cached is not None
+                        and not isinstance(cached[0], bytes)
+                        and (cached[0] != opened or not seal_kept(source, opened))
+                    ):
+                        del memo.tables[artifact]
+                        cached = None
+                    if cached is not None and not memo.fits_task(_decoded_size(cached)):
+                        cached = None
+                if cached is None or isinstance(cached[0], bytes):
+                    with mapped_body(source) as body:
+                        if cached is not None and not body.view().equals(pa.py_buffer(cached[0])):
+                            assert memo is not None
+                            del memo.tables[artifact]
+                            cached = None
+                            held = False
+                        if cached is None:
+                            if (
+                                packed
+                                and racy
+                                and memo is not None
+                                and memo.admits_wire(body.view().size)
+                            ):
+                                wire = body.view().to_pybytes()
+                            table = _body_table(
+                                body if wire is None else wire, packed, content_digest, artifact
+                            )
+                if cached is not None:
+                    table = cached[1]
+        except (OSError, pa.ArrowException) as error:
+            if isinstance(error, FileNotFoundError):
+                raise _missing_body(content_digest) from error
+            raise _tampered(content_digest) from error
+        if source is None:
+            yield (
+                known,
+                table,
+                lambda buffers: _prove(known, _buffer_digest(buffers), content_digest),
+            )
+            return
 
         def prove(buffers: list[memoryview]) -> None:
-            if held and unchanged:
+            unchanged = seal_kept(source, opened)
+            if cached is not None:
+                if opened is not None:
+                    if not unchanged:
+                        raise _tampered(content_digest)
+                    if isinstance(cached[0], bytes):
+                        assert memo is not None
+                        if not held:
+                            record_sealed(target, seal, opened=opened, handle=source)
+                        memo.remember(artifact, opened, table)
                 return
-            _prove(known, _buffer_digest(buffers), content_digest)
-            if unchanged:
-                record_sealed(target, seal, opened=opened, handle=source)
+            if not (held and unchanged):
+                # Mark proof the seal would have spared once the stamp settled.
+                with span("verify", "file_stamp_unsettled") if racy else nullcontext():
+                    _prove(known, _buffer_digest(buffers), content_digest)
+                if unchanged:
+                    record_sealed(target, seal, opened=opened, handle=source)
+            if memo is not None:
+                if opened is not None and unchanged:
+                    memo.remember(artifact, opened, table)
+                elif wire is not None:
+                    memo.remember(artifact, wire, table)
 
         yield known, table, prove
 

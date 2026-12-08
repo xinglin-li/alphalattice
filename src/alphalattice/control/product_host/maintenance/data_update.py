@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from os.path import lexists
 from pathlib import Path
@@ -100,6 +100,10 @@ from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRecord
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelPathEscape,
+    verify_panel_manifest_parts,
+)
 from alphalattice.foundation.factor_research.publication.artifacts import (
     FactorResearchArtifactStore,
 )
@@ -127,6 +131,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     YFinanceMarketDataProvider,
     market_provider,
 )
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
     ManifestTransitionRecord,
@@ -194,7 +199,6 @@ def _confined_workspace(root: Path) -> Path:
         "market-data.duckdb",
         "artifacts",
         "artifacts/feature-panel/manifests",
-        "artifacts/feature-panel/chunks",
         "artifacts/factor-research",
         "yfinance-cache",
         "runtime",
@@ -266,6 +270,7 @@ class InputStatus:
     source_hash: str | None
     """The status's score source identity, hashed once as it was read; None where the source
     owner refuses one (inputs not ready)."""
+    writer_revision: tuple[str, ...] | None = None
 
     @property
     def source_identity(self) -> str:
@@ -292,12 +297,16 @@ class InputStatus:
                 and panel["snapshot_hash"] == self.status.panel_hash
                 and _readiness_inputs(market, panels, readiness, self.status.manifest_revision)
                 == self.readiness_inputs
-                and market.maintenance_revision_fingerprint(
-                    self.manifest, listing_ids=self.listing_ids
-                )
-                == self.status.data_revision_hash
             ):
-                return self
+                revision = market_snapshots.writer_revision(market.database, profile)
+                if revision is not None and revision == self.writer_revision:
+                    return self
+                if (
+                    revision is None or self.writer_revision is None
+                ) and market.maintenance_revision_fingerprint(
+                    self.manifest, listing_ids=self.listing_ids
+                ) == self.status.data_revision_hash:
+                    return self
         return read_input_status(self.root, self.binding, allow_transition=self.allow_transition)
 
 
@@ -354,7 +363,13 @@ def read_input_status(
     # a write inside is refused, not upgraded. Its byte proofs read the Panel's chunk files, never
     # the store's, so it attaches to a kept writable instance and the update's writer reuses it.
     with market.database.retain(read_only=True, proves_bytes=False):
+        profile = binding.market_profile_id
+        revision = market_snapshots.writer_revision(market.database, profile)
         state = _read_workspace_inputs(root, binding, market, allow_transition=allow_transition)
+        if revision is not None and revision == market_snapshots.writer_revision(
+            market.database, profile
+        ):
+            state = replace(state, writer_revision=revision)
         if through is not None:
             with market.market_reads() as (connection, tables):
                 physical = storage.first(
@@ -434,17 +449,10 @@ def _read_workspace_inputs(
         raise ValueError("workspace_data_update.panel_binding_mismatch")
     resolver = ArtifactResolver(root / "artifacts")
     panel = resolver.load_feature_panel_manifest(str(snapshot["manifest_uri"]))
-    for chunk in panel.get("chunks", []):
-        path = resolver._feature_panel_chunk_path(str(chunk["chunk_hash"]))
-        try:
-            path.resolve().relative_to(root)
-        except ValueError as error:
-            raise ValueError("workspace_data_update.path_escapes_workspace") from error
-        resolver.resolve_feature_panel_chunk_ref(
-            uri=str(chunk["uri"]),
-            content_hash=str(chunk["chunk_hash"]),
-            metadata_hash=str(chunk["metadata_hash"]),
-        )
+    try:
+        verify_panel_manifest_parts(resolver, panel.get("chunks", []))
+    except PanelPathEscape as error:
+        raise ValueError("workspace_data_update.path_escapes_workspace") from error
     if (
         panel["snapshot_hash"] != snapshot["snapshot_hash"]
         # A Panel under another catalog this workspace made (an activation since) is rebuilt
@@ -462,15 +470,11 @@ def _read_workspace_inputs(
     gate = build_workspace_readiness(market, profile_path=PROFILE)
     local = gate._ready_or_blocked(readiness) if readiness.status == "RESEARCH_READY" else None
     input_status = local.status.value if local else readiness.status
-    if (
-        input_status == "RESEARCH_READY"
-        and panels.feature_input_quality_disclosure(result_manifest_revision=revision).get(
-            "gateway_qualified"
-        )
-        is not True
-    ):
+    readiness_inputs = _readiness_inputs(market, panels, readiness, revision)
+    _, _, gateway_qualified, has_incident = readiness_inputs
+    if input_status == "RESEARCH_READY" and gateway_qualified is not True:
         input_status = "FEATURE_BUILDING"
-    if panels.has_unresolved_feature_input(revision):
+    if has_incident:
         input_status = "DATA_REVIEW_PENDING"
     foundation_hash = foundation_panel = None
     disposition = "MISSING"
@@ -530,7 +534,7 @@ def _read_workspace_inputs(
         readiness,
         manifest,
         listing_ids,
-        _readiness_inputs(market, panels, readiness, revision),
+        readiness_inputs,
         _score_source(status),
     )
 

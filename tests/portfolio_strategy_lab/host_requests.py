@@ -40,6 +40,7 @@ def _request(
     origin: str | None = None,
     omit_origin: bool = False,
     content_type: str = "application/json",
+    accept: str | None = None,
     token: str | None = "valid",
     cookie: str | None = "valid",
     timeout: float = 30.0,
@@ -57,6 +58,8 @@ def _request(
         request.add_header("Origin", origin)
     elif method == "POST" and not omit_origin:
         request.add_header("Origin", f"http://127.0.0.1:{web.bound_port}")
+    if accept is not None:
+        request.add_header("Accept", accept)
     if body is not None:
         request.add_header("Content-Type", content_type)
     resolved_token = application.session_token if token == "valid" else token

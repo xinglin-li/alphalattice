@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Never
 
 import pytest
 
@@ -37,7 +37,10 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.foundation.data_layer import history, history_execution_outcomes, history_startup
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
 from alphalattice.interface.local_application import cli
-from alphalattice.interface.local_application.client import LocalResearchConnection
+from alphalattice.interface.local_application.client import (
+    LocalResearchClient,
+    LocalResearchConnection,
+)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
@@ -164,6 +167,13 @@ def _upgrades_on_one_plan(
         status, _headers, body = _request(host, "/api/tasks")
         refused = json.loads(body)
         assert (status, refused["failure_code"]) == (503, "upgrade.in_progress")
+        client_refusal = LocalResearchClient(first).request({"operation": "TASKS"})
+        assert client_refusal["status"] == "REFUSED"
+        for reply in (refused, client_refusal):
+            assert reply["failure_code"] == "upgrade.in_progress"
+            assert reply["upgrade"]["state"] == "PENDING"
+            assert reply.get("error_info", {}).get("reason") == "upgrade.in_progress"
+            assert reply["error_info"]["category"] == "UNAVAILABLE"
         overview = _json(host, "/api/upgrade")
         plan = overview["first_start"]
         assert plan["state"] == "PENDING" and plan["families"] == families
@@ -178,7 +188,10 @@ def _upgrades_on_one_plan(
         status, _headers, body = _request(
             host, "/api/upgrade/acknowledge", method="POST", payload={"upgrade_set_hash": "0" * 64}
         )
-        assert (status, json.loads(body)["failure_code"]) == (400, "upgrade.plan_changed")
+        stale = json.loads(body)
+        assert (status, stale["failure_code"]) == (400, "upgrade.plan_changed")
+        assert stale["error_info"]["reason"] == "upgrade.plan_changed"
+        assert stale["error_info"]["category"] == "ABORTED"
         # The CLI reads the same plan through the connection this Host publishes, and refuses
         # every other operation with the progress. None of it writes the log, whose head the
         # data root's backup must still hold when the run checks it.
@@ -580,10 +593,10 @@ def test_a_committed_chunk_with_no_file_is_upgraded_only_if_the_catalog_lacks_it
             ).mkdir(parents=True)
         if case == "a catalog fault":
 
-            def fault(_digest: str) -> str:
+            def fault(*_args: object) -> Never:
                 raise DataError("named twice", code="data_layer.outcome_incomplete")
 
-            monkeypatch.setattr(history_execution_outcomes, "execution_outcome_artifact_id", fault)
+            monkeypatch.setattr(history_execution_outcomes, "catalog_projection", fault)
         unheld = case in ("nowhere", "its profile without rows")
         if case == "the catalog is created after discovery":
             import duckdb

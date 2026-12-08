@@ -11,7 +11,16 @@ data_issue_fields = frozenset(
 requirements = {
     "GOAL_LIST": (
         frozenset(),
-        frozenset({"agent_session", "history_limit", "history_cursor", "task_id"}),
+        frozenset(
+            {
+                "agent_session",
+                "history_limit",
+                "history_cursor",
+                "page_size",
+                "page_token",
+                "task_id",
+            }
+        ),
     ),
     "GOAL_OPEN": (
         frozenset({"goal_declaration"}),
@@ -58,7 +67,10 @@ requirements = {
         frozenset({"change_reason"}),
         frozenset({"goal_id", "change_reason"}),
     ),
-    "DATA_ISSUES": (frozenset(), frozenset({"history_limit", "history_cursor"})),
+    "DATA_ISSUES": (
+        frozenset(),
+        frozenset({"history_limit", "history_cursor", "data_issue_case_token"}),
+    ),
     "DATA_ISSUE_PREVIEW": (data_issue_fields, data_issue_fields),
     "DATA_ISSUE_CONFIRM": (
         data_issue_fields,
@@ -406,12 +418,28 @@ requirements = {
     ),
     "WAKE_REGISTER": (
         frozenset({"task_id", "wake_thread", "wake_read"}),
-        frozenset({"task_id", "wake_thread", "wake_read", "wake_codex_path"}),
+        frozenset({"task_id", "wake_thread", "wake_read", "wake_codex_path", "awaited_request"}),
     ),
     "USAGE_READING_SET": (frozenset({"usage_reading_enabled"}),) * 2,
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
     "PLUGIN_LIST": (frozenset(), frozenset()),
     "PLUGIN_INVOKE": (frozenset({"capability"}), frozenset({"capability", "params"})),
+    "ROAD_PROPOSE": (frozenset({"road"}), frozenset({"road", "road_inputs", "bundle_directory"})),
+    "ROAD_RUN": (
+        frozenset(),
+        frozenset(
+            {
+                "road",
+                "road_inputs",
+                "road_id",
+                "road_decision",
+                "road_checkpoint",
+                "wait_seconds",
+                "wake_thread",
+            }
+        ),
+    ),
+    "ROAD_CANCEL": (frozenset({"road_id"}),) * 2,
     "ANALYST_READS": (
         frozenset(),
         frozenset({"analyst_reads_bundles", "analyst_reads_bytes", "bundle_directory"}),
@@ -427,8 +455,9 @@ requirements = {
     "WORKSPACE_BACKUP": (frozenset(), frozenset({"backup_generations_kept"})),
     "MODEL_ACTIVATE": (frozenset({"model_id"}), frozenset({"model_id"})),
     "MODEL_DEACTIVATE": (frozenset({"model_id"}), frozenset({"model_id"})),
-    # A person runs a reviewed research book's strategy forward, or stops it (LS1).
-    "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id"})),
+    # A person runs a reviewed research book's strategy forward, or stops it (LS1); a first
+    # use's activation may name the folder its review road prepares.
+    "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEACTIVATE": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id"}),
@@ -471,7 +500,10 @@ requirements = {
     "CONTROLS": (frozenset(), frozenset({"strategy_package_id"})),
     "PLAN": (frozenset({"spec"}), frozenset({"spec"})),
     "RUN": (frozenset({"spec"}), frozenset({"spec"})),
-    "STATUS": (frozenset({"task_id"}), frozenset({"task_id", "wait_seconds", "status_section"})),
+    "STATUS": (
+        frozenset({"task_id"}),
+        frozenset({"task_id", "wait_seconds", "status_section", "awaited_request"}),
+    ),
     "TASK_RECOVERY": (frozenset({"task_id"}), frozenset({"task_id"})),
     "TASK_REMEDIATE": (
         frozenset({"task_id", "incident_key", "remedy"}),

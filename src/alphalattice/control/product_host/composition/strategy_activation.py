@@ -1184,7 +1184,10 @@ class StrategyActivation:
             "content_hash",
             AlphaTrainingObservations,
         )
-        source = store.load_frozen_observations(observations.observation_hash)
+        # The grant binds the observations' formula ids, which their snapshot names, so no value
+        # is decoded for it; the admission's check below is the one full proof of their bytes,
+        # and nothing is admitted unless it passes.
+        snapshot = store.load_frozen_observation_snapshot(observations.observation_hash)
         grant = AlphaModelLifecycleAdmission.create(
             component=training.component,
             lifecycle=training.lifecycle,
@@ -1196,7 +1199,7 @@ class StrategyActivation:
             maximum_fit_attempts=len(live) * len(training.lifecycle.seeds),
             environment_hash=training.environment_hash,
             fit_vintages=tuple(sorted(set(training.fit_vintages) | set(live))),
-            training_factor_ids=tuple(sorted(source.formula_values)),
+            training_factor_ids=tuple(sorted(snapshot.ordered_formula_ids)),
             renewal_through=horizon,
         )
         store._publish("lifecycle-admissions", grant, "content_hash")

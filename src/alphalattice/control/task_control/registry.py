@@ -1871,21 +1871,33 @@ class DuckDbTaskControlRegistry:
         *,
         observed_at: datetime,
         codex_path: str | None = None,
+        awaited_request: str | None = None,
     ) -> dict[str, Any]:
-        """Hold one wake; update a pending command/path, reuse a settled lifecycle."""
+        """Hold one wake; update a pending command/path/awaited request, reuse a settled one.
+
+        ``awaited_request`` is stored only when named, so a wake without one keeps its bytes.
+        """
         self._db_time(observed_at)
 
         def operation(connection):  # type: ignore[no-untyped-def]
             task = self._task_row(connection, task_id)
             registration_id = uuid7()
             held = [w for w in self._wakes_from(connection, task_id) if w["thread_id"] == thread_id]
+            awaited = {"awaited_request": awaited_request} if awaited_request else {}
             if held:
                 last = held[-1]
+                same = last.get("awaited_request") == awaited_request
                 if last["state"] == "PENDING" and (
-                    last["read_command"] != read_command or last.get("codex_path") != codex_path
+                    last["read_command"] != read_command
+                    or last.get("codex_path") != codex_path
+                    or not same
                 ):
                     registration_id = last["registration_id"]
-                elif last["state"] == "PENDING" or last["lifecycle"] == task.lifecycle.value:
+                    if not same:  # an update's details overlay the earlier ones
+                        awaited = {"awaited_request": awaited_request}
+                elif last["state"] == "PENDING" or (
+                    same and last["lifecycle"] == task.lifecycle.value
+                ):
                     return last
             self._event(
                 connection,
@@ -1898,6 +1910,7 @@ class DuckDbTaskControlRegistry:
                     "read_command": read_command,
                     "codex_path": codex_path,
                     "lifecycle": task.lifecycle.value,
+                    **awaited,
                 },
                 observed_at=observed_at,
             )
@@ -1912,6 +1925,32 @@ class DuckDbTaskControlRegistry:
     def wake_registrations(self, task_id: UUID | None = None) -> tuple[dict[str, Any], ...]:
         """Every Codex wake's current receipt, or one Task's."""
         return self._read(lambda connection: self._wakes_from(connection, task_id))
+
+    def wake_delivery_failure(self, thread_id: str) -> tuple[str, str] | None:
+        """Read one exact thread's latest undelivered wake from this workspace's journal."""
+        rows = held().read(
+            """
+            SELECT e.task_id, json_extract(e.details_json, '$.result.failure')
+            FROM workspace_task_event e
+            JOIN workspace_task t ON t.task_id = e.task_id
+            WHERE t.workspace_id = ? AND e.kind = 'task.wake_undelivered'
+            AND EXISTS (
+                SELECT 1 FROM workspace_task_event registered
+                WHERE registered.task_id = e.task_id
+                AND registered.kind = 'task.wake_registered'
+                AND json_extract(registered.details_json, '$.registration_id')
+                    = json_extract(e.details_json, '$.registration_id')
+                AND json_extract(registered.details_json, '$.thread_id') = ?
+            )
+            ORDER BY e.recorded_us DESC, e.event_id DESC
+            LIMIT 1
+            """,
+            (self.workspace_id, thread_id),
+        )
+        if not rows:
+            return None
+        task, reason = rows[0]
+        return task, reason
 
     def claim_wake(
         self,

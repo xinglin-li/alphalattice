@@ -27,6 +27,7 @@ from ._digests import (
     provider_adjusted_close_wire_hash,
     sec_campaign_line_hash,
     tagged_blake3,
+    tagged_identity_blake3_values,
 )
 from .file_facts import (
     RACY_SECONDS,
@@ -109,5 +110,6 @@ __all__ = [
     "sealed_pack_proofs",
     "sec_campaign_line_hash",
     "tagged_blake3",
+    "tagged_identity_blake3_values",
     "whole_digest",
 ]

@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import UUID, uuid5
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_payload_digest,
     seal_payload_digest,
@@ -664,7 +665,7 @@ class SectorRefreshStager:
             handle.write(json.dumps(document, sort_keys=True, indent=1) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        temporary.replace(self.path)
+        replace_with_retry(temporary, self.path)
         return content_hash
 
     def observe(

@@ -14,12 +14,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from importlib.metadata import PackageNotFoundError, version
-from itertools import repeat
+from itertools import pairwise, repeat
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
 from typing import Any, Protocol, runtime_checkable
 from zoneinfo import ZoneInfo
+
+import numpy as np
 
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.capabilities.domain_contracts.waits import pause
@@ -29,6 +31,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     SplitAdjustedPriceIntegrityError,
+    split_adjusted_history_holds,
     validate_split_adjusted_history,
 )
 from alphalattice.kernel.egress import EgressRefusal, HttpSource, require_network, yahoo_session
@@ -188,6 +191,26 @@ def _plain_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _plain_numbers(values: Any) -> tuple[list[float | None], Any]:
+    """`_plain_number` of each value, and the same values as float64 with NaN for None.
+
+    A numeric column converts as one array, which gives each value the same double `float()`
+    gives it; any other column keeps the scalar rule."""
+    array = np.asarray(values)
+    if array.dtype.kind in "biuf":
+        numbers = array.astype(np.float64)
+        finite = np.isfinite(numbers)
+        plain = numbers.tolist()
+        if not finite.all():
+            numbers[~finite] = np.nan
+            plain = [
+                value if keep else None for value, keep in zip(plain, finite.tolist(), strict=True)
+            ]
+        return plain, numbers
+    plain = [_plain_number(value) for value in values]
+    return plain, np.array([np.nan if value is None else value for value in plain], np.float64)
+
+
 def _error(exc: Exception) -> ProviderFetchError:
     detail = str(exc).strip()
     if isinstance(exc, EgressRefusal):
@@ -306,6 +329,7 @@ class _HistoryColumns:
 
     dates: Sequence[date]
     values: Mapping[str, Sequence[object]]
+    _numbers: dict[str, tuple[list[float | None], Any]] = field(default_factory=dict)
 
     @classmethod
     def read(cls, frame: Any, names: Sequence[str]) -> _HistoryColumns:
@@ -314,6 +338,18 @@ class _HistoryColumns:
             frame.index.date,
             {name: frame[name].to_numpy(copy=False) for name in names if name in frame},
         )
+
+    def numbers(self, name: str) -> tuple[list[float | None], Any]:
+        """A column's plain numbers and their float64 array, each converted once; an absent
+        column is missing values."""
+        if name not in self._numbers:
+            values = self.values.get(name)
+            self._numbers[name] = (
+                ([None] * len(self.dates), np.full(len(self.dates), np.nan))
+                if values is None
+                else _plain_numbers(values)
+            )
+        return self._numbers[name]
 
     def rows(self, *names: str) -> Iterator[tuple[Any, ...]]:
         """Align requested columns to the dates, treating an absent column as missing values."""
@@ -456,11 +492,9 @@ class YFinanceMarketDataProvider:
                     f"yfinance returned no daily rows for {symbol}",
                     retryable=False,
                 )
-            rows = self._daily_rows(
-                _HistoryColumns.read(frame, _DAILY_COLUMNS), start=start, end=end
+            payload[symbol] = self._checked_daily_rows(
+                _HistoryColumns.read(frame, _DAILY_COLUMNS), symbol=symbol, start=start, end=end
             )
-            self._validate_price_history(rows, symbol=symbol)
-            payload[symbol] = rows
         return payload
 
     @spanned("network", "yfinance_hydration")
@@ -495,8 +529,7 @@ class YFinanceMarketDataProvider:
                 retryable=False,
             )
         columns = _HistoryColumns.read(frame, (*_DAILY_COLUMNS, "Adj Close", "Repaired?"))
-        daily_rows = self._daily_rows(columns, start=start, end=end)
-        self._validate_price_history(daily_rows, symbol=provider_symbol)
+        daily_rows = self._checked_daily_rows(columns, symbol=provider_symbol, start=start, end=end)
         return HydrationEvidence(
             daily_rows=daily_rows,
             actions=self._actions_from_columns(
@@ -564,10 +597,10 @@ class YFinanceMarketDataProvider:
         end: date,
     ) -> tuple[ProviderAdjustedClosePoint, ...]:
         points: list[ProviderAdjustedClosePoint] = []
-        for session_date, value in columns.rows("Adj Close"):
+        adjusted, _ = columns.numbers("Adj Close")
+        for session_date, adjusted_close in zip(columns.dates, adjusted, strict=True):
             if not start <= session_date <= end:
                 continue
-            adjusted_close = _plain_number(value)
             if adjusted_close is None or adjusted_close <= 0:
                 raise ProviderFetchError(
                     "data.invalid_adjusted_close_payload",
@@ -616,38 +649,51 @@ class YFinanceMarketDataProvider:
             end=end,
         )
 
-    def _daily_rows(
-        self,
-        columns: _HistoryColumns,
-        *,
-        start: date | None = None,
-        end: date | None = None,
+    def _checked_daily_rows(
+        self, columns: _HistoryColumns, *, symbol: str, start: date, end: date
     ) -> tuple[Mapping[str, object], ...]:
-        return tuple(
+        """The window's daily rows, each value converted once, refused while a split-sized open
+        discontinuity remains: the columnar check reads the same converted columns, and only a
+        history it does not accept goes through the row check for its refusal."""
+        dates = columns.dates
+        kept = [index for index, session_date in enumerate(dates) if start <= session_date <= end]
+        (
+            (opens, open_array),
+            (high, _),
+            (low, _),
+            (close, _),
+            (volume, _),
+            (splits, split_array),
+            (dividends, dividend_array),
+            (gains, gain_array),
+        ) = (columns.numbers(name) for name in _DAILY_COLUMNS)
+        rows = tuple(
             {
-                "session_date": session_date.isoformat(),
-                "open": _plain_number(open_price),
-                "high": _plain_number(high),
-                "low": _plain_number(low),
-                "close": _plain_number(close),
-                "volume": _plain_number(volume),
-                "split_ratio": _plain_number(split),
-                "cash_dividend": _plain_number(dividend),
-                "capital_gain": _plain_number(capital_gain),
+                "session_date": dates[index].isoformat(),
+                "open": opens[index],
+                "high": high[index],
+                "low": low[index],
+                "close": close[index],
+                "volume": volume[index],
+                "split_ratio": splits[index],
+                "cash_dividend": dividends[index],
+                "capital_gain": gains[index],
             }
-            for (
-                session_date,
-                open_price,
-                high,
-                low,
-                close,
-                volume,
-                split,
-                dividend,
-                capital_gain,
-            ) in columns.rows(*_DAILY_COLUMNS)
-            if (start is None or session_date >= start) and (end is None or session_date <= end)
+            for index in kept
         )
+        window = np.asarray(kept, np.intp)
+        window_opens = open_array[window]
+        cash = np.zeros(len(window), bool)
+        for values in (dividend_array[window], gain_array[window]):
+            cash |= ~np.isnan(values) & (values != 0.0)
+        if not (
+            all(dates[prior] < dates[current] for prior, current in pairwise(kept))
+            and np.isfinite(window_opens).all()
+            and (window_opens > 0.0).all()
+            and split_adjusted_history_holds(window_opens, split_array[window], cash)
+        ):
+            self._validate_price_history(rows, symbol=symbol)
+        return rows
 
     @staticmethod
     def _validate_price_history(rows: Sequence[Mapping[str, object]], *, symbol: str) -> None:
@@ -681,14 +727,12 @@ class YFinanceMarketDataProvider:
         end: date,
     ) -> tuple[CorporateActionEvent, ...]:
         events: list[CorporateActionEvent] = []
-        for effective_date, split_value, dividend_value, gain_value in columns.rows(
-            *_ACTION_COLUMNS
+        splits, dividends, gains = (columns.numbers(name)[0] for name in _ACTION_COLUMNS)
+        for effective_date, split, dividend, capital_gain in zip(
+            columns.dates, splits, dividends, gains, strict=True
         ):
             if not start <= effective_date <= end:
                 continue
-            split = _plain_number(split_value)
-            dividend = _plain_number(dividend_value)
-            capital_gain = _plain_number(gain_value)
             if split not in (None, 0.0, 1.0):
                 if split <= 0:
                     raise ProviderFetchError(

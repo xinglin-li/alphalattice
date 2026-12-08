@@ -20,6 +20,9 @@
   beside the digests in `runtime/verified-files.jsonl`, or for the process.
 - A **stored body** is proved against its recorded digest and size from the bytes held by the
   read. Its proof is counted for the current stage and is never kept for a later read.
+- A **rendering** (a table view) is sealed when its reader renders it from a proved body: by
+  the body's digest, its other inputs and the rendered text, for the process only. A later
+  check of the same text under the same inputs reads the seal instead of rendering again.
 
 A missing fact only costs the full computation: the records are rebuildable caches, and a
 store that predates the year-fact table holds none until its first writer creates it.
@@ -52,7 +55,10 @@ from alphalattice.capabilities.domain_contracts.domain.errors import (
     WorkspaceSecurityError,
 )
 from alphalattice.capabilities.domain_contracts.environment import file_trust
-from alphalattice.capabilities.domain_contracts.persistence import replace_durably
+from alphalattice.capabilities.domain_contracts.persistence import (
+    replace_durably,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.sealing import proved_file_model_seal
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import table_columns
@@ -272,7 +278,7 @@ class _TrustJournal:
                 return
             try:
                 if _size(journal) == size:
-                    os.replace(staged, journal)
+                    replace_with_retry(staged, journal)
                     replaced = True
                     with _LOCK:  # under the writer, before a later append is counted
                         _TRUST_LINES[root] = len(held)
@@ -340,12 +346,10 @@ _DIGEST_TRUST = FileDigestTrust(
 
 
 def _seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
-    """What a reader learns of `handle`, the file at `path`, before it reads: its settled stamp,
-    and whether the record holds the sealed `digest` under it. Neither inside full proof (LAWS.md
-    EV2), nor for a stamp not settled."""
-    if full_proof() or (stamp := _DIGEST_TRUST.reuse_stamp(handle, path=path)) is None:
-        return False, None
-    return _DIGEST_TRUST.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+    """Read the file seal through its owner unless LAWS.md EV2 requires full byte proof."""
+    if full_proof():
+        return False, None, False
+    return _DIGEST_TRUST.seal_read(path, digest, handle)
 
 
 # The data layer's writers record their parts' digests here, and its readers ask it.
@@ -413,11 +417,16 @@ def _keep_data_root(absolute: Path) -> None:
     keep_file_facts(root, shared=True)
 
 
-def held_digest(path: Path, *, holding: Callable[[str], bool] | None = None) -> str | None:
+def held_digest(
+    path: Path, *, holding: Callable[[str], bool] | None = None, whole_file: bool = False
+) -> str | None:
     """The digest the trust record holds for `path` while its stamp holds and is settled, of
     either the digest of its raw bytes or its writer's artifact identity. Never a hash.
-    A recorded digest that `holding` refuses answers None before the file is stamped."""
-    return _DIGEST_TRUST.held(path, holding=holding)
+    A recorded digest that `holding` refuses answers None before the file is stamped.
+    A caller asking for the digest of the whole file accepts only a raw proof."""
+    if full_proof():
+        return None
+    return _DIGEST_TRUST.held(path, holding=holding, whole_file=whole_file)
 
 
 def named_digest(path: Path, observed: os.stat_result) -> str | None:
@@ -623,7 +632,7 @@ def _journal(
         staged = path.with_name(f"{path.name}.{os.getpid()}.partial")
         try:
             staged.write_text("".join(map(line, entries.items())), encoding="utf-8")
-            os.replace(staged, path)
+            replace_with_retry(staged, path)
         except OSError:
             staged.unlink(missing_ok=True)
     return entries, len(lines)
@@ -792,12 +801,19 @@ def sealed_file_holds(path: Path, digest: str) -> bool:
         return False
 
 
-def record_sealed_file(path: Path, sealed: Sealed, *, published: bool = False) -> str:
-    """Record, as its writer after the durable rename, that `path` now holds the bytes it wrote
-    into its private file (``SealingOutput``, ``seal_bytes``), so no read hashes them again while
-    the file's stamp holds; the digest, with no read. A `published` body, placed by its owner's
-    publish path, is also named for the scope (``published_body``)."""
-    return _DIGEST_TRUST.written(path, sealed, published=published)
+def record_sealed_file(
+    path: Path,
+    sealed: Sealed,
+    *,
+    published: bool = False,
+    whole_file: bool = True,
+    durable: bool = True,
+) -> str:
+    """Record what the writer sealed on its private file once it has been durably renamed.
+    In the publication scope, a format seal must match the exact stamp of the open descriptor."""
+    return _DIGEST_TRUST.written(
+        path, sealed, published=published, whole_file=whole_file, durable=durable
+    )
 
 
 def published_body(path: Path) -> None:
@@ -935,7 +951,7 @@ class FileTrustScrub:
         def replace() -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             staged.write_text(payload, encoding="utf-8")
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
 
         if not publish(replace):
             return False
@@ -1029,18 +1045,22 @@ def verified_file_digest(
     *,
     handle: BinaryIO | None = None,
     kept: list[bytes] | None = None,
+    mapped: Buffer | None = None,
 ) -> str:
     """The file's BLAKE3 through the trust record, read off `handle` when the caller holds the
-    file open; a hash taken of it reads its content into `kept` when given. A writer records its
-    own digest as it writes (``write_sealed_file``). Inside ``full_content_proof()`` a read hashes
-    the bytes, answering nothing kept before."""
+    file open; a hash taken of it reads its content into `kept` when given, or hashes `mapped`,
+    the caller's read-only mapping of `handle`'s file, which it then decodes with no copy. A
+    writer records its own digest as it writes (``write_sealed_file``). Inside
+    ``full_content_proof()`` a read hashes the bytes, answering nothing kept before."""
     if full_proof():
         with span("hash", "full_proof"):
             if handle is None:
                 with storage.outside(path):
                     return integrity_blake3_path(path)
-            return whole_digest(handle, kept)
-    return _verified(path) if handle is None else _DIGEST_TRUST.verified(path, handle, kept=kept)[0]
+            return whole_digest(handle, kept, mapped=mapped)
+    if handle is None:
+        return _verified(path)
+    return _DIGEST_TRUST.verified(path, handle, kept=kept, mapped=mapped)[0]
 
 
 @contextmanager
@@ -1162,6 +1182,24 @@ def verified_body_file[T: bytes | None](
         return body
 
 
+_RENDERINGS: BoundedMemo[tuple[str, ...], bool] = BoundedMemo(capacity=4096, owner_lifetime=True)
+"""Renderings this process proved from a verified body, each keyed by its kind, the body's
+digest, every other input and the rendered text itself; nothing outlives the process."""
+
+
+def rendering_proved(kind: str, digest: str, inputs: tuple[str, ...], rendering: str) -> bool:
+    """Whether this process proved `rendering` from the body `digest` names under exactly
+    `inputs`; never inside ``full_content_proof()``."""
+    return not full_proof() and (kind, digest, *inputs, rendering) in _RENDERINGS
+
+
+def record_rendering(kind: str, digest: str, inputs: tuple[str, ...], rendering: str) -> None:
+    """Seal, for this process, a rendering its caller proved from the verified body `digest`
+    names; nothing is sealed inside ``full_content_proof()``."""
+    if not full_proof():
+        _RENDERINGS[(kind, digest, *inputs, rendering)] = True
+
+
 def file_read_stamp(handle: BinaryIO) -> Stamp:
     """Observe an open file around a read, including a file whose stamp has not settled."""
     return handle_stamp(handle)
@@ -1170,6 +1208,20 @@ def file_read_stamp(handle: BinaryIO) -> Stamp:
 def file_value_reuse_stamp(handle: BinaryIO) -> Stamp | None:
     """The held file version for a value proof, available only outside full proof."""
     return None if full_proof() else _DIGEST_TRUST.reuse_stamp(handle)
+
+
+def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
+    """Distinguish an absent source from a present source that cannot support a proof key.
+
+    Full proof still reads the bytes. Its caller may keep the completed check at a version
+    eligible on both sides of the read.
+    """
+    return _DIGEST_TRUST.reuse_version(path)
+
+
+def file_proof_observation(path: Path) -> tuple[bool, Stamp | None, bool]:
+    """Read the proof owner's stamp and settlement decision without reading bytes."""
+    return _DIGEST_TRUST.proof_observation(path)
 
 
 def verified_bytes(path: Path) -> tuple[bytes, str]:

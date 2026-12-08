@@ -30,6 +30,7 @@ from alphalattice.evidence.alternative_evidence.runtime.identity import (
     SUPPORTED_HISTORICAL_BINDINGS,
     current_evidence_binding_tuple,
 )
+from alphalattice.kernel.config import maintainer_entry
 
 RECORD_PATH = Path("config") / "evidence-binding-tuples.json"
 _SCHEMA = "evidence-binding-tuples"
@@ -79,6 +80,7 @@ def record_current(root: Path) -> None:
     path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
+@maintainer_entry
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])

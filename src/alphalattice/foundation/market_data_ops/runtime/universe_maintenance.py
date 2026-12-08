@@ -8,6 +8,7 @@ quality gates: it advances a frozen quality-filtered manifest with a bounded
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, replace
@@ -170,6 +171,11 @@ class _Write(NamedTuple):
     ingestion_id: str
     rebases: tuple[RawBarRebase, ...]
     observed_at: datetime
+
+
+class _ApprovalOwed(Exception):
+    """A listing whose refresh corrected a stored bar and still needs full-history approval
+    after its audit: its transaction rolls back whole, so nothing it wrote stands before it."""
 
 
 class _Audit(NamedTuple):
@@ -686,6 +692,11 @@ class CurrentUniverseMaintenance:
         try:
             with market_snapshots.transaction(self.store.database) as connection:
                 return self._driven([apply(connection=connection)], connection)[0]
+        except _ApprovalOwed:
+            self._record_failure(
+                job[0], code="data.full_history_audit_approval_required", observed_at=observed_at
+            )
+            return "FAILED"
         except Exception:
             return self._driven([apply()], None)[0]
 
@@ -923,7 +934,7 @@ class CurrentUniverseMaintenance:
         # position moved. Action, adjusted-series and audit-scope corrections
         # are not knowable here and keep their existing post-audit check.
         if (
-            restatement_observation.corrections
+            restatement_observation.price_corrections
             and audit_start != existing["session_date"][0].as_py()
             and listing.listing_id not in self.full_history_escalation_listing_ids
         ):
@@ -1062,15 +1073,24 @@ class CurrentUniverseMaintenance:
         written = self.store.raw_bar_tables(
             {item.listing_id: written_from}, through=self.as_of_session, _connection=connection
         )[item.listing_id]
-        before_window = pc.less(before_bars["session_date"], written_from)
-        prefix = before_bars.slice(0, pc.sum(pc.cast(before_window, pa.int64())).as_py())
-        bars = pa.concat_tables([prefix, last_bar_per_session(written)])
+        shared_prefix_length = bisect_left(
+            before_bars["session_date"], written_from, key=lambda session: session.as_py()
+        )
+        bars = pa.concat_tables(
+            [before_bars.slice(0, shared_prefix_length), last_bar_per_session(written)]
+        )
         first_session = bars["session_date"][0].as_py()
         force_full_audit = waits
+        # A correction that moves no price (a late volume print) is written as an ordinary
+        # revision: it is no evidence of back-adjusted history, so it asks for no audit and
+        # keeps the data rule's precision for the stored adjusted closes.
+        prices = {**write_counts, "corrected": 0}
+        if restatement_observation.price_corrections:
+            prices = write_counts
         adjusted_return_change_sessions: set[date] = set()
         try:
             receipt, audit_counts, finished = yield _Audit(
-                self._observation(item, hydration, audit_start, observed_at, write_counts),
+                self._observation(item, hydration, audit_start, observed_at, prices),
                 first_session,
             )
         except ProviderFetchError as exc:
@@ -1129,12 +1149,18 @@ class CurrentUniverseMaintenance:
         needs_full = force_full_audit or (
             audit_start != first_session
             and (
-                write_counts["corrected"] + write_counts["action_corrected"] > 0
+                prices["corrected"] + write_counts["action_corrected"] > 0
                 or audit_counts["corrected"] + audit_counts["retracted"] > 0
                 or historical_adjusted_change
             )
         )
         if needs_full and item.listing_id not in self.full_history_escalation_listing_ids:
+            if connection is not None and restatement_observation.corrections:
+                # A response with a corrected bar was stopped before writing until a volume
+                # print alone became a revision: when its audit still owes approval, what it
+                # wrote rolls back with its transaction and the failure is recorded alone
+                # (`_apply_listing`), so no historical close moves before the approval.
+                raise _ApprovalOwed(item.listing_id)
             self._record_failure(
                 item,
                 code="data.full_history_audit_approval_required",
@@ -1190,6 +1216,7 @@ class CurrentUniverseMaintenance:
                     self._observation(item, hydration, first_session, observed_at, write_counts),
                 )[0]
                 audit_start = first_session
+                shared_prefix_length = 0  # the full refresh may have changed old bars
                 bars = last_bar_per_session(
                     self.store.raw_bar_tables({item.listing_id: None}, through=self.as_of_session)[
                         item.listing_id
@@ -1250,6 +1277,7 @@ class CurrentUniverseMaintenance:
                 listing_id=item.listing_id,
                 before_bars=before_bars,
                 after_bars=bars,
+                shared_prefix_length=shared_prefix_length,
                 before_actions=before_actions,
                 after_actions=finished.actions,
                 audit_start=audit_start,
@@ -1340,6 +1368,7 @@ class CurrentUniverseMaintenance:
         listing_id: str,
         before_bars: pa.Table,
         after_bars: pa.Table,
+        shared_prefix_length: int,
         before_actions: tuple[object, ...],
         after_actions: tuple[object, ...],
         audit_start: date,
@@ -1361,12 +1390,16 @@ class CurrentUniverseMaintenance:
         after_sessions = after_bars["session_date"]
         history_start = after_sessions[0].as_py()
         history_end = after_sessions[-1].as_py()
-        prior = pc.index_in(after_sessions, value_set=before_sessions)
+        # The rolling write already carried this exact prefix into the after table.
+        before_tail = before_bars.slice(shared_prefix_length)
+        after_tail = after_bars.slice(shared_prefix_length)
+        tail_sessions = after_tail["session_date"]
+        prior = pc.index_in(tail_sessions, value_set=before_tail["session_date"])
         missing = pc.is_null(prior)
-        new_sessions = pc.filter(after_sessions, missing).to_numpy().tolist()
+        new_sessions = pc.filter(tail_sessions, missing).to_numpy().tolist()
         columns = ("session_date", "volume", *PRICES)
-        previous = before_bars.select(columns).take(pc.drop_null(prior))
-        shared = after_bars.select(columns).filter(pc.invert(missing))
+        previous = before_tail.select(columns).take(pc.drop_null(prior))
+        shared = after_tail.select(columns).filter(pc.invert(missing))
         different = pc.not_equal(previous["volume"], shared["volume"])
         for price in PRICES:
             different = pc.or_(different, pc.not_equal(previous[price], shared[price]))

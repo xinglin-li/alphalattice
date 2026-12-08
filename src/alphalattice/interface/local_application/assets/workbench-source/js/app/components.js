@@ -764,7 +764,17 @@ function refusal(body, tone = 'warning', o = {}) {
   // 2026-09-26: `TASK_CANCELLED_BEFORE_START` beside the stop's own sentence)
   const cause = why ? html`${code && !known ? html`<span data-tip="${code}">${why}</span>` : why}${known ? html` · ${coded(code)}` : ''}` : code ? (known ? coded(code) : html`<span class="coded" data-tip="${code}">${codeWords(code)}</span>`) : '';
   const after = o.next !== undefined ? o.next : nextLine; // A state alone cannot name a route; the caller supplies its next press or command (ST6).
-  return html`<div class="banner ${tone} refusal${o.cls ? ' ' + o.cls : ''}"${tone === 'neutral' ? '' : ' data-box="decision"'} role="alert"${o.attrs ? html` ${o.attrs}` : ''}><div class="grow">${stateLine(state, {word: o.word, next: ''})}${why || code ? html`<p>${cause}</p>` : ''}${after ? html`<p class="refusal-next">${t('Next step')}: ${after}</p>` : ''}${o.more || ''}</div>${o.action || ''}</div>`;
+  return html`<div class="banner ${tone} refusal${o.cls ? ' ' + o.cls : ''}"${tone === 'neutral' ? '' : ' data-box="decision"'} role="alert"${o.attrs ? html` ${o.attrs}` : ''}><div class="grow">${stateLine(state, {word: o.word, next: ''})}${why || code ? html`<p>${cause}</p>` : ''}${after ? html`<p class="refusal-next">${t('Next step')}: ${after}</p>` : ''}${errorInfoLines(b.error_info)}${o.more || ''}</div>${o.action || ''}</div>`;
+}
+/* An ordinary JSON refusal's registered error metadata (`error_info`), in the shared catalog's words in either locale:
+ * its specific message, its category and exact reason as tokens, and each field path whole, eight at most with the
+ * count of the rest (a bounded display's `field_violations_left` included). Nothing supplied is shown. */
+function errorInfoLines(info) {
+  if (!info || typeof info !== 'object' || !info.category || !info.reason) return '';
+  const fields = (Array.isArray(info.field_violations) ? info.field_violations : []).filter((v) => Array.isArray(v?.field));
+  const shown = fields.slice(0, 8), left = fields.length - shown.length + (Number(info.field_violations_left?.count) || 0);
+  const specific = info.message_id && info.message_id !== 'protocol.error.summary' && typeof MESSAGE_WORDS !== 'undefined' && Object.hasOwn(MESSAGE_WORDS, info.message_id);
+  return html`${specific ? html`<p>${t(info.message_id)}</p>` : ''}<p class="caption"><span class="mono">${info.category}</span> · <span class="mono refusal-code">${info.reason}</span>${shown.map((v) => html`<br>${t('protocol.error.field', {field: v.field.join('.')})}`)}${left > 0 ? html`<br>${t('+{n} more', {n: left})}` : ''}</p>`;
 }
 /* ---- run shapes: the steps, the log and its scroll owner; the harnesses load this block by its markers ---- */
 /* A run's steps: one owner for a step list. `items`: [{id, name, mark, at, evidence,
@@ -1998,6 +2008,15 @@ const CODE_WORDS = {
   DECISION_ANSWER: "plugins.activation.answer",
   DECISION_ANSWERED: "plugins.activation.recorded",
   PLUGIN_INVOKE: "plugins.label.run",
+  ROAD_PROPOSE: "roads.label.propose",
+  ROAD_RUN: "roads.label.run",
+  ROAD_CANCEL: "roads.label.cancel",
+  ROAD_PROPOSED: "roads.label.proposed",
+  ROAD_CANCELLED: "roads.label.cancelled",
+  JUDGEMENT: "roads.label.judgement",
+  PERSON_DECISION: "roads.label.person_decision",
+  STILL_RUNNING: "roads.label.still_running",
+  ENDED: "roads.label.ended",
   PLUGIN_LIST: "plugins.label.list",
   PORTFOLIO_READBACK: "Read Portfolio view",
   PORTFOLIO_UPDATE_PLAN: "Portfolio update PLAN",
@@ -2129,6 +2148,7 @@ const CODE_WORDS = {
   "ALPHA_FIT_AND_SCORE": "Alpha fit and score",
   "MODEL_FIT_AND_SCORE": "Model fit and score",
   "RISK_MODEL": "Risk model",
+  "RISK_RETURN_SURFACE": "workbench.risk.return_preparation",
   "FACTOR_SCREEN": "Factor screen",
   "ALPHA_FIT": "Alpha fit",
   "FEATURE_VALUES": "Feature values",

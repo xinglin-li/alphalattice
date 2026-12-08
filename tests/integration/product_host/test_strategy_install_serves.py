@@ -21,6 +21,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchSpec,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
+    FROZEN_RESEARCH_BOOK_RECIPES,
     PRODUCT_EVIDENCE_ROOT_KEY,
     install_frozen_strategies,
 )
@@ -104,11 +105,19 @@ def test_an_installed_strategy_is_served_by_the_running_host_without_a_restart(
             research_workspace.update_research_workspace_manifest(
                 live.workspace, pointed, gate=gate
             )
-            return {"status": "INSTALLED_NON_DEFAULT_RESEARCH", "authority_hash": "a"}
+            return {
+                "status": "INSTALLED_NON_DEFAULT_RESEARCH",
+                "authority_hash": "a",
+                "strategy_package_ids": [r.strategy_id for r in FROZEN_RESEARCH_BOOK_RECIPES],
+            }
 
         monkeypatch.setattr(live.operations.research_strategies, "install", install)
         answer = _cli(live, capsys, "strategy", "install", "--task", str(uuid4()))["data"]
         assert answer["status"] == "INSTALLED_NON_DEFAULT_RESEARCH", answer
+        # The research books in their shipped order, Rebound Return first: the Host names the
+        # Trend Rebound Book for a first use.
+        assert answer["strategy_package_ids"][0] == "RETURN_G6_MU_ONLY", answer
+        assert answer["first_use_strategy_package_id"] == "BALANCED_G2_G6_EQUAL_CAPITAL", answer
         assert live.operations.installed()
 
         packages = live.application.resolver.installed_packages()

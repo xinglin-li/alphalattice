@@ -33,6 +33,7 @@ from pathlib import Path
 from sys import _getframe
 from typing import Any, Protocol, Self
 
+from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.resources import (
     TaskResource,
     active_task_resources,
@@ -172,7 +173,7 @@ class TreeMemory:
             }
             temporary = path.with_name(f"{path.name}.{os.getpid()}.partial")
             temporary.write_text(json.dumps(body), encoding="utf-8")
-            os.replace(temporary, path)
+            replace_with_retry(temporary, path)
 
     def finish(self) -> None:
         """Record the measured peak and policy at the tree's end."""

@@ -33,6 +33,7 @@
     "alphalattice.kernel.door": "alphalattice.kernel.door",
     "alphalattice.kernel.egress": "alphalattice.kernel.egress",
     "alphalattice.kernel.execution": "alphalattice.kernel.execution",
+    "alphalattice.kernel.files": "alphalattice.kernel.files",
     "alphalattice.kernel.identity": "alphalattice.kernel.identity",
     "alphalattice.kernel.knowledge": "alphalattice.capabilities.knowledge",
     "alphalattice.kernel.layout": "alphalattice.kernel.layout",

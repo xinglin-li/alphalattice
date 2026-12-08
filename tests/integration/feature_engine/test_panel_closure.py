@@ -14,7 +14,11 @@ import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import open_workspace_database
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelChunkFile,
+    open_panel_manifest_part,
+)
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding, canonical_hash
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionBinding,
@@ -53,6 +57,7 @@ from alphalattice.foundation.market_data_ops.returns.sector_revision_identity im
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.surfaces_0210 import keep_legacy_panel_part
 
 
 def test_key_and_value_identity_preserve_order_bits_and_validity() -> None:
@@ -463,9 +468,9 @@ def test_closure_source_scope_skips_unavailable_historical_manifests(
 
     unavailable.unlink()
     chunk = inventory[0].manifest["chunks"][0]
-    resolver.resolve_feature_panel_chunk_ref(
-        uri=chunk["uri"], content_hash=chunk["chunk_hash"], metadata_hash=chunk["metadata_hash"]
-    ).unlink()
+    part = open_panel_manifest_part(resolver, chunk)
+    assert isinstance(part, PanelChunkFile)
+    part.path.unlink()
     all_snapshots = PanelClosureSourceRepository(database_path=database, resolver=resolver)
     with pytest.raises(FileNotFoundError, match="feature panel chunk is missing"):
         all_snapshots.inventory_snapshots()
@@ -594,7 +599,8 @@ def _fixture_workspace(
     )
     schema_hash = panel_schema_hash(panel.schema)
     chunk_hash = panel_chunk_hash(panel, panel_binding_hash=binding.panel_binding_hash, year=2026)
-    chunk_descriptor = resolver.publish_feature_panel_chunk(
+    chunk_descriptor = keep_legacy_panel_part(
+        resolver,
         table=panel,
         content_hash=chunk_hash,
         metadata={

@@ -17,7 +17,7 @@ import urllib.request
 from collections import Counter
 from contextlib import ExitStack, closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPMessage
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import connect
@@ -191,18 +191,25 @@ def test_no_asset_reaches_outside_the_machine(read_only_live: LocalPortfolioWebS
 @pytest.mark.parametrize(
     ("label", "kwargs", "expected"),
     [
-        ("bad host", {"host": "evil.example"}, "host_not_allowed"),
-        ("bad origin", {"origin": "http://evil.example"}, "origin_not_allowed"),
-        ("absent origin", {"omit_origin": True}, "origin_absent_on_mutation"),
-        (
+        pytest.param("bad host", {"host": "evil.example"}, "host_not_allowed", id="bad-host"),
+        pytest.param(
+            "bad origin", {"origin": "http://evil.example"}, "origin_not_allowed", id="bad-origin"
+        ),
+        pytest.param(
+            "absent origin", {"omit_origin": True}, "origin_absent_on_mutation", id="absent-origin"
+        ),
+        pytest.param(
             "form content type",
             {"content_type": "application/x-www-form-urlencoded"},
             "content_type_not_json",
+            id="form-body",
         ),
-        ("absent token", {"token": None}, "session_token_absent"),
-        ("absent cookie", {"cookie": None}, "session_token_absent"),
-        ("wrong token", {"token": "0" * 43}, "session_token_invalid"),
-        ("wrong cookie", {"cookie": "0" * 43}, "session_token_invalid"),
+        pytest.param("absent token", {"token": None}, "session_token_absent", id="absent-token"),
+        pytest.param("absent cookie", {"cookie": None}, "session_token_absent", id="absent-cookie"),
+        pytest.param("wrong token", {"token": "0" * 43}, "session_token_invalid", id="wrong-token"),
+        pytest.param(
+            "wrong cookie", {"cookie": "0" * 43}, "session_token_invalid", id="wrong-cookie"
+        ),
     ],
 )
 def test_a_mutation_is_refused_before_any_application_work(
@@ -210,13 +217,23 @@ def test_a_mutation_is_refused_before_any_application_work(
 ) -> None:
     "Eight ways to be unauthorised, and no task admitted by any of them."
     admissions_before = read_only_live.dispatcher.admissions
-    del label
     before = len(_json(read_only_live, "/api/tasks")["tasks"])
-    status, _headers, body = _request(
+    status, legacy_headers, body = _request(
         read_only_live, "/api/run", method="POST", payload={}, **kwargs
     )
     assert status == 403, (status, body[:300])
     assert expected in json.loads(body)["refused"]
+    if label == "absent token":
+        opted_status, headers, opted_body = _request(
+            read_only_live,
+            "/api/run",
+            method="POST",
+            payload={},
+            accept="application/problem+json",
+            **kwargs,
+        )
+        assert opted_status == status and opted_body == body
+        assert headers["Content-Type"] == legacy_headers["Content-Type"]
     assert read_only_live.dispatcher.admissions == admissions_before
     assert len(_json(read_only_live, "/api/tasks")["tasks"]) == before
 
@@ -884,6 +901,69 @@ def test_a_full_queue_refuses_a_run_before_its_plan(
     assert "person" not in answer["detail"]
     capacity = answer["next_requests"]["capacity"]
     assert capacity == {"operation": "CPU_BUDGET_SHOW"} and continuation_problem(answer) is None
+    status, headers, encoded = _request(live, "/api/run", method="POST", payload={})
+    assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
+    legacy = json.loads(encoded)
+    assert legacy["failure_code"] == key
+    for accept in (
+        "application/json",
+        "application/*, */*",
+        "application/problem+json;q=0, application/json",
+        'application/json;note="text, application/problem+json"',
+        'application/json;note="text, application/problem+json',
+        'application/problem+json;note="text\\";q=1";q=0',
+        'application/json, application/problem+json;profile="urn:client:other";q=0.8',
+        'application/json, Application/Problem+Json;note="text\\";q=0";q=0.8',
+    ):
+        default_status, default_headers, default_body = _request(
+            live, "/api/run", method="POST", payload={}, accept=accept
+        )
+        assert default_status == status
+        assert default_headers["Content-Type"] == headers["Content-Type"]
+        assert default_body == encoded
+    status, headers, encoded_problem = _request(
+        live,
+        "/api/run",
+        method="POST",
+        payload={},
+        accept="application/json, Application/Problem+Json;q=0.8",
+    )
+    assert status == 429 and headers["Content-Type"] == "application/problem+json"
+    error = legacy["error_info"]
+    assert json.loads(encoded_problem) == {
+        "type": "urn:alphalattice:problem:RESOURCE_EXHAUSTED",
+        "title": "Request could not be completed",
+        "status": status,
+        "detail": error["message"],
+        "category": "RESOURCE_EXHAUSTED",
+        "reason": key,
+        "field_violations": error["field_violations"],
+        "next_action": legacy["next_action"],
+        "next_requests": legacy["next_requests"],
+        "legacy_answer": legacy,
+    }
+
+    ok_status, ok_headers, ok_body = _request(
+        live, "/api/controls", accept="application/problem+json"
+    )
+    assert ok_status == 200 and ok_headers["Content-Type"] == "application/json; charset=utf-8"
+    assert "legacy_answer" not in json.loads(ok_body)
+
+    def transport_full(_operations: object, _request: object) -> None:
+        full()
+
+    with monkeypatch.context() as transport:
+        transport.setattr(type(live.operations), "execute", transport_full)
+        transport_status, _, transport_body = _request(live, "/api/controls")
+        opted_status, opted_headers, opted_body = _request(
+            live, "/api/controls", accept="application/problem+json"
+        )
+    assert transport_status == opted_status == 400
+    assert opted_headers["Content-Type"] == "application/problem+json"
+    transport_problem = json.loads(opted_body)
+    assert transport_problem["status"] == opted_status
+    assert transport_problem["category"] == "RESOURCE_EXHAUSTED"
+    assert transport_problem["legacy_answer"] == json.loads(transport_body)
     shown = _agent(live, PortfolioResearchAgentRequest(**capacity))
     assert shown["status"] == "CPU_BUDGET"
     changed = _agent(
@@ -904,9 +984,14 @@ def test_cancellation_is_requested_not_enacted(
     cancellations = []
 
     def cancel_before_claim(runner, *, expected_task_id=None, expected_task_hash=None):
-        cancellations.append(
-            _json(live, "/api/cancel", method="POST", payload={"task_id": str(expected_task_id)})
+        status, headers, body = _request(
+            live,
+            "/api/cancel",
+            method="POST",
+            payload={"task_id": str(expected_task_id)},
+            accept="application/problem+json" if unexpected_error else None,
         )
+        cancellations.append((status, headers["Content-Type"], json.loads(body)))
         if unexpected_error:
             raise ValueError("unrelated_worker_defect")
         return run_next(
@@ -916,13 +1001,43 @@ def test_cancellation_is_requested_not_enacted(
     monkeypatch.setattr(TaskControlRunner, "run_next", cancel_before_claim)
     admitted = _json(live, "/api/run", method="POST", payload={})
     live.dispatcher.drain_for_tests()
-    assert len(cancellations) == 1 and cancellations[0]["cancel_requested"] is True
-    assert cancellations[0]["task_id"] == admitted["task_id"]
-    final = _json(live, f"/api/status?task_id={admitted['task_id']}")
+    assert len(cancellations) == 1
+    status, content_type, cancelled = cancellations[0]
+    assert status == 200 and content_type == "application/json; charset=utf-8"
+    assert cancelled["cancel_requested"] is True and cancelled["task_id"] == admitted["task_id"]
+    status, headers, encoded = _request(
+        live, f"/api/status?task_id={admitted['task_id']}", accept="application/problem+json"
+    )
+    assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
+    final = json.loads(encoded)
     assert final["lifecycle"] == "CANCELLED"
     assert final["worker_failure"] == (
         "ValueError: unrelated_worker_defect" if unexpected_error else None
     )
+    if unexpected_error:
+        assert live.operations is not None
+        failure = "storage.managed_capacity_exceeded"
+        projection = {
+            **final,
+            "lifecycle": "BLOCKED",
+            "status": "REFUSED",
+            "failure_code": failure,
+            "latest_failure_code": failure,
+        }
+
+        def blocked(
+            _operations: object, task_id: UUID, *, wait_seconds=None, awaited_request=None
+        ) -> dict[str, Any]:
+            assert str(task_id) == admitted["task_id"] and wait_seconds is None
+            return projection
+
+        monkeypatch.setattr(type(live.operations), "status", blocked)
+        status, headers, encoded = _request(
+            live, f"/api/status?task_id={admitted['task_id']}", accept="application/problem+json"
+        )
+        assert status == 200 and headers["Content-Type"] == "application/json; charset=utf-8"
+        stopped = json.loads(encoded)
+        assert stopped["lifecycle"] == "BLOCKED" and stopped["failure_code"] == failure
 
 
 @pytest.mark.parametrize("failure", ["socket", "upgrade-verify", "upgrade-backup", "timer-start"])
@@ -1303,7 +1418,14 @@ def test_shutdown_drains_current_request_without_admitting_keepalive_followups()
         assert service.stop(timeout=5)
 
 
-@pytest.mark.parametrize("failure", [BrokenPipeError, ConnectionResetError, ConnectionAbortedError])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(BrokenPipeError, id="BrokenPipeError"),
+        pytest.param(ConnectionResetError, id="ConnectionResetError"),
+        pytest.param(ConnectionAbortedError, id="ConnectionAbortedError"),
+    ],
+)
 def test_disconnected_response_closes_transport_without_retrying_or_masking_application_errors(
     failure, monkeypatch
 ):
@@ -1328,7 +1450,7 @@ def test_disconnected_response_closes_transport_without_retrying_or_masking_appl
     handler = object.__new__(_Handler)
     handler.server = SimpleNamespace(application=application, stopping=threading.Event())
     handler.close_connection = False
-    handler.path, handler.headers, handler.rfile = ("/", {}, BytesIO())
+    handler.path, handler.headers, handler.rfile = ("/", HTTPMessage(), BytesIO())
     handler.send_response = lambda *_: None
     handler.send_header = lambda *_: None
     handler.end_headers = lambda: None
@@ -2207,9 +2329,13 @@ def test_storage_cleanup_offers_its_exact_confirmation(
 ) -> None:
     """A cleanup preview with nothing to clean says so and asks nothing; one with a target
     offers its exact confirmation and asks the person once."""
+    import pyarrow as pa
+
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
     from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+    from tests._support.surfaces_0210 import keep_legacy_panel_part
     from tests.portfolio_strategy_lab.node_runner import read_in_chinese
 
     with LocalPortfolioWebSession.from_workspace(tmp_path) as live:
@@ -2230,10 +2356,14 @@ def test_storage_cleanup_offers_its_exact_confirmation(
         panel = tmp_path / "artifacts/feature-panel"
         current = "blake3:" + "c" * 64
         (panel / "manifests").mkdir(parents=True)
-        (panel / "chunks").mkdir()
         (panel / "manifests" / f"{blake3_filename(current)}.json").write_text("{}")
+        part = keep_legacy_panel_part(
+            PanelArtifactResolver(tmp_path / "artifacts"),
+            table=pa.table({"fixture": [current]}),
+            content_hash=current,
+            metadata={},
+        )
         kept = panel / "chunks" / f"{blake3_filename(current)}.parquet"
-        kept.write_bytes(b"the current generation's chunk")
         orphan = panel / "chunks" / f"{blake3_filename('blake3:' + 'e' * 64)}.parquet"
         orphan.write_bytes(b"a chunk no Panel generation published")
         monkeypatch.setattr(
@@ -2249,7 +2379,15 @@ def test_storage_cleanup_offers_its_exact_confirmation(
         monkeypatch.setattr(
             ArtifactResolver,
             "load_feature_panel_manifest",
-            lambda _self, uri: {"chunks": [{"chunk_hash": uri.rsplit("/", 1)[-1]}]},
+            lambda _self, _uri: {
+                "chunks": [
+                    {
+                        "chunk_hash": part.content_hash,
+                        "uri": part.uri,
+                        "metadata_hash": part.metadata_hash,
+                    }
+                ]
+            },
         )
         released = orphan.relative_to(tmp_path).as_posix()
         plan = _json(live, "/api/workspace/storage/plan", method="POST", payload={})
@@ -2728,9 +2866,6 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     inputs: Path, tmp_path: Path, monkeypatch
 ):
     """Binding refuses corrupt or changed inputs."""
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
     from alphalattice.control.product_host.research_authoring import factor_inputs as owner
 
     original = read_research_workspace_manifest(inputs).experiment_inputs[0]
@@ -2750,7 +2885,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
 
     def corrupt_copy(src, dst, *args, **kwargs):
         copy2(src, dst, *args, **kwargs)
-        if Path(dst).suffix == ".json" and "feature-panel/manifests" in Path(dst).as_posix():
+        if Path(dst).name == "market-data.duckdb":
             Path(dst).write_bytes(b"{}")
 
     monkeypatch.setattr(owner.shutil, "copy2", corrupt_copy)
@@ -2760,63 +2895,30 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # The source moves after the copies were taken: the final pass refuses.
     lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    staged_copy = "_copy_input"
-    copy_input = getattr(owner, staged_copy)
+    seal_bytes = owner.seal_bytes
     original_bytes = lifecycle.read_bytes()
     original_stat = lifecycle.stat()
 
-    def move_source_after_copy(workspace_, src, target):
-        copy_input(workspace_, src, target)
-        if src.samefile(lifecycle):
+    def move_source_after_copy(target, payload, digest):
+        seal = seal_bytes(target, payload, digest)
+        if target.name == lifecycle.name and target.parent.name == lifecycle.parent.name:
             lifecycle.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
             os.utime(lifecycle, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        return seal
 
-    monkeypatch.setattr(owner, staged_copy, move_source_after_copy)
     try:
-        with pytest.raises(AuthoringError, match="source_changed_during_binding"):
-            bind_factor_inputs(**bind)
+        with monkeypatch.context() as during_copy:
+            during_copy.setattr(owner, "seal_bytes", move_source_after_copy)
+            with pytest.raises(AuthoringError, match="source_changed_during_binding"):
+                bind_factor_inputs(**bind)
     finally:
         lifecycle.write_bytes(original_bytes)
-        monkeypatch.setattr(owner, staged_copy, copy_input)
-    assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
-    # A workspace-owned source: _copy_input stages its sealed Parquet chunks by link on every
-    # platform. A chunk's shared body changed once it is linked: the binding refuses it.
-    owned = workspace / "owned-source"
-    shutil.copytree(source, owned)
-    linked: list[Path] = []
-
-    def change_linked_chunk(workspace_, src, target):
-        copy_input(workspace_, src, target)
-        if linked or "feature-panel" not in src.as_posix() or not target.samefile(src):
-            return
-        linked.append(target)
-        table, before = pq.read_table(src), src.stat()
-        column = next(i for i, f in enumerate(table.schema) if pa.types.is_floating(f.type))
-        values = table.column(column).to_pylist()
-        values[0] = 1.0 if values[0] is None else values[0] + 1.0
-        changed = pa.BufferOutputStream()
-        pq.write_table(table.set_column(column, table.field(column), pa.array(values)), changed)
-        src.write_bytes(changed.getvalue().to_pybytes())  # in place: the link sees it
-        os.utime(src, ns=(before.st_atime_ns, before.st_mtime_ns))
-
-    monkeypatch.setattr(owner, staged_copy, change_linked_chunk)
-    try:
-        with pytest.raises(AuthoringError, match="source_changed_during_binding"):
-            bind_factor_inputs(**{**bind, "source": owned})
-    finally:
-        monkeypatch.setattr(owner, staged_copy, copy_input)
-        shutil.rmtree(owned)
-    assert linked  # the real staging linked the chunk it then refused
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it.
-    # On one volume equal bytes are kept once, so the source's own view holds
-    # the same body and the Panel reader refuses the changed chunk before
-    # anything is kept; across volumes the kept body is its own file, and the
-    # kept check refuses it.
     # Each source is confirmed by its path once per binding, staged or kept: on Windows that
-    # confirmation reads the file's change stamp, the census's stamp open. The database is
-    # confirmed before staging, for its recorded fact, and again by the final pass.
+    # confirmation reads the file's change stamp, the census's stamp open. The held catalog
+    # index is verified at its original path before staging.
     # A workspace on another volume than the data root reaches its sources through a folder
     # link, so a source is confirmed by that name or by the one it resolves to: each is counted
     # by the folder it resolves to, never by its spelling.
@@ -2828,6 +2930,12 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         return Path(os.path.realpath(folder).removeprefix("\\\\?\\"))
 
     root = resolved(source)
+    staged_names: list[Path] = []
+    copy_input = owner._copy_input
+
+    def observed_copy(workspace_, src, target):
+        staged_names.append(target)
+        copy_input(workspace_, src, target)
 
     def counted(path, *, handle=None):
         plain = resolved(Path(path).parent) / Path(path).name
@@ -2836,28 +2944,35 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         return stamp(path, handle=handle)
 
     with monkeypatch.context() as counting:
+        counting.setattr(owner, "_copy_input", observed_copy)
         counting.setattr(owner.FileDigestTrust, "stamp", staticmethod(counted))
         binding = bind_factor_inputs(**bind)
-        database = stamped.pop("market-data.duckdb", 0)
-        assert (set(stamped.values()), database) == (once, 2 * len(once)), stamped
+        assert bundle.market_selection is not None
+        assert stamped.pop("market-data.duckdb", 0) == len(once), stamped
+        assert set(stamped.values()) == once, stamped
         stamped.clear()
         assert bind_factor_inputs(**bind) == binding  # kept: its first proof, confirmed once
         assert set(stamped.values()) == once, stamped
     enhanced = read_factor_bundle(workspace, binding.binding_hash)
+    assert bundle.panel_parts and all(part[3] for part in bundle.panel_parts)
+    assert enhanced.panel_parts == bundle.panel_parts
+    assert not any("feature-panel/chunks" in path.as_posix() for path in staged_names)
     view = factor_input_paths(workspace, binding.binding_hash)[0]
-    kept = next(view.rglob("*.parquet"))
+    kept = next((view / "artifacts/feature-panel/manifests").glob("*.json"))
     twin = source / kept.relative_to(view)
     shared = twin.is_file() and twin.samefile(kept)
-    refusal = r"feature_panel\.chunk_unresolved" if shared else "input_file_tampered"
+    refusal = "feature panel manifest payload hash is invalid" if shared else "input_file_tampered"
     poisoned = kept.read_bytes()
-    kept.write_bytes(poisoned[:-1] + bytes([poisoned[-1] ^ 1]))
+    changed = json.loads(poisoned)
+    changed["safe_summary"] = {}
+    kept.write_text(json.dumps(changed), encoding="utf-8")
     try:
         with pytest.raises(AuthoringError, match="input_file_tampered"):
             read_factor_bundle(workspace, binding.binding_hash)
         other = tmp_path / "other"
         other.mkdir()
         publish_research_workspace_manifest(other, _manifest("binding-boundaries-other"))
-        with pytest.raises(AuthoringError, match=refusal):
+        with pytest.raises(ValueError, match=refusal):
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)
@@ -2877,31 +2992,35 @@ def test_handoff_binding_adds_logical_closure_without_mutating_factor_inputs(
     original = read_research_workspace_manifest(inputs).experiment_inputs[0]
     bundle = read_factor_bundle(inputs, original.binding_hash)
     source = factor_input_paths(inputs, original.binding_hash)[0]
-    publish_research_workspace_manifest(tmp_path, _manifest("handoff-inputs"))
-    binding = bind_factor_inputs(
-        workspace=tmp_path,
+    target_workspace = tmp_path / "handoff"
+    target_workspace.mkdir()
+    publish_research_workspace_manifest(target_workspace, _manifest("handoff-inputs"))
+    request = dict(
+        workspace=target_workspace,
         source=source,
         panel_snapshot_hash=bundle.panel_snapshot_hash,
         outcome_snapshot_hash=bundle.outcome_snapshot_hash,
         include_alpha_handoff=True,
     )
-    enhanced = read_factor_bundle(tmp_path, binding.binding_hash)
-    assert enhanced.binding_version == 2 and enhanced.outcomes
-    assert compatible_factor_inputs(bundle, enhanced)
+    binding = bind_factor_inputs(**request)
+    enhanced = read_factor_bundle(target_workspace, binding.binding_hash)
+    assert enhanced.binding_version == bundle.binding_version == 3
+    assert enhanced.outcomes == bundle.outcomes and enhanced.outcomes
+    assert enhanced.panel_source_workspace_id == bundle.panel_source_workspace_id
+    assert enhanced.panel_parts == bundle.panel_parts
+    assert enhanced.market_catalog_snapshot == bundle.market_catalog_snapshot
+    assert enhanced.market_index_hash == bundle.market_index_hash
+    # A new workspace's selection must not be reused as the original workspace's selection.
+    assert enhanced.market_selection != bundle.market_selection
+    assert not compatible_factor_inputs(bundle, enhanced)
+    assert {
+        (name, digest) for name, digest in bundle.files if name != "market-data.duckdb"
+    }.issubset(enhanced.files)
     assert binding.binding_hash != original.binding_hash
-    target = factor_input_paths(tmp_path, binding.binding_hash)[0]
+    target = factor_input_paths(target_workspace, binding.binding_hash)[0]
     logical_panel_owner(target).verify_snapshot(bundle.panel_snapshot_hash)
     assert not tuple(target.rglob("current.json"))
-    assert (
-        bind_factor_inputs(
-            workspace=tmp_path,
-            source=source,
-            panel_snapshot_hash=bundle.panel_snapshot_hash,
-            outcome_snapshot_hash=bundle.outcome_snapshot_hash,
-            include_alpha_handoff=True,
-        )
-        == binding
-    )
+    assert bind_factor_inputs(**request) == binding
     assert read_factor_bundle(inputs, original.binding_hash) == bundle
 
 

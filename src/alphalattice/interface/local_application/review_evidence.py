@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from alphalattice.interface.local_application.cli_contract import (
     offered_requests,
@@ -117,8 +117,9 @@ REVIEW_DETAIL = {
     "Then read the bundles as they chose and submit each answer by its route. " + _CONTINUE,
     "READ_EACH_BUNDLE_HERE": "Read each bundle yourself in this session, one after another, as "
     "the person chose: follow its README and submit its answer by its route. " + _CONTINUE,
-    "DISPATCH_ANALYSTS": "Start each Analyst with its bundle: each submits its answer by its "
-    "route. " + _CONTINUE,
+    "DISPATCH_ANALYSTS": "Start one Analyst per share in `analyst_shares`, at most three, each "
+    "reading its share's bundles one after another and submitting each answer by its route; tell "
+    "the person one progress line as each finishes. " + _CONTINUE,
     "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
     "state.",
 }
@@ -164,6 +165,23 @@ def analyst_bundle_actions(
     return {**reads, "next_action": action, "detail": REVIEW_DETAIL[action]}
 
 
+ANALYSTS_AT_ONCE: Final = 3
+"""The most Evidence Analysts a review runs at once (agreement 1207-L-1)."""
+
+
+def analyst_shares(folders: list[str]) -> list[list[str]]:
+    """The bundle folders as at most `ANALYSTS_AT_ONCE` shares, in order and as even as they
+    divide: each Analyst reads its share one folder after another."""
+    count = min(ANALYSTS_AT_ONCE, len(folders))
+    size, extra = divmod(len(folders), max(count, 1))
+    shares, start = [], 0
+    for share in range(count):
+        end = start + size + (share < extra)
+        shares.append(folders[start:end])
+        start = end
+    return shares
+
+
 def review_prepared(
     chain: Any,
     *,
@@ -193,6 +211,7 @@ def review_prepared(
         ("positions" if update else "book"): subject,
         "evidence": review_evidence_view(preview, current, prepared, resuming=resuming),
         "analyst_bundles": bundles,
+        "analyst_shares": analyst_shares([str(b["bundle_directory"]) for b in bundles]),
         "steps": chain.steps,
         **actions,
         "next_requests": {} if review is None else {"review": review},

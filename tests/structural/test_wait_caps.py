@@ -49,6 +49,11 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
         "_chain",
         "_flow_allowance",
         "_committee_wait",
+        "road_run",
+        "_review_steps",
+        "_continue_steps",
+        "_wake_thread",
+        "_codex_queue_thread",
         "run",
     }, capped
     assert sleeps == {"_sleep_before_read"}, sleeps
@@ -56,13 +61,18 @@ def test_every_capped_client_waiter_has_its_cap_rule_reviewed() -> None:
     # verb's chain (the chained verbs) takes one deadline from its cap in `_chain` and
     # waits only through `_follow`, in its `followed` method, reviewed with the deadline owners.
     # A goal's and a floor's waits wait at the Host (its long poll), each read through restarts.
-    hosted = {"_wait_for_goal", "_committee_wait"}
+    # A road's run waits at the Host too (ROAD_RUN's wait_seconds), each read through restarts;
+    # the review verbs and the Codex queue check take their one deadline and wait only through it.
+    hosted = {"_wait_for_goal", "_committee_wait", "road_run"}
+    bounded = {"_review_steps", "_continue_steps", "_wake_thread", "_codex_queue_thread"}
     # The CLI's one cap covers _follow and the single storage read after it.
     # test_status_follow checks the remaining budget and the no-read outcomes.
     assert "_follow" in calls["run"]
     # This helper only reads the clock and refuses expired requests.
     assert not calls["_flow_allowance"] & {"pause", "_sleep_before_read", "_read_through_restarts"}
-    for name in capped - {"_sleep_before_read", "_wait", "_chain", "_flow_allowance", "run"}:
+    for name in (
+        capped - {"_sleep_before_read", "_wait", "_chain", "_flow_allowance", "run"} - bounded
+    ):
         assert ("_sleep_before_read" in calls[name]) != (name in hosted), name
         if name != "_read_through_restarts":
             assert "_read_through_restarts" in calls[name], name
@@ -100,6 +110,14 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             "_chain",
             "_flow_allowance",
             "_committee_wait",
+            # A road's run reads the Host's ROAD_RUN in bounded waits through restarts until its
+            # one deadline; the review verbs make that deadline and give it to it, and the Codex
+            # queue check spends it on its one Activity read.
+            "road_run",
+            "_review_steps",
+            "_continue_steps",
+            "_wake_thread",
+            "_codex_queue_thread",
             # The transport spends one deadline on connect, request and reply.
             "_exchange",
             # Gives its cap to _follow and spends only the remainder on a storage read.
@@ -123,6 +141,11 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
                 "submit_evidence_analysis",
             ),
             ("control/product_host/composition/portfolio_research_operations.py", "_moved_on"),
+            # A road call takes one deadline from its wait_seconds, at most waits.CEILING, at its
+            # start: a decision waits for the road's lock only until it, and the call then holds
+            # on its road's own events until it (`_awaited`); nothing else in a road waits.
+            ("control/product_host/composition/roads.py", "run"),
+            ("control/product_host/composition/roads.py", "_awaited"),
             # A goal's narrative and a member's floor read wait on their goal's events (and the
             # floor's next moment) within the request's wait_seconds, re-reading each wake.
             ("control/product_host/composition/goals.py", "_narrative_moved"),
@@ -142,6 +165,12 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("control/workspace_runtime/mutation_gate.py", "hold"),
             ("control/workspace_runtime/mutation_gate.py", "_wait_for_writer"),
             ("interface/local_application/dispatcher.py", "close"),
+            # The MCP server's tool handler takes one caller deadline, reserves reply time and
+            # forwards the remainder through attachment and the Host's event-backed STATUS waits.
+            ("interface/local_application/mcp_stdio.py", "_server"),
+            ("interface/local_application/mcp_stdio.py", "call_tool"),
+            ("interface/local_application/mcp_stdio.py", "_request"),
+            ("interface/local_application/mcp_stdio.py", "_wait_task"),
             # The launcher sets one deadline, then spends its remainder on drain and teardown.
             ("control/product_host/composition/web_launcher.py", "begin_stop"),
             ("control/product_host/composition/web_launcher.py", "stopping"),

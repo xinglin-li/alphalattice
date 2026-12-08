@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.foundation.data_layer.history_runtime import (
     _array_reader,
     _held_log,
@@ -19,21 +20,23 @@ from alphalattice.foundation.data_layer.history_runtime import (
 )
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import (
+    MappedBody,
     data_root,
+    mapped_body,
 )
 from alphalattice.kernel.identity import is_blake3
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.arrays import Described
 
 
 def parquet_body(table: Any) -> Callable[[], bytes]:
     """A part's Zstandard Parquet encode, run only when the part owner finds no kept body."""
 
     def body() -> bytes:
-        import pyarrow as pa  # lazy: the Host's data extra, only when a part is encoded
-        import pyarrow.parquet as pq  # lazy: as above
+        import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy and Parquet
 
-        output = pa.BufferOutputStream()
-        pq.write_table(table, output, compression="zstd")
-        return bytes(output.getvalue().to_pybytes())
+        return arrays.parquet_bytes(table)
 
     return body
 
@@ -96,12 +99,13 @@ def _collected_alpha_part(content_hash: str, layout: str) -> tuple[str, Path] | 
 def keep_collected_alpha_parts(parts: AlphaParts) -> None:
     """The Host keeps a successful child's parts through the ordinary array door."""
     for (content_hash, layout), (digest, path) in parts.items():
-        kept = keep_alpha_part(
-            content_hash,
-            layout,
-            lambda digest=digest, path=path: _read_collected_alpha_part(digest, path),
-            durable=False,
-        )
+        with mapped_body(path) as body:  # held while the part is kept, and no longer
+            kept = keep_alpha_part(
+                content_hash,
+                layout,
+                lambda digest=digest, body=body: _proved_alpha_part(digest, body),
+                durable=False,
+            )
         if kept != digest:
             raise DataError(
                 "the Alpha part changed during the child call", code="data_layer.part_invalid"
@@ -111,12 +115,19 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
 
 
 def _read_collected_alpha_part(digest: str, path: Path) -> memoryview:
+    """A staged part's bytes, proved from its mapping, as a value of their own."""
+    with mapped_body(path) as body:
+        return memoryview(_proved_alpha_part(digest, body).tobytes())
+
+
+def _proved_alpha_part(digest: str, body: MappedBody) -> memoryview:
+    """A staged part's bytes as a view of its mapping, once they prove its recorded digest."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    payload = path.read_bytes()
+    payload = memoryview(body.view()).toreadonly()
     if arrays.packed_digest(payload) != digest:
         raise DataError("the staged Alpha part body changed", code="data_layer.part_invalid")
-    return memoryview(payload)
+    return payload
 
 
 def _collect_alpha_part(
@@ -126,6 +137,7 @@ def _collect_alpha_part(
     layout: str,
     body: Callable[[], bytes | memoryview],
     capacity: Callable[[int], None] | None,
+    described: Described | None,
 ) -> str:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
@@ -138,7 +150,7 @@ def _collect_alpha_part(
         digest, payload = kept
     else:
         payload = body()
-        digest = arrays.packed_digest(payload)
+        digest = arrays.packed_digest(payload) if described is None else described.content_digest
         if capacity is not None:
             capacity(len(payload))
     path = folder / f"alpha-part-{len(parts)}"
@@ -159,9 +171,60 @@ def keep_alpha_part(
     """Relate a body to its unchanged content and layout identities and return its digest. The
     body already related to the pair is held and linked, with `body` never called; else `body()`
     is encoded once and kept."""
+    return _keep_alpha_part(content_hash, layout, body, capacity, durable, upgrade_owner)
+
+
+def keep_packed_alpha_part(
+    layout: str,
+    payload: bytes | memoryview | Callable[[], bytes],
+    *,
+    capacity: Callable[[int], None] | None = None,
+    durable: bool = True,
+    prefer_retained: Callable[[], str | None] | None = None,
+) -> str:
+    """Name a packed part by its own bytes, running a supplied encoder once.
+
+    The optional predecessor decision runs only when the exact bytes are not already linked.
+    It can name a proved predecessor that remains held under the same layout.
+    """
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
+
+    with span("serialize", "alpha_frozen_block_encode") if callable(payload) else nullcontext():
+        packed = payload() if callable(payload) else payload
+        with span("hash", "alpha_packed"):
+            described = arrays.describe_packed(packed)
+        digest = described.content_digest
+    if prefer_retained is not None and alpha_part_body_digest(digest, layout) is None:
+        retained = prefer_retained()
+        if retained is not None:
+
+            def missing() -> bytes:
+                raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+
+            if keep_alpha_part(retained, layout, missing, durable=durable) != retained:
+                raise DataError("the retained Alpha part changed", code="data_layer.part_invalid")
+            return retained
+    kept = _keep_alpha_part(
+        digest, layout, lambda: packed, capacity, durable, None, described=described
+    )
+    if kept != digest:
+        raise DataError("the packed Alpha part changed", code="data_layer.part_invalid")
+    return digest
+
+
+def _keep_alpha_part(
+    content_hash: str,
+    layout: str,
+    body: Callable[[], bytes | memoryview],
+    capacity: Callable[[int], None] | None,
+    durable: bool,
+    upgrade_owner: tuple[HostLog, Path, str | None] | None,
+    *,
+    described: Described | None = None,
+) -> str:
     collected = _ALPHA_PARTS.get()
     if collected is not None and upgrade_owner is None:
-        return _collect_alpha_part(*collected, content_hash, layout, body, capacity)
+        return _collect_alpha_part(*collected, content_hash, layout, body, capacity, described)
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
@@ -175,7 +238,8 @@ def keep_alpha_part(
         existing = _link(log, root, workspace, content_hash, layout, durable)
         if existing is not None:
             return existing
-        described = arrays.describe_packed(body())
+        if described is None:
+            described = arrays.describe_packed(body())
         digest = arrays._keep(root, log, described, workspace, False, capacity)
         name = "alpha_part"
         versions = log.read(
@@ -278,6 +342,46 @@ def read_alpha_part(content_hash: str, layout: str) -> memoryview:
     if kept is None:
         raise DataError("the Alpha part is missing", code="data_layer.part_missing")
     return kept[1]
+
+
+def read_alpha_part_table(
+    content_hash: str, layout: str, *, legacy_path: Callable[[], Path] | None = None
+) -> Any:
+    """Decode a held legacy Parquet part in its original row and column order."""
+    import pyarrow as pa  # lazy: the Host's data extra
+    import pyarrow.parquet as pq  # lazy: as above
+
+    kept = kept_alpha_part(content_hash, layout)
+    if kept is not None:
+        return pq.read_table(pa.BufferReader(kept[1]))
+    if legacy_path is not None:
+        with mapped_body(legacy_path()) as body:
+            return body.read()
+    raise DataError("the Alpha part is missing", code="data_layer.part_missing")
+
+
+def hold_alpha_part(content_hash: str, layout: str) -> bool:
+    """Hold an already-linked Alpha body for the publishing workspace without encoding it."""
+    with _once, _held_log() as found:
+        if found is None:
+            return False
+        log, workspace, root = found
+        return _link(log, root, workspace, content_hash, layout, durable=True) is not None
+
+
+def read_alpha_observation_part(
+    content_hash: str, layout: str, *, legacy_path: Callable[[], Path]
+) -> tuple[tuple[int, int], dict[str, Any]]:
+    """Read the linked observation part or its original in-place legacy body."""
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy and Parquet
+
+    kept = kept_alpha_part(content_hash, layout)
+    try:
+        return arrays.read_observation_columns(
+            legacy_path() if kept is None else kept[1], content_hash
+        )
+    except FileNotFoundError as error:
+        raise DataError("the Alpha part is missing", code="data_layer.part_missing") from error
 
 
 def alpha_part_body_digest(content_hash: str, layout: str) -> str | None:

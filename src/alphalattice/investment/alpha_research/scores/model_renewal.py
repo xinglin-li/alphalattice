@@ -48,13 +48,16 @@ from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, sto
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
-    iter_immutable_npz_arrays,
-    npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_proof,
     verified_source_value,
     verify_source_checks,
+)
+from alphalattice.foundation.data_layer.arrays import (
+    immutable_npz_arrays,
+    iter_immutable_npz_arrays,
+    npz_bytes,
 )
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
@@ -192,6 +195,7 @@ def _array_values(
 ) -> dict[str, FloatArray]:
     values = verified_npz_arrays(
         payload,
+        decode=immutable_npz_arrays,
         identity=(
             "alpha-development",
             str(store.root),
@@ -383,12 +387,15 @@ def publish_component_training_observations(
     source: FrozenPriceVolumeInputs,
     training: PanelFeatureSourceArrays,
     compiled: tuple[FloatArray, tuple[date | None, ...]] | None = None,
+    predecessor: str | None = None,
 ) -> AlphaTrainingObservations:
     """Prepare the frozen training support, not just the selected Feature mask.
 
     The research source's common sparse-view mask is a separate obligation from
     the component's 18/20 inputs. Dropping it admits extra historical rows even
-    when every selected model column is finite.
+    when every selected model column is finite. With the ``predecessor`` snapshot a renewal
+    extends, the blocks this source repeats exactly are linked by their identities and only
+    the rest is encoded (`AlphaCurrentArtifactStore.publish_frozen_observations`).
     """
     n = len(training.formation_sessions)
     if (
@@ -424,7 +431,9 @@ def publish_component_training_observations(
     targets: FloatArray = np.full(shape, np.nan, dtype=np.float64)
     eligible: npt.NDArray[np.bool_] = np.zeros(shape, dtype=np.bool_)
     targets[:n], eligible[:n] = values, common_rows
-    snapshot = store.publish_frozen_observations(source, disposition="RECORDED_INPUT_QA")
+    snapshot = store.publish_frozen_observations(
+        source, disposition="RECORDED_INPUT_QA", predecessor=predecessor
+    )
     store._publish("lifecycle-training-support", support, "preflight_hash")
     return _training_observations(
         store,
@@ -899,8 +908,8 @@ def verified_prepared_values(
         value = cast(dict[str, FloatArray], scope.pop(key))
         scope[key] = value
         return value
-    values = _arrays(store, prepared.array_file_hash)
-    _check_prepared_values(prepared, values)
+    values = _verify_prepared_values(store, prepared, read_values=True)
+    assert values is not None
     if scope is not None:
         held = [k for k in scope if k[0] == "prepared-values"]
         limit = 512 * 1024 * 1024
@@ -935,11 +944,13 @@ def _check_prepared_values(prepared: AlphaPreparedRefit, values: dict[str, Float
 
 
 def _verify_prepared_values(
-    store: AlphaDevelopmentArtifactStore, prepared: AlphaPreparedRefit
-) -> None:
+    store: AlphaDevelopmentArtifactStore, prepared: AlphaPreparedRefit, *, read_values: bool = False
+) -> dict[str, FloatArray] | None:
     """Keep a complete training-binding proof of the sealed sources it read (LAWS.md EV2).
 
     The prepared refit's seal commits to its market scale, so the key names it through that seal.
+    Fit admission can take the decoded values from a cold proof. On a proof hit it still
+    opens its arrays through the sealed reader.
     """
     semantic_identity = (
         prepared.content_hash,
@@ -951,15 +962,19 @@ def _verify_prepared_values(
         prepared.row_count,
     )
 
+    values: dict[str, FloatArray] | None = None
+
     def check() -> None:
         payload, file_identity = store._frozen_payload_with_identity(
             "lifecycle-arrays", prepared.array_file_hash
         )
 
         def reconcile() -> None:
-            _check_prepared_values(
-                prepared, _array_values(store, prepared.array_file_hash, payload, file_identity)
-            )
+            nonlocal values
+            decoded = _array_values(store, prepared.array_file_hash, payload, file_identity)
+            _check_prepared_values(prepared, decoded)
+            if read_values:
+                values = decoded
 
         verified_request_proof(
             (
@@ -977,6 +992,9 @@ def _verify_prepared_values(
         check,
         nbytes=0,
     )
+    if read_values and values is None:
+        return _arrays(store, prepared.array_file_hash)
+    return values
 
 
 def _refit_runtime() -> AlphaModelRuntimeService:
@@ -1741,15 +1759,24 @@ def renew_lifecycle_admission(
         "content_hash",
         AlphaTrainingObservations,
     )
-    source = store.load_frozen_observations(observations.observation_hash)
-    old_source = store.load_frozen_observations(old.observation_hash)
     if source_policy == "APPEND_ONLY":
-        source.require_unchanged_prefix(old_source)
-    elif (
-        source.formation_sessions[: len(old_source.formation_sessions)]
-        != old_source.formation_sessions
-    ):
-        raise AlphaLifecycleError("alpha_research.training_source_calendar_changed")
+        if not store.frozen_prefix_unchanged(observations.observation_hash, old.observation_hash):
+            store.load_frozen_observations(observations.observation_hash).require_unchanged_prefix(
+                store.load_frozen_observations(old.observation_hash)
+            )
+        current = store.load_frozen_observation_snapshot(observations.observation_hash)
+        prior = store.load_frozen_observation_snapshot(old.observation_hash)
+    else:
+        # Revised inputs keep the calendar prefix, listing order and prepared vintages.
+        # Prove the packed observations by block before using the sealed axes.
+        current = store.read_verified_observation_axes(observations.observation_hash)
+        prior = store.read_verified_observation_axes(old.observation_hash)
+        if current.formation_sessions[: len(prior.formation_sessions)] != prior.formation_sessions:
+            raise AlphaLifecycleError("alpha_research.training_source_calendar_changed")
+        if current.ordered_listing_ids != prior.ordered_listing_ids:
+            raise AlphaLifecycleError("alpha_research.training_source_renewal_binding_invalid")
+    sessions, listings = current.formation_sessions, current.ordered_listing_ids
+    old_sessions = prior.formation_sessions
     before, after = (
         _arrays(store, old.array_file_hash),
         _arrays(store, observations.array_file_hash),
@@ -1758,7 +1785,7 @@ def renew_lifecycle_admission(
         [
             i
             for i, end in enumerate(old.label_available_sessions)
-            if end is not None and end <= old_source.formation_sessions[-1]
+            if end is not None and end <= old_sessions[-1]
         ],
         dtype=np.int64,
     )
@@ -1773,7 +1800,7 @@ def renew_lifecycle_admission(
         )
     ):
         raise AlphaLifecycleError("alpha_research.training_source_correction_not_admitted")
-    if through > source.formation_sessions[-1] or through < previous.formation_start:
+    if through > sessions[-1] or through < previous.formation_start:
         raise AlphaLifecycleError("alpha_research.training_source_renewal_support_invalid")
     if (
         observations.target_method_id != previous.component.target_recipe
@@ -1783,7 +1810,7 @@ def renew_lifecycle_admission(
     prepared = {p.plan.vintage: p for p in previous.prepared}
     needed = {
         v
-        for day in source.formation_sessions
+        for day in sessions
         if previous.formation_start <= day <= through
         for v in previous.lifecycle.vintages(day)
     }
@@ -1793,10 +1820,10 @@ def renew_lifecycle_admission(
         plan = resolve_alpha_refit_plan(
             lifecycle=previous.lifecycle,
             vintage=vintage,
-            sessions=source.formation_sessions,
+            sessions=sessions,
             component_recipe_hash=previous.component.recipe_hash,
             source_binding_hash=observations.content_hash,
-            ordered_listing_ids=source.ordered_listing_ids,
+            ordered_listing_ids=listings,
             ordered_feature_ids=previous.component.ordered_feature_ids,
         )
         prepared[vintage] = prepare_alpha_refit(
@@ -1918,7 +1945,11 @@ class AdmittedRenewingInference:
         """Fit independent vintages already admitted for the sealed study in first-use order."""
         authority = self.authority
         budget = authority.refit_budget(self.store)
-        if (admission := execution_port().kept_worker_admission()) is not None:
+        admit = execution_port().kept_worker_admission
+        admission = (
+            admit(minimum=1) if authority.component.component_id == "G2_R0_TREND" else admit()
+        )
+        if admission is not None:
             missing = authority.planned_refits(self.store, formations)
             authority._spread_refits(
                 self.store, formations, missing, budget, admission, cancelled=cancelled

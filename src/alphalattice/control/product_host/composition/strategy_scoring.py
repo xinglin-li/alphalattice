@@ -984,6 +984,13 @@ class StrategyScoringApplication:
                         compiled=(training.total_return_target_z, training.holding_end_sessions)
                         if authority.authority.component.target_recipe == TRAINING_TARGET_METHOD_ID
                         else None,
+                        # The observations this renewal extends: their repeated blocks are linked.
+                        predecessor=self.store._load(
+                            "lifecycle-training-observations",
+                            authority.authority.observations_hash,
+                            "content_hash",
+                            AlphaTrainingObservations,
+                        ).observation_hash,
                     )
                 renewed = renew_lifecycle_admission(
                     self.store,

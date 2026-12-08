@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:999a3c9986faf0acfb94243f308e4e8f6cfeaa621de379afa6e2a06a16dddf15",
+   "successor": "blake3:90d69999e297501f2ac178f811027ceb7121f2f8f0216a5fdffda501b55bdda7",
+   "change": "Use committed Market writer records to check for data changes",
+   "reason": "The repair keeps the writer-record change reads and fixes the publication snapshot race and the census proof; the four roles move by source fingerprint only, the canonical replay reads all equal over 47,373 records, and a workspace sealed before the change reopens as already prepared, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:56602cb2726e8b901f0c5ef50b99c958598cfcf7d4abc8aff4f3a3104d7a772b",
+   "successor": "blake3:177b1bfedac1570e196f8a0957df3b270d66cc8593a3037fbfd5a4e39eb56c89",
+   "change": "Use committed Market writer records to check for data changes",
+   "reason": "The repair keeps the writer-record change reads and fixes the publication snapshot race and the census proof; the four roles move by source fingerprint only, the canonical replay reads all equal over 47,373 records, and a workspace sealed before the change reopens as already prepared, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:fc046ffb63da96f114a0f252a9599fcb78804e250f25883cacd386d1e8b7bd73",
+   "successor": "blake3:2d23b2f3fe8d3dfc8b847920867f4ee722b62c7b82d19efc59c10bae8a635760",
+   "change": "Use committed Market writer records to check for data changes",
+   "reason": "The repair keeps the writer-record change reads and fixes the publication snapshot race and the census proof; the four roles move by source fingerprint only, the canonical replay reads all equal over 47,373 records, and a workspace sealed before the change reopens as already prepared, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c1e218bd27eb3003395012bb42d53d4d8fbc1c23766d9a1b38e48d04e21c7023",
+   "successor": "blake3:5fadec748bbfca9b8860280d4e1f16cb22615e4103e901c90150665329610f40",
+   "change": "Use committed Market writer records to check for data changes",
+   "reason": "The repair keeps the writer-record change reads and fixes the publication snapshot race and the census proof; the four roles move by source fingerprint only, the canonical replay reads all equal over 47,373 records, and a workspace sealed before the change reopens as already prepared, so stored results are unchanged"
+  }
+ ]
+}

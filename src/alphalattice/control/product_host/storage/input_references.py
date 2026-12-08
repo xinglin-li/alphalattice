@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -42,7 +42,6 @@ from alphalattice.control.product_host.storage.inventory import (
 from alphalattice.control.product_host.storage.retention import (
     BoundedStorageRetentionOwner,
     StorageRetentionError,
-    file_content_hash,
     input_cleanup_state,
     pending_input_cleanups,
     require_no_pending_cleanup,
@@ -58,10 +57,11 @@ from alphalattice.evidence.alternative_evidence.storage.inventory import (
 from alphalattice.foundation.causal_outcomes.execution.artifacts import (
     local_qa_preparation_retention_inventory,
 )
-from alphalattice.foundation.causal_outcomes.execution.readers import (
-    CausalExecutionOutcomeDevelopmentReader,
-)
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.panel_storage import (
+    legacy_panel_retirement_targets,
+    panel_manifest_hashes,
+)
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.research_foundation.runtime.delta import VerifiedPreResearchHead
@@ -269,18 +269,12 @@ class ResearchInputStorage:
         """
 
         artifacts = self.workspace / "artifacts"
-        panel_root = artifacts / "feature-panel"
-        if not tuple((panel_root / "manifests").glob("*.json")):
+        resolver = ArtifactResolver(artifacts)
+        panel_hashes = panel_manifest_hashes(resolver)
+        if not panel_hashes:
             return {"targets": {}, "roots": []}
-        # A research input keeps its own copy of what it captured on the data root, so no
-        # workspace generation is known to an input: none is released for one.
         protected_panels: set[str] = set()
         protected_outcomes: set[str] = set()
-        panel_hashes = {
-            digest
-            for path in (panel_root / "manifests").glob("*.json")
-            if (digest := blake3_from_filename(path.stem)) is not None
-        }
         market = MarketDataRepository(self.workspace)
         panels = PanelStateRepository(market.database, market_data=market)
         active = panels.feature_panel_snapshot_for_active("us-current-index-research")
@@ -317,46 +311,18 @@ class ResearchInputStorage:
             heads.append(head.head_hash)
         if busy:
             protected_panels.update(panel_hashes)
-        resolver = ArtifactResolver(artifacts)
-
-        def panel_chunks(panel_hash: str) -> set[Path]:
-            panel = resolver.load_feature_panel_manifest(
-                resolver.feature_panel_manifest_uri(panel_hash)
-            )
-            return {
-                panel_root / "chunks" / f"{blake3_filename(chunk['chunk_hash'])}.parquet"
-                for chunk in panel["chunks"]
-            }
-
-        protected: set[Path] = set()
-        for panel_hash in protected_panels:
-            chunks = panel_chunks(panel_hash)
-            if panel_hash == current and any(not chunk.is_file() for chunk in chunks):
-                raise ValueError("storage.current_panel_root_unavailable")
-            protected.update(chunks)
-        if not superseded_only:
-            outcomes = CausalExecutionOutcomeDevelopmentReader(artifacts).artifacts
-            for outcome in (*outcomes.manifests(), *outcomes.development_only_manifests()):
-                protected.update(
-                    outcomes._parquet_path(c.split, c.content_hash)
-                    for c in outcome.development_chunks
-                )
-        targets = {}
-        if not busy:
-            candidates: Iterable[Path]
-            if superseded_only:
-                candidates = (
-                    panel_chunks(superseded)
-                    if superseded is not None
-                    and superseded in panel_hashes
-                    and superseded not in protected_panels
-                    else ()
-                )
-            else:
-                candidates = (panel_root / "chunks").glob("*.parquet")
-            for path in sorted(candidates):
-                if path not in protected and path.is_file():
-                    targets[path.relative_to(self.workspace).as_posix()] = file_content_hash(path)
+        targets = legacy_panel_retirement_targets(
+            resolver,
+            active=current,
+            protected=protected_panels,
+            superseded=(
+                superseded
+                if superseded in panel_hashes and superseded not in protected_panels
+                else None
+            ),
+            superseded_only=superseded_only,
+            busy=busy,
+        )
         return {
             "targets": dict(sorted(targets.items())),
             "roots": sorted(protected_panels),
@@ -563,6 +529,12 @@ class ResearchInputStorage:
         require_storage_capacity(
             self.workspace,
             additional_bytes=max(0, int(additional_bytes)),
+        )
+
+    def preflight_evidence_bytes(self, additional_bytes: int) -> None:
+        """Check estimated evidence growth before any write is admitted."""
+        require_storage_capacity(
+            self.workspace, additional_bytes=max(0, int(additional_bytes)), charge=False
         )
 
     def plan(self) -> dict[str, Any]:

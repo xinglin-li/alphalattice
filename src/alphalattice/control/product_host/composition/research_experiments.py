@@ -123,8 +123,10 @@ from alphalattice.control.task_control.runner import (
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import (
+    completed_request_proofs,
     full_content_proof,
     full_proof,
+    remember_verified_request_proofs,
     replace_shared_file,
 )
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
@@ -191,11 +193,15 @@ from alphalattice.investment.portfolio_strategy_lab.application.research_experim
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     implementation_hash as portfolio_implementation_hash,
 )
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.investment.risk_research.experiments.identity import (
     risk_development_source_closure_hash,
     risk_numerical_source_closure_hash,
 )
+from alphalattice.kernel.execution import EVENTS
 from alphalattice.kernel.identity import blake3_from_filename, is_blake3
 from alphalattice.protocols.actor_execution.contracts import (
     ActorKind,
@@ -307,6 +313,21 @@ def _implementation_hash(kind: str = FACTOR_EXPERIMENT_KIND) -> str:
     Program, execution preview and input authority (``_current``), so a change here
     that moved a number would be refused through them.
     """
+    if kind == RISK_RETURN_PREPARATION_KIND:
+        return str(
+            source_rule_closure_hash(
+                root=resolve_playpen_root(Path(__file__)),
+                semantic_owner="risk_research.experiments",
+                numerical_role="RISK_RETURN_PREPARATION",
+                tracked_paths=(
+                    "src/alphalattice/control/product_host/research_authoring/risk_handoff.py",
+                    "src/alphalattice/control/research_program/authoring/workflow.py",
+                    "src/alphalattice/investment/risk_research/experiments/return_preparation.py",
+                    "src/alphalattice/investment/risk_research/experiments/window.py",
+                    "src/alphalattice/investment/risk_research/surfaces/returns.py",
+                ),
+            )
+        )
     if kind == RISK_EXPERIMENT_KIND:
         root = resolve_playpen_root(Path(__file__))
         rule = str(
@@ -471,6 +492,7 @@ class ResearchExperimentApplication:
         dispatcher: LocalBackgroundDispatcher,
         clock: Callable[[], datetime],
         task_plan_capacity: int | None = None,
+        offered: Callable[[UUID], None] = lambda _task_id: None,
     ):
         """Wire retained workspace, manifest, dispatcher and bounded preview ownership.
 
@@ -483,8 +505,10 @@ class ResearchExperimentApplication:
             dispatcher: Bounded local task dispatcher.
             clock: Explicit observed-time source.
             task_plan_capacity: Checked-plan entries retained, or the machine-derived default.
+            offered: Told a Task's id once its status offers a new request.
         """
         self.session, self.dispatcher, self.clock = session, dispatcher, clock
+        self.offered = offered
         self._manifests = held(manifest)
         self._previews: PreviewRegistry[ExperimentPlan] = PreviewRegistry(
             model=ExperimentPlan,
@@ -506,6 +530,8 @@ class ResearchExperimentApplication:
         self._admitted_workflows: dict[UUID, Any] = {}
         # The evidence a running Task's own checks verified, once per execution attempt.
         self._attempt_evidence: dict[UUID, ResearchExecutionEvidence] = {}
+        # The Risk writer's sealed source reference, held only for a live numerical attempt.
+        self._risk_returns: dict[UUID, tuple[str, Path, str]] = {}
         # Each Task's plan as its own contract checked it, keyed by that contract (`_of`).
         self._task_plans: BoundedMemo[
             tuple[UUID, str, str, str], tuple[ExperimentPlan, ActorSubmissionBinding]
@@ -1032,6 +1058,8 @@ class ResearchExperimentApplication:
             raise
         if feature_preparation_hash is not None and kind != FACTOR_EXPERIMENT_KIND:
             raise AuthoringError("research_experiment.prepared_features_begin_with_factor")
+        if kind == RISK_RETURN_PREPARATION_KIND:
+            return risk_controls(self.session, binding, kind=kind)
         if kind not in FLOW_OF_KIND:
             raise AuthoringError("research_experiment.standalone_kind_not_installed")
         # What the flow needs on this input, what the workspace holds of it, what next.
@@ -1051,7 +1079,24 @@ class ResearchExperimentApplication:
                 return answer
             return {**answer, **needed}
         if kind == RISK_EXPERIMENT_KIND:
-            return {**risk_controls(self.session, binding), **needed}
+            windows: list[dict[str, Any]] = []
+            if component_id is not None:
+                from ..data_preparation.research_strategy import (  # lazy: a selected book
+                    book_lifecycle_parents,
+                    risk_windows,
+                )
+
+                parents = book_lifecycle_parents(
+                    cast(list[dict[str, Any]], self.listing()["experiments"]),
+                    binding.binding_hash,
+                    component_id,
+                )
+                if len(parents) != 1:
+                    raise AuthoringError("research_strategy.portfolio_lifecycle_parent_required")
+                windows, _ = risk_windows(self.session.workspace, parents)
+                if not windows:
+                    raise AuthoringError("research_strategy.matured_economic_support_absent")
+            return {**risk_controls(self.session, binding, windows=windows), **needed}
         bundle = read_factor_bundle(self.session.workspace, binding.binding_hash)
         root = factor_input_paths(self.session.workspace, binding.binding_hash)[1]
         panel = ArtifactResolver(root).load_feature_panel_manifest(
@@ -1734,7 +1779,7 @@ class ResearchExperimentApplication:
             raise AuthoringError("research_authoring.experiment_section_missing")
         refuse_authored_identity(section)
         kind = section.get("kind")
-        if kind == RISK_EXPERIMENT_KIND:
+        if kind in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}:
             if factor_task_id is not None or curation_receipt_hash is not None:
                 raise AuthoringError("risk_research.unexpected_parent_selection")
             binding = self._binding(input_id, binding_hash)
@@ -2357,7 +2402,7 @@ class ResearchExperimentApplication:
             ):
                 raise AuthoringError("alpha_research.lifecycle_execution_plan_changed")
             authority = sealed.authority
-        elif plan.program.kind == RISK_EXPERIMENT_KIND:
+        elif plan.program.kind in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}:
             workflow, authority, preview, normalized = risk_workflow(
                 session=self.session,
                 binding=plan.binding,
@@ -2367,6 +2412,11 @@ class ResearchExperimentApplication:
                 else lambda: (
                     self.session.task_control_registry.task(task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED
+                ),
+                returns_ready=None
+                if task_id is None
+                else lambda root, digest: self._risk_returns_ready(
+                    task_id, plan.binding.binding_hash, root, digest
                 ),
             )
             sealed = workflow.prepare(normalized, actor_kind=ActorKind.HUMAN, actor_id="preview")
@@ -3204,6 +3254,18 @@ class ResearchExperimentApplication:
             if not isinstance(risk_verifier, RiskEvidenceVerifier):
                 raise AuthoringError("risk_research.verified_readback_unavailable")
             return risk_verifier.projection(evidence=evidence, output_workspace=output)
+        if plan.program.kind == RISK_RETURN_PREPARATION_KIND:
+            from ....investment.risk_research.experiments.return_preparation import (  # lazy: Risk
+                RiskReturnPreparationVerifier,
+            )
+
+            verifier = workflow.verifier(RISK_RETURN_PREPARATION_KIND)
+            if (
+                not isinstance(verifier, RiskReturnPreparationVerifier)
+                or verifier.verified_binding is None
+            ):
+                raise AuthoringError("risk_research.verified_readback_unavailable")
+            return {"risk_input": verifier.verified_binding.model_dump(mode="json")}
         if plan.portfolio_source is not None:
             verifier = workflow.verifier(PORTFOLIO_EXPERIMENT_KIND)
             if (
@@ -3659,6 +3721,13 @@ class ResearchExperimentApplication:
         }
         if plan.portfolio_source is None:
             shared["timing"] = self._timing(plan, tuple(map(str, evidence.formation_sessions)))
+        if plan.program.kind == RISK_RETURN_PREPARATION_KIND:
+            return {
+                **shared,
+                "execution_preview": plan.execution_preview,
+                "input_binding_hash": plan.binding.binding_hash,
+                **cast(dict[str, object], study.view),
+            }
         if plan.program.kind == RISK_EXPERIMENT_KIND:
             return {
                 **shared,
@@ -3868,6 +3937,25 @@ class ResearchExperimentApplication:
         finally:
             self._admitted_workflows.pop(task_id, None)
             self._attempt_evidence.pop(task_id, None)
+            self._risk_returns.pop(task_id, None)
+
+    def _risk_returns_ready(
+        self, task_id: UUID, binding_hash: str, root: Path, digest: str
+    ) -> None:
+        self._risk_returns[task_id] = binding_hash, root, digest
+        EVENTS.publish(("task", str(task_id)))
+        # A preparation queued or recovered beside this writer may now take its place.
+        self.dispatcher.drive_waiting()
+        self.offered(task_id)  # the Task now offers its Strategy controls: a wake held for them
+
+    def risk_returns(
+        self, task_id: UUID, binding_hash: str | None = None
+    ) -> tuple[Path, str] | None:
+        """The live writer's sealed manifest reference, scoped to its admitted research input."""
+        held = self._risk_returns.get(task_id)
+        if held is None or (binding_hash is not None and held[0] != binding_hash):
+            return None
+        return held[1], held[2]
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Verify and retain the exact workflow before binding task execution compatibility.
@@ -4083,8 +4171,8 @@ class ResearchExperimentApplication:
         """
 
         plan, actor = self._of(task)
-        evidence = cast(
-            ResearchExecutionEvidence,
+        evidence, proofs = cast(
+            tuple[ResearchExecutionEvidence, tuple[tuple[object, ...], ...]],
             run_in_child(
                 f"{__name__}:verify_task_evidence",
                 {
@@ -4099,6 +4187,7 @@ class ResearchExperimentApplication:
             ),
         )
         _check_evidence_window(plan, evidence)
+        remember_verified_request_proofs(proofs)
         return evidence
 
     def verify_saved_study(self, task: TaskRecord) -> None:
@@ -4532,7 +4621,7 @@ def verify_task_evidence(
     actor: ActorSubmissionBinding,
     authority: ResolvedResearchAuthority | None,
     cancelled: Callable[[], bool],
-) -> ResearchExecutionEvidence:
+) -> tuple[ResearchExecutionEvidence, tuple[tuple[object, ...], ...]]:
     """The worker's side of a Task's check: its sealed evidence read back through its verifier.
 
     Every sealed byte is proved (full proof: a stage's check of what it wrote, and the scrub).
@@ -4548,7 +4637,7 @@ def verify_task_evidence(
         cancelled: Unused: a verification is not cancelled midway.
 
     Returns:
-        The verified evidence.
+        The verified evidence and the identities of its completed archive proofs.
     """
     from .research_authoring import build_research_program_workflow  # lazy: a program
 
@@ -4560,7 +4649,7 @@ def verify_task_evidence(
         verifier_kinds=(kind,),
     )
     with full_content_proof():
-        return workflow.readback_sealed(
+        evidence, _binding = workflow.readback_sealed(
             document,
             program_hash=program_hash,
             actor_kind=actor.actor_kind,
@@ -4569,7 +4658,8 @@ def verify_task_evidence(
             authority=authority,
             recorded_readback=False,
             stored_sink=[],
-        )[0]
+        )
+        return evidence, completed_request_proofs()
 
 
 def _portfolio_source(request: PortfolioResearchOperationRequest) -> dict[str, str | None]:

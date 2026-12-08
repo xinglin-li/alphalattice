@@ -61,7 +61,7 @@ Numerical closures include number-deciding files and byte-to-number loaders, not
 See ID1, ID2 and ID3 for the default Risk recipe and numerical closure; legacy surfaces remain historical under DA1. The Risk numerical closure includes code that can change covariance numbers, never what measures a run.
 
 *Held by:*
-`test: tests/integration/risk_research/test_risk_development_surface.py::test_the_default_covariance_recipe_seal_does_not_move`,
+`test: tests/unit/risk_research/test_contracts.py::test_the_default_covariance_recipe_seal_does_not_move`,
 `test: tests/integration/risk_research/test_risk_development_surface.py::test_runtime_measurement_cannot_move_a_covariance_identity`.
 
 **ID5. Only the maintainer edits identity records.**

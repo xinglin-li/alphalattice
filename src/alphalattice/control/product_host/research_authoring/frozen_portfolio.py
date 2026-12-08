@@ -144,12 +144,15 @@ RISK_HISTORY_SESSIONS = (
 conditional-volatility initialization and its factor fit."""
 
 
-def risk_return_surface(workspace: Path, risk: dict[str, Any]) -> tuple[Path, Any]:
+def risk_return_surface(
+    workspace: Path, risk: dict[str, Any], live_returns: tuple[Path, str] | None = None
+) -> tuple[Path, Any]:
     """A Risk study's own return surface in this workspace: its root and its manifest.
 
     Args:
         workspace: The workspace root.
         risk: The Risk study's exact readback.
+        live_returns: The running Risk writer's exact reference to its sealed manifest.
 
     Returns:
         The surface's artifact root and its return manifest.
@@ -158,18 +161,26 @@ def risk_return_surface(workspace: Path, risk: dict[str, Any]) -> tuple[Path, An
         ValueError: The study names no single return epoch, or this workspace holds no one
             surface for it.
     """
-    return_hash = risk.get("risk_input", {}).get("return_surface_hash")
+    return_hash = (
+        risk.get("risk_input", {}).get("return_surface_hash")
+        if live_returns is None
+        else live_returns[1]
+    )
     if not isinstance(return_hash, str) or not is_blake3(return_hash):
         raise ValueError("frozen_portfolio.single_return_epoch_required")
-    matches = tuple(
-        (workspace / "artifacts/research-risk-inputs").glob(
-            f"*/data-operations/risk-returns/manifests/{blake3_filename(return_hash)}.json"
-        )
+    relative = f"data-operations/risk-returns/manifests/{blake3_filename(return_hash)}.json"
+    matches = (
+        tuple((workspace / "artifacts/research-risk-inputs").glob(f"*/{relative}"))
+        if live_returns is None
+        else (live_returns[0] / relative,)
     )
-    if len(matches) != 1 or not matches[0].resolve().is_relative_to(workspace):
+    if len(matches) != 1 or not matches[0].resolve().is_relative_to(workspace.resolve()):
         raise ValueError("frozen_portfolio.return_surface_unresolved")
     source_root = matches[0].parents[3]
-    return source_root, RiskReturnArtifactStore(source_root).load_manifest(return_hash)
+    surface = RiskReturnArtifactStore(source_root).load_manifest(return_hash)
+    if surface.surface_hash != return_hash:
+        raise ValueError("risk_research.return_surface_identity_mismatch")
+    return source_root, surface
 
 
 def risk_history_shortfall(
@@ -236,6 +247,7 @@ def prepare_frozen_portfolio_authority(
     observed_at: datetime,
     cancelled: Callable[[], bool] = lambda: False,
     selected_book: SelectedPortfolioBook | None = None,
+    live_returns: tuple[Path, str] | None = None,
 ) -> LifecyclePortfolioAuthority:
     """Prove parents and materialize small numeric lanes; no fit, book or activation.
 
@@ -404,20 +416,23 @@ def prepare_frozen_portfolio_authority(
         holding_end_sessions=tuple(row["holding_end_session"] for row in schedule),
         decision_sessions=sessions,
     )
-    risk = read_experiment(request.risk_task_id)
-    if (
-        risk.get("status") != "EXPERIMENT_PUBLISHED"
-        or risk.get("input_binding_hash") != request.input_binding_hash
-    ):
-        raise ValueError("frozen_portfolio.risk_input_mismatch")
+    risk = {}
+    if live_returns is None or selected_book is not None:
+        risk = read_experiment(request.risk_task_id)
+        if (
+            risk.get("status") != "EXPERIMENT_PUBLISHED"
+            or risk.get("input_binding_hash") != request.input_binding_hash
+        ):
+            raise ValueError("frozen_portfolio.risk_input_mismatch")
+        live_returns = None
     sizing_risk_relative = None
     if selected_book is not None and selected_book.risk_surface_hash is not None:
         if risk["risk_surface"]["surface_hash"] != selected_book.risk_surface_hash:
             raise ValueError("research_strategy.portfolio_risk_authority_retired")
         evidence = confined(workspace, str(risk["document"]["experiment"]["output_workspace"]))
         sizing_risk_relative = evidence.relative_to(workspace).as_posix()
-    source_root, returns = risk_return_surface(workspace, risk)
-    return_hash = str(risk["risk_input"]["return_surface_hash"])
+    source_root, returns = risk_return_surface(workspace, risk, live_returns)
+    return_hash = returns.surface_hash
     source_returns = RiskReturnArtifactStore(source_root)
     target_returns = RiskReturnArtifactStore(output_root)
     if (

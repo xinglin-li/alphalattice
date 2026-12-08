@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.config import maintainer_entry
 from devtools.architecture.git_inputs import read_blobs as _blobs
 from devtools.architecture.git_inputs import staged_changes, staged_moves, unique_moves
 from devtools.testing import os_marks
@@ -2282,6 +2283,11 @@ def _shape_args(argv: list[str] | None) -> argparse.Namespace:
         "--base",
         help="judge the committed head against its merge base with this ref (the commit stage)",
     )
+    parser.add_argument(
+        "--since",
+        help="with the staged index (the hook): judge copied blocks against the merge base with "
+        "this ref, as the stage judges the card's whole change",
+    )
     parser.add_argument("--semgrep", action="store_true", help="include the slower source rules")
     parser.add_argument(
         "--semgrep-only",
@@ -2345,6 +2351,7 @@ def unpackaged_test_dirs(changed: Iterable[str], tracked: Iterable[str]) -> list
     ]
 
 
+@maintainer_entry
 def main(argv: list[str] | None = None) -> int:
     args = _shape_args(argv)
     if args.weekly:
@@ -2368,6 +2375,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     staged = listing.stdout.split("\0")
+    card_base = None  # the hook's copies are the card's whole change, as the stage reads them
+    if args.since and not args.base:  # no merge base (an unborn target): HEAD, as before
+        found = _git("merge-base", args.since, "HEAD")
+        card_base = found.stdout.strip() if found.returncode == 0 else None
     if not args.base:
         # A merge adds only what neither parent holds: the merged branch was checked there.
         merging = _git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
@@ -2392,6 +2403,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         moved, identical = _shape_moves(parents[0] if args.base else None)
         origin = {path: moved.get(path, path) for path in selected}
+        # each path's name at the card's base, paired as the stage pairs the card's whole change
+        carded = staged_moves(ROOT, pairs=staged_changes(ROOT, base=card_base)) if card_base else {}
+        since = {path: carded.get(path, path) for path in selected}
         candidates = [
             p
             for p in selected
@@ -2410,6 +2424,7 @@ def main(argv: list[str] | None = None) -> int:
             ]
             + [parent + ":" + origin[path] for parent in parents for path in selected]
             + [parent + ":" + path for parent in parents for path in candidates]
+            + [f"{card_base}:{since[path]}" for path in selected if card_base]
             + [head + path for path in ANTIPATTERN_SIDES]
             + [head + TEST_ANTIPATTERN_RULES, head + TEST_ANTIPATTERN_CASES]
             + ([head + ANTIPATTERN_SEMGREP] if args.semgrep else [])
@@ -2536,6 +2551,8 @@ def main(argv: list[str] | None = None) -> int:
                         f"TEST-LAYOUT Ruff measurement unavailable: {error}; retry", file=sys.stderr
                     )
                     return 1
+                if card_base and parent == "HEAD":  # a merge's other parent keeps its own text
+                    old = texts.get(f"{card_base}:{since[path]}")
                 if path.startswith("src/") and _added_windows(path, old, new)[1]:
                     if corpus is None:
                         listing = _git("ls-files", "-z", "--", "src", "scripts")

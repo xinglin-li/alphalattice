@@ -16,9 +16,6 @@ import pyarrow.ipc as ipc
 from pydantic import BaseModel
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import (
-    sealed_file_holds,
-)
 from alphalattice.foundation.data_layer.panel_catalog import CLOSURE_PROOF_KIND
 from alphalattice.foundation.data_layer.panel_storage import (
     admit_panel_closure,
@@ -83,7 +80,12 @@ def panel_session_blocks(column: pa.ChunkedArray) -> tuple[tuple[date, int, int]
     values = dates.to_numpy(zero_copy_only=False)
     cuts: list[int] = (np.flatnonzero(values[:-1] != values[1:]) + 1).tolist()
     starts, stops = [0, *cuts], [*cuts, len(dates)]
-    sessions = (dates[start].as_py() for start in starts)
+    sessions = (
+        pc.take(dates, pa.array(starts, type=pa.int64()))
+        .cast(pa.date32())
+        .to_numpy(zero_copy_only=False)
+        .tolist()
+    )
     return tuple(zip(sessions, starts, stops, strict=True))
 
 
@@ -269,7 +271,6 @@ class PanelClosureArtifactStore:
             digest=reference.physical_digest,
             byte_count=reference.byte_count,
             row_count=reference.row_count,
-            sealed=sealed_file_holds,
         )
 
     def physical_path(self, *, category: str, reference: ClosureArtifactRef) -> Path:

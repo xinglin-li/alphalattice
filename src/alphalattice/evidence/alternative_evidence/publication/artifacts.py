@@ -18,6 +18,7 @@ from typing import cast
 
 from pydantic import BaseModel
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.evidence.alternative_evidence.analysis.contracts import (
     AlternativeEvidenceAnalystBrief,
     AlternativeEvidenceRetrievalAccessReceipt,
@@ -282,7 +283,7 @@ class AlternativeEvidenceArtifactStore:
     def _atomic_write(target: Path, content: bytes) -> None:
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
 

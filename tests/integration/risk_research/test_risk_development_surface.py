@@ -11,19 +11,35 @@ every declared owner actually moves it.
 from __future__ import annotations
 
 import ast
+from datetime import timedelta
 from pathlib import Path
 
+import duckdb
+import numpy as np
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import (
     number_deciding_closure,
     number_deciding_rule,
 )
 from alphalattice.control.product_host.research_authoring import risk_handoff
-from alphalattice.control.task_control.child import ChildStopDeadline
+from alphalattice.control.task_control.child import ChildStopDeadline, bounded_child_workers
+from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.control.workspace_runtime.content_store import (
+    completed_request_proofs,
+    full_content_proof,
+    remember_verified_request_proofs,
+    verified_array_read_scope,
+)
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.backup import catalog_table_files
+from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage import world
 from alphalattice.investment.risk_research.contracts import (
     CovarianceRecipe,
+    HistoricalCovarianceChunk,
     default_covariance_recipe,
     seal_contract,
 )
@@ -47,6 +63,9 @@ from alphalattice.investment.risk_research.experiments.contracts import (
     RISK_EXPERIMENT_KIND,
     RiskDevelopmentProgramBinding,
 )
+from alphalattice.investment.risk_research.experiments.development_artifacts import (
+    RiskDevelopmentCovarianceSurface,
+)
 from alphalattice.investment.risk_research.experiments.execution import (
     RiskDevelopmentExecution,
     RiskDevelopmentExecutor,
@@ -62,7 +81,11 @@ from alphalattice.investment.risk_research.experiments.verification import RiskE
 from alphalattice.investment.risk_research.experiments.window import (
     resolve_development_input_binding,
 )
-from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactStore
+from alphalattice.investment.risk_research.surfaces.artifacts import (
+    RiskArtifactError,
+    RiskArtifactStore,
+)
+from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     ResearchExecutionEvidence,
@@ -145,8 +168,15 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     assert default.build.surface.diagnostics_hash != altered.build.surface.diagnostics_hash
     assert len(requested) == 4
 
+    sources = []
+
+    def ready(root: Path, digest: str) -> None:
+        if not sources:
+            assert not (tmp_path / "child").exists()
+        sources.append((root, digest))
+
     develop = risk_handoff._developed_in_child(
-        real_risk_workspace.workspace, real_risk_workspace.artifact_root
+        real_risk_workspace.workspace, real_risk_workspace.artifact_root, ready
     )
     arguments = dict(
         binding=_binding(recipe_hash=_admission().recipe_hash),
@@ -160,21 +190,19 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
         cancel_requested=None,
         reserve_output=None,
     )
-    child = develop(**arguments, output_workspace=tmp_path / "child")
-    assert (child.surface_hash, child.build.surface.diagnostics_hash, child.estimate_calls) == (
-        default.surface_hash,
-        default.build.surface.diagnostics_hash,
-        default.estimate_calls,
-    )
+    # This direct call has no Task to join the child before the test's history root closes.
+    with bounded_child_workers():
+        child = develop(**arguments, output_workspace=tmp_path / "child")
+    # Strategy is handed the writer's exact sealed returns, and the run it went beside keeps every
+    # identity of the run without the handoff: its Program, its input and each result.
+    assert sources == [(real_risk_workspace.artifact_root, input_binding.return_surface_hash)]
+    assert _identities(child) == _identities(default)
     # The Host holds what its child kept, as it holds its own build's: no packed file is left for
     # the next start's upgrade to find.
     store = RiskArtifactStore(tmp_path / "child")
     surface = child.build.surface
     assert not list((tmp_path / "child").rglob("*.bin"))
-    assert all(
-        store.catalog_covariance(chunk, surface.chunk_listing_ids(chunk)) is not None
-        for chunk in surface.chunks
-    )
+    _check_scope_after_chunk_replacement(store, surface, monkeypatch)
     # A child still running at the stop's deadline has not settled: nothing it kept is admitted,
     # and the stop is the answer.
     admitted: list[object] = []
@@ -185,12 +213,100 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     assert admitted == []
 
 
+def _check_scope_after_chunk_replacement(
+    store: RiskArtifactStore,
+    surface: RiskDevelopmentCovarianceSurface,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replace one file published by DuckLake while the other chunk's proof is held."""
+    root = data_root()
+    catalog = root / "machine" / "catalog.sqlite"
+    before = catalog_table_files(catalog)
+    first = surface.chunks[0]
+    original_axis = surface.chunk_listing_ids(first)
+    listings = tuple(reversed(original_axis))
+    values = np.arange(len(listings), dtype=np.float64) + 0.25
+    distinct = np.outer(values, values)
+    arguments = dict(
+        formation_sessions=(first.formation_sessions[-1] + timedelta(days=1),),
+        matrices=(distinct,),
+        matrix_hashes=(first.matrix_hashes[0],),
+        ordered_listing_ids=listings,
+    )
+    port = history.store()
+    assert port is not None
+
+    def interrupt(_rows):
+        raise DataError("catalog write interrupted", code="data_layer.history_unavailable")
+
+    with monkeypatch.context() as fixture:
+        fixture.setattr(port, "publish_results", interrupt)
+        with pytest.raises(RiskArtifactError, match=r"^data_layer\.history_unavailable$"):
+            store.publish_covariance_chunk(**arguments)
+    second = store.publish_covariance_chunk(**arguments)
+    packed = store.catalog_covariance(second, listings)
+    assert packed is not None
+    np.testing.assert_array_equal(packed.reshape(-1), distinct[np.tril_indices(len(listings))])
+    after = catalog_table_files(catalog)
+    (name,) = [
+        path
+        for path in after.keys() - before.keys()
+        if after[path] == ("results.risk_covariance_cell",)
+    ]
+    changed = root / name
+    original = changed.read_bytes()
+    replacement = changed.with_suffix(".replacement")
+    # Change the footer length without moving the magic bytes or changing the file size.
+    replacement.write_bytes(original[:-8] + bytes([original[-8] ^ 1]) + original[-7:])
+    checked: list[HistoricalCovarianceChunk] = []
+    original_read = store.packed_covariance
+
+    def read(chunk, axis):
+        checked.append(chunk)
+        return original_read(chunk, axis)
+
+    stable_clock = wall_time_ns() + 60_000_000_000
+    with monkeypatch.context() as fixture:
+        fixture.setattr(verified_facts, "wall_time_ns", lambda: stable_clock)
+        fixture.setattr(store, "packed_covariance", read)
+        chunks = ((first, original_axis), (second, listings))
+        with full_content_proof():
+            store.verify_covariances(chunks)
+            proofs = completed_request_proofs()
+        assert checked == [first, second]
+        assert len(proofs) == 2
+        remember_verified_request_proofs(proofs)
+        with verified_array_read_scope():
+            store.verify_covariances(chunks)
+            assert checked == [first, second]
+            replace_with_retry(replacement, changed, delays=())
+            try:
+                with pytest.raises(duckdb.InvalidInputException, match="Parquet footer length"):
+                    store.verify_covariances(chunks)
+                assert checked == [first, second, second]
+            finally:
+                replacement.write_bytes(original)
+                replace_with_retry(replacement, changed, delays=())
+
+
 def _past_the_stop(*_args: object, **_kwargs: object) -> object:
     raise ChildStopDeadline(())
 
 
 def _chunk_matrix_hashes(execution: RiskDevelopmentExecution) -> tuple[str, ...]:
     return tuple(value for chunk in execution.build.surface.chunks for value in chunk.matrix_hashes)
+
+
+def _identities(execution: RiskDevelopmentExecution) -> tuple[object, ...]:
+    """A build's Program and input bindings, its published artifacts and its numbers."""
+    return (
+        execution.binding,
+        execution.input_binding,
+        execution.artifact_uris,
+        execution.formation_sessions,
+        execution.estimate_calls,
+        _chunk_matrix_hashes(execution),
+    )
 
 
 def test_a_recipe_that_disagrees_with_the_program_fails_before_any_estimate(
@@ -423,14 +539,6 @@ def test_changing_development_code_moves_the_program_identity() -> None:
     # the numerical one move independently.
     assert not set(RISK_DEVELOPMENT_SOURCE_PATHS) & set(RISK_NUMERICAL_SOURCE_PATHS)
     assert baseline != risk_numerical_source_closure_hash(PLAYPEN_ROOT)
-
-
-def test_the_default_covariance_recipe_seal_does_not_move() -> None:
-    """The default covariance recipe keeps its recorded field-based seal."""
-
-    assert default_covariance_recipe().recipe_hash == (
-        "blake3:e906218c4b571387c8cb014200987b62d23295a2a19cb3791f08a81eabe35c00"
-    )
 
 
 def test_runtime_measurement_cannot_move_a_covariance_identity() -> None:

@@ -658,43 +658,65 @@ def test_a_retained_body_over_a_later_request_cap_is_deferred_by_name(tmp_path: 
         runtime.close()
 
 
-def test_a_storage_preflight_refuses_an_issuer_before_any_transfer(tmp_path: Path) -> None:
-    """A storage preflight refuses an issuer before any transfer."""
+@pytest.mark.proves("alternative_evidence.sec_preflight_leaves_room_for_commits")
+def test_storage_preflight_respects_the_cap_through_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preflight refuses before transfer and leaves the fitting budget for writes."""
+    from types import SimpleNamespace
 
-    class DiskShort(RuntimeError):
-        failure_code = "storage.disk_space_insufficient"
+    from alphalattice.control.product_host.composition.portfolio_research_operations import (
+        PortfolioResearchOperations,
+    )
+    from alphalattice.control.product_host.storage import inventory
+    from alphalattice.control.product_host.storage.input_references import ResearchInputStorage
+    from alphalattice.control.workspace_runtime.storage.capacity import StorageCapStore
 
     transport = _transport()
-    runtime = _runtime(tmp_path)
-    asked: list[int] = []
-
-    def admit(additional: int) -> None:
-        asked.append(additional)
-        if additional >= 1_000_000:  # a transfer's worth; the small sealed records pass
-            raise DiskShort("Insufficient space for publication and recovery headroom.")
-
-    runtime.storage_admission = admit
-    try:
-        with pytest.raises(AlternativeEvidenceCommitRefused) as caught:
-            _acquire(runtime, transport, _request())
+    with closing(
+        AlternativeEvidenceDocumentIntelligenceRuntime(
+            workspace_root=tmp_path,
+            artifact_root=tmp_path / "runtime/artifacts/alternative-evidence",
+        )
+    ) as runtime:
+        session = SimpleNamespace(workspace=tmp_path)
+        operations = SimpleNamespace(
+            workspace_session=session,
+            storage=ResearchInputStorage(session),
+            review=SimpleNamespace(
+                evidence_task_adapter=SimpleNamespace(runtime=runtime, progress=SimpleNamespace())
+            ),
+        )
+        PortfolioResearchOperations._bind_evidence_storage_admission(operations)
+        walk = inventory.managed_file_inventory
+        used = inventory.unique_managed_bytes(walk(tmp_path))
+        estimate = int(3 * DEFAULT_SOURCE_DOCUMENT_BYTES * runtime.storage_expansion.peak_per_raw)
+        StorageCapStore(tmp_path).write(used + estimate, chosen_by="HUMAN", chosen_at=NOW)
+        with monkeypatch.context() as shortage, inventory.storage_capacity_scope():
+            shortage.setattr(inventory, "RECOVERY_HEADROOM_BYTES", 2**60)
+            with pytest.raises(AlternativeEvidenceCommitRefused) as caught:
+                _acquire(runtime, transport, _request())
         assert caught.value.failure_code == "storage.disk_space_insufficient"
         assert transport.body_calls == [] and transport.inventory_calls == 1
-        assert asked == [
-            int(3 * DEFAULT_SOURCE_DOCUMENT_BYTES * runtime.storage_expansion.peak_per_raw)
-        ]
         assert _source_objects(runtime) == {} and _commits(runtime) == 0
 
-        # Bodies already held add nothing to the estimate: once the issuer is
-        # held, the preflight asks for nothing and the check reuses.
-        runtime.storage_admission = None
-        _acquire(runtime, transport, _request(as_of=NOW + timedelta(minutes=1)))
-        asked.clear()
-        runtime.storage_admission = admit
-        _r, snapshot, _s = _acquire(runtime, transport, _request(as_of=NOW + timedelta(minutes=2)))
-        assert all(value < 1_000_000 for value in asked), asked
-        assert snapshot.acquisition.reused_local_count == 3
-    finally:
-        runtime.close()
+        walks: list[Path] = []
+        monkeypatch.setattr(
+            inventory, "managed_file_inventory", lambda root: walks.append(root) or walk(root)
+        )
+        with inventory.storage_capacity_scope():
+            try:
+                _registry, snapshot, acquired = _acquire(runtime, transport, _request())
+            except AlternativeEvidenceCommitRefused as error:
+                pytest.fail(f"The body commits fit the preflight budget ({error.failure_code}).")
+        assert snapshot.status.value == "COMPLETE"
+        assert len(acquired.documents) == _commits(runtime) == 3
+        assert walks == [tmp_path.resolve()]
+
+        checked: list[int] = []
+        monkeypatch.setattr(runtime, "storage_preflight", checked.append, raising=False)
+        _r, snapshot, _s = _acquire(runtime, transport, _request(as_of=NOW + timedelta(minutes=1)))
+        assert checked == [] and snapshot.acquisition.reused_local_count == 3
 
 
 def test_an_amendment_fetches_only_itself_and_the_original_stays_as_sealed(

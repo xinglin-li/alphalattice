@@ -453,8 +453,10 @@ def on_official_source(
     filings under LIVE_OFFICIAL within its bounds; without one, the package stays recorded.
     """
     if official_source.source is None:
-        return replace(resources, live_source=None), recorded
-    return replace(resources, live_source=official_source.source), live_evidence_policy(
+        return replace(resources, live_source=None, campaign=None), recorded
+    return replace(
+        resources, live_source=official_source.source, campaign=official_source.campaign_ledger
+    ), live_evidence_policy(
         recorded,
         maximum_document_bytes=official_source.maximum_document_bytes,
         acquisition_window_seconds=official_source.acquisition_window_seconds,

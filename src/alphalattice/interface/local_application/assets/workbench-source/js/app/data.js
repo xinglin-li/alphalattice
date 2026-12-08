@@ -54,7 +54,7 @@ const Data = (() => {
       wire = {controller, readers: 0, settled: false, pending: null};
       reads.set(path, wire);
       wire.pending = (async () => {
-        const response = await fetch(path, {credentials: 'same-origin', headers: {Accept: 'application/json'}, ...(controller ? {signal: controller.signal} : {})});
+        const response = await fetch(path, {credentials: 'same-origin', headers: {Accept: acceptedMedia}, ...(controller ? {signal: controller.signal} : {})});
         return {ok: response.ok, status: response.status, headers: response.headers, text: await response.text()};
       })().finally(() => {
         wire.settled = true;
@@ -188,13 +188,29 @@ const Data = (() => {
     if (visit !== readVisit || visit.controller?.signal.aborted) throw cancelled();
     return value;
   }
+  const jsonMedia = 'application/json', problemMedia = 'application/problem+json';
+  const acceptedMedia = `${jsonMedia}, ${problemMedia}`;
+  const mediaType = response => response.headers?.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  function decodeAnswer(text, media) {
+    if (media === jsonMedia) return JSON.parse(text);
+    if (media !== problemMedia) throw Error('Unexpected response media type');
+    const problem = JSON.parse(text), answer = problem?.legacy_answer;
+    if (!answer || typeof answer !== 'object' || Array.isArray(answer)
+      || typeof problem.category !== 'string' || typeof problem.reason !== 'string'
+      || !Array.isArray(problem.field_violations)) throw Error('Invalid Problem Details');
+    answer.error_info = {
+      ...answer.error_info,
+      category: problem.category, reason: problem.reason, field_violations: problem.field_violations,
+    };
+    return answer;
+  }
   async function request(path, payload, allowUnavailable = false, representation = 'json', signal = undefined) {
     if (payload !== undefined && !sessionToken) throw Error('local_web.session_required_refresh');
     const sentToken = sessionToken;
     let response;
     try {
       response = payload === undefined ? await wireRead(path, signal) : await fetch(path, {credentials: 'same-origin', method: 'POST',
-        headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Alphalattice-Session': sessionToken}, body: JSON.stringify(payload)});
+        headers: {Accept: acceptedMedia, 'Content-Type': jsonMedia, 'X-Alphalattice-Session': sessionToken}, body: JSON.stringify(payload)});
     } catch (e) {
       if (e.name === 'AbortError' || signal?.aborted) throw cancelled();
       // No answer at all (the service stopped or is restarting, or the path to it is gone):
@@ -204,16 +220,21 @@ const Data = (() => {
       outage.body = {refused: 'local_web.service_unreachable', transport: e.message};
       throw outage;
     }
-    const text = payload === undefined ? response.text : await response.text();
-    if (representation === 'html' && response.ok && response.headers?.get('content-type')?.startsWith('text/html')) return {value: null, text};
+    const text = payload === undefined ? response.text : await response.text(), media = mediaType(response);
+    if (representation === 'html' && response.ok && media === 'text/html') return {value: null, text};
     let value;
-    try { value = JSON.parse(text); } catch (e) {
+    try { value = decodeAnswer(text, media); } catch (e) {
       const unreadable = new Error('local_web.service_answer_unreadable: the service answered ' + response.status + ' with something other than JSON; nothing is inferred from it. Read again once the service answers.');
       unreadable.body = {refused: 'local_web.service_answer_unreadable', status: response.status};
       throw unreadable;
     }
+    // Negotiation can give an existing Task or descriptive unavailable answer an HTTP
+    // error status. The legacy answer still drives the Task or unavailable view.
+    const existingTask = typeof value.task_id === 'string' && value.task_id && typeof value.lifecycle === 'string';
+    const acceptsProblemAnswer = media === problemMedia
+      && (existingTask || (allowUnavailable && value.failure_code && !value.task_id));
     // a transport's refusal names its code (`refused`: a string); an answer may hold a list of that name (CONTROLS' refused controls, U73)
-    if (!response.ok || String(value.status || value.disposition).startsWith('REFUSED') || (!allowUnavailable && value.failure_code && !value.task_id) || typeof value.refused === 'string') {
+    if ((!response.ok && !acceptsProblemAnswer) || String(value.status || value.disposition).startsWith('REFUSED') || (!allowUnavailable && value.failure_code && !value.task_id) || typeof value.refused === 'string') {
       // The mutation was sent and refused before dispatch: the service's preflight did not
       // accept the page's session token (its cookie or header), so nothing was read or
       // admitted. One renewal is tried and checked; the refused request is never resent by
@@ -249,7 +270,7 @@ const Data = (() => {
       return {renewed: false, reason: e.message};
     }
     let session = null;
-    try { session = JSON.parse(response.text); } catch (e) { return {renewed: false, reason: response.ok ? 'the session read is not JSON' : 'the session read answered ' + response.status}; }
+    try { session = decodeAnswer(response.text, mediaType(response)); } catch (e) { return {renewed: false, reason: response.ok ? 'the session read is not JSON' : 'the session read answered ' + response.status}; }
     if (!response.ok) return {renewed: false, reopen: session?.next_action === REOPEN, reason: 'the session read answered ' + response.status};
     const token = session && typeof session === 'object' ? session.session_token : undefined;
     if (typeof token !== 'string' || !token) return {renewed: false, reason: 'the session read carries no token'};

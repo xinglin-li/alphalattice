@@ -17,6 +17,8 @@ from tempfile import NamedTemporaryFile
 from threading import Lock, RLock
 from typing import BinaryIO, Protocol
 
+from alphalattice.kernel.files import replace_with_retry
+
 from ._digests import (
     BLAKE3_TAG,
     Blake3Digest,
@@ -60,9 +62,20 @@ def fold_file(hasher: Blake3Digest, path: Path) -> None:
     hasher.update_mmap(path)
 
 
-def whole_digest(handle: BinaryIO, kept: list[bytes] | None = None) -> str:
+MAPPED_THREADS_FROM = 1 << 17
+"""From this many mapped bytes BLAKE3 hashes on every core; below it one thread is faster."""
+
+
+def whole_digest(
+    handle: BinaryIO, kept: list[bytes] | None = None, *, mapped: Buffer | None = None
+) -> str:
     """The BLAKE3 of the open file's whole content. With `kept`, the content is read into it and
-    the digest taken of those very bytes, so a caller that needs both reads the file once."""
+    the digest taken of those very bytes, so a caller that needs both reads the file once. With
+    `mapped`, a read-only mapping of `handle`'s own file, the digest is taken of the mapping: the
+    bytes its caller decodes from that mapping are the bytes proved, and none is copied."""
+    if mapped is not None:
+        view = memoryview(mapped)
+        return tagged_blake3(integrity_blake3(view, threaded=view.nbytes >= MAPPED_THREADS_FROM))
     handle.seek(0)
     if kept is not None:
         kept.append(handle.read())
@@ -78,7 +91,10 @@ def file_stamp(path: Path) -> tuple[int, int, int, int, int]:
 
 def handle_stamp(handle: BinaryIO) -> tuple[int, int, int, int, int]:
     """Read identity, size and both change clocks of the file an open handle names."""
-    fd = handle.fileno()
+    return _descriptor_stamp(handle.fileno())
+
+
+def _descriptor_stamp(fd: int) -> Stamp:
     stat = os.fstat(fd)
     if os.name == "nt":
         basic = _FILE_BASIC_INFO()
@@ -228,9 +244,10 @@ def _file_handle(path: Path) -> tuple[object, ...] | None:
     return (mount.value, handle.handle_type, bytes(handle.f_handle[: handle.handle_bytes]))
 
 
-type SealRead = tuple[bool, Stamp | None]
+type SealRead = tuple[bool, Stamp | None, bool]
 """What a reader learns of the file it holds open, before it reads (`seal_read`): whether the
-record holds the seal it asks for, and the settled stamp under which that answer holds, or None.
+record holds the seal it asks for, and the observed stamp under which that answer holds, or None.
+Its third value says the record held the seal under the stamp but refused it only for its racy tick.
 The reader takes the answer, or records a proof, only while the handle keeps that stamp."""
 
 _SEALED: list[Callable[..., None]] = []
@@ -270,11 +287,11 @@ def record_sealed(
 def seal_read(path: Path, digest: str, handle: BinaryIO) -> SealRead:
     """The port a reader below the trust record asks before it reads, the read twin of
     `record_sealed`: the stamp of `handle` (the file the reader reads its bytes from, kept open)
-    if it is settled and no full proof is open, and whether the record holds `digest` for the
-    file at `path` under it. The reader compares the handle's stamp after its read: unchanged,
+    if it is settled or has a scoped writer's seal, and whether the record holds `digest` for the
+    file at `path` under it. Full proof excludes both. The reader compares the stamp after its read:
     it takes the answer, or records a proof of the bytes with that stamp. Until a composer binds
     it the reader proves the bytes and records nothing."""
-    return next((reads(path, digest, handle) for reads in _READS), (False, None))
+    return next((reads(path, digest, handle) for reads in _READS), (False, None, False))
 
 
 def seal_kept(handle: BinaryIO, opened: Stamp | None) -> bool:
@@ -298,7 +315,7 @@ def read_sealed[T](
     None when `proves` refuses it: the file was replaced. `decode`'s errors, and OSError for a
     missing or unreadable file, reach the caller, who keeps its own refusals."""
     with path.open("rb") as handle:
-        held, opened = seal_read(path, digest, handle)
+        held, opened, _racy = seal_read(path, digest, handle)
         value = decode(handle.read())
         if held and seal_kept(handle, opened):
             return value
@@ -324,7 +341,7 @@ def _replace_keyed_bytes(path: Path, payload: bytes) -> None:
         with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as stream:
             staged = Path(stream.name)
             stream.write(payload)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
     finally:
         if staged is not None:
             staged.unlink(missing_ok=True)
@@ -371,7 +388,7 @@ def publish_keyed_file(path: Path, payload: bytes) -> None:
                 _replace_keyed_bytes(seal, previous)
         _replace_keyed_bytes(staged, payload)
         _replace_keyed_bytes(seal, (previous or b"") + b"\n" + digest)
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         _replace_keyed_bytes(seal, digest)
 
 
@@ -491,7 +508,11 @@ class FileDigestTrust:
         if os.name == "nt":
             # Python's path stat reports creation time as st_ctime on Windows.
             try:
-                stamp = file_stamp(path)
+                descriptor = os.open(path, os.O_RDONLY | os.O_BINARY)
+                try:
+                    stamp = _descriptor_stamp(descriptor)
+                finally:
+                    os.close(descriptor)
             except (FileNotFoundError, NotADirectoryError):
                 return False, None
             except OSError:
@@ -503,8 +524,8 @@ class FileDigestTrust:
             return False, None
         if not S_ISREG(facts.st_mode):
             return False, None
-        if not facts.st_ino:
-            return True, None  # without an identity this file cannot support a kept proof
+        if not facts.st_ino or facts.st_ctime_ns <= 0:
+            return True, None
         return True, (
             facts.st_dev,
             facts.st_ino,
@@ -519,9 +540,15 @@ class FileDigestTrust:
         return file_stamp(path) if handle is None else handle_stamp(handle)
 
     @staticmethod
-    def fresh_digest(path: Path, *, handle: BinaryIO | None = None) -> str:
-        """Prove bytes from the file itself instead of answering a stored digest."""
-        return integrity_blake3_path(path) if handle is None else whole_digest(handle)
+    def fresh_digest(
+        path: Path, *, handle: BinaryIO | None = None, mapped: Buffer | None = None
+    ) -> str:
+        """Prove bytes from the file itself instead of answering a stored digest: `handle`'s,
+        or `mapped`, the caller's read-only mapping of it (``whole_digest``)."""
+        if handle is None:
+            with path.open("rb") as opened:
+                return whole_digest(opened)
+        return whole_digest(handle, mapped=mapped)
 
     @staticmethod
     def proven_bytes(path: Path, digest: str) -> bytes | None:
@@ -579,6 +606,16 @@ class FileDigestTrust:
             return None
         return stamp if stamp[1] and self._settled(stamp) else None
 
+    def proof_observation(self, path: Path) -> tuple[bool, Stamp | None, bool]:
+        """Observe a file version and whether its change clocks have settled."""
+        present, stamp = self.version(path)
+        return present, stamp, stamp is not None and self._settled(stamp)
+
+    def reuse_version(self, path: Path) -> tuple[bool, Stamp | None]:
+        """Observe the file at a name without reading its body, reporting only reusable versions."""
+        present, stamp, settled = self.proof_observation(path)
+        return present, stamp if settled and self._trusting() else None
+
     def held(
         self,
         path: Path,
@@ -594,6 +631,47 @@ class FileDigestTrust:
         `holding` is asked of the recorded digest before the file is stamped, so a digest it
         refuses, like a file the record names nothing for, answers without a stamp. With
         `handle`, the stamp is read off the file the caller holds open, never off the path."""
+        held = self._entry(path, whole_file=whole_file, holding=holding)
+        if held is None:
+            return None
+        try:
+            stamp = self._observed_stamp(path, handle)
+        except OSError:
+            return None
+        if held.stamp != stamp or not self._settled(stamp):
+            return None
+        return held.digest
+
+    def seal_read(self, path: Path, digest: str, handle: BinaryIO) -> SealRead:
+        """`seal_read`'s answer from one stamp of `handle` and one settlement decision: settled,
+        whether the record holds `digest` under it, and the stamp. An exact scoped writer seal
+        also holds before settlement. Otherwise, inside the racy tick, there is no stamp and the
+        final value identifies what the record would have trusted once it settled."""
+        if not self._trusting():
+            return False, None, False
+        try:
+            stamp = self._observed_stamp(path, handle)
+        except OSError:
+            return False, None, False
+        if not stamp[1]:
+            return False, None, False
+        published = self._published()
+        if published is not None and ("seal", stamp, digest) in published:
+            return True, stamp, False
+        entry = self._entry(path, holding=digest.__eq__)
+        sealed = entry is not None and entry.stamp == stamp
+        if self._settled(stamp):
+            return sealed, stamp, False
+        return False, None, sealed
+
+    def _entry(
+        self,
+        path: Path,
+        *,
+        whole_file: bool = False,
+        holding: Callable[[str], bool] | None = None,
+    ) -> TrustEntry | None:
+        """The record's entry for `path` that `holding` accepts: never a stamp or a hash."""
         if not self._trusting():
             return None
         entries, key = self._store.place(path)
@@ -603,15 +681,7 @@ class FileDigestTrust:
             return None
         if holding is not None and not holding(held.digest):
             return None
-        try:
-            stamp = self._observed_stamp(path, handle)
-        except OSError:
-            return None
-        if held.stamp != stamp:
-            return None
-        if not self._settled(stamp):
-            return None
-        return held.digest
+        return held
 
     def named(self, path: Path, observed: os.stat_result) -> str | None:
         """The digest the record names for the file `observed` saw, without opening it: the
@@ -662,13 +732,15 @@ class FileDigestTrust:
         handle: BinaryIO | None = None,
         *,
         kept: list[bytes] | None = None,
+        mapped: Buffer | None = None,
     ) -> tuple[str, bool]:
         """The file's digest, and whether its stamp was settled and held so the digest is kept.
 
         The stamps and the hash are read off one open file: `handle`, one the caller holds, or the
         path opened once here, so a path replaced meanwhile never lends its stamp to other bytes.
         A miss hashes the content read into `kept` when given (``whole_digest``), so a caller
-        that also needs the bytes reads the file once.
+        that also needs the bytes reads the file once, or `mapped`, the caller's read-only mapping
+        of `handle`'s file, so the bytes it decodes are the ones proved and none is copied.
         """
         absolute = str(Path(os.path.abspath(path)))
         with self._lock:
@@ -678,18 +750,18 @@ class FileDigestTrust:
                 self._digest_locks[absolute] = gate
         with gate:
             if handle is not None:
-                return self._read_digest(path, handle, kept)
+                return self._read_digest(path, handle, kept, mapped)
             with path.open("rb") as opened:
-                return self._read_digest(path, opened, kept)
+                return self._read_digest(path, opened, kept, None)
 
     def _read_digest(
-        self, path: Path, handle: BinaryIO, kept: list[bytes] | None
+        self, path: Path, handle: BinaryIO, kept: list[bytes] | None, mapped: Buffer | None
     ) -> tuple[str, bool]:
         try:
             before = self._observed_stamp(path, handle)
         except OSError:
             with self._span("hash", "file_stamp_unavailable"):
-                return whole_digest(handle, kept), False
+                return whole_digest(handle, kept, mapped=mapped), False
         settled = self._settled(before)
         trusting = self._trusting()
         entries, key = self._store.place(path)
@@ -714,10 +786,10 @@ class FileDigestTrust:
                     kept.append(handle.read())
                 return body[2], False
             with self._span("hash", "file_digest"):
-                digest = whole_digest(handle, kept)
+                digest = whole_digest(handle, kept, mapped=mapped)
         else:
             with self._span("hash", "file_trust_off"):  # the switch's mode, where readers look
-                digest = whole_digest(handle, kept)
+                digest = whole_digest(handle, kept, mapped=mapped)
         try:
             after = handle_stamp(handle)
         except OSError:
@@ -745,17 +817,20 @@ class FileDigestTrust:
         *,
         model_seal: tuple[str, str] | None = None,
         published: bool = False,
+        whole_file: bool = True,
+        durable: bool = True,
     ) -> str:
-        """Record, as its writer after the durable rename, the digest it took of the bytes it
-        wrote (``SealingOutput``), and return it: no read. A `published` body is also named for
-        the scope (``published_body``).
+        """Record the writer's digest after the durable rename, with no read. A published raw
+        digest belongs to the file; a format seal belongs to the writer's exact stamp inside the
+        publication scope, even before the stamp settles.
 
         The writer's private file was stamped once closed. The name now holds those bytes while
         it is the same file (device and identity), with the same size and modification time: a
         rename keeps all four, and only its change time moves. The entry is kept with the stamp
         the name has now, so any later change refuses it as before. A file replaced or edited
         since the writer closed it, or that cannot be stamped now, keeps no entry: its next read
-        hashes it. With trust off nothing is recorded."""
+        hashes it. A carried digest may keep this name only in the process when its publisher
+        already owns the durable record. With trust off nothing is recorded."""
         if not is_blake3(sealed.digest):
             raise ValueError("identity.blake3_digest_invalid")
         self._forget_observation(path)
@@ -768,14 +843,17 @@ class FileDigestTrust:
         if not stamp[1] or stamp[:4] != sealed.stamp[:4]:
             return sealed.digest
         entries, key = self._store.place(path)
-        self._keep(
-            path,
-            entries,
-            key,
-            TrustEntry(stamp, sealed.digest, whole_file=True, model_seal=model_seal),
-        )
+        entry = TrustEntry(stamp, sealed.digest, whole_file=whole_file, model_seal=model_seal)
+        if durable:
+            self._keep(path, entries, key, entry)
+        else:
+            with self._lock:
+                entries[key] = entry
         if published:
-            self.published_body(path, sealed.digest, stamp=stamp)
+            if whole_file:
+                self.published_body(path, sealed.digest, stamp=stamp)
+            elif (proofs := self._published()) is not None:
+                proofs[("seal", stamp, sealed.digest)] = None
         return sealed.digest
 
     def published_body(

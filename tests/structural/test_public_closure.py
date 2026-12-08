@@ -384,6 +384,7 @@ def _generated_fixture(family):
         pytest.param("native", None, id="native"),
         pytest.param("native-default-directory", None, id="native-default-directory"),
         pytest.param("assets", "module", id="module"),
+        pytest.param("assets", "kernel-owner", id="kernel-owner"),
         pytest.param("assets", "writer", id="writer"),
         pytest.param("assets", "sibling", id="sibling"),
         pytest.param("assets", "nested", id="nested"),
@@ -398,7 +399,7 @@ def test_a_generated_output_requires_its_public_declaration_and_actual_write(fam
     blobs, public, producer, _, targets = _generated_fixture(family)
     if scope is not None:
         _asset_replace_in_scope(blobs, public, producer, scope)
-    expected = targets if scope in {None, "module", "writer"} else set()
+    expected = targets if scope in {None, "module", "kernel-owner", "writer"} else set()
     evidence = generated_outputs(blobs, public)
     assert set(evidence) == expected
     assert all(producer + ":" in value for value in evidence.values())
@@ -414,12 +415,22 @@ def _asset_replace_in_scope(blobs, public, producer, scope):
     blobs[persistence] = (
         b"import os\ndef replace_with_retry(source, target):\n    os.replace(source, target)\n"
     )
+    if scope == "kernel-owner":  # the tree's persistence passes it on to the files owner's
+        owner = "src/alphalattice/kernel/files/__init__.py"
+        root = Path(__file__).resolve().parents[2]
+        blobs[persistence] = (root / persistence).read_bytes()
+        blobs[owner] = (root / owner).read_bytes()
+        public.add(owner)
+        for imported in ("capabilities/domain_contracts/domain/errors.py", "kernel/files/port.py"):
+            blobs[f"src/alphalattice/{imported}"] = b""  # the owners' own imports, public
+            public.add(f"src/alphalattice/{imported}")
     public.add(persistence)
     import_line = (
         b"from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry\n"
     )
     before, inside = {
         "module": (import_line, b""),
+        "kernel-owner": (import_line, b""),
         "writer": (b"", b"    " + import_line),
         "sibling": (b"def unrelated():\n    " + import_line, b""),
         "nested": (b"", b"    def unrelated():\n        " + import_line),

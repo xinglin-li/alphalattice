@@ -31,13 +31,13 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_row_lists,
     canonical_row_hashes,
 )
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedBar,
@@ -440,7 +440,7 @@ class SessionMarkArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
 
     @staticmethod
     def chunk_uri(content_hash: str) -> str:
@@ -527,7 +527,7 @@ class SessionMarkArtifactStore:
         """
         target = self._chunk_path(chunk.content_hash)
         try:
-            table = pq.read_table(target, columns=_mark_schema().names).combine_chunks()
+            table = history.read_legacy_surface_chunk(target, _mark_schema().names)
         except Exception as error:
             raise SessionMarkError("market_data_ops.session_mark_chunk_tampered") from error
         if table.schema.remove_metadata() != _mark_schema():

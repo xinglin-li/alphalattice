@@ -9,7 +9,11 @@ from pathlib import Path
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.persistence import fsync_directory, write_new
+from alphalattice.capabilities.domain_contracts.persistence import (
+    fsync_directory,
+    replace_with_retry,
+    write_new,
+)
 from alphalattice.control.workspace_runtime.core import Workspace
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.foundation.data_layer import history
@@ -113,7 +117,7 @@ class AlternativeEvidenceDocumentPublisher:
                 else world.keep_original(world_root, document.content)
             )
             write_new(staged, stored)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
             fsync_directory(target.parent)
         return reference
 

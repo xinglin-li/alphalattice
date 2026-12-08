@@ -45,7 +45,7 @@ OWN_SESSION = (
     "root-",
     "shape",
 )
-OWN_SESSION += ("size-live-", "slow")
+OWN_SESSION += ("size-live-",)
 
 
 def _sample(case, header, body):
@@ -264,10 +264,11 @@ def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
             held = {
                 row.get("name"): float(row.get("value"))
                 for row in nodes[0].iter("property")
-                if row.get("name") in (*names, "unit_own_seconds")
+                if row.get("name") in (*names, "unit_own_seconds", "library_import_cpu_seconds")
             }
             phases = sum(held[when + "_seconds"] for when in ("setup", "call", "teardown"))
             assert 0 < held["library_import_seconds"] <= phases, held
+            assert held["library_import_cpu_seconds"] >= 0, held  # its CPU credit, timed apart
             assert held["unit_own_seconds"] == pytest.approx(
                 phases - held["library_import_seconds"], abs=1e-3
             ), held
@@ -522,13 +523,17 @@ def _memory_checks_read_no_host():
             "own-over-public": "0.7",
             "own-boundary": "0.6",
         }.get(case, "0.4")
+        # Wall over with CPU under (own-over) passes in line: the solo admission judges it. Here
+        # the test's threads spend 1.1 CPU seconds, within 0.8 wall seconds for own-cpu-over.
+        cpu = "item.stash[collection.CPU] = {'setup': 0.2, 'call': 0.7, 'teardown': 0.2}\n"
         (tmp_path / "phase_probe.py").write_text(
-            "import pytest\n"
+            "import pytest\nfrom devtools.testing import collection\n"
             "@pytest.hookimpl(wrapper=True, tryfirst=True)\n"
             "def pytest_runtest_makereport(item, call):\n"
             f"    call.duration = {{'setup': 0.2, 'call': {call_seconds}, "
             "'teardown': 0.2}[call.when]\n"
-            "    return (yield)\n",
+            + ("    " + cpu if case in {"own-cpu-over", "own-over-public"} else "")
+            + "    return (yield)\n",
             encoding="utf-8",
         )
         phase_args = ["-p", "phase_probe", "--log-file", str(tmp_path / "events.log")]
@@ -743,7 +748,7 @@ def _memory_checks_read_no_host():
             assert rows[0]["database"] is True
         if case == "observe-network":
             assert rows[0]["network"] is True
-    if case in {"own-over", "size-live-time-over", "size-live-over"}:  # over on seconds only
+    if case in {"own-cpu-over", "size-live-time-over", "size-live-over"}:  # over on seconds only
         logged = (tmp_path / "events.log").read_text("utf-8")
         assert ('"event": "TIMEOUT"' in logged) == (case != "size-live-over"), logged
         if case == "size-live-time-over":
@@ -1767,13 +1772,21 @@ def test_a_declared_reach_scopes_the_merge_and_fast_lanes(tmp_path, monkeypatch,
         "tests/structural/test_owner_source_shape.py::test_publication_refuses_to_return_before_the_index_resolves",
     ):
         assert included(node, "medium", "merge", registered, frozenset({"docs/x.md"})), node
-    # every registered reach: any one declared input still selects its guard, an unrelated change
-    # leaves it to the post-merge tier, which runs it whole ("+x": an added path)
+    # The merge lane scopes structural guards. Other readers use their declared inputs for
+    # stage selection and keep their existing lane admission ("+x": an added or deleted path).
     for row in (r for r in registered["reach"] if r.get("inputs") and not r.get("per_file")):
         node = row["pattern"].replace("*", "x")
+        unrelated = frozenset({"docs/x.md"})
+        if row["owner"] != "tests.structural" and not node.startswith("tests/structural/"):
+            assert included(node, "medium", "merge", registered, unrelated) == included(
+                node, "medium", "merge", registered
+            ), node
+            continue
         for seeded in (p.replace("*", "x") for p in row["inputs"]):
             assert included(node, "medium", "merge", registered, frozenset({seeded})), seeded
-        assert not included(node, "medium", "merge", registered, frozenset({"docs/x.md"})), node
+        assert included(node, "medium", "merge", registered, unrelated) is ("*" in row["inputs"]), (
+            node
+        )
     for row in registered["structural_fence"]:  # a fence law keeps its guard in every stage
         node = row["pattern"].replace("*", "x")
         assert included(node, "medium", "merge", registered, frozenset({"docs/x.md"})), node

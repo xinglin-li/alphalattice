@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, is_blake3
@@ -588,12 +589,12 @@ class PreResearchStorageEvidence(_Contract):
     or historical reachability classified separately.
     """
 
-    compressed_bytes: int = Field(ge=0)
-    uncompressed_bytes: int = Field(ge=0)
+    compressed_bytes: int | None = Field(ge=0)
+    uncompressed_bytes: int | None = Field(ge=0)
     chunk_count: int = Field(ge=0)
     newly_written_chunks: int = Field(ge=0)
     content_reused_chunks: int = Field(ge=0)
-    cumulative_reachable_panel_bytes: int = Field(ge=0)
+    cumulative_reachable_panel_bytes: int | None = Field(ge=0)
     reachability_class: Literal["HEAD", "MILESTONE", "HISTORY"]
 
     @model_validator(mode="after")
@@ -609,7 +610,11 @@ class PreResearchStorageEvidence(_Contract):
         """
         if self.newly_written_chunks + self.content_reused_chunks != self.chunk_count:
             raise ValueError("Panel storage chunk disposition does not cover the snapshot")
-        if self.cumulative_reachable_panel_bytes < self.compressed_bytes:
+        if (
+            self.cumulative_reachable_panel_bytes is not None
+            and self.compressed_bytes is not None
+            and self.cumulative_reachable_panel_bytes < self.compressed_bytes
+        ):
             raise ValueError("reachable Panel bytes are smaller than the active snapshot")
         return self
 
@@ -1521,7 +1526,7 @@ class PreResearchHeadStore:
                 raise ValueError("content-addressed artifact identity collision")
         else:
             staged.write_bytes(serialized)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
         durable = type(value).model_validate(self._read_json(target))
         if durable.model_dump(mode="json", exclude=self._NON_IDENTITY_FIELDS) != value.model_dump(
@@ -1540,7 +1545,7 @@ class PreResearchHeadStore:
         staged.write_text(
             json.dumps(payload, sort_keys=True, separators=(",", ":")), encoding="utf-8"
         )
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, object]:

@@ -41,11 +41,15 @@ from alphalattice.capabilities.domain_contracts.persistence import (
 )
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
-from alphalattice.control.workspace_runtime.verified_facts import sealed_file_holds
+from alphalattice.control.workspace_runtime.verified_facts import (
+    held_digest,
+    sealed_file_holds,
+)
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import drop as drop_lock
 from alphalattice.foundation.data_layer.log import hold as hold_lock
+from alphalattice.foundation.data_layer.panel_catalog import PART_KIND, panel_reconciliation
 from alphalattice.foundation.data_layer.project import UNIVERSE_TEXT, uuid7
 from alphalattice.foundation.data_layer.root import (
     copy_body,
@@ -56,17 +60,23 @@ from alphalattice.foundation.data_layer.root import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
+    FileDigestTrust,
+    Sealed,
     blake3_digest,
     blake3_filename,
     blake3_from_filename,
     integrity_blake3,
     is_blake3,
     seal_bytes,
+    seal_file,
     tagged_blake3,
 )
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
+
+type _LegacyPanelProof = tuple[str, str, str, None]
+type _LegacyPanelPath = Callable[[str, str, _LegacyPanelProof], Path]
 
 INPUT: Final = "research_input"
 BINDING: Final = "research_input_binding"
@@ -146,6 +156,8 @@ def keep_binding(
     *,
     workspace: str | None = None,
     durable: bool = True,
+    legacy_panel_path: _LegacyPanelPath | None = None,
+    sealed_files: Mapping[Path, Sealed] | None = None,
 ) -> None:
     """Keep each file at its relative path with the binding's manifest and relation; the
     workspace named (its id on the log) holds them all (`hold`), so a copy of it carries the
@@ -161,7 +173,15 @@ def keep_binding(
         _settle_door(log.read, door / "blobs")
     listed = []
     for relative, path in laid_out:
-        digest = _keep(root, log, INPUT, path.stat().st_size, file_digest(path), path, place)
+        private = None if sealed_files is None else sealed_files.get(path)
+        if private is not None and FileDigestTrust.stamp(path) != private.stamp:
+            private = _check_private_input(path, private.digest)
+        digest = (
+            private.digest
+            if private is not None
+            else (held_digest(path, whole_file=True) or file_digest(path))
+        )
+        digest = _keep(root, log, INPUT, path.stat().st_size, digest, path, place, private=private)
         listed.append([relative, digest])
     manifest = canonical(listed)
     # Written beside the views (on the door's volume for a door), never under blobs/, whose
@@ -174,14 +194,30 @@ def keep_binding(
         sealed = _keep(root, log, INPUT, len(manifest), file_digest(staged), staged, place)
     finally:
         staged.unlink(missing_ok=True)
-    _relate(log, binding_hash, sealed)
+    binding_document = next(
+        (
+            path
+            for relative, path in laid_out
+            if relative == f"{blake3_filename(binding_hash)}/manifest.json"
+        ),
+        None,
+    )
+    panel_refs = _panel_refs(binding_document) if binding_document is not None else {}
+    _relate(log, binding_hash, sealed, panel_refs)
     if workspace is not None:
-        hold(root, log, binding_hash, workspace)
+        hold(root, log, binding_hash, workspace, legacy_panel_path=legacy_panel_path)
     if durable:
         log.flush()
 
 
-def carry(read: Any, root: Path, workspace: str, copy: Path) -> int:
+def carry(
+    read: Any,
+    root: Path,
+    workspace: str,
+    copy: Path,
+    *,
+    legacy_panel_path: _LegacyPanelPath | None = None,
+) -> int:
     """Write each binding `workspace` holds into its copy `copy` under CARRIED: its manifest as
     <binding_hash>.json and each body by its digest, linked where the volume allows. Returns the
     bindings the copy now carries. An equal manifest is kept and a different one is refused."""
@@ -198,9 +234,72 @@ def carry(read: Any, root: Path, workspace: str, copy: Path) -> int:
         make_body_directory(folder)
         for _relative, digest, body in listed:
             _place(body, folder / digest.partition(":")[2], digest)
+        _carry_legacy_panels(
+            folder, binding_hash, [(name, path) for name, _, path in listed], legacy_panel_path
+        )
         manifest = canonical([[relative, digest] for relative, digest, _ in listed])
         _carry_manifest(folder / f"{blake3_filename(binding_hash)}.json", manifest, binding_hash)
     return len(rows)
+
+
+def _legacy_panel_proofs(
+    binding_hash: str, files: Iterable[tuple[str, Path]]
+) -> list[tuple[str, _LegacyPanelProof]]:
+    """Read the legacy proofs already sealed in the binding's own manifest."""
+    manifest = f"{blake3_filename(binding_hash)}/manifest.json"
+    document = next((path for name, path in files if name == manifest), None)
+    if document is None:
+        return []
+    payload = json.loads(document.read_bytes())
+    source = payload.get("panel_source_workspace_id") if isinstance(payload, dict) else None
+    if source is None:
+        return []
+    proofs = []
+    for content, metadata, digest, artifact in payload["panel_parts"]:
+        if artifact is not None:
+            continue
+        if not all(is_blake3(value) for value in (content, metadata, digest)):
+            raise DataError("a legacy Panel part has no seal", code="data_layer.input_invalid")
+        proofs.append((source, (content, metadata, digest, None)))
+    return proofs
+
+
+def _carry_legacy_panels(
+    folder: Path,
+    binding_hash: str,
+    files: list[tuple[str, Path]],
+    legacy_panel_path: _LegacyPanelPath | None,
+) -> None:
+    """Carry exact legacy bytes alongside the binding, outside its worker-facing member list."""
+    for source, proof in _legacy_panel_proofs(binding_hash, files):
+        if legacy_panel_path is None:
+            raise DataError(
+                f"No verifier for legacy Panel part {proof[0]}", code="data_layer.input_invalid"
+            )
+        body = legacy_panel_path(binding_hash, source, proof)
+        digest = proof[2]
+        target = folder / digest.partition(":")[2]
+        _place(body, target, digest)
+        if not sealed_file_holds(target, digest):
+            raise DataError(
+                f"Invalid carried legacy Panel part {proof[0]}", code="data_layer.input_invalid"
+            )
+
+
+def held_legacy_panel_body(root: Path, read: Any, binding_hash: str, digest: str) -> Path | None:
+    """Read the legacy body Data keeps with this exact binding."""
+    relation, found = _known(read, BINDING, binding_hash), _known(read, INPUT, digest)
+    if relation is None or found is None or found[1] != "present":
+        return None
+    if not read(
+        "SELECT 1 FROM live_ref r JOIN live_ref p ON p.root_id = r.root_id"
+        " JOIN workspace w ON w.workspace_id = r.root_id AND w.status = 'active'"
+        " WHERE r.root_kind = 'workspace' AND p.root_kind = 'workspace'"
+        " AND r.artifact_id = ? AND p.artifact_id = ?",
+        (relation[0], found[0]),
+    ):
+        return None
+    return _body(root, read, INPUT, digest)
 
 
 def market_selection_window(
@@ -308,6 +407,7 @@ def import_carried(
     *,
     workspace: str,
     check: Callable[[str, Mapping[str, Path]], object] | None = None,
+    verify_legacy_panel: Callable[[Path, _LegacyPanelProof], object] | None = None,
 ) -> int:
     """Keep the bindings a copy carries (`folder / CARRIED`) on `log`, held by `workspace`, then
     remove what it carried: the copy's Host does at its open. A manifest not named by a binding
@@ -342,7 +442,23 @@ def import_carried(
             files.append((_confined(str(relative)), body))
         kept.append((binding_hash, files))
     selections = []
+    legacy_bodies: dict[str, Path] = {}
     for binding_hash, files in kept:
+        for _, proof in _legacy_panel_proofs(binding_hash, files):
+            digest = proof[2]
+            body = carried / digest.partition(":")[2]
+            if verify_legacy_panel is None:
+                raise DataError(
+                    f"No verifier for legacy Panel part {proof[0]}", code="data_layer.input_invalid"
+                )
+            try:
+                verify_legacy_panel(body, proof)
+            except (ValueError, OSError) as error:
+                raise DataError(
+                    f"Invalid carried legacy Panel part {proof[0]}",
+                    code="data_layer.input_invalid",
+                ) from error
+            legacy_bodies[digest] = body
         window = _sealed_selection(binding_hash, files)
         if window is None:
             continue
@@ -361,6 +477,8 @@ def import_carried(
             },
         )
         selections.append(window)
+    for digest, path in legacy_bodies.items():
+        _keep(root, log, INPUT, path.stat().st_size, digest, path, None)
     for binding_hash, files in kept:
         keep_binding(root, log, binding_hash, files, workspace=workspace, durable=False)
     for window in selections:
@@ -787,6 +905,9 @@ def _keep(
     digest: str,
     source: Path,
     place: str | None = None,
+    *,
+    require_digest: bool = False,
+    private: Sealed | None = None,
 ) -> str:
     """One body at `place`: the artifact its bytes already are there, or a new one placed on
     commit, under the data root's blobs/ or, at a workspace's door, linked from an equal body
@@ -802,17 +923,24 @@ def _keep(
             raise DataError(f"the workspace {place} has no folder", code="data_layer.input_missing")
         if place is not None:
             target.parent.mkdir(parents=True, exist_ok=True)
-            source = _near(log.read, kind, digest, source, root)
+            if private is None:
+                source = _near(log.read, kind, digest, source, root)
         staged = target.with_name(f".{artifact}.{os.getpid()}{STAGED}")
+        seal: str | Sealed = digest
         try:
-            try:
-                # A hard link shares the source's access. A flush needs a writable handle.
-                source.open("r+b", buffering=0).close()
-                os.link(source, staged)
-            except OSError:  # A read-only source or unavailable link gets a writable copy.
-                stage_body_copy(source, staged)
+            if private is not None:
+                seal = _move_private_input(source, staged, private)
             else:
-                sync_body(staged)
+                try:
+                    # A hard link shares the source's access. A flush needs a writable handle.
+                    source.open("r+b", buffering=0).close()
+                    os.link(source, staged)
+                except OSError:  # A read-only source or unavailable link gets a writable copy.
+                    stage_body_copy(source, staged)
+                else:
+                    sync_body(staged)
+                if require_digest and not sealed_file_holds(staged, digest):
+                    raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
         except BaseException:
             staged.unlink(missing_ok=True)
             raise
@@ -834,7 +962,13 @@ def _keep(
                 ("artifact", artifact),
                 attrs,
                 node="host",
-                committed=lambda done: _settled(target, staged, seal=digest, committed=done),
+                committed=lambda done: _settled(
+                    target,
+                    staged,
+                    seal=seal,
+                    committed=done,
+                    carried=private is not None,
+                ),
             )
         except BaseException:
             del _unplaced[target]
@@ -842,7 +976,80 @@ def _keep(
         return digest
 
 
-def _relate(log: HostLog, binding_hash: str, manifest: str) -> None:
+def _check_private_input(path: Path, digest: str) -> Sealed:
+    seal = seal_file(path)
+    if seal.digest != digest:
+        raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
+    return seal
+
+
+def _move_private_input(source: Path, staged: Path, seal: Sealed) -> Sealed:
+    """Carry the writer's exact private file to the admission's place on its volume."""
+    if FileDigestTrust.stamp(source) != seal.stamp:
+        seal = _check_private_input(source, seal.digest)
+    try:
+        replace_with_retry(source, staged)
+    except OSError:
+        stage_body_copy(source, staged)
+        return _check_private_input(staged, seal.digest)
+    stamp = FileDigestTrust.stamp(staged)
+    if not stamp[1] or stamp[:4] != seal.stamp[:4]:
+        return _check_private_input(staged, seal.digest)
+    return Sealed(seal.digest, stamp)
+
+
+def _panel_refs(document: Path) -> dict[str, Any]:
+    """Project the admitted Panel dependencies from the kept binding document."""
+    payload = json.loads(document.read_bytes())
+    if not isinstance(payload, dict) or "panel_parts" not in payload:
+        return {}
+    artifacts = []
+    legacy = []
+    for content, _metadata, _digest, artifact in payload["panel_parts"]:
+        if artifact is None:
+            legacy.append(content)
+        else:
+            artifacts.append(artifact)
+    return {
+        "panel_artifacts": artifacts,
+        "legacy_panel_parts": legacy,
+        "panel_source_workspace_id": payload["panel_source_workspace_id"],
+    }
+
+
+def carried_panel_artifacts(read: Callable[..., Any], workspace: str) -> tuple[str, ...]:
+    """Return the local Data admissions named by the workspace's kept bindings."""
+    rows = read(
+        "SELECT DISTINCT p.value, a.body_state FROM live_ref l"
+        " JOIN artifact b ON b.artifact_id = l.artifact_id"
+        " JOIN json_each(b.shape, '$.panel_artifacts') p"
+        " LEFT JOIN artifact a ON a.artifact_id = p.value"
+        " WHERE l.root_kind = 'workspace' AND l.root_id = ? AND b.body_state <> 'collected'"
+        " AND b.type_id = (SELECT definition_id FROM definition_name"
+        " WHERE family = 'artifact_type' AND name = ?) ORDER BY p.value",
+        (workspace, BINDING),
+    )
+    return tuple(dict.fromkeys(_kept_panel_artifact(read, key, state) for key, state in rows))
+
+
+def _kept_panel_artifact(read: Callable[..., Any], artifact: str, state: str | None) -> str:
+    if state == "present":
+        return artifact
+    reconciled = panel_reconciliation(read, artifact)
+    if reconciled is None or not read(
+        "SELECT 1 FROM artifact a JOIN definition_name d ON d.definition_id = a.type_id"
+        " WHERE a.artifact_id = ? AND a.body_state = 'present' AND a.content_digest = ?"
+        " AND d.family = 'artifact_type' AND d.name = ?",
+        (reconciled.destination.artifact_id, reconciled.content_hash, PART_KIND),
+    ):
+        raise DataError(
+            f"a kept binding has a missing Panel part {artifact}",
+            code="data_layer.input_missing",
+        )
+    return reconciled.destination.artifact_id
+
+
+def _relate(log: HostLog, binding_hash: str, manifest: str, panel_refs: dict[str, Any]) -> None:
     """The binding's relation, once: its 0.2.7 identity and its manifest's digest, with no body."""
     if _known(log.read, BINDING, binding_hash) is not None:
         return
@@ -857,7 +1064,7 @@ def _relate(log: HostLog, binding_hash: str, manifest: str) -> None:
             "storage": "none",
             "meaning": _MEANING[BINDING],
             "content_digest": binding_hash,
-            "shape": {"manifest": manifest},
+            "shape": {"manifest": manifest, **panel_refs},
             "used": [used[0]] if used else [],
             "held": False,
         },
@@ -875,7 +1082,14 @@ def _place(source: Path, target: Path, digest: str) -> None:
         copy_body(source, target)
 
 
-def hold(root: Path, log: HostLog, binding_hash: str, workspace: str) -> None:
+def hold(
+    root: Path,
+    log: HostLog,
+    binding_hash: str,
+    workspace: str,
+    *,
+    legacy_panel_path: _LegacyPanelPath | None = None,
+) -> None:
     """The workspace's hold on a kept binding, each once (`artifact.held`): its relation, its
     manifest and every member, so no body of a binding a workspace names is collected."""
     relation = _known(log.read, BINDING, binding_hash)
@@ -886,6 +1100,31 @@ def hold(root: Path, log: HostLog, binding_hash: str, workspace: str) -> None:
     digests = [_manifest_digest(log.read, binding_hash), *(digest for _r, digest, _b in listed)]
     artifacts = [relation[0]]
     artifacts += [found[0] for d in digests if d and (found := _known(log.read, INPUT, d, place))]
+    for source, proof in _legacy_panel_proofs(
+        binding_hash, [(name, path) for name, _, path in listed]
+    ):
+        digest = proof[2]
+        found = _known(log.read, INPUT, digest)
+        if found is None or found[1] != "present":
+            if legacy_panel_path is None:
+                raise DataError(
+                    f"No verifier for legacy Panel part {proof[0]}", code="data_layer.input_invalid"
+                )
+            body = legacy_panel_path(binding_hash, source, proof)
+            _keep(root, log, INPUT, body.stat().st_size, digest, body, require_digest=True)
+            found = _known(log.read, INPUT, digest)
+            if found is None or found[1] != "present":
+                raise DataError(
+                    f"Missing kept legacy Panel part {proof[0]}", code="data_layer.input_missing"
+                )
+        artifacts.append(found[0])
+    panel = log.read(
+        "SELECT p.value, a.body_state FROM artifact binding,"
+        " json_each(binding.shape, '$.panel_artifacts') p"
+        " LEFT JOIN artifact a ON a.artifact_id = p.value WHERE binding.artifact_id = ?",
+        (relation[0],),
+    )
+    artifacts.extend(_kept_panel_artifact(log.read, artifact, state) for artifact, state in panel)
     for artifact in dict.fromkeys(artifacts):
         held = log.read(
             "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace'"

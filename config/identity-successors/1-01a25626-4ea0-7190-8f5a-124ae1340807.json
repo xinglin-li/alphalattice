@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0d93d9e9c6c51b4829dd8cd7c7cafd959e54ac54929cad70270c95556dcc784e",
+   "successor": "blake3:04c34b41578701043e568f778dcf11b2b4a072c840c8d89c8cd5a73603e5f334",
+   "change": "First data preparation checks unchanged corporate actions in one read",
+   "reason": "The action audit skips the per-event read for events whose current row already holds their own hash, active, and answers unchanged as before. Every selected market body is equal key for key in three pc1 pairs. The four Host roles move only by the market storage module's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:625716a0f3da433fd80a4f13deb97b2a09e05984a92cc25fafa04ba475151490",
+   "successor": "blake3:11e6d5b9698f7e571474e2be239fe41df9f958a39fe3bfc73099ca4132105234",
+   "change": "First data preparation checks unchanged corporate actions in one read",
+   "reason": "The action audit skips the per-event read for events whose current row already holds their own hash, active, and answers unchanged as before. Every selected market body is equal key for key in three pc1 pairs. The four Host roles move only by the market storage module's source, through recorded successors."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:4923dbbd0e086c3a665d4289f9db30cda6d590a8bfb22c30bfa96f16df992bec",
+   "successor": "blake3:33080667e105470f7ed02f7bc2db95b5b640891be37e3cf9e0b9ee01b58f08bb",
+   "change": "First data preparation checks unchanged corporate actions in one read",
+   "reason": "The action audit skips the per-event read for events whose current row already holds their own hash, active, and answers unchanged as before. Every selected market body is equal key for key in three pc1 pairs. The four Host roles move only by the market storage module's source, through recorded successors."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:d42bc2a1628d94a06baad7fcc5347e3214a312917510cf415c02f25e95db75f0",
+   "successor": "blake3:8b7a6e026a5cdc0a01a2f454db584f0fb67b28649b14ea3fa4ec76dc13497466",
+   "change": "First data preparation checks unchanged corporate actions in one read",
+   "reason": "The action audit skips the per-event read for events whose current row already holds their own hash, active, and answers unchanged as before. Every selected market body is equal key for key in three pc1 pairs. The four Host roles move only by the market storage module's source, through recorded successors."
+  }
+ ]
+}

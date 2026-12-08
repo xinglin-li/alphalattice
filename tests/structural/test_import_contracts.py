@@ -22,6 +22,7 @@ from devtools.architecture.structural import (
     import_contract_violations,
     load_package_architecture_registry,
     owner_bypass_refusals,
+    parent_bypass_counts,
     vacated_bypasses,
 )
 
@@ -179,6 +180,7 @@ def test_the_kernel_import_law_exposes_only_downward_ports(tmp_path) -> None:
     from alphalattice.kernel.door import DoorPort
     from alphalattice.kernel.egress import EgressPort
     from alphalattice.kernel.execution import ExecutionPort
+    from alphalattice.kernel.files import FilesPort
     from alphalattice.kernel.identity import IdentityPort
     from alphalattice.kernel.layout import LayoutPort
     from alphalattice.kernel.ledger import LedgerPort
@@ -195,6 +197,7 @@ def test_the_kernel_import_law_exposes_only_downward_ports(tmp_path) -> None:
         DoorPort,
         EgressPort,
         ExecutionPort,
+        FilesPort,
         IdentityPort,
         LayoutPort,
         LedgerPort,
@@ -1054,6 +1057,24 @@ def _held_cases() -> dict[str, tuple[str, str, list[str], dict[str, int]]]:
             )
     for index, (kind, module, source) in enumerate(_HELD_PASSING):
         cases[f"a-{kind}-owner-lawful-row-or-lookalike-passes-{index}"] = (module, source, [], {})
+    store = "alphalattice.control.workspace_runtime.content_store"
+    for kind, method, statement in (
+        ("lake-file", "publish_columns", "pq.write_table(value, value)"),
+        ("lake-file", "_columns", "pq.read_table(value)"),
+        ("npz", "npz_bytes", "np.savez(value)"),
+    ):
+        imported = "import pyarrow.parquet as pq" if kind == "lake-file" else "import numpy as np"
+        unit = f"ContentAddressedStore.{method}"
+        source = (
+            f"{imported}\nclass ContentAddressedStore:\n"
+            f"    def {method}(self, value):\n        {statement}\n"
+        )
+        cases[f"content-store-{method}-uses-the-array-door"] = (
+            store,
+            source,
+            [f"{store}:4: owner-bypass {kind} {unit}; {_REPAIRS[kind]}"],
+            {},
+        )
     log = "alphalattice.foundation.data_layer"
     cases["a-relative-import-of-the-log-reader-is-refused"] = (
         f"{log}.reading",
@@ -1105,6 +1126,20 @@ def test_a_named_bypass_only_shrinks() -> None:
     assert grown_bypasses({unit: row}, {unit: 2}) == []
     assert grown_bypasses({unit: {**row, "count": 2}}, {unit: 1}) == grown
     assert grown_bypasses({unit: row}, {}) == grown
+    # A site the parent's tree held, newly read by a widened reader, is no growth; one more is.
+    store = "src/alphalattice/foundation/x/store.py"
+    parent = (
+        "from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry\n"
+        "from alphalattice.kernel.identity import blake3_filename\n"
+        "def place(staged, folder, digest):\n"
+        "    replace_with_retry(staged, folder / blake3_filename(digest))\n"
+    )
+    held = parent_bypass_counts({store: parent})
+    placed = f"{store}::place::unrecorded-seal"
+    assert held == {placed: 1}
+    assert grown_bypasses({placed: row}, {}, None, held) == []
+    added = [f"owner-bypass: a named bypass grew {placed}"]
+    assert grown_bypasses({placed: {**row, "count": 2}}, {}, None, held) == added
 
 
 @pytest.mark.proves("architecture.converged_owners_refuse_a_new_bypass")

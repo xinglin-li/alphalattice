@@ -8,13 +8,15 @@ import shlex
 import sqlite3
 import sys
 import time
+from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -47,6 +49,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
+    FIRST_USE_ANALYST_RELAY,
     FIRST_USE_HOURS,
     target_sessions,
 )
@@ -137,8 +140,15 @@ def _network(live: Any) -> bool:
 
 @pytest.mark.proves("local_application.first_use_question_only_while_unanswered")
 def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(tmp_path: Path) -> None:
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        ANALYST_READS_PATH,
+        set_analyst_reads,
+    )
     from alphalattice.control.workspace_runtime.network_access import set_network_access
-    from alphalattice.interface.local_application.goals import first_use_asks
+    from alphalattice.interface.local_application.goals import (
+        FIRST_USE_ANALYST_BUNDLES,
+        first_use_asks,
+    )
 
     now = datetime(2026, 11, 6, tzinfo=UTC)
     app = GoalApplication(
@@ -152,9 +162,23 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(tmp_pa
     request = Request(operation="GOAL_OPEN", goal_declaration=FIRST_USE)
     opened = app.operate(request, "HUMAN")
     retry = app.operate(request, "HUMAN")
-    assert opened["person_questions"][0]["code"] == "network.daily_updates"
-    assert retry["person_questions"][0]["code"] == "network.daily_updates"
+    both = ["network.daily_updates", "review.analyst_reads"]
+    assert [q["code"] for q in opened["person_questions"]] == both
+    assert [q["code"] for q in retry["person_questions"]] == both
+    assert opened["person_questions"][1]["analyst_reads_bundles"] == FIRST_USE_ANALYST_BUNDLES
     set_network_access(tmp_path, enabled=True, relayed=("agent", "Yes", DAILY_NETWORK_ASK), now=now)
+    daily = app.operate(request, "HUMAN")
+    assert [q["code"] for q in daily["person_questions"]] == both[1:]
+    # An earlier answer that leaves the first use's review uncovered still owes the question,
+    # and stays recorded as it was: in-session for one bundle, or subagents for fewer bundles.
+    record = tmp_path / ANALYST_READS_PATH
+    for mode, bundles in (("IN_SESSION", 1), ("SUBAGENTS", FIRST_USE_ANALYST_BUNDLES - 1)):
+        set_analyst_reads(tmp_path, mode=mode, bundles=bundles, relayed_by="a")
+        kept = record.read_bytes()
+        uncovered = app.operate(request, "HUMAN")
+        assert [q["code"] for q in uncovered["person_questions"]] == both[1:], (mode, bundles)
+        assert record.read_bytes() == kept
+    set_analyst_reads(tmp_path, mode="SUBAGENTS", bundles=FIRST_USE_ANALYST_BUNDLES, relayed_by="a")
     answered = app.operate(request, "HUMAN")
     assert answered["status"] == "REUSED_EXACT" and not answered.get("person_questions")
     notices = first_use_asks(None, ["alphalattice"], [], [])["ask_now"]
@@ -198,7 +222,16 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
     assert {q["code"] for q in questions if q["state"] == "ASKED"} == {
         "network.daily_updates",
         "network.workspace_access",
+        "review.analyst_reads",
     }
+    # Who reads the review, answered at the start by the relay the first use offers.
+    said = [
+        word.replace("<their words>", "Yes, use subagents.") for word in FIRST_USE_ANALYST_RELAY
+    ]
+    code, reads = command(*said)
+    assert code == 0 and (reads["analyst_reads"], reads["answered_for"]) == ("SUBAGENTS", 512), (
+        reads
+    )
     code, set_ = command("network", "set", "--enabled", "true")
     assert code == 0 and set_["status"] == "NETWORK_ACCESS", set_
     assert _network(live)
@@ -263,6 +296,7 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
         for q in (row["payload"] or {}).get("subject", {}).get("person_questions", [])
     ]
     assert [q["code"] for q in records if q["state"] == "ANSWERED"] == [
+        "review.analyst_reads",
         "network.daily_updates",
         "network.workspace_access",
     ]
@@ -542,7 +576,7 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     first = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")[1]
     assert first["first_use"]["person_questions"][0]["code"] == "network.daily_updates"
-    _watch, _said, _asked, network_on, consent = first["first_use"]["ask_now"]
+    _watch, _said, _asked, network_on, consent, *_analysts = first["first_use"]["ask_now"]
     code, delegated = _cli(live, *shlex.split(network_on)[1:-6])
     assert code == 0 and "daily_question" in delegated, delegated
     for offered, operation in zip(
@@ -945,6 +979,396 @@ def test_an_activation_admits_the_first_uses_dated_update_in_the_same_act(tmp_pa
     early.goals.store.head = unreadable
     with pytest.raises(ValueError, match=r"goal\.head_invalid"):
         callback()
+
+
+_SETUP = "--acquire-sec --entities AAPL --network-consent --install"
+_HELD = ("book", "install", "update")
+
+
+class _LiveFirstDay:
+    """The first day's Host on the live scheduler: Task Control's registry and the dispatcher
+    under the Host's own beside rule, the activity's command-returned hook and wake thread, and
+    the Host's Roads. The book run, the Evidence install and the date's update are real Tasks
+    whose first stage holds until `end` lets it go; every request lands in `timeline`."""
+
+    def __init__(self, session: Any, roads: Any) -> None:
+        from alphalattice.control.product_host.composition.local_web_session import runs_beside
+        from alphalattice.control.product_host.composition.task_kinds import (
+            EVIDENCE_INSTALL_TASK_KIND,
+        )
+        from alphalattice.control.task_control.registry import TaskTransitionRejected
+        from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+
+        self.timeline: list[str] = []
+        self.ids: dict[str, UUID] = {}
+        self.gates = {salt: Event() for salt in _HELD}
+        self.read, self.stop_inside, self.installed, self.held = Event(), False, False, False
+        self.returned: dict[str, Event] = {}
+        self.entries: list[Any] = [{"agent_vendor": "claude-code", "agent_session": SESSION}]
+        goal = SimpleNamespace(goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace())
+        goal.declaration.target_date = datetime(2026, 10, 12).date()
+        self.goals = SimpleNamespace(
+            first_use=lambda: goal,
+            first_use_delegation=lambda _goal: {"active": True},
+            network_delegation=lambda named, _caller: (
+                f"first-use-goal:{goal.goal_id}" if named.goal_id == str(goal.goal_id) else None
+            ),
+            store=SimpleNamespace(
+                attributed=lambda _goal: list(self.entries),
+                attribute=lambda _goal, entry: self.entries.append(entry),
+            ),
+        )
+        self.workspace_session, self.roads, self.automation = session, roads, None
+        self.heartbeats = SimpleNamespace(runtime_paths=None)
+        registry = session.task_control_registry
+        kinds = {"install": EVIDENCE_INSTALL_TASK_KIND, "book": "research_run"}
+        kind = {"update": "research_update", **kinds}
+
+        def as_hosted(task: Any) -> Any:  # each held Task as the Host's beside rule reads its kind
+            return SimpleNamespace(task_kind=kind[task.input.payload["salt"]], input=task.input)
+
+        registry.beside = lambda first, second: runs_beside(as_hosted(first), as_hosted(second))
+        self.dispatcher = LocalBackgroundDispatcher(
+            registry, version_moved_error=TaskTransitionRejected, workers=lambda: 2
+        )
+        registry.started = self.dispatcher.drive_waiting
+        self.observer: Any = None
+
+    def send(self, salt: str) -> str:
+        """Admit one held Task through the live dispatcher, as its owner's request would."""
+        from tests.workspace_task_runner.task_control_support import FixtureTaskAdapter
+
+        gate, session = self.gates[salt], self.workspace_session
+
+        class Held(FixtureTaskAdapter):
+            def execute_stage(self, *, task: Any, execution: Any, work_item: Any) -> Any:
+                if work_item.stage_id == "resolve_inputs":
+                    assert gate.wait(60), salt
+                return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+        class Command:
+            command_kind = "factor_research"
+
+            def admit(self) -> Any:
+                from alphalattice.interface.local_application.dispatcher import CommandAdmission
+                from tests.workspace_task_runner.task_control_support import task_contract
+
+                envelope, goal, plan = task_contract(salt=salt)
+                record = session.task_control_registry.admit(
+                    input_envelope=envelope, goal=goal, plan=plan, observed_at=datetime.now(UTC)
+                ).record
+                return CommandAdmission(record.task_id, record.lifecycle.value)
+
+            def execute(self, task_id: Any, *, expected_task_hash: str | None = None) -> None:
+                task = session.task_control_registry.task(task_id)
+                session.execute_admitted(
+                    task, Held(), lambda: datetime.now(UTC), expected_task_hash
+                )
+
+        self.ids[salt] = self.dispatcher.submit(Command()).task_id
+        self.timeline.append(f"{salt.upper()}_ADMITTED")
+        return str(self.ids[salt])
+
+    def end(self, salt: str) -> None:
+        """The held Task finishes, and its command's return reaches the activity's hooks."""
+        self.timeline.append(f"{salt.upper()}_ENDED")
+        self.gates[salt].set()
+        assert self.returned.setdefault(str(self.ids[salt]), Event()).wait(60), salt
+        self.observer.drain_wakes()
+
+    def first_use_task_returned(self, task_id: UUID) -> None:
+        from alphalattice.control.product_host.composition.first_use_evidence import (
+            install_at_book,
+        )
+
+        install_at_book(self, task_id)
+
+    def execute(self, request: Request, caller: str = "HUMAN") -> dict[str, object]:
+        operation = request.operation
+        self.timeline.append(operation)
+        match operation:
+            case "RESEARCH_UPDATE_PLAN" if self.held:  # the date's data not yet ready
+                return {"status": "REFUSED", "failure_code": "research_update.target_not_completed"}
+            case "RESEARCH_UPDATE_PLAN":
+                return {"status": "PLANNED", "update_plan_hash": "h" * 64}
+            case "RESEARCH_UPDATE_RUN":
+                return {"status": "ADMITTED", "task_id": self.send("update"), "lifecycle": "QUEUED"}
+            case "RESULTS":
+                book = str(self.ids["book"])
+                return {"results": [{"task_id": book, "result_hash": "blake3:" + "b" * 64}]}
+            case "CONTROLS":  # the activation names the book the road reads
+                activation = {"status": "ACTIVE", "book_task_id": str(self.ids["book"])}
+                return {"status": "CONTROLS", "activation": activation}
+            case "EVIDENCE_PREVIEW" if not self.installed:
+                install = {"operation": "EVIDENCE_INSTALL", "evidence_setup": _SETUP}
+                delegation = self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
+                return {
+                    "status": "EVIDENCE_PREREQUISITES_MISSING",
+                    "next_requests": {"install": install},
+                    **({"delegation": delegation} if delegation else {}),
+                }
+            case "EVIDENCE_PREVIEW":
+                return {"status": "EVIDENCE_PREVIEW", "next_requests": {}}
+            case "EVIDENCE_INSTALL":
+                self.installed = True
+                return {
+                    "status": "ADMITTED",
+                    "task_id": self.send("install"),
+                    "lifecycle": "QUEUED",
+                }
+            case "STATUS":
+                if self.stop_inside:  # a step's request settles the goal: the stop comes here
+                    self.stop_inside = False
+                    (road,) = self.roads.ledger.unended()
+                    self.roads.cancel_when_free(road)
+                task = str(request.task_id)
+                lifecycle = self.dispatcher.status(UUID(task)).lifecycle.value
+                return {"status": "TASK", "task_id": task, "lifecycle": lifecycle}
+            case _:  # the review's first read of the date's positions: a stop ends this walk
+                self.read.set()
+                return {"status": "REFUSED", "failure_code": "test.review_read"}
+
+
+@contextmanager
+def _first_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, allowed: bool = True, held: bool = False
+) -> Any:
+    """The first day's Host on the live scheduler, under the delegation, with the network as the
+    workspace control reads it (`allowed`): the book run admitted and let finish, its command's
+    return handed to the Host, then the book activated, naming the review's folder; with `held`,
+    the date's data is not yet ready, so no update is admitted."""
+    from alphalattice.control.product_host.composition import first_use_evidence
+    from alphalattice.control.product_host.composition.application_session import (
+        WorkspaceApplicationSession,
+    )
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+    from alphalattice.control.product_host.composition.roads import RoadLedger, Roads
+    from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
+    from alphalattice.control.workspace_runtime import network_access as control
+    from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+    from alphalattice.foundation.data_layer import create_data_root
+    from alphalattice.foundation.data_layer.log import HostLog
+
+    access = lambda *_, **__: NetworkAccess(allowed, "X")
+    monkeypatch.setattr(control, "network_access", access)
+    monkeypatch.setattr(first_use_evidence, "network_access", access)
+    create_data_root(tmp_path / "root")
+    with (
+        HostLog.open(tmp_path / "root") as log,
+        WorkspaceApplicationSession.acquire(tmp_path / "ws") as session,
+    ):
+        world: Any = _LiveFirstDay(session, None)
+        world.held = held
+        world.roads = Roads(world, (EVIDENCE_REVIEW,), frozenset({"QUEUED", "RUNNING"}))
+        world.roads.ledger = RoadLedger("ws", log=lambda: log)
+        activity = WorkspaceActivity(
+            workspace=tmp_path / "ws", workspace_id="ws", gate=WorkspaceMutationGate(), instance="t"
+        )
+        activity.attach(
+            dispatcher=world.dispatcher,
+            registry=session.task_control_registry,
+            artifacts=SimpleNamespace(),
+            operations=world,
+        )
+        world.observer, hook = activity, world.dispatcher.on_command_returned
+
+        def returned(kind: str, task_id: UUID, failure: str | None) -> None:
+            hook(kind, task_id, failure)
+            world.returned.setdefault(str(task_id), Event()).set()
+
+        world.dispatcher.on_command_returned = returned
+        try:
+            world.entries.append({"operation": "RUN", "task_id": world.send("book")})
+            world.end("book")
+            book = {"book_task_id": str(world.ids["book"])}
+            folder = {"bundle_directory": str(tmp_path / "named-review")}
+            yield world, first_update(world, {"strategy_package_id": "BAL", **book, **folder}, None)
+        finally:
+            for gate in world.gates.values():
+                gate.set()
+            world.dispatcher.close()
+            activity.close()
+
+
+@pytest.mark.proves("product_host.first_day_review_starts_beside_first_use")
+def test_the_first_days_review_reads_the_book_while_its_update_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replayed on the live scheduler, the book run's return admits the Evidence install before
+    activation, and the Host's review road reads the activated book once the install has ended,
+    while the date's update still runs, with no agent step."""
+    with _first_day(tmp_path, monkeypatch) as (world, activated):
+        road = activated["next_requests"]["review"]
+        assert road == {"operation": "ROAD_RUN", "road_id": road["road_id"]}
+        assert {"review_road": road["road_id"]} in world.entries
+        inputs = world.roads.ledger.read(road["road_id"]).inputs
+        assert inputs["bundle_directory"] == str(tmp_path / "named-review")
+        assert inputs["evidence_install"] == str(world.ids["install"])
+        assert inputs["book_task_id"] == str(world.ids["book"])
+        world.end("install")
+        assert world.read.wait(30)  # the book's report, read while the update runs
+        timeline = world.timeline
+    order = ["BOOK_ENDED", "EVIDENCE_INSTALL", "RESEARCH_UPDATE_RUN", "INSTALL_ENDED", "REPORT"]
+    assert sorted(order, key=timeline.index) == order, timeline
+    assert "UPDATE_ENDED" not in timeline and "RESEARCH_UPDATE_READBACK" not in timeline
+
+
+@pytest.mark.proves("product_host.first_day_review_starts_beside_first_use")
+def test_a_first_use_held_before_its_data_is_ready_still_reads_its_book(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first use whose date's data is not yet ready admits no update, and the Host's review
+    road still reads the activated book once the install has ended, with no agent step."""
+    with _first_day(tmp_path, monkeypatch, held=True) as (world, activated):
+        road = activated["next_requests"]["review"]["road_id"]
+        assert "update_task_id" not in world.roads.ledger.read(road).inputs
+        world.end("install")
+        assert world.read.wait(30)  # the book's report, read with no update admitted
+        timeline = world.timeline
+    assert "RESEARCH_UPDATE_RUN" not in timeline and timeline[-1] == "REPORT", timeline
+
+
+@pytest.mark.proves("product_host.first_day_review_starts_beside_first_use")
+def test_a_first_use_stop_inside_the_roads_walk_ends_it_and_leaves_its_update_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop issued from inside the road's own walk never waits on that walk: the road ends
+    CANCELLED once the walk lets go, and the update it was handed runs on."""
+    with _first_day(tmp_path, monkeypatch) as (world, activated):
+        road = activated["next_requests"]["review"]["road_id"]
+        world.stop_inside = True
+        world.end("install")
+        assert world.roads.ledger.read(road).ended is not None
+        update = world.dispatcher.status(world.ids["update"]).lifecycle.value
+    assert update in {"QUEUED", "RUNNING"} and "RESEARCH_UPDATE_READBACK" not in world.timeline
+
+
+@pytest.mark.proves("product_host.first_day_review_starts_beside_first_use")
+def test_a_person_who_stopped_the_network_keeps_the_review_the_agents_to_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the network not allowed, the book's return admits no install and activation starts
+    no review road."""
+    with _first_day(tmp_path, monkeypatch, allowed=False) as (world, activated):
+        assert "review" not in activated["next_requests"]
+    assert not {"EVIDENCE_PREVIEW", "EVIDENCE_INSTALL"} & set(world.timeline)
+
+
+@pytest.mark.proves("product_host.first_day_review_starts_beside_first_use")
+@pytest.mark.parametrize(
+    ("case", "raised"),
+    [
+        pytest.param("installed", None, id="installed"),
+        pytest.param("no_consent", None, id="no_consent"),
+        pytest.param(
+            "network_stopped", "evidence_review.workspace_network_not_allowed", id="network_stopped"
+        ),
+        pytest.param("cancelled", "alternative_evidence.current_task_cancelled", id="cancelled"),
+        pytest.param("preflight", "evidence_review.semantic_capability_not_ready", id="preflight"),
+        pytest.param("cold_sec", None, id="cold_sec"),
+        pytest.param("staged_sec", None, id="staged_sec"),
+        pytest.param("staged_install", None, id="staged_install"),
+        pytest.param("mixed_sec", "model_store.pack_not_installed:.*:TAMPERED", id="mixed_sec"),
+        pytest.param(
+            "mixed_install", "model_store.pack_not_installed:.*:TAMPERED", id="mixed_install"
+        ),
+    ],
+)
+def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_authority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, raised: str | None
+) -> None:
+    """The install's model stage fetches the missing packs under its consent and the workspace's
+    network read as it runs, and a cancel stops the fetch. The SEC preflight requires the
+    runtime and can answer without fetching or claiming a model capability."""
+    from alphalattice.capabilities.knowledge import model_store
+    from alphalattice.control.product_host.composition import evidence_authority_setup as setup
+    from alphalattice.control.product_host.composition import retrieval_pack_setup
+
+    fetched: list[object] = []
+    encoder, reranker = model_store.RETRIEVAL_STORE_PACKS
+    initial = {encoder: model_store.PACK_ABSENT, reranker: model_store.PACK_ABSENT}
+    if case.startswith("staged_"):
+        initial = {encoder: model_store.PACK_STAGED, reranker: model_store.PACK_INSTALLED}
+    if case.startswith("mixed_"):
+        initial[reranker] = model_store.PACK_TAMPERED
+
+    def pack_status(_store: Path, pack: model_store.PackDefinition) -> model_store.PackStatus:
+        status = model_store.PACK_INSTALLED if pack in fetched else initial[pack]
+        return model_store.PackStatus(pack, status, None, tmp_path / pack.pack_id)
+
+    def install(_store: Path, pack: object, _fetch: object, **_: Any) -> None:
+        if case == "cancelled":
+            raise model_store.ModelStoreError("model_store.install_cancelled")
+        fetched.append(pack)
+
+    access = NetworkAccess(case != "network_stopped", "X")
+    monkeypatch.setattr(model_store, "pack_status", pack_status)
+    monkeypatch.setattr(model_store, "install_pack", install)
+    monkeypatch.setattr(model_store, "hub_fetcher", lambda: None)
+    monkeypatch.setattr(model_store, "remember_store", lambda _store: None)
+    monkeypatch.setattr(retrieval_pack_setup, "outside_checkout_and_workspaces", lambda s: s)
+    monkeypatch.setattr(setup, "network_access", lambda *_, **__: access)
+
+    def stage() -> None:
+        if case in {"installed", "cold_sec", "staged_sec", "staged_install", "mixed_sec"}:
+
+            def capability() -> tuple[str, str]:
+                if not fetched:  # the bind that decides whether setup may fetch
+                    model_store.bind_recipe(
+                        tmp_path, model_store.RETRIEVAL_STORE, tmp_path / "bound"
+                    )
+                return "semantic", "verified"
+
+            preflight = case in {"cold_sec", "staged_sec", "mixed_sec"}
+            owner = SimpleNamespace(
+                arguments=Namespace(
+                    acquire_sec=True,
+                    preflight=preflight,
+                    network_consent=True,
+                    model_store=tmp_path,
+                ),
+                capability=capability,
+                workspace=tmp_path,
+                clock=lambda: datetime.now(UTC),
+            )
+            result = setup._step(cast(Any, owner), "model", {}, packs=not preflight)
+            assert result["capability_hash"] == (None if preflight else "verified")
+            if not preflight:
+                assert setup._step(cast(Any, owner), "model", {}, packs=True) == result
+            return
+        if case == "preflight":  # the standalone setup's own steps, consented and allowed
+            from alphalattice.control.product_host.composition import portfolio_result_context
+
+            manifest = SimpleNamespace(strategy_installation="INSTALLED", evidence_review=None)
+            monkeypatch.setattr(setup, "read_research_workspace_manifest", lambda _: manifest)
+            monkeypatch.setattr(portfolio_result_context, "universe_listing_ids", lambda _: {})
+            monkeypatch.setattr(setup, "load", lambda: False)  # the model is not ready
+            arguments = Namespace(
+                workspace=tmp_path,
+                recipe=None,
+                semantic_model=None,
+                model_name=None,
+                model_store=None,
+                network_consent=True,
+                preflight=True,
+            )
+            setup.run_setup(arguments, cast(Any, None))
+            return
+        setup.install_missing_packs(
+            tmp_path,
+            network_consent=case != "no_consent",
+            workspace=tmp_path,
+            now=datetime.now(UTC),
+            cancelled=lambda: case == "cancelled",
+        )
+
+    if raised is None:
+        stage()
+    else:
+        with pytest.raises((ValueError, RuntimeError), match=raised):
+            stage()
+    expected = {"installed": (encoder, reranker), "staged_install": (encoder,)}
+    assert tuple(fetched) == expected.get(case, ())
 
 
 def test_a_first_use_is_the_one_before_the_first_preparation(

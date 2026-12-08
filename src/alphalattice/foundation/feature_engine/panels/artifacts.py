@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from errno import EEXIST, ENOTEMPTY
@@ -15,13 +15,20 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_payload_digest,
     seal_payload_digest,
 )
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, PanelChunkFile
+from alphalattice.foundation.data_layer.panel_catalog import PanelStorageBinding
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelPart,
+    open_panel_manifest_part,
+    open_panel_part,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -34,6 +41,10 @@ from alphalattice.foundation.feature_engine.panels.identity import (
     hash_panel_rows,
     panel_chunk_hash,
     panel_schema_hash,
+)
+from alphalattice.foundation.feature_engine.panels.reader import (
+    PanelRowClaim,
+    hold_written_panel_rows,
 )
 from alphalattice.foundation.feature_engine.storage.contracts import PanelContentIdentity
 from alphalattice.kernel.identity import blake3_filename, identity_blake3, tagged_blake3
@@ -114,6 +125,7 @@ class PreparedPanelChunk:
     # The sub-year part (a quarter, 1-4) the file holds; 0 for a whole-year chunk, which
     # every chunk written before sub-year parts is and stays.
     part: int = 0
+    storage: PanelStorageBinding | None = None
 
 
 @dataclass(frozen=True)
@@ -342,16 +354,13 @@ class PanelArtifactCompositionOwner:
             history_start=date.fromisoformat(str(content_payload["history_start"])),
             as_of_session=date.fromisoformat(str(content_payload["as_of_session"])),
         )
+        recorded_chunks = cast(list[dict[str, object]], payload["chunks"])
         chunks = tuple(
             prepared_chunk(item, default_origin=binding.panel_binding_hash)
-            for item in cast(list[dict[str, object]], payload["chunks"])
+            for item in recorded_chunks
         )
-        for chunk in chunks:
-            self.resolver.resolve_feature_panel_chunk_ref(
-                uri=chunk.uri,
-                content_hash=chunk.chunk_hash,
-                metadata_hash=chunk.metadata_hash,
-            )
+        for entry in recorded_chunks:
+            open_panel_manifest_part(self.resolver, entry)
         if (
             binding.panel_binding_hash != panel_binding_hash
             or content.panel_content_hash != panel_content_hash
@@ -416,7 +425,7 @@ class PanelArtifactCompositionOwner:
             return
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(serialized)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
 
     def _composition_path(self, panel_binding_hash: str, panel_content_hash: str) -> Path:
         return (
@@ -789,6 +798,17 @@ class PanelCompositionSession:
                 "schema_hash": current_schema_hash,
             },
         )
+        hold_written_panel_rows(
+            descriptor,
+            PanelRowClaim(
+                schema_hash=current_schema_hash,
+                binding_hash=self.binding.panel_binding_hash,
+                year=year,
+                part=part,
+                row_count=table.num_rows,
+                factors=self.binding.factor_ids,
+            ),
+        )
         chunk_sessions = pc.min_max(table.column("session_date"))
         self._prepared_by_year[span] = PreparedPanelChunk(
             year=year,
@@ -801,6 +821,7 @@ class PanelCompositionSession:
             origin_binding_hash=self.binding.panel_binding_hash,
             cross_sections=self.cross_sections(span),
             part=part,
+            storage=descriptor.storage,
         )
 
     def _split_whole_years(self) -> None:
@@ -1025,11 +1046,13 @@ class PanelCompositionSession:
             result[(chunk.year, chunk.part)] = chunk
         return result
 
-    def _open_chunk(self, chunk: PreparedPanelChunk) -> PanelChunkFile:
-        return self.owner.resolver.open_feature_panel_chunk_ref(
+    def _open_chunk(self, chunk: PreparedPanelChunk) -> PanelPart:
+        return open_panel_part(
+            self.owner.resolver,
             uri=chunk.uri,
             content_hash=chunk.chunk_hash,
             metadata_hash=chunk.metadata_hash,
+            storage=chunk.storage,
         )
 
     def _load_base_table(self, chunk: PreparedPanelChunk) -> pa.Table:
@@ -1183,6 +1206,20 @@ def panel_content_identity(
     availability: pa.Table,
 ) -> PanelContentIdentity:
     """Hash ordered Panel chunks and availability into content identity."""
+    return panel_content_identity_from_parts(
+        binding=binding,
+        row_tables=(load_table(chunk) for chunk in chunks),
+        availability=availability,
+    )
+
+
+def panel_content_identity_from_parts(
+    *,
+    binding: PanelCompositionBinding,
+    row_tables: Iterable[pa.Table],
+    availability: pa.Table,
+) -> PanelContentIdentity:
+    """Hash the same identity lanes from a stream of ordered Panel parts."""
     digest = identity_blake3()
     digest.update(
         json.dumps(
@@ -1200,8 +1237,7 @@ def panel_content_identity(
         ).encode("utf-8")
     )
     row_count = 0
-    for chunk in chunks:
-        table = load_table(chunk)
+    for table in row_tables:
         joined = pc.binary_join_element_wise(
             pa.scalar("R"),
             pc.cast(table.column("session_date"), pa.string()),
@@ -1323,6 +1359,10 @@ def _chunk_payload(chunk: PreparedPanelChunk) -> dict[str, object]:
     if chunk.origin_binding_hash is None:
         raise ValueError("Panel composition chunk has no origin binding")
     payload = asdict(chunk)
+    if chunk.storage is None:
+        del payload["storage"]
+    else:
+        payload["storage"] = chunk.storage.to_payload()
     if not chunk.part:
         del payload["part"]  # a whole-year chunk's payload as before parts
     payload["first_session"] = chunk.first_session.isoformat()
@@ -1374,6 +1414,7 @@ def prepared_chunk(item: Mapping[str, object], *, default_origin: str) -> Prepar
             for entry in recorded
         ),
         part=int(cast(int, item.get("part") or 0)),
+        storage=PanelStorageBinding.from_payload(item["storage"]) if "storage" in item else None,
     )
 
 

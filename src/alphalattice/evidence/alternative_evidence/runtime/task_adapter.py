@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Self, cast
+from typing import Concatenate, Self, cast
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
@@ -42,7 +43,11 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
-from alphalattice.control.workspace_runtime.verified_facts import verified_body
+from alphalattice.control.workspace_runtime.verified_facts import (
+    record_rendering,
+    rendering_proved,
+    verified_body,
+)
 from alphalattice.evidence.live_evidence.online_sources import (
     LayoutMemo,
     admit_parse_memo,
@@ -95,7 +100,8 @@ from ..retrieval.contracts import (
     RetrievalGenerationRecord,
     WholeFilingsGeneration,
 )
-from ..retrieval.session import MATTER_VIEW_BYTES
+from ..retrieval.session import MATTER_VIEW_BYTES, TABLE_VIEW_RENDERING, table_view_inputs
+from ..sources.campaign import SecCampaignLedger
 from ..sources.contracts import (
     AcquiredEvidenceSourceReferenceSet,
     AcquiredEvidenceSourceSet,
@@ -250,6 +256,8 @@ class AlternativeEvidenceDocumentTaskResources:
     recorded_registry: SecIssuerRegistrySnapshot | None = None
     recorded_documents: tuple[RecordedEvidenceDocument, ...] = ()
     live_source: SecEdgarSource | None = None
+    campaign: SecCampaignLedger | None = None
+    """The live source's campaign ledger: an acquisition holds its one turn while it spends."""
     analysis_actor: AlternativeEvidenceAnalysisActor | None = None
     minimum_entity_coverage: float = 0.0
     admitted_authority_hash: str | None = None
@@ -482,13 +490,15 @@ def _verify_table_view(
     reference: AlternativeEvidenceDocumentReference,
     original: tuple[bytes, str, str] | None,
 ) -> None:
-    """Prove a delivered table view again, as the session proved it when
-    it was read: the span's range is the placeholder the binding names in
-    the canonical text, the retained original behind the document is the
-    one the binding names by content hash, and the page rendered from it
-    under the same rules and ceiling is the excerpt, byte for byte. A
-    view that cannot be proved refuses the packet by the view's own name;
-    nothing is re-read from a source and nothing is interpreted.
+    """Prove a delivered table view: the span's range is the placeholder the
+    binding names in the canonical text, the retained original behind the
+    document is the one the binding names by content hash, and the page
+    rendered from it under the same rules and ceiling is the excerpt, byte
+    for byte. A page this process sealed as rendered, under these exact
+    inputs and text, is checked against its seal instead of rendered again;
+    one with no seal is rendered and sealed. A view that cannot be proved
+    refuses the packet by the view's own name; nothing is re-read from a
+    source and nothing is interpreted.
     """
 
     binding = span.table_view
@@ -514,6 +524,9 @@ def _verify_table_view(
         or verified_body(content, content_digest, form="raw") is None
     ):
         raise ValueError("alternative_evidence.brief_table_view_original_mismatch")
+    inputs = table_view_inputs(reference, span, byte_ceiling=MATTER_VIEW_BYTES)
+    if rendering_proved(TABLE_VIEW_RENDERING, content_digest, inputs, span.excerpt):
+        return
     try:
         view = render_table_view(
             content,
@@ -536,6 +549,55 @@ def _verify_table_view(
         or view.rows_to != binding.rows_to
     ):
         raise ValueError("alternative_evidence.brief_span_source_mismatch")
+    record_rendering(TABLE_VIEW_RENDERING, content_digest, inputs, span.excerpt)
+
+
+def recorded_counts(
+    count: Callable[[Callable[[str], dict[str, str]]], LogicalSourceCounts],
+    *,
+    read_by: Callable[[str], dict[str, str]],
+    carry_only: frozenset[str] | None,
+) -> LogicalSourceCounts:
+    """Count a recorded library's sources by `count`, an issuer reusing earlier reads only whole.
+
+    With `carry_only`, an issuer outside it reads nothing earlier, and one whose readings
+    still leave a document to read (a new filing) is counted again with none: a partial or
+    changed carry reads the issuer's whole set again. The library's own count is unchanged.
+    """
+
+    def counted(dropped: frozenset[str]) -> LogicalSourceCounts:
+        def kept(entity: str) -> dict[str, str]:
+            whole = carry_only is None or (entity in carry_only and entity not in dropped)
+            return read_by(entity) if whole else {}
+
+        return count(kept)
+
+    first = counted(frozenset())
+    if carry_only is None:
+        return first
+    partial = frozenset(
+        read.entity_id for read in first.read_filings if first.counts[read.entity_id]
+    )
+    return counted(partial) if partial else first
+
+
+def in_campaign_turn[**P, T](
+    method: Callable[Concatenate[AlternativeEvidenceDocumentTaskAdapter, P], T],
+) -> Callable[Concatenate[AlternativeEvidenceDocumentTaskAdapter, P], T]:
+    """Run an acquisition whole in its campaign's one turn.
+
+    The Tasks that share the admitted source share its campaign: the acquisition that takes the
+    turn spends alone, and another waits until it ends, then reads the ledger as it settled.
+    """
+
+    def held(
+        adapter: AlternativeEvidenceDocumentTaskAdapter, /, *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        campaign = adapter.resources.campaign
+        with nullcontext() if campaign is None else campaign.holding():
+            return method(adapter, *args, **kwargs)
+
+    return held
 
 
 def split_unit_stage(stage_id: str) -> tuple[str | None, str]:
@@ -1108,6 +1170,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         policy_budget: int,
         window_days: int,
         carry: bool = True,
+        carry_only: frozenset[str] | None = None,
     ) -> LogicalSourceCounts:
         """Count each issuer's logical sources at the requested cutoff.
 
@@ -1121,19 +1184,24 @@ class AlternativeEvidenceDocumentTaskAdapter:
         read earlier, and an issuer with nothing else in the window is carried. Else its latest
         sealed selection plan at or before the cutoff, or
         the policy budget named as the reservation of an issuer never read --
-        no request is made here.
+        no request is made here. With `carry_only`, an issuer reuses its earlier reads only when
+        it is among them and every filing it holds in the window was read: any other reads all.
         """
         if mode is AlternativeEvidenceMode.RECORDED:
-            return RecordedEvidenceSource.logical_counts(
-                entities=entities,
-                documents=self.resources.recorded_documents,
-                evidence_as_of=evidence_as_of,
-                evidence_classes=frozenset(evidence_classes),
-                policy_budget=policy_budget,
+            return recorded_counts(
+                lambda read_by: RecordedEvidenceSource.logical_counts(
+                    entities=entities,
+                    documents=self.resources.recorded_documents,
+                    evidence_as_of=evidence_as_of,
+                    evidence_classes=frozenset(evidence_classes),
+                    policy_budget=policy_budget,
+                    read_by=read_by,
+                    carry=carry,
+                ),
                 read_by=lambda entity: self.runtime.sealed_readings.read_by(
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 ),
-                carry=carry,
+                carry_only=carry_only,
             )
         counts: dict[str, int] = {}
         basis: dict[str, str] = {}
@@ -1161,6 +1229,12 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 )
                 earlier = sorted(accession for accession in window if accession in readings)
+                if (
+                    carry_only is not None
+                    and earlier
+                    and (entity not in carry_only or len(earlier) < len(window))
+                ):
+                    earlier = []  # a partial or changed carry reads the whole set again
                 read_filings.extend(
                     AlternativeEvidenceReadFiling(
                         entity_id=entity, accession=accession, publication_hash=readings[accession]
@@ -1234,6 +1308,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
             read_filings=tuple(read_filings),
         )
 
+    @in_campaign_turn
     def read_inventory(
         self,
         *,
@@ -2407,6 +2482,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         )
         return value
 
+    @in_campaign_turn
     def _resolve_registry(
         self,
         *,
@@ -2457,6 +2533,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         counts = dict(run.source_counts)
         return sum(counts.get(entity, 0) for entity in run.unit(unit_id).ordered_entity_ids)
 
+    @in_campaign_turn
     def _acquire(
         self,
         task: TaskRecord,

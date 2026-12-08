@@ -72,7 +72,7 @@ for the Host to hold (`hand_back_pool`). Its shutdown drops it, so nothing outli
 executor."""
 _POOL_LOCK = Lock()
 _process_pool_owner: Callable[[ProcessPoolExecutor, str], None] | None = None
-_kept_worker_admission: Callable[[], KeptWorkerAdmission | None] | None = None
+_kept_worker_admission: Callable[[int], KeptWorkerAdmission | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +92,7 @@ def install_process_pool_owner(owner: Callable[[ProcessPoolExecutor, str], None]
     _process_pool_owner = owner
 
 
-def install_kept_worker_admission(owner: Callable[[], KeptWorkerAdmission | None]) -> None:
+def install_kept_worker_admission(owner: Callable[[int], KeptWorkerAdmission | None]) -> None:
     """Bind the Host's Task worker admission to the execution port."""
     global _kept_worker_admission
     _kept_worker_admission = owner
@@ -255,10 +255,10 @@ def _settle_threads(workers: tuple[Thread, ...], deadline: float) -> bool:
 class ExecutionPool:
     """Own the admission lanes for a Host's Task dispatch workers."""
 
-    def kept_worker_admission(self) -> KeptWorkerAdmission | None:
+    def kept_worker_admission(self, *, minimum: int = 2) -> KeptWorkerAdmission | None:
         """Ask the Host's Task owner which kept workers this caller may use."""
         owner = _kept_worker_admission
-        return None if owner is None else owner()
+        return None if owner is None else owner(minimum)
 
     def __init__(self, width: int = 1) -> None:
         """Create a scheduler that starts its workers on demand."""

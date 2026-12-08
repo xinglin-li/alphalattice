@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,31 +61,36 @@ _measured_data: dict[Path, int] = {}
 
 @dataclass
 class _StageMeasure:
-    """One stage's walked managed trees per workspace, plus the bytes it admitted since."""
+    """Scoped managed-tree bytes per workspace, including admissions since the walk."""
 
     lock: Lock = field(default_factory=Lock)
     trees: dict[Path, int] = field(default_factory=dict)
     files: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
+
+    @contextmanager
+    def enter(self) -> Iterator[None]:
+        token = _STAGE_MEASURE.set(self)
+        try:
+            yield
+        finally:
+            _STAGE_MEASURE.reset(token)
 
 
 _STAGE_MEASURE: ContextVar[_StageMeasure | None] = ContextVar("storage_stage", default=None)
 
 
 @contextmanager
-def storage_capacity_scope() -> Iterator[None]:
-    """One managed-inventory walk per workspace for a Task stage.
+def storage_capacity_scope() -> Iterator[Callable[[], AbstractContextManager[None]]]:
+    """One managed-inventory walk per workspace, shared by the callers of the yielded scope.
 
     The first admission in the scope walks the managed trees; each later one adds the bytes
-    the stage already admitted, so the write that crosses the cap still refuses at that write.
-    A root that is one file (the market database, which grows under the stage's own
-    unadmitted writes) and free disk are read at every admission. Deletions, and another
-    process's writes, count from the next stage's walk on. Outside a scope nothing changes.
+    already admitted under the measure's lock, so the crossing write refuses at admission.
+    Single-file roots and free disk are read at every admission. Deletions and unadmitted
+    writes in managed trees count on the next walk.
     """
-    token = _STAGE_MEASURE.set(_StageMeasure())
-    try:
-        yield
-    finally:
-        _STAGE_MEASURE.reset(token)
+    measure = _StageMeasure()
+    with measure.enter():
+        yield measure.enter
 
 
 def managed_file_inventory(workspace: Path) -> tuple[tuple[str, int, str], ...]:
@@ -160,8 +165,10 @@ def workspace_storage_capacity(workspace: Path, *, last_sample: bool = False) ->
     return StorageCapStore(root).capacity(measured_data_bytes=_measured_data[root])
 
 
-def require_storage_capacity(workspace: Path, *, additional_bytes: int) -> None:
-    """Admit bytes against the current operator cap and physical recovery reserve."""
+def require_storage_capacity(
+    workspace: Path, *, additional_bytes: int, charge: bool = True
+) -> None:
+    """Check the cap and recovery reserve, charging the scope only for admitted writes."""
     stage = _STAGE_MEASURE.get()
     if stage is None:
         _admit(workspace_storage_capacity(workspace), additional_bytes)
@@ -183,7 +190,8 @@ def require_storage_capacity(workspace: Path, *, additional_bytes: int) -> None:
                 single[f"{stat.st_dev}:{stat.st_ino}" if stat.st_ino else str(path)] = stat.st_size
         measured = stage.trees[root] + sum(single.values())
         _admit(StorageCapStore(root).capacity(measured_data_bytes=measured), additional_bytes)
-        stage.trees[root] += additional_bytes
+        if charge:
+            stage.trees[root] += additional_bytes
 
 
 def _admit(capacity: StorageCapacity, additional_bytes: int) -> None:

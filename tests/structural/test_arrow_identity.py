@@ -8,6 +8,7 @@ cannot encode exactly it must hand back to the general encoder.
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 from datetime import date, datetime, timedelta
@@ -21,9 +22,11 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_hash_with_values,
     canonical_row_hashes,
     canonical_utf8_row_list_wire,
+    canonical_utf8_row_list_wires,
+    utf8_value_hashes,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import canonical_json
+from alphalattice.kernel.identity import blake3_digest, canonical_json
 
 _SPECIAL_FLOATS = (
     0.0,
@@ -134,7 +137,22 @@ def test_row_and_value_hashes_equal_the_canonical_encoder(seed: int) -> None:
                 [tuple(row.values()) for row in typed.to_pylist()], ensure_ascii=False
             ).encode()
         )
+        # One pass over consecutive groups writes each group's own wire, an empty group's too.
+        cuts = sorted(rng.randrange(typed.num_rows + 1) for _ in range(3))
+        counts = [b - a for a, b in itertools.pairwise([0, *cuts, typed.num_rows])]
+        starts = [0, *itertools.accumulate(counts)][:-1]
+        assert canonical_utf8_row_list_wires(typed, counts) == [
+            canonical_utf8_row_list_wire(typed.slice(start, count))
+            for start, count in zip(starts, counts, strict=True)
+        ]
         assert canonical_row_hashes(doubled) == [canonical_hash(row) for row in doubled.to_pylist()]
+        # Each UTF-8 value's own tagged digest, a null slot kept: over two chunks, and a slice.
+        for name in ("alpha_text", "wide_text"):
+            for column in (doubled.column(name), doubled.column(name).slice(rows // 2, rows)):
+                assert utf8_value_hashes(column) == [
+                    None if value is None else blake3_digest(value.encode("utf-8"))
+                    for value in column.to_pylist()
+                ]
         # Rows as positional lists in column order, the shape a store hashes
         # when its identity is a sequence of per-row tuples.
         assert canonical_hash_with_row_lists(payload, key="rows", table=doubled) == canonical_hash(

@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from operator import methodcaller
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, overload, runtime_checkable
 
@@ -58,10 +59,9 @@ from alphalattice.foundation.feature_engine.publication.current_storage import (
     refuse_before_0_2_7,
     runtime_view_hash,
 )
-from alphalattice.foundation.feature_engine.publication.persistence import admitted_writes
+from alphalattice.foundation.feature_engine.publication.persistence import group_admitted
 from alphalattice.foundation.feature_engine.storage.contracts import (
     BindableSectorEvidence,
-    FeatureIneligibilityRun,
     FeatureMaterializationWrite,
     FeatureRowIdentity,
     FeatureSourceWindow,
@@ -73,7 +73,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     DailyPriceBasis,
     FeatureAdmissionBlocked,
     ProjectedBar,
-    adjusted_ratio_columns,
+    adjusted_ratio_from_columns,
     project_as_traded_series,
     project_research_series,
 )
@@ -83,7 +83,6 @@ from alphalattice.foundation.market_data_ops.returns.sector_revision_identity im
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     FailureEvidence,
-    ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -798,16 +797,18 @@ class FeatureStateRepository(WorkspaceRepository):
     def discard_part_rows(
         self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection
     ) -> int:
-        """Delete the rows and runs an interrupted first load wrote for a column part.
+        """Delete the rows and runs an interrupted first load wrote for a part: an activation's
+        column or first use's base.
 
         Its genesis head attests no row, so the part goes back to empty and its build writes it
-        again. Only a column part of the installed catalog's layer is discarded, never the base.
+        again. Only a part of the installed catalog's layer is discarded, and only by the closure
+        coordinator's reconciliation of a first load whose genesis head is still current.
 
         Returns:
             The number of rows deleted.
         """
-        columns = {part.binding.catalog_hash for part in self._resolve_catalog_layer().columns}
-        if catalog_hash not in columns:
+        parts = {part.binding.catalog_hash for part in self._resolve_catalog_layer().parts}
+        if catalog_hash not in parts:
             raise ValueError("feature.catalog_outside_layer")
         with storage.transaction(_connection):
             counted = storage.first(
@@ -1874,7 +1875,7 @@ class FeatureStateRepository(WorkspaceRepository):
             len(self._feature_factor_ids(catalog_hash))
             for catalog_hash in {write.catalog_hash for write in bounded}
         )
-        if len(bounded) > admitted_writes(width):
+        if not group_admitted(bounded, width):
             raise ValueError("feature materialization batch exceeds the bounded desktop limit")
 
         def record(stage: str, started: float) -> None:
@@ -2001,20 +2002,21 @@ class FeatureStateRepository(WorkspaceRepository):
         factor_ids: Sequence[str],
         start: date,
         end: date,
-    ) -> tuple[FeatureIneligibilityRun, ...]:
-        """Read physical intervals; internal engines must not expand the compatibility view."""
+    ) -> pa.Table:
+        """Read physical interval columns without expanding the compatibility view."""
+        import pyarrow as pa  # lazy: this reader only needs an empty table for an empty scope
 
         listing_scope = tuple(sorted(set(listing_ids)))
         factor_scope = tuple(sorted(set(factor_ids)))
         if not listing_scope or not factor_scope:
-            return ()
+            return pa.table({})
         if start > end:
             raise ValueError("feature ineligibility range start is after end")
         listing_placeholders = ", ".join("?" for _ in listing_scope)
         factor_placeholders = ", ".join("?" for _ in factor_scope)
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
+            return connection.sql(
                 f"""
                 SELECT run_id, listing_id, catalog_hash, factor_id, reason,
                        first_session, last_session, first_observation_count,
@@ -2025,11 +2027,10 @@ class FeatureStateRepository(WorkspaceRepository):
                   AND first_session <= ? AND last_session >= ?
                 ORDER BY listing_id, factor_id, first_session
                 """,
-                [*listing_scope, *factor_scope, end, start],
-            ).fetchall()
+                params=[*listing_scope, *factor_scope, end, start],
+            ).to_arrow_table()
         finally:
             connection.close()
-        return tuple(FeatureIneligibilityRun(*row) for row in rows)
 
     @overload
     def feature_rows(self, *, stream: Literal[False] = False, **selection: Any) -> pa.Table: ...
@@ -2615,6 +2616,8 @@ class FeatureStateRepository(WorkspaceRepository):
         still verify.  This method therefore recomputes the receipt evidence,
         diagnostics, and reference revision rather than treating age as drift.
         """
+        import numpy as np  # lazy: only audit verification compares market columns
+
         if len(manifest.listings) != 1:
             raise ValueError("market-reference verification requires one listing")
         listing_id = manifest.listings[0].listing_id
@@ -2714,24 +2717,28 @@ class FeatureStateRepository(WorkspaceRepository):
                 params=[listing_id, provider, receipt.history_start, receipt.history_end],
             ).to_arrow_table()
             sessions = bars.column("session_date").to_numpy()
-            adjusted_rows = connection.execute(
+            adjusted: pa.Table = connection.sql(
                 """
                 SELECT session_date, adjusted_close
                 FROM provider_adjusted_close_current
                 WHERE listing_id = ? AND provider = ? AND session_date BETWEEN ? AND ?
                 ORDER BY session_date
                 """,
-                [listing_id, provider, receipt.history_start, receipt.history_end],
-            ).fetchall()
-            adjusted = tuple(
-                ProviderAdjustedClosePoint(listing_id, provider, session, float(value))
-                for session, value in adjusted_rows
-            )
+                params=[listing_id, provider, receipt.history_start, receipt.history_end],
+            ).to_arrow_table()
+            adjusted_days = adjusted["session_date"].combine_chunks()
+            adjusted_values = adjusted["adjusted_close"].combine_chunks()
+            adjusted_sessions = adjusted_days.to_numpy(zero_copy_only=False)
             if (
                 not bars.num_rows
-                or set(sessions.tolist()) != {item.session_date for item in adjusted}
-                or self._market_data._adjusted_evidence_digest(
-                    listing_id, provider, receipt.history_start, receipt.history_end, adjusted
+                or not np.array_equal(np.unique(sessions), np.unique(adjusted_sessions))
+                or self._market_data._adjusted_evidence_column_digest(
+                    listing_id,
+                    provider,
+                    receipt.history_start,
+                    receipt.history_end,
+                    adjusted_days,
+                    adjusted_values,
                 )
                 != receipt.provider_adjusted_close_evidence_hash
             ):
@@ -2741,13 +2748,12 @@ class FeatureStateRepository(WorkspaceRepository):
                 for item in actions
                 if receipt.history_start <= item.effective_date <= receipt.history_end
             )
-            _, compared_sessions, _, _, differences = adjusted_ratio_columns(
-                listing_id,
-                provider,
+            _, compared_sessions, _, _, differences = adjusted_ratio_from_columns(
                 sessions,
                 bars.column("close").to_numpy(),
                 scoped_actions,
-                adjusted,
+                adjusted_sessions,
+                adjusted_values.to_numpy(),
                 daily_price_basis=manifest.profile.daily_price_basis,
             )
             mismatches = compared_sessions[differences > 5.0]
@@ -5349,39 +5355,64 @@ class PanelStateRepository(WorkspaceRepository):
         try:
             columns = {name for _, name, *_ in table_info(connection, "listing_quarantine")}
             dated = "effective_session" in columns
-            rows = connection.execute(
-                f"""SELECT q.listing_id, q.reason_codes_json, q.quarantine_hash, q.lifecycle,
-                           {"q.effective_session" if dated else "NULL::DATE"},
-                           {"q.cleared_effective_session" if dated else "NULL::DATE"}, q.cleared_at
-                FROM listing_quarantine q
-                WHERE q.listing_id IN (SELECT unnest(?))
-                  AND q.candidate_manifest_revision IN (
-                    SELECT revision_sha256 FROM universe_manifest WHERE market_profile_id = ?)
-                ORDER BY q.created_at, q.quarantine_hash""",
-                [tuple(listing_ids), market_profile_id],
-            ).fetchall()
+            effective = "q.effective_session" if dated else "NULL::DATE"
+            cleared = "q.cleared_effective_session" if dated else "NULL::DATE"
+            exclusions = connection.sql(
+                f"""
+                WITH source AS (
+                    SELECT q.listing_id, q.reason_codes_json, q.quarantine_hash, q.lifecycle,
+                           {effective} AS effective, {cleared} AS cleared, q.cleared_at,
+                           q.created_at
+                    FROM listing_quarantine q
+                    WHERE q.listing_id IN (SELECT unnest(?))
+                      AND q.candidate_manifest_revision IN (
+                          SELECT revision_sha256 FROM universe_manifest WHERE market_profile_id = ?)
+                ), scoped AS (
+                    SELECT *, greatest(coalesce(effective, ?::DATE), ?::DATE) AS first_session,
+                           least(
+                               ?::DATE,
+                               coalesce(cleared, CAST(cleared_at AS DATE)) - 1
+                           ) AS last_session
+                    FROM source
+                    WHERE effective IS NOT NULL OR lifecycle = 'ACTIVE'
+                )
+                SELECT listing_id, first_session, last_session, quarantine_hash AS evidence_hash,
+                       list_concat(
+                           CAST(CAST(reason_codes_json AS JSON) AS VARCHAR[]),
+                           CASE WHEN effective IS NULL THEN ['LEGACY_UNDATED_QUALITY_SCOPE']
+                                ELSE []::VARCHAR[] END,
+                           CASE WHEN cleared IS NULL AND cleared_at IS NOT NULL
+                                THEN ['LEGACY_QUALITY_CLEARANCE_DATE'] ELSE []::VARCHAR[] END
+                       ) AS reason_codes
+                FROM scoped
+                WHERE first_session <= last_session
+                ORDER BY created_at, quarantine_hash
+                """,
+                params=[
+                    tuple(listing_ids),
+                    market_profile_id,
+                    sessions[-1],
+                    sessions[0],
+                    sessions[-1],
+                ],
+            ).to_arrow_table()
         finally:
             connection.close()
-        result = []
-        for listing, reasons, identity, lifecycle, first, until, cleared_at in rows:
-            reasons = tuple(json.loads(reasons))
-            if first is None:
-                if lifecycle != "ACTIVE":
-                    continue  # An undated historical clearance asserts no invented interval.
-                first = sessions[-1]
-                reasons = (*reasons, "LEGACY_UNDATED_QUALITY_SCOPE")
-            if until is None and cleared_at is not None:
-                until = _utc_aware(cleared_at).date()
-                reasons = (*reasons, "LEGACY_QUALITY_CLEARANCE_DATE")
-            begin = max(first, sessions[0])
-            end = (
-                min(sessions[-1], until - timedelta(days=1)) if until is not None else sessions[-1]
+        # Read the clipped columns directly into the typed membership contract.
+        scalar_value = methodcaller("as_py")
+        return tuple(
+            map(
+                PanelSourceExclusion,
+                map(scalar_value, exclusions["listing_id"]),
+                map(scalar_value, exclusions["first_session"]),
+                map(scalar_value, exclusions["last_session"]),
+                map(scalar_value, exclusions["evidence_hash"]),
+                (
+                    tuple(map(str, reasons))
+                    for reasons in map(scalar_value, exclusions["reason_codes"])
+                ),
             )
-            if begin <= end:
-                result.append(
-                    PanelSourceExclusion(str(listing), begin, end, str(identity), reasons)
-                )
-        return tuple(result)
+        )
 
     @staticmethod
     def _write_listing_quarantine(

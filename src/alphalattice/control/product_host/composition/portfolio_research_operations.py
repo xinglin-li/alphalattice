@@ -85,9 +85,8 @@ from alphalattice.control.product_host.composition.resource_estimates import (
     gate_for,
 )
 from alphalattice.control.product_host.composition.review_updates import (
-    bundle_book_key,
     read_review_update,
-    update_readbacks,
+    sealed_readback,
 )
 from alphalattice.control.product_host.composition.strategy_tasks import (
     StrategyRead,
@@ -289,6 +288,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
+from alphalattice.investment.portfolio_strategy_lab.policies.installed_strategies import (
+    TREND_REBOUND_STRATEGY_ID,
+)
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_change,
     format_book_weight,
@@ -331,6 +333,7 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.research_update_automation import (
         ResearchUpdateAutomation,
     )
+    from alphalattice.control.product_host.composition.roads import Roads
     from alphalattice.control.product_host.composition.strategy_activation import (
         StrategyActivation,
     )
@@ -391,9 +394,13 @@ class ArtifactReference:
     artifact_hash: str
 
 
+_REVIEW_TASK_KIND: Final = "chief_risk_officer.portfolio_review"
+"""The CRO review's publication Task (`portfolio_review_task.TASK_KIND`), read back to its
+publication."""
 _PUBLISHED_ARTIFACTS: dict[str, str] = {
     PORTFOLIO_RUN_COMMAND: "PortfolioResearchResult",
     RESEARCH_EXPERIMENT_TASK_KIND: "ResearchExecutionEvidence",
+    _REVIEW_TASK_KIND: "PortfolioReviewPublication",
 }
 """The command kinds whose result `artifact_reference` opens, and the artifact each publishes."""
 _Observed = TypeVar("_Observed")
@@ -612,12 +619,16 @@ class PortfolioResearchOperations:
         init=False, default=None, repr=False, metadata={"owner": "research_updates"}
     )
     _automation: ResearchUpdateAutomation | None = field(init=False, default=None, repr=False)
+    _roads: Roads | None = field(init=False, default=None, repr=False)
     _activations: StrategyActivation | None = field(init=False, default=None, repr=False)
     _experiments: ResearchExperimentApplication | None = field(
         init=False, default=None, repr=False, metadata={"owner": "experiments"}
     )
     model_contracts: dict[str, dict[str, Any]] = field(init=False, default_factory=dict)
     """Each Alpha model's contract answer by its identity, for the Host's life."""
+    request_offered: Callable[[UUID], None] | None = field(init=False, default=None, repr=False)
+    """Told a Task's id once its status offers a request it did not (a Risk writer's sealed
+    returns), so a wake held for that offer is sent; the activity observer sets it."""
     goals: GoalApplication = field(init=False)
     _preparation: WorkspacePreparationApplication | None = field(
         init=False, default=None, repr=False
@@ -752,6 +763,7 @@ class PortfolioResearchOperations:
         review.network_delegation = lambda caller: self.goals.network_delegation(
             REQUEST_PROVENANCE.get(), caller
         )
+        review.install_delegation = self._install_delegation
         if self.application is not None:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages
@@ -837,12 +849,25 @@ class PortfolioResearchOperations:
                         manifest=self.manifests,
                         dispatcher=self.dispatcher,
                         clock=self.dispatcher.clock,
+                        offered=self._offered,
                     )
         return self._experiments
 
     @experiments.setter
     def experiments(self, owner: ResearchExperimentApplication) -> None:
         self._experiments = owner
+
+    def _offered(self, task_id: UUID) -> None:
+        if (told := self.request_offered) is not None:
+            told(task_id)
+
+    def risk_returns_held(self, task_id: UUID, input_binding_hash: str) -> bool:
+        """Whether this Host's live Risk writer holds its proved returns; an experiment owner
+        not yet opened has run no writer, and is not opened here."""
+        experiments = self._experiments
+        return experiments is not None and (
+            experiments.risk_returns(task_id, input_binding_hash) is not None
+        )
 
     @property
     def storage(self) -> ResearchInputStorage:
@@ -1088,6 +1113,13 @@ class PortfolioResearchOperations:
                     )
         return self._evidence_install
 
+    def first_use_task_returned(self, task_id: UUID) -> None:
+        """A Task's command returned: the first use's book run, ended with its result committed,
+        has the Host admit its Evidence install from that handoff (`install_at_book`)."""
+        from .first_use_evidence import install_at_book  # lazy: a first use's Task event
+
+        install_at_book(self, task_id)
+
     @property
     def sweep(self) -> StudyVerificationSweep:
         """Open saved-study verification when due or requested."""
@@ -1139,6 +1171,7 @@ class PortfolioResearchOperations:
                         clock=self.dispatcher.clock,
                         read_experiment=lambda task_id: self.experiments.readback(task_id),
                         list_experiments=self.experiments.listing,
+                        live_risk_returns=self.experiments.risk_returns,
                     )
         return self._research_strategies
 
@@ -1171,6 +1204,17 @@ class PortfolioResearchOperations:
                     timers=self.timers,
                 )
             return self._automation
+
+    @property
+    def roads(self) -> Roads:
+        """The workspace's registered roads, composed at the first road call or Host start."""
+        with self._owner_lock:
+            if self._roads is None:
+                from .evidence_road import EVIDENCE_REVIEW  # lazy: the roads' steps load with them
+                from .roads import Roads  # lazy: the owner loads with its first use.
+
+                self._roads = Roads(self, (EVIDENCE_REVIEW,), _LIVE_LIFECYCLES)
+            return self._roads
 
     @property
     def trials(self) -> FeatureTrials:
@@ -1389,23 +1433,51 @@ class PortfolioResearchOperations:
         provenance = REQUEST_PROVENANCE.get()
         # Interactive CLI and loopback requests can ask without an agent session.
         attended = caller != "SERVICE_AUTOMATION"
+        queued: list[tuple[str, dict[str, Any], str | None]] = []
+        roads: list[tuple[str | None, dict[str, Any]]] = []
         for question in asked_questions(request.operation, proposed):
-            attributed = answer.get("attributed_goal_id")
+            road_id = None
+            if question["code"] == ANALYST_READS_QUESTION:
+                from .roads import ROAD_STEP  # lazy: only a review can ask this question
+
+                if road_step := ROAD_STEP.get():
+                    road_id = road_step.road_id
+            # A goal's opening asks for the goal it opened, which its relay then names.
+            attributed = answer.get("attributed_goal_id") or (
+                answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
+            )
             key = question_key(
                 question["code"],
                 str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
                 (provenance.session or "") if provenance else "",
+                road=road_id,
             )
-            try:
-                self.goals.store.decisions.ask(
-                    "question", request.operation, question, attended=attended, key=key
-                )
-            except DoorRefusal as error:
-                if not attended:
-                    return refused(error.failure_code)
-                if refusal_code(answer) is None:
-                    raise
-                return answer
+            # Who reads is the ANALYST_READS question wherever it is asked, a goal's opening
+            # included, so a review's later offer replaces it under its own key.
+            operation = (
+                "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
+            )
+            kept = {**question, "road_id": road_id} if road_id else question
+            queued.append((operation, kept, key))
+            roads.append((road_id, question))
+        if not queued:
+            return answer
+        try:  # one request's questions, in one write
+            offered = self.goals.store.decisions.ask_all("question", queued, attended=attended)
+        except DoorRefusal as error:
+            if not attended:
+                return refused(error.failure_code)
+            if refusal_code(answer) is None:
+                raise
+            return answer
+        for (road_id, question), decision in zip(roads, offered, strict=True):
+            if road_id:
+                from .evidence_review_bundles import analyst_reads_offer  # lazy: a review offer
+
+                return {
+                    **answer,
+                    **analyst_reads_offer({**question, "question_id": str(decision.id)}),
+                }
         return answer
 
     def _execute_request(
@@ -1496,35 +1568,50 @@ class PortfolioResearchOperations:
             )
         )
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
+        confirmation = request.person_confirmation
+        road_id = relayed.get("road_id") if relayed is not None else None
+        question_id = confirmation.question_id if confirmation else None
+        held_question = (
+            self.roads.hold_person_question(str(road_id), question_id)
+            if road_id and question_id
+            else nullcontext(True)
+        )
         try:
-            # The observer records the actual executor; delegation supplies authority only
-            # when the existing dispatcher checks the person's step.
-            body = self._execute_observed(
-                request,
-                caller=caller,
-                agent_execution=agent_execution,
-            )
+            with held_question as current:
+                if not current:
+                    body = refused("person_confirmation.analyst_offer_changed")
+                else:
+                    # The observer records the actual executor; delegation supplies authority
+                    # only when the existing dispatcher checks the person's step.
+                    body = self._execute_observed(
+                        request,
+                        caller=caller,
+                        agent_execution=agent_execution,
+                    )
+                if (
+                    relayed is not None
+                    and refusal_code(body) is None
+                    and confirmation is not None
+                    and confirmation.question_code is not None
+                ):
+                    assert provenance is not None
+                    key = relayed.get("question_key") or question_key(
+                        confirmation.question_code, str(goal.goal_id), provenance.session or ""
+                    )
+                    self.goals.store.decisions.settle_question(
+                        str(key),
+                        request.operation,
+                        confirmation.words,
+                        asked=confirmation.question
+                        if request.operation == "ANALYST_READS_SET"
+                        else None,
+                        choice=request.analyst_reads_mode if road_id else None,
+                    )
         finally:
             REQUEST_PROVENANCE.reset(scope)
             if relayed is not None and refusal_code(body) is not None:
                 # A refused decision did not use the person's yes.
                 self.goals.store.release_relay(str(relayed["key"]))
-        confirmation = request.person_confirmation
-        if (
-            relayed is not None
-            and refusal_code(body) is None
-            and confirmation is not None
-            and confirmation.question_code is not None
-        ):
-            assert provenance is not None
-            self.goals.store.decisions.settle_question(
-                question_key(
-                    confirmation.question_code, str(goal.goal_id), provenance.session or ""
-                ),
-                request.operation,
-                confirmation.words,
-                asked=confirmation.question if request.operation == "ANALYST_READS_SET" else None,
-            )
         self._observe(
             lambda: self.goals.attribute(
                 goal, request, body, provenance, delegation=delegation, relayed=relayed
@@ -1710,6 +1797,10 @@ class PortfolioResearchOperations:
         """
         if goal is None or goal.declaration.kind != "FIRST_USE" or self.goals.first_use_open(goal):
             return
+        # The review road the Host started for it stops with it; an ended road stays as it ended.
+        for entry in self.goals.store.attributed(goal.goal_id):
+            if road := entry.get("review_road"):
+                self.roads.cancel_when_free(str(road))
         workspace = self.workspace_session.workspace
         if evidence_source_consent(workspace).actor == f"first-use-goal:{goal.goal_id}":
             record_evidence_source_consent(workspace, DEFAULT_SOURCE_CONSENT)
@@ -1791,7 +1882,6 @@ class PortfolioResearchOperations:
                 with (
                     edge_proof(request.operation),
                     source_role_acquisition(fresh=True),
-                    update_readbacks(),
                     verified_model_read_scope(),
                     model_renewal.verified_lifecycle_admissions(),
                     verified_study_evidence(),
@@ -2594,6 +2684,8 @@ class PortfolioResearchOperations:
                 task_id=str(running.task_id),
             )
         answer = self.research_strategies.install(task_id)
+        if FIRST_USE_STRATEGY_ID in cast("list[str]", answer.get("strategy_package_ids") or []):
+            answer = {**answer, "first_use_strategy_package_id": FIRST_USE_STRATEGY_ID}
         resolver = None if self.application is None else self.application.resolver
         if self.application is not None and isinstance(resolver, StrategyPortfolioResolver):
             admitted = admit_research_workspace(self.workspace_session.workspace)
@@ -2606,6 +2698,24 @@ class PortfolioResearchOperations:
             self._packages = {package.strategy_id: package for package in packages.values()}
             self._hold_activation(admitted.manifest)
         return answer
+
+    def _install_delegation(self, setup: str, caller: str) -> str | None:
+        """The first-use delegation an agent's offered install is admitted under now, by the
+        install's own admission (`install_refusal`, as `_install_evidence` admits it: the
+        person's step, delegated); None where it would be refused, the person's stop included."""
+        from .evidence_authority_setup import (  # lazy: this dependency belongs to the route.
+            install_refusal,
+            read_setup,
+        )
+
+        delegation = self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
+        workspace = self.workspace_session.workspace
+        read = None if delegation is None else read_setup(setup, workspace)
+        if read is None or isinstance(read, dict):
+            return None
+        argv, arguments = read
+        refused = install_refusal(arguments, argv, "HUMAN", True, workspace, self.review)
+        return None if refused else delegation
 
     def _install_evidence(self, setup: str, caller: str) -> dict[str, object]:
         """A preflight answers at once, offering its install; `install_refusal` admits a Task."""
@@ -2751,7 +2861,8 @@ class PortfolioResearchOperations:
             first_update,
         )
 
-        return {**activated, **first_update(self, activated, provenance)}
+        named = {"bundle_directory": request.bundle_directory} if request.bundle_directory else {}
+        return {**activated, **first_update(self, {**activated, **named}, provenance)}
 
     def _committee(
         self, request: PortfolioResearchOperationRequest, caller: str
@@ -2911,7 +3022,9 @@ class PortfolioResearchOperations:
         # Share each store across six readers. A Data writer never blocks entry:
         # saved-input/Task metadata uses its owners; mutable Data discovery stays
         # explicitly unread, never empty or cached as ready.
-        with self.workspace_session.reads(timeout_seconds=0.05) as batched:
+        with self.workspace_session.reads(
+            timeout_seconds=0.05, proves_market_bytes=False
+        ) as batched:
             for name, request in requests:
                 if not batched and name == "data_update":
                     sections[name] = {
@@ -3474,20 +3587,33 @@ class PortfolioResearchOperations:
             answer.update(self._stopped_answer(projection))
         return answer
 
-    def status(self, task_id: UUID, *, wait_seconds: float | None = None) -> dict[str, object]:
+    def status(
+        self,
+        task_id: UUID,
+        *,
+        wait_seconds: float | None = None,
+        awaited_request: str | None = None,
+    ) -> dict[str, object]:
         """Read one task and optionally wait for a bounded state transition.
 
         Args:
             task_id: Exact retained task identity.
             wait_seconds: Optional bounded long-poll duration.
+            awaited_request: A request the wait ends on as soon as the Task offers it, even
+                one offered before the wait began.
 
         Returns:
             Task lifecycle, failure/recovery facts, work-item timing and open supervisory remedies.
         """
         projection = self.dispatcher.status(task_id)
-        if wait_seconds is not None:
-            projection = self._moved_on(task_id, projection, wait_seconds)
+        if wait_seconds is not None and not self.offers(projection, awaited_request):
+            projection = self._moved_on(task_id, projection, wait_seconds, awaited_request)
         body = task_status_body(projection)
+        if self._strategy_returns_ready(projection):
+            body["next_requests"] = {
+                **cast(dict[str, Any], body.get("next_requests") or {}),
+                "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"},
+            }
         from ..data_preparation.application import (  # lazy: preparation Task status
             TASK_KIND as PREPARATION_TASK_KIND,
         )
@@ -3496,6 +3622,9 @@ class PortfolioResearchOperations:
             # What the person can already see, a read to send when they ask; never an input.
             body["preview"] = {"operation": "PREPARATION_PREVIEW", "task_id": str(task_id)}
         body.update(self._evidence_completion(projection))
+        if projection.task_kind == _REVIEW_TASK_KIND:  # the review it published, by its hash
+            succeeded = self.dispatcher.final_lifecycle(projection) is TaskLifecycle.SUCCEEDED
+            body["artifact"] = self._read_back(projection) if succeeded else None
         body["worker_failure"] = self.dispatcher.failure(task_id)
         body["task_record_hash"] = projection.task_record_hash
         body["resume_refusal"] = self._resume_refusal(projection)
@@ -3632,17 +3761,17 @@ class PortfolioResearchOperations:
     def _advancement_readback(
         self, task_id: UUID, *, publication_hash: str | None = None
     ) -> dict[str, object]:
-        """Keep one verified advancement readback while the bundle reads its sealed book."""
+        """The advancement readback, a sealed update verified once per Host for every reader."""
 
-        def verify() -> dict[str, object]:
+        assert self.research_updates is not None
+        final = partial(self.research_updates.final_names, task_id)
+
+        def read(name: str | None) -> dict[str, object]:
             assert self.research_updates is not None
-            return self.research_updates.readback(task_id, publication_hash=publication_hash)
+            return self.research_updates.readback(task_id, publication_hash=name)
 
-        registry = self.workspace_session.task_control_registry
-        key = bundle_book_key(registry, task_id)
-        if key is None:
-            return verify()
-        return self.readbacks.book(key, publication_hash, verify)
+        body = sealed_readback(self, task_id, publication_hash, read, final)
+        return cast(dict[str, object], body)
 
     def _positions(
         self,
@@ -3804,14 +3933,33 @@ class PortfolioResearchOperations:
             "next_requests": {**({"resume": resume} if resume else {}), "read": read},
         }
 
+    def offers(self, projection: TaskSafeProjection, request: str | None) -> bool:
+        """Whether the Task's status offers ``request`` now (no request: never)."""
+        return request == "strategy_controls" and self._strategy_returns_ready(projection)
+
+    def _strategy_returns_ready(self, projection: TaskSafeProjection) -> bool:
+        return (
+            projection.task_kind == RESEARCH_EXPERIMENT_TASK_KIND
+            and projection.lifecycle is TaskLifecycle.RUNNING
+            and self.experiments.risk_returns(projection.task_id) is not None
+        )
+
     def _moved_on(
-        self, task_id: UUID, seen: TaskSafeProjection, wait_seconds: float
+        self,
+        task_id: UUID,
+        seen: TaskSafeProjection,
+        wait_seconds: float,
+        awaited_request: str | None = None,
     ) -> TaskSafeProjection:
         """The Task's status once it moves on from ``seen`` (its lifecycle, a verified stage
-        or, for a preparation, a hydration chunk's listings), or after ``wait_seconds``: a
+        a Risk study's sealed returns or a preparation's hydrated listings), or after
+        ``wait_seconds``: a
         follow learns of a change when it happens. It reads again only on its Task's events
         (a Task Control row, a chunk's progress record, or its command returning), and nothing
-        is held between reads, so the Task's own writes never wait on a follower."""
+        is held between reads, so the Task's own writes never wait on a follower. A wait that
+        names ``awaited_request`` ends at any read after it subscribes that offers it: its
+        readiness is no part of the baseline, so an offer made since the caller's read is never
+        absorbed into it."""
 
         if seen.lifecycle not in _LIVE_LIFECYCLES:
             return seen
@@ -3825,14 +3973,23 @@ class PortfolioResearchOperations:
                 if projection.task_kind == PREPARATION_TASK_KIND
                 else None
             )
-            return projection.lifecycle, projection.verified_stage_count, loaded
+            return (
+                projection.lifecycle,
+                projection.verified_stage_count,
+                loaded,
+                None if awaited_request else self._strategy_returns_ready(projection),
+            )
 
         deadline = monotonic() + wait_seconds
         held = mark(seen)
         with EVENTS.subscribed(("task", str(task_id))) as moved:
             heard = 0
             current = self.dispatcher.status(task_id)  # what moved before the subscription
-            while current.lifecycle in _LIVE_LIFECYCLES and mark(current) == held:
+            while (
+                current.lifecycle in _LIVE_LIFECYCLES
+                and mark(current) == held
+                and not (awaited_request and self.offers(current, awaited_request))
+            ):
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     break
@@ -3871,7 +4028,9 @@ class PortfolioResearchOperations:
         # The workspace's own state is its owners' answers, read in one boundary; a store a
         # writer holds leaves its part unread rather than read as empty.
         owners: dict[str, dict[str, object]] = {}
-        with self.workspace_session.reads(timeout_seconds=0.05) as batched:
+        with self.workspace_session.reads(
+            timeout_seconds=0.05, proves_market_bytes=False
+        ) as batched:
             for name, request in (
                 (
                     "preparation",
@@ -4748,7 +4907,8 @@ class PortfolioResearchOperations:
     def artifact_reference(self, command_kind: str, task_id: UUID) -> ArtifactReference | None:
         """Open the owner's published result for a returned command, if it has one.
 
-        Only the two kinds the workbench opens directly are named; another answers `None`
+        Only the kinds the workbench or a road opens directly are named (a CRO review's Task
+        opens the review its own question published); another answers `None`
         (lifecycle only), read through its own readback route. The reference is the opened
         artifact's own identity: the Portfolio result is read through REPORT's owner readback, so
         an index entry alone never counts; an experiment's evidence is what its Task's last stage
@@ -4768,6 +4928,14 @@ class PortfolioResearchOperations:
         published = _PUBLISHED_ARTIFACTS.get(command_kind)
         if published is None:
             return None
+        if command_kind == _REVIEW_TASK_KIND:  # the review its own question (input) published
+            if self._review is None:
+                return None
+            task = self.workspace_session.task_control_registry.task(task_id)
+            view = self._review.review_publications.find_for_review_key(task.input.input_hash)
+            if view is None:
+                return None
+            return ArtifactReference(published, view.publication.publication_hash)
         if command_kind == PORTFOLIO_RUN_COMMAND:
             if self.service is None or self.application is None:
                 return None
@@ -5321,6 +5489,7 @@ class PortfolioResearchOperations:
         adapter = None if self.review is None else self.review.evidence_task_adapter
         if adapter is not None:
             adapter.runtime.storage_admission = self.storage.admit_evidence_bytes
+            adapter.runtime.storage_preflight = self.storage.preflight_evidence_bytes
             # A preparation's counts reach the workspace's progress projection, as a
             # data preparation's do (the stage, its count and unit, the unit it is).
             publisher = WorkspaceProgressPublisher(self.workspace_session.workspace / "artifacts")
@@ -5726,6 +5895,7 @@ class PortfolioResearchOperations:
                 observed_at=self.dispatcher.clock(),
                 observer=self.observer,
                 codex_path=request.wake_codex_path,
+                awaited_request=request.awaited_request,
             )
         if operation not in {"ACTIVITY_LIST", "ACTIVITY_RECENT", "EVENT_DECLARE"}:
             return None
@@ -6291,6 +6461,9 @@ _FINISHED_LIFECYCLES = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELL
 _RECOVERY_SOURCES = frozenset(
     {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}
 )
+FIRST_USE_STRATEGY_ID: Final = TREND_REBOUND_STRATEGY_ID
+"""The installed book a first use checks and activates, the one the README pictures: an
+installation serving it names it, and the CLI's build offer and first-use road go on with it."""
 _PORTFOLIO_TASK_KINDS = frozenset(
     {
         PORTFOLIO_RUN_COMMAND,

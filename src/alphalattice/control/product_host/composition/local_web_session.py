@@ -202,7 +202,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
 from alphalattice.investment.portfolio_strategy_lab.publication.finalization_ledger import (
     PortfolioFinalizationStore,
 )
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Timers, child_process, execution_port
@@ -861,6 +864,14 @@ class LocalPortfolioWebSession:
                 error.add_note("local_web_session.writer_still_live")
             raise
 
+    def _risk_returns_ready(self, preparation: TaskRecord, risk: TaskRecord) -> bool:
+        """Whether this Host's running Risk writer holds the returns ``preparation`` reads."""
+        operations = getattr(self, "operations", None)  # none yet while the Host starts
+        request = preparation.input.payload["plan"]["request"]
+        return operations is not None and operations.risk_returns_held(
+            risk.task_id, str(request.get("input_binding_hash"))
+        )
+
     def _keep_databases(self) -> None:
         self._kept = keep_workspace_databases(
             writes=(self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME,)
@@ -1144,7 +1155,9 @@ class LocalPortfolioWebSession:
             workers=lambda: running_places(read_queue_setting(self.workspace / "runtime"))[0],
         )
         session.task_control_registry.overlapping = runs_beside_others
-        session.task_control_registry.beside = runs_beside
+        session.task_control_registry.beside = lambda task, other: runs_beside(
+            task, other, returns_ready=self._risk_returns_ready
+        )
         session.task_control_registry.started = self.dispatcher.drive_waiting
         self.dispatcher.start()
         if self.residency_wake is not None:
@@ -1264,7 +1277,8 @@ class LocalPortfolioWebSession:
                 url = self.web.url
             self._publish_connection(web_application, url, activity.serving_host)
         self.resumed_task_ids = self.resume()
-        # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE).
+        # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE), and
+        # each road due walked on: what finished is reused, a resumed Task joined.
         activity.replay_wakes()
         if (automation := self.operations.automation) is not None:
             automation.start()
@@ -1583,7 +1597,10 @@ class LocalPortfolioWebSession:
             return False
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: stop
 
-        retire_idle_workers()  # the spare kept workers finished Tasks left
+        try:
+            retire_idle_workers(deadline)  # the spare kept workers finished Tasks left
+        except child_process.TreeNotStopped:
+            return False
         if self.activity is not None:
             # After the worker: its command-return observation is the last
             # append this service makes. Closed before the lease is released.
@@ -1688,9 +1705,18 @@ def runs_beside_others(task: TaskRecord) -> bool:
     )
 
 
-def runs_beside(task: TaskRecord, other: TaskRecord) -> bool:
-    """Whether two Tasks may run at once: each may run beside others, or one is an Alpha study
-    and the other a Risk study.
+def runs_beside(
+    task: TaskRecord,
+    other: TaskRecord,
+    *,
+    returns_ready: Callable[[TaskRecord, TaskRecord], bool] | None = None,
+) -> bool:
+    """Whether two Tasks may run at once, including a reader of a Risk Task's proved returns.
+
+    A preparation shares its Risk producer's running place only once ``returns_ready`` reads
+    that exact writer's sealed reference: a queued or recovered preparation waits for it, since
+    the reference is the live attempt's and Task Control starts queued work again without the
+    original admission.
 
     A Risk study computes in its own process (`risk_handoff.develop_risk_in_child`), so it opens
     no thread scope in the Host. Two Alpha studies stay apart: one whose folds run in the Host
@@ -1700,10 +1726,25 @@ def runs_beside(task: TaskRecord, other: TaskRecord) -> bool:
         ALPHA_EXPERIMENT_KIND,
     )
 
-    return (runs_beside_others(task) and runs_beside_others(other)) or {
-        _study_kind(task),
-        _study_kind(other),
-    } == {ALPHA_EXPERIMENT_KIND, RISK_EXPERIMENT_KIND}
+    task_study, other_study = _study_kind(task), _study_kind(other)
+    for preparation, risk, kind in ((other, task, task_study), (task, other, other_study)):
+        if kind == RISK_EXPERIMENT_KIND and _reads_returns_of(preparation, risk):
+            return returns_ready is not None and returns_ready(preparation, risk)
+    return (runs_beside_others(task) and runs_beside_others(other)) or any(
+        {task_study, other_study} == {ALPHA_EXPERIMENT_KIND, risk}
+        for risk in (RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND)
+    )
+
+
+def _reads_returns_of(preparation: TaskRecord, risk: TaskRecord) -> bool:
+    """Only a preparation admitted on this producer's returns may share its running place."""
+    if preparation.task_kind != RESEARCH_STRATEGY_TASK_KIND:
+        return False
+    plan = preparation.input.payload.get("plan")
+    if not isinstance(plan, dict) or plan.get("selected_book") is not None:
+        return False
+    request = plan.get("request")
+    return isinstance(request, dict) and request.get("risk_task_id") == str(risk.task_id)
 
 
 def _study_kind(task: TaskRecord) -> str | None:
@@ -2094,6 +2135,7 @@ def build_local_web_application(
         operations.workspace_session.workspace, activity.instance if activity else None
     )
     if activity is not None:
+        web.wake_delivery = activity.wake_delivery
         _activity_routes(web, activity)
     _native_session_routes(web, operations)
     session = operations.workspace_session
@@ -2643,6 +2685,9 @@ def _dispatch_routes(
             named = fields.pop("operation", None)
             if named is not None and named != operation:
                 raise LocalWebError(f"local_web.operation_mismatch:{named}")
+            # Goal page tokens are served by the authenticated Agent API Door.
+            if operation == "GOAL_LIST" and fields.keys() & {"page_size", "page_token"}:
+                raise LocalWebError("local_web.operation_fields_invalid")
             for name in (
                 "task_id",
                 "origin_task_id",

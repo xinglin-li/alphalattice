@@ -95,7 +95,9 @@ def _hooks(body):
 
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")
 @pytest.mark.parametrize(
-    "case", [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES, "started-process"], ids=str
+    "case",
+    [*LEAKS, *ROOTS, *STORES, *ENTRIES, *SUPPORT_ROOTS, *HOMES, "started-process", "cache-root"],
+    ids=str,
 )
 def test_a_test_that_leaks_its_interpreter_or_reaches_a_person_root_fails_by_name(
     case, tmp_path, monkeypatch
@@ -131,6 +133,20 @@ assert store == Path(sys.argv[2]).resolve(), "child resolved a different model s
             command, env={**os.environ, "HOME": ambient, "USERPROFILE": ambient}, **options
         )
         assert redirected.returncode == 1 and "child resolved a different home" in redirected.stderr
+        return
+    if case == "cache-root":  # the user's cache: the session's own, never the person's (1207-L-12)
+        from alphalattice.kernel.config import port
+
+        assert port.cache_root in environment.GUARDED.values()
+        assert environment._owned(port.cache_root(), environment.OWNED_ROOTS)
+        monkeypatch.delenv("ALPHALATTICE_CACHE_ROOT")  # the default, on its own base folder
+        base = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
+        monkeypatch.setenv(base, str(tmp_path / "cache"))
+        monkeypatch.setenv("XDG_DATA_HOME", str(OUTSIDE))  # unrelated to the cache: refuses nothing
+        assert port.cache_root().parent == tmp_path / "cache"
+        monkeypatch.setenv(base, str(OUTSIDE))
+        with pytest.raises(AssertionError, match=r"^tests\.person_root_resolved: .* reached "):
+            port.cache_root()
         return
     if case in HOMES:  # an agent host's home: the run's own, never the machine's
         from alphalattice.interface.local_application import native_usage

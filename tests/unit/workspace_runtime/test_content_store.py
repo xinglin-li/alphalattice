@@ -254,23 +254,12 @@ def _published_body(facts, target: Path) -> Path:
     return target
 
 
-def _panel_chunk(facts, target: Path) -> Path:
-    from alphalattice.foundation.data_layer import panel_storage
+def _panel_manifest(facts, target: Path) -> Path:
+    from alphalattice.foundation.data_layer.panel_storage import publish_panel_manifest_file
 
-    target.unlink()
-    rows = pa.table({"v": [1, 2]}).replace_schema_metadata({b"kept": b"yes"})
-    for reserved, refusal in (  # its reader's checks
-        ({"snapshot_kind": "Other"}, "not a FeaturePanelChunk"),
-        ({"chunk_hash": "other"}, "does not match requested URI"),
-    ):
-        with pytest.raises(ValueError, match=refusal):
-            panel_storage.publish_panel_chunk_file(
-                target, rows, content_hash="chunk", metadata=reserved
-            )
-    assert list(target.parent.iterdir()) == []  # refused before any byte was written
-    kept = panel_storage.publish_panel_chunk_file(target, rows, content_hash="chunk", metadata={})
-    assert kept == pq.read_schema(target).metadata  # the writer's map is the file's
-    return target
+    manifest = target.with_suffix(".json")
+    publish_panel_manifest_file(manifest, b'{"chunks":[]}', workspace=target.parent.parent)
+    return manifest
 
 
 def _lifecycle(facts, target: Path) -> Path:
@@ -290,7 +279,7 @@ def _named(body: bytes) -> str:
 _SEALED_WRITERS = {
     "a Parquet writer given the sink": (_sealed_parquet, 1),
     "a durable body": (_published_body, 1),
-    "a panel chunk": (_panel_chunk, 1),
+    "a panel manifest": (_panel_manifest, 1),
     "a lifecycle projection": (_lifecycle, 1),
 }
 
@@ -355,6 +344,32 @@ def test_a_writer_seals_the_bytes_it_writes_and_reads_none_back(
         now[0] = max(now[0], max(file_stamp(written)[-2:]) + 10**10)  # past the racy tick
         assert facts.verified_file_digest(written) == digest
         assert reads == []  # the writer's record answers the read
+        if case == "a lifecycle projection":
+            previous = file_stamp(written)
+            assert write(facts, target) == written
+            assert file_stamp(written) == previous
+            assert (len(made), reads) == (hashers, [])
+            written.write_bytes(b"changed")
+            assert write(facts, target) == written
+            assert _named(written.read_bytes()) == digest
+        if case == "a panel manifest":
+            staged = target.parent / "private.json"
+            alias = target.parent / "carried.json"
+            payload = written.read_bytes()
+            moved = file_facts.seal_bytes(staged, payload, digest)
+            staged.replace(alias)
+            journal = workspace / facts.FILE_TRUST
+            previous = journal.read_bytes()
+            assert facts.record_sealed_file(alias, moved, published=True, durable=False) == digest
+            after = file_stamp(alias)
+            now[0] = max(now[0], max(after[-2:]) + 10**10)
+            reads.clear()
+            assert facts.verified_file_digest(alias) == digest
+            assert reads == []
+            assert journal.read_bytes() == previous
+            alias.write_bytes(b"other" + payload[5:])
+            os.utime(alias, ns=(alias.stat().st_atime_ns, after[3]))
+            assert facts.verified_file_digest(alias) != digest
     finally:
         facts.release_file_facts(workspace)
 
@@ -445,41 +460,34 @@ def test_a_named_model_body_seals_the_bytes_one_verified_read_compared(
         )
 
 
-def _published_chunk(tmp_path: Path, monkeypatch) -> tuple[Path, list[bool]]:
-    """A chunk written in a file scope, every BLAKE3 hash of a body counted from here."""
-    from alphalattice.foundation.data_layer import panel_storage
-
+def _counted_published_body(facts, tmp_path: Path, monkeypatch) -> tuple[Path, list[bool]]:
+    """Count every BLAKE3 hash of a body published in the current file scope."""
     hashed: list[bool] = []
     for name in ("integrity_blake3", "integrity_blake3_stream"):
         hasher = getattr(file_facts, name)
         monkeypatch.setattr(
             file_facts, name, lambda *a, h=hasher, **k: (hashed.append(True), h(*a, **k))[1]
         )
-    target = tmp_path / "chunks" / "part.parquet"
-    rows = pa.table({"v": [1, 2]})
-    panel_storage.publish_panel_chunk_file(target, rows, content_hash="chunk", metadata={})
-    return target, hashed
+    return _published_body(facts, tmp_path / "body.bin"), hashed
 
 
 @pytest.mark.proves("workspace_runtime.a_published_body_is_proved_once_per_scope")
 def test_a_published_body_is_hashed_once_across_its_links_and_reads(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A chunk sealed as it is written, named again by three links and read back as a manifest
-    does, is hashed once in its scope: a link moves only its change time."""
+    """A body sealed as it is written is hashed once across three links and subsequent reads."""
     from alphalattice.control.workspace_runtime import verified_facts as facts
-    from alphalattice.foundation.data_layer import panel_storage, root
+    from alphalattice.foundation.data_layer import root
 
     facts.keep_file_facts(tmp_path)
     try:
         with facts.verified_file_scope(fresh=True):
-            target, hashed = _published_chunk(tmp_path, monkeypatch)
+            target, hashed = _counted_published_body(facts, tmp_path, monkeypatch)
             digest = facts.verified_file_digest(target)
             for name in ("a", "b", "c"):
                 link = tmp_path / name / target.name
                 root.link_body(target, link, verify=lambda p: facts.verified_file_digest(p))
                 assert facts.verified_file_digest(link) == digest
-            panel_storage.open_panel_chunk_file(target, "chunk")
             assert facts.verified_file_digest(target) == digest
             assert len(hashed) == 1  # its writer's, as it wrote the bytes
     finally:
@@ -495,7 +503,7 @@ def test_a_published_body_edited_in_place_is_proved_cold(tmp_path: Path, monkeyp
     facts.keep_file_facts(tmp_path)
     try:
         with facts.verified_file_scope(fresh=True):
-            target, hashed = _published_chunk(tmp_path, monkeypatch)
+            target, hashed = _counted_published_body(facts, tmp_path, monkeypatch)
             stat = target.stat()
             with target.open("r+b") as handle:  # same size, another byte
                 handle.write(b"Q")

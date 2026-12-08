@@ -17,21 +17,27 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import mmap
 import os
 import re
 import shutil
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager
+import traceback
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
-from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any, Final, Literal
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from typing import Any, BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
-from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
+from alphalattice.capabilities.domain_contracts.persistence import (
+    fsync_directory,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.control.workspace_runtime.verified_facts import (
     published_body,
@@ -41,7 +47,7 @@ from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
-from alphalattice.kernel.identity import Sealed
+from alphalattice.kernel.identity import FileDigestTrust, Sealed
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
@@ -140,9 +146,10 @@ def world_table_ids(connection: Any, *, attached: bool = False) -> dict[str, str
     """Resolve world tables from SQLite or from a reader's already attached log."""
     schema = "log." if attached else ""
     return dict(
-        connection.execute(
-            f"SELECT name, definition_id FROM {schema}definition_name WHERE family = 'world_table'"
-        ).fetchall()
+        _rows(
+            connection,
+            f"SELECT name, definition_id FROM {schema}definition_name WHERE family = 'world_table'",
+        )
     )
 
 
@@ -172,12 +179,16 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
     yield from statements(schema_text("views.sql"))
 
 
-def require_log_schema(path: Path, connection: sqlite3.Connection | None = None) -> None:
+def require_log_schema(
+    path: Path, connection: sqlite3.Connection | None = None, *, before_writer: bool = False
+) -> None:
     """Refuse another log format before a writable open or attachment.
 
     The user version is committed in the main database before the log is published and never
     changes. Refuse an older header without letting SQLite create WAL sidecars in that root.
-    Before admitting a log, still check its version through SQLite's live read lock and WAL.
+    When a writer is about to open, a current header is enough for that first check. The
+    writer must check its live SQLite version before publishing or writing on its connection.
+    A header whose version is unreadable still needs a read-only check before a writable open.
     """
     with path.open("rb") as stream:
         header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
@@ -186,6 +197,8 @@ def require_log_schema(path: Path, connection: sqlite3.Connection | None = None)
         if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
         else None
     )
+    if before_writer and found == SCHEMA_VERSION:
+        return
     if found in (None, SCHEMA_VERSION):
         if connection is None:
             uri = sqlite_read_only_uri(path.absolute())
@@ -243,6 +256,7 @@ def publish_body(
     target: Path,
     *,
     sealed: Sealed | None = None,
+    whole_file: bool = True,
     manifest: str | None = None,
     synced: bool = False,
 ) -> None:
@@ -254,12 +268,12 @@ def publish_body(
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
     else:
         os.rename(staged, target)
     fsync_directory(target.parent)
     if sealed is not None:
-        record_sealed_file(target, sealed, published=True)
+        record_sealed_file(target, sealed, published=True, whole_file=whole_file)
     elif manifest is None:
         published_body(target)
 
@@ -288,6 +302,148 @@ def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | No
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
+
+
+class MappedBody:
+    """One sealed body mapped read-only from one open file, for one read (`mapped_body`).
+
+    The OS reads the body once into the page cache: the center proves the mapping (`view`, passed
+    as ``verified_file_digest``'s `mapped`) and Parquet decodes the same mapping (`read`,
+    `batches`), so no copy of the file is read into memory first; the decode still allocates its
+    columns. The mapping is the file's own (`handle`), so a path replaced meanwhile never lends it
+    other bytes. Every decode runs on the calling thread, with no read-ahead: a thread of Arrow's
+    pools drops its task after the read returns, so a pooled decode could still hold the mapping
+    when the read ends, where Windows refuses to delete or replace a mapped file. A scan is read
+    from this body's own Parquet reader on the calling thread, with no dataset scanner, whose I/O
+    work could outlive the read; this body closes each scan when the read ends, so a scan its
+    caller still holds, finished or not, holds no view of the mapping past it."""
+
+    __slots__ = ("_buffer", "_handle", "_map", "_parquet", "_scans")
+
+    def __init__(self, handle: BinaryIO) -> None:
+        """Map the open file `handle` names, or an empty view of an empty file."""
+        import pyarrow as pa  # lazy: only a body read needs Arrow
+
+        self._handle = handle
+        size = os.fstat(handle.fileno()).st_size
+        self._map = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) if size else None
+        self._buffer: Any = pa.py_buffer(self._map if self._map is not None else b"")
+        self._parquet: Any = None
+        self._scans: list[Any] = []
+
+    @property
+    def handle(self) -> BinaryIO:
+        """The open file mapped, for its stamps and seals."""
+        return self._handle
+
+    def view(self) -> Any:
+        """The whole body as one zero-copy Arrow buffer over the mapping."""
+        return self._buffer
+
+    def parquet(self) -> Any:
+        """The body's Parquet reader over the mapping, opened once, for its schema and footer."""
+        if self._parquet is None:
+            import pyarrow as pa  # lazy: only a body read needs Arrow
+            import pyarrow.parquet as pq  # lazy: the body format
+
+            self._parquet = pq.ParquetFile(pa.BufferReader(self._buffer), pre_buffer=False)
+        return self._parquet
+
+    def read(self, columns: list[str] | None = None) -> Any:
+        """The body's table, or its `columns`, decoded on this thread."""
+        return self.parquet().read(columns=columns, use_threads=False)
+
+    def batches(
+        self,
+        columns: list[str] | None = None,
+        *,
+        filter: Any = None,
+        filter_columns: Sequence[str] = (),
+        batch_size: int,
+    ) -> Iterator[Any]:
+        """The body's `columns` in order, `batch_size` rows at a time, read from this body's
+        Parquet reader on this thread and filtered batch by batch by `filter` (an Arrow
+        expression over `filter_columns`). The row groups read are only those the footer's
+        column statistics leave possible under `filter` (``ParquetFileFragment.subset``, a
+        footer read only). This body closes the scan when the read ends; a scan read again after
+        it is refused by name (`data_layer.scan_released`)."""
+        groups = None if filter is None else self._possible_groups(filter)
+        named = None if columns is None else list(dict.fromkeys([*columns, *filter_columns]))
+        source = self.parquet().iter_batches(
+            batch_size=batch_size, row_groups=groups, columns=named, use_threads=False
+        )
+        self._scans.append(source)
+        return self._scanned(source, filter, columns)
+
+    def _possible_groups(self, predicate: Any) -> list[int]:
+        """The row groups whose footer statistics may satisfy `predicate`, in file order."""
+        import pyarrow as pa  # lazy: only a body read needs Arrow
+        import pyarrow.dataset as ds  # lazy: only a filtered scan prunes its row groups
+
+        fragment = ds.ParquetFileFormat().make_fragment(pa.BufferReader(self._buffer))
+        try:
+            return [group.id for group in fragment.subset(predicate).row_groups]
+        finally:
+            del fragment  # a footer read: nothing of it outlives the choice
+
+    def _scanned(self, source: Iterator[Any], predicate: Any, columns: list[str] | None) -> Any:
+        """The batches of one scan's `source`, each read only while this body is mapped: the
+        release closes the source and drops the mapping, after which a read is refused."""
+        while self._buffer is not None:
+            batch = next(source, None)
+            if batch is None:
+                return
+            if predicate is not None:
+                batch = batch.filter(predicate)
+            yield batch if columns is None else batch.select(columns)
+        raise ValueError("data_layer.scan_released")
+
+    def _release(self) -> None:
+        """Drop this body's views and unmap it. Nothing else may hold one when its read ends: each
+        scan's source is closed first, which ends the scan a caller may still hold, then the
+        Parquet reader."""
+        for source in self._scans:
+            source.close()
+        self._scans.clear()
+        if self._parquet is not None:
+            self._parquet.close()
+        self._parquet = self._buffer = None
+        mapped, self._map = self._map, None
+        if mapped is not None:
+            mapped.close()
+
+
+@contextmanager
+def mapped_body(source: Path | BinaryIO) -> Iterator[MappedBody]:
+    """Map a body for one read and unmap it when the read ends, on every path, before anything
+    that deletes, replaces or retains the file can touch it. `source` is the body's path, or the
+    file the caller already holds open for its stamps (``seal_read``), which stays open after.
+    A failing read's traceback, and those of the errors it was raised from, keep their frames'
+    names, not their values: a finished frame's reader would otherwise hold the mapping for as
+    long as the error is held."""
+    opened = source.open("rb") if isinstance(source, Path) else nullcontext(source)
+    with opened as handle:
+        body = MappedBody(handle)
+        try:
+            yield body
+        except BaseException as error:
+            _clear_frames(error)
+            raise
+        finally:
+            body._release()
+
+
+def _clear_frames(error: BaseException) -> None:
+    """Drop the values of each finished frame `error` and the errors it chains were raised in."""
+    seen: set[int] = set()
+    chain: list[BaseException | None] = [error]
+    while chain:
+        link = chain.pop()
+        if link is None or id(link) in seen:
+            continue
+        seen.add(id(link))
+        traceback.clear_frames(link.__traceback__)
+        chain += (link.__cause__, link.__context__)
 
 
 def link_body(
@@ -348,10 +504,10 @@ def _holds(path: Path, expected: bytes | memoryview) -> bool:
     return offset == len(view)
 
 
-def _database(path: Path, build) -> bool:
+def _database(path: Path, build, *, before_writer: bool) -> bool:
     """Whether the log was made now, built whole before it moves into place."""
     if path.exists():
-        require_log_schema(path)
+        require_log_schema(path, before_writer=before_writer)
         return False
     partial = path.with_name(f".{path.name}.{os.getpid()}.partial")
     partial.unlink(missing_ok=True)
@@ -444,6 +600,364 @@ def sqlite_read_only_uri(path: PurePath) -> str:
     return path.as_uri() + "?mode=ro"
 
 
+def backup_refusal(code: str, message: str) -> DataError:
+    """A named data-layer refusal, without any copied content in its diagnostic."""
+    return DataError(message, code=f"data_layer.{code}")
+
+
+def checked_backup_path(path: Path) -> Path:
+    """Refuse a file or directory redirected away from its admitted path."""
+    if path.resolve() != path.absolute():
+        raise backup_refusal(
+            "backup_path_aliased", f"{path} is aliased; use its admitted real path"
+        )
+    return path
+
+
+def portable_body_handle(value: Any) -> bool:
+    """Whether a portable manifest handle names only admitted data or blob storage."""
+    if not isinstance(value, str) or "\\" in value or ":" in value or "\0" in value:
+        return False
+    parts = PurePosixPath(value).parts
+    return bool(
+        len(parts) > 1
+        and parts[0] in {"data", "blobs"}
+        and ".." not in parts
+        and PurePosixPath(value).as_posix() == value
+    )
+
+
+OWED_EVENTS_VERSION: Final = 2
+"""The version of an admission commit's info: the list of events it owes, one per admission. An
+info written before it is one envelope, which reads as a list of one (`owed_events`)."""
+
+
+def owed_events(info: str) -> list[dict[str, Any]]:
+    """The `admission.committed` envelopes an admission snapshot's commit info carries, in their
+    admissions' order. Refused by name: a version this Host does not read."""
+    carried = json.loads(info)
+    if "event_id" in carried:  # one envelope, as a commit before OWED_EVENTS_VERSION wrote it
+        return [carried]
+    if carried.get("version") != OWED_EVENTS_VERSION:
+        raise DataError(
+            f"an admission snapshot's commit info has version {carried.get('version')}, which"
+            " this Host does not read; open the data root with the release that wrote it",
+            code="data_layer.owed_events_version",
+        )
+    return list(carried["events"])
+
+
+_FILE_PARTS: Final = "s.path,s.path_is_relative,t.path,t.path_is_relative,f.path,f.path_is_relative"
+_REFERENCED: Final = (
+    " FROM {m}ducklake_{table} f "
+    "LEFT JOIN {m}ducklake_table t ON t.table_id=f.table_id "
+    "AND t.begin_snapshot<=f.begin_snapshot "
+    "AND (t.end_snapshot IS NULL OR t.end_snapshot>f.begin_snapshot) "
+    "LEFT JOIN {m}ducklake_schema s ON s.schema_id=t.schema_id "
+    "AND s.begin_snapshot<=f.begin_snapshot "
+    "AND (s.end_snapshot IS NULL OR s.end_snapshot>f.begin_snapshot)"
+)
+
+
+_METADATA_LAKE: Final = "__ducklake_metadata_lake.main."
+"""Where a DuckDB connection that attached the catalog as `lake` reads its metadata tables: through
+the engine's own SQLite library (`_metadata`)."""
+
+
+def _metadata(con: Any) -> str:
+    """The metadata tables' prefix for `con`: none on the catalog's own SQLite connection."""
+    return "" if isinstance(con, sqlite3.Connection) else _METADATA_LAKE
+
+
+def _rows(con: Any, sql: str, params: Sequence[object] = ()) -> Iterable[tuple[Any, ...]]:
+    """`sql`'s rows on either SQLite library: the catalog's own cursor, or DuckDB's whole result,
+    finished before the connection's next statement."""
+    if isinstance(con, sqlite3.Connection):
+        return con.execute(sql, params)
+    return con.execute(sql, params).fetchall()
+
+
+def _first(con: Any, sql: str) -> tuple[Any, ...] | None:
+    """`sql`'s first row, its statement finished on either library."""
+    if isinstance(con, sqlite3.Connection):  # a SQLite cursor leaves no unfinished result
+        return next(con.execute(sql), None)
+    return storage.first(con.execute(sql))
+
+
+def _among(con: Any, values: Sequence[object]) -> tuple[str, object]:
+    """A list membership subquery for `con`, with the one parameter it binds."""
+    if isinstance(con, sqlite3.Connection):
+        return "(SELECT value FROM json_each(?))", json.dumps(list(values))
+    return "(SELECT unnest(?))", list(values)
+
+
+def _catalog_data_path(con: Any, catalog: Path) -> PurePosixPath:
+    (value,) = cast(
+        tuple[Any, ...],
+        _first(
+            con,
+            "SELECT CASE WHEN count(*) = 1 THEN min(value) END FROM "
+            + _metadata(con)
+            + "ducklake_metadata WHERE key='data_path' AND scope IS NULL",
+        ),
+    )
+    if not isinstance(value, str):
+        raise backup_refusal(
+            "backup_catalog_invalid", f"{catalog} lacks one data path; use an intact backup"
+        )
+    return PurePosixPath(value.replace("\\", "/"))
+
+
+def catalog_table_files(catalog: Path) -> dict[str, tuple[str, ...]]:
+    """Name retained files by their registering table."""
+    with closing(
+        sqlite3.connect(sqlite_read_only_uri(checked_backup_path(catalog)), uri=True)
+    ) as con:
+        return _catalog_table_files(con, catalog)
+
+
+def catalog_archive_sources(
+    catalog: Path, tables: tuple[str, ...], *, native: Any = None
+) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[str, ...]]] | None:
+    """Bind archive artifacts to the files of their committed admissions, read on a cursor of
+    `native` where this process holds the catalog through DuckDB (`catalog_part_sources`)."""
+    sources = _catalog_archive_sources(catalog, tables, native=native)
+    if sources is None:
+        return None
+    bindings, parts = sources
+    return bindings, {artifact: paths for artifact, (paths, _) in parts.items()}
+
+
+CatalogPartSources = tuple[tuple[str, tuple[str, ...], int], ...]
+
+
+def catalog_part_sources(
+    catalog: Path,
+    table: str,
+    snapshot: int,
+    *,
+    held: sqlite3.Connection | None = None,
+    native: Any = None,
+) -> CatalogPartSources:
+    """Read complete single-artifact admissions and their extents at the held snapshot: on the
+    `held` SQLite connection, else on a cursor of `native`, a DuckDB connection with the catalog
+    attached as `lake`, else on a SQLite connection of its own.
+
+    A process that holds the catalog through DuckDB reads it through `native` on POSIX: there a
+    second SQLite library's open sees none of this process's locks, so it truncates the WAL index
+    the engine has mapped (the engine's next read is a SIGBUS), and its close drops the engine's
+    locks."""
+    sources = _catalog_archive_sources(
+        catalog, (table,), snapshot=snapshot, held=held, native=native
+    )
+    if sources is None:
+        return ()
+    _, parts = sources
+    return tuple((artifact, paths, extent) for artifact, (paths, extent) in sorted(parts.items()))
+
+
+def _catalog_archive_sources(
+    catalog: Path,
+    tables: tuple[str, ...],
+    *,
+    snapshot: int | None = None,
+    held: sqlite3.Connection | None = None,
+    native: Any = None,
+) -> tuple[tuple[tuple[int, ...], ...], dict[str, tuple[tuple[str, ...], int]]] | None:
+    """Find the current committed archive, or one held version of single-artifact parts."""
+    part_table = tables[0].removeprefix("results.") if snapshot is not None else None
+    # On POSIX, the other SQLite library can close its last handle between DuckLake commits.
+    # A native reader retained across those commits can stay on its old snapshot.
+    connection = (
+        nullcontext(held)
+        if held is not None
+        else closing(storage.cursor(native))
+        if native is not None
+        else closing(sqlite3.connect(sqlite_read_only_uri(checked_backup_path(catalog)), uri=True))
+    )
+    with connection as con, storage.transaction(con, begin="BEGIN"):
+        m = _metadata(con)
+        if snapshot is not None:
+            current = _first(con, f"SELECT max(snapshot_id) FROM {m}ducklake_snapshot")
+            if current != (snapshot,):
+                return None
+        named, listed = _among(con, tables)
+        bindings = tuple(
+            _rows(
+                con,
+                "SELECT s.schema_id, t.table_id, t.begin_snapshot"
+                f" FROM {m}ducklake_table t JOIN {m}ducklake_schema s USING (schema_id)"
+                " WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL"
+                f" AND s.schema_name || '.' || t.table_name IN {named}"
+                " ORDER BY s.schema_name, t.table_name",
+                (listed,),
+            )
+        )
+        if len(bindings) != len(tables) or any(
+            _catalog_file_rows(con, catalog, "delete_file", tables)
+        ):
+            return None
+        named, listed = _among(con, [table_id for _, table_id, _ in bindings])
+        inlined = _rows(
+            con,
+            f"SELECT DISTINCT table_name FROM {m}ducklake_inlined_data_tables"
+            f" WHERE table_id IN {named}",
+            (listed,),
+        )
+        for (name,) in inlined:
+            if not isinstance(name, str) or not name or "\0" in name:
+                raise backup_refusal(
+                    "backup_catalog_invalid", f"{catalog} has an invalid inline table"
+                )
+            quoted = name.replace('"', '""')
+            # A registration may name an empty table even when DuckLake inlining is disabled.
+            if _first(con, f'SELECT 1 FROM {m or "main."}"{quoted}" LIMIT 1') is not None:
+                return None
+        paths: dict[int, set[str]] = {}
+        counts: dict[int, Counter[str]] = {}
+        for name, snapshot, count, path in _catalog_file_rows(con, catalog, "data_file", tables):
+            paths.setdefault(snapshot, set()).add(path)
+            counts.setdefault(snapshot, Counter())[name.removeprefix("results.")] += count
+        named, listed = _among(con, list(paths))
+        rows = _rows(
+            con,
+            f"SELECT snapshot_id, commit_extra_info FROM {m}ducklake_snapshot_changes"
+            " WHERE commit_message = 'admission' AND commit_extra_info IS NOT NULL"
+            f" AND snapshot_id IN {named}",
+            (listed,),
+        )
+        by_artifact: dict[str, set[str]] = {}
+        extents: Counter[str] = Counter()
+        observed: set[int] = set()
+        for at, info in rows:
+            admitted: Counter[str] = Counter()
+            for event in owed_events(info):
+                attrs = json.loads(event["attrs"])
+                written = attrs.get("tables", {})
+                if counts[at].keys().isdisjoint(written):
+                    continue
+                if part_table is not None:
+                    written = {part_table: written[part_table]}
+                if event["type"] != "admission.committed" or written.keys() != counts[at].keys():
+                    return None
+                artifacts = attrs.get("artifact_ids")
+                if not artifacts or (part_table is not None and len(artifacts) != 1):
+                    return None
+                admitted.update(written)
+                for artifact_id in artifacts:
+                    if part_table is not None and artifact_id in by_artifact:
+                        return None
+                    by_artifact.setdefault(artifact_id, set()).update(paths[at])
+                    if part_table is not None:
+                        extents[artifact_id] += written[part_table]
+            if admitted != counts[at] or len(admitted) != len(tables):
+                return None
+            observed.add(at)
+        if observed != paths.keys():
+            return None
+    return bindings, {
+        artifact: (tuple(sorted(files)), extents[artifact])
+        for artifact, files in by_artifact.items()
+    }
+
+
+def _catalog_table_files(
+    con: sqlite3.Connection, catalog: Path, active_tables: tuple[str, ...] = ()
+) -> dict[str, tuple[str, ...]]:
+    tables: dict[str, set[str]] = {}
+    for kind in ("data_file", "delete_file"):
+        for name, _, _, path in _catalog_file_rows(con, catalog, kind, active_tables):
+            tables.setdefault(path, set()).add(name)
+    return {path: tuple(sorted(names)) for path, names in sorted(tables.items())}
+
+
+def _catalog_file_rows(
+    con: Any, catalog: Path, kind: str, active_tables: tuple[str, ...]
+) -> Iterator[tuple[str, int, int, str]]:
+    """Read the catalog's physical file paths and the snapshots that admitted them."""
+    base = _catalog_data_path(con, catalog)
+    named, listed = _among(con, active_tables)
+    selected = (
+        f" WHERE f.end_snapshot IS NULL AND s.schema_name || '.' || t.table_name IN {named}"
+        if active_tables
+        else ""
+    )
+    count = "f.record_count" if kind == "data_file" else "f.delete_count"
+    rows = _rows(
+        con,
+        f"SELECT s.schema_name,t.table_name,f.begin_snapshot,{count},"
+        + _FILE_PARTS
+        + _REFERENCED.format(table=kind, m=_metadata(con))
+        + selected,
+        (listed,) if active_tables else (),
+    )
+    for schema, table, snapshot, records, *parts in rows:
+        found: set[str] = set()
+        if refused := catalog_files((tuple(parts),), base, catalog, found):
+            raise backup_refusal(*refused)
+        (path,) = found
+        yield f"{schema}.{table}", snapshot, records, path
+
+
+def catalog_paths(catalog: Path) -> set[str]:
+    """Resolve the copied catalog's paths at each file's creation snapshot, including history.
+
+    A refusal is raised only once the connection and its cursors are closed, so it leaves no
+    open handle on the copied catalog (Windows cannot remove an open file). A file scheduled for
+    deletion outside the data path belongs to the folder the catalog was moved from; it is not
+    one of this root's files and is never followed (``relocate_catalog`` re-roots them)."""
+    found: set[str] = set()
+    with closing(
+        sqlite3.connect(sqlite_read_only_uri(checked_backup_path(catalog)), uri=True)
+    ) as con:
+        base = _catalog_data_path(con, catalog)
+        files = "SELECT " + _FILE_PARTS + _REFERENCED.replace("{m}", "")
+        refused = catalog_files(
+            con.execute(files.format(table="data_file")), base, catalog, found
+        ) or catalog_files(con.execute(files.format(table="delete_file")), base, catalog, found)
+        scheduled = con.execute(  # the same parts as a file's, each empty one relative
+            "SELECT '',true,'',true,path,path_is_relative"
+            " FROM ducklake_files_scheduled_for_deletion"
+        )
+        refused = refused or catalog_files(scheduled, base, catalog, found, outside=False)
+        del scheduled  # no cursor outlives the connection, so a refusal holds no handle
+    if refused is not None:
+        raise backup_refusal(*refused)
+    return found
+
+
+def catalog_files(
+    rows: Iterable[tuple[Any, ...]],
+    base: PurePosixPath,
+    catalog: Path,
+    found: set[str],
+    *,
+    outside: bool = True,
+) -> tuple[str, str] | None:
+    """Add each catalog row's file, resolved from its (path, is relative) parts under the data
+    path `base`, to `found` as its backup handle; return the first refusal's code and text
+    instead. A row outside `base` is refused, or passed over when `outside` is False."""
+    for row in rows:
+        if any(value is None for value in row):
+            return (
+                "backup_catalog_invalid",
+                f"{catalog} cannot resolve every referenced file; use an intact backup",
+            )
+        path = base
+        for value, relative in zip(row[::2], row[1::2], strict=True):
+            part = PurePosixPath(value.replace("\\", "/"))
+            path = path / part if relative else part
+        if not path.is_relative_to(base):
+            if outside:
+                return ("backup_path_aliased", f"{catalog} references {path} outside its data root")
+            continue
+        named = "data/" + path.relative_to(base).as_posix()
+        if not portable_body_handle(named):
+            return ("backup_manifest_invalid", f"{catalog} references unsafe file {named}")
+        found.add(named)
+    return None
+
+
 def configure_read_cache(connection: Any) -> None:
     """Keep Parquet metadata in DuckDB and reuse the OS cache for local file data."""
     connection.execute("SET parquet_metadata_cache = true").complete()
@@ -486,10 +1000,14 @@ def duckdb_session(
     return connection
 
 
-def enable_catalog_wal(root: Path) -> None:
-    """Set the local catalog's journal mode before opening any DuckLake attachment."""
+def enable_catalog_wal(root: Path, *, connection: sqlite3.Connection | None = None) -> None:
+    """Set WAL before any DuckLake attachment, using the writer's handle if supplied."""
     path = root / "machine" / "catalog.sqlite"
-    with closing(sqlite3.connect(path)) as connection:
+    with (
+        closing(sqlite3.connect(path))
+        if connection is None
+        else nullcontext(connection) as connection
+    ):
         if connection.execute("PRAGMA journal_mode = WAL").fetchone() != ("wal",):
             raise DataError(
                 f"the local catalog at {path} could not enable WAL",
@@ -497,7 +1015,7 @@ def enable_catalog_wal(root: Path) -> None:
             )
 
 
-def hold_catalog(root: Path) -> sqlite3.Connection | None:
+def hold_catalog(root: Path, *, initialize: bool = False) -> sqlite3.Connection | None:
     """An idle connection that keeps the writable catalog open between its writer's transactions,
     on Windows; None elsewhere. Close it after the writer.
 
@@ -514,6 +1032,8 @@ def hold_catalog(root: Path) -> sqlite3.Connection | None:
     # The port's close may run on another thread than its open; the connection is never used.
     held = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     try:
+        if initialize:
+            enable_catalog_wal(root, connection=held)
         held.execute("SELECT count(*) FROM sqlite_master").fetchone()  # opens the WAL index
     except BaseException:
         held.close()
@@ -554,10 +1074,28 @@ def attach_catalog(
         ) from error
 
 
-def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bool | None:
-    """Create the SQLite-backed DuckLake catalog at its first use: True when made, False when
-    present, None without the data extra. A writer with an owner can keep a newly created catalog
-    attached instead of reopening it. A backup only needs it created."""
+def open_writer_catalog(
+    root: Path, owner: Any, *, wal_held: bool = False
+) -> sqlite3.Connection | None:
+    """Attach the writer's catalog and return its held WAL connection on Windows."""
+    if wal_held:
+        attach_catalog(owner, root)
+        return None
+    kept: list[sqlite3.Connection] = []
+    if not catalog(root, owner=owner, keep_attached=True, kept_wal=kept):
+        attach_catalog(owner, root)
+        return hold_catalog(root)
+    return kept[0] if kept else None
+
+
+def catalog(
+    root: Path,
+    *,
+    owner: Any = None,
+    keep_attached: bool = False,
+    kept_wal: list[sqlite3.Connection] | None = None,
+) -> bool | None:
+    """Create the catalog when absent and hand its initializing WAL handle to its writer."""
     if importlib.util.find_spec("duckdb") is None:
         return None
     path = root / "machine" / "catalog.sqlite"
@@ -566,32 +1104,49 @@ def catalog(root: Path, *, owner: Any = None, keep_attached: bool = False) -> bo
     connection = duckdb_session(root) if owner is None else storage.cursor(owner)
     if connection is None:
         return None
-    attached = created = False
-    try:
-        enable_catalog_wal(root)
-        attach_catalog(connection, root)
-        attached = True
-        connection.execute("USE lake").complete()
-        # Three commits, each in file order: every schema, then every table, then every option
-        # call. A table made in its schema's own commit is stored at the absolute data path, so a
-        # backup or copy of the root would read the first root's files; made after it, its path
-        # stays relative to the root's. A commit per statement made a catalog in two seconds.
-        written = statements(schema_text("catalog.sql"))
-        runs: dict[str, list[str]] = {"CREATE SCHEMA": [], "": [], "CALL ": []}
-        for statement in written:
-            kind = next((kind for kind in runs if kind and statement.upper().startswith(kind)), "")
-            runs[kind].append(statement)
-        for run in runs.values():
-            with storage.transaction(connection):
-                for statement in run:
-                    connection.execute(statement).complete()
-        created = True
-    finally:
-        connection.close()
-        if owner is not None and attached and not (keep_attached and created):
-            with closing(storage.cursor(owner)) as detach:
-                detach.execute("DETACH lake").complete()
-    return True
+    with ExitStack() as wal:
+        attached = created = False
+        try:
+            held = hold_catalog(root, initialize=True) if kept_wal is not None else None
+            if held is None:
+                enable_catalog_wal(root)
+            else:
+                wal.callback(held.close)
+            attach_catalog(connection, root)
+            attached = True
+            connection.execute("USE lake").complete()
+            # Three commits, each in file order: every schema, then every table, then every option
+            # call. A table in its schema's commit stores the absolute data path. A backup or a
+            # copy then reads the first root's files. A later commit keeps the path relative.
+            written = statements(schema_text("catalog.sql"))
+            runs: dict[str, list[str]] = {"CREATE SCHEMA": [], "": [], "CALL ": []}
+            for statement in written:
+                kind = next(
+                    (kind for kind in runs if kind and statement.upper().startswith(kind)), ""
+                )
+                runs[kind].append(statement)
+            for run in runs.values():
+                with storage.transaction(connection):
+                    for statement in run:
+                        connection.execute(statement).complete()
+            created = True
+        finally:
+            connection.close()
+            if owner is not None and attached and not (keep_attached and created):
+                with closing(storage.cursor(owner)) as detach:
+                    detach.execute("DETACH lake").complete()
+        if held is not None and kept_wal is not None:
+            kept_wal.append(held)
+            wal.pop_all()  # the writer now holds the connection through its own close
+        return True
+
+
+def require_catalog_attachment(root: Path, identity: tuple[object, ...] | None) -> None:
+    """Refuse when the attached catalog no longer owns this root's catalog file."""
+    if identity != FileDigestTrust.identity(root / "machine" / "catalog.sqlite"):
+        raise DataError(
+            f"The attached catalog at {root} was replaced", code="data_layer.history_unavailable"
+        )
 
 
 def catalog_matches(lake: Any, *, name: str = "lake") -> None:
@@ -621,14 +1176,17 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> None:
         )
 
 
-def create_data_root(path: Path) -> DataRoot:
-    """Make the data root at `path`, or find it whole; running it again changes nothing."""
+def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot:
+    """Make the data root at `path`, or find it whole; running it again changes nothing.
+
+    On the Host startup path, the writer reads the live schema before publishing the log.
+    """
     created = []
     machine = path / "machine"
     if not machine.is_dir():
         make_body_directory(machine)
         created.append("machine")
-    made_log = _database(machine / "log.sqlite", build_log)
+    made_log = _database(machine / "log.sqlite", build_log, before_writer=before_log_writer)
     for folder in FOLDERS[1:]:
         directory = path / folder
         if not directory.is_dir():

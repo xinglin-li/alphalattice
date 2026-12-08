@@ -13,6 +13,10 @@ import pyarrow as pa
 from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus, ExecutionVenueStatus
+from alphalattice.capabilities.domain_contracts.arrow_identity import (
+    canonical_row_hashes,
+    canonical_utf8_row_list_wire,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
@@ -246,6 +250,13 @@ class ExecutionOpens:
         if row < 0 or (self._volume_present is not None and not self._volume_present[row]):
             return None
         return cast(int, self._volumes[row].item())
+
+    def evidence_volumes(self, rows: NDArray[np.intp], gathered: ExecutionOpenColumns) -> pa.Array:
+        """Keep the gathered volume's original type and the source's nulls."""
+        missing = ~gathered.present
+        if self._volume_present is not None:
+            missing[gathered.present] = ~self._volume_present[rows[gathered.present]]
+        return pa.array(gathered.volume, mask=missing)
 
     def observation_at(self, row: int) -> ExecutionOpen | None:
         """Read the original open and volume for an evidence row."""
@@ -534,19 +545,105 @@ def derive_listing_execution_rows(
         )
 
 
+class ListingExecutionSchedule:
+    """The shared Arrow columns and canonical clock spellings of a fixed schedule."""
+
+    def __init__(self, points: Sequence[CausalExecutionSchedulePoint]) -> None:
+        self._schema = _schema()
+        self._length = len(points)
+        fields = list(self._schema)[2:10]
+        self._points = {
+            field.name: pa.array([getattr(point, field.name) for point in points], type=field.type)
+            for field in fields
+        }
+        # The scalar preimage uses str before timestamps are normalized to UTC in Arrow.
+        self._seal_points = {
+            field.name: pa.array([str(getattr(point, field.name)) for point in points], pa.string())
+            for field in fields
+            if pa.types.is_date(field.type) or pa.types.is_timestamp(field.type)
+        }
+
+    @property
+    def formation_strings(self) -> pa.Array:
+        """The exact formation strings carried in the source bindings."""
+        return self._seal_points["formation_session"]
+
+    def derive(
+        self,
+        *,
+        listing_id: str,
+        symbol: str,
+        windows: ExecutionDividendWindows,
+        bars: ExecutionOpens,
+        dividends: Mapping[date, float],
+    ) -> pa.Table:
+        """Evaluate and seal one listing, with the scalar row's exact preimages."""
+        amounts = windows.read(dividends)
+        stop = amounts.values.size
+        entry_rows = bars.row_offsets(windows.entry_days[:stop])
+        holding_rows = bars.row_offsets(windows.holding_days[:stop])
+        entry, holding = bars.columns(entry_rows), bars.columns(holding_rows)
+        values = execution_values_for_columns(entry, holding, amounts.values)
+        amounts.require_complete()
+
+        listing = pa.repeat(pa.scalar(listing_id, type=pa.string()), self._length)
+        entry_status = pa.array(values.entry_status, type=pa.string())
+        holding_status = pa.array(values.holding_status, type=pa.string())
+        entry_open = pa.array(entry.open, mask=~entry.present)
+        holding_open = pa.array(holding.open, mask=~holding.present)
+        cash = pa.array(amounts.values)
+        entry_source = pa.table(
+            {
+                "listing_id": listing,
+                "session_date": self._seal_points["entry_session"],
+                "open_split_adjusted": entry_open,
+                "volume_raw": bars.evidence_volumes(entry_rows, entry),
+                "status": entry_status,
+            }
+        )
+        holding_source = pa.table(
+            {
+                "listing_id": listing,
+                "session_date": self._seal_points["holding_end_session"],
+                "open_split_adjusted": holding_open,
+                "volume_raw": bars.evidence_volumes(holding_rows, holding),
+                "dividend_split_adjusted": cash,
+                "status": holding_status,
+            }
+        )
+        columns = {
+            "listing_id": listing,
+            "symbol": pa.repeat(pa.scalar(symbol, type=pa.string()), self._length),
+            **self._points,
+            "entry_status": entry_status,
+            "holding_end_status": holding_status,
+            "entry_open_split_adjusted": entry_open,
+            "holding_end_open_split_adjusted": holding_open,
+            "period_dividend_split_adjusted": cash,
+            "simple_return": pa.array(values.simple_return, mask=np.isnan(values.simple_return)),
+            "entry_source_row_hash": pa.array(canonical_row_hashes(entry_source), pa.string()),
+            "holding_end_source_row_hash": pa.array(
+                canonical_row_hashes(holding_source), pa.string()
+            ),
+        }
+        columns["row_hash"] = pa.array(
+            canonical_row_hashes(pa.table({**columns, **self._seal_points})), pa.string()
+        )
+        return pa.Table.from_pydict(columns, schema=self._schema)
+
+
 @dataclass(frozen=True)
 class ListingExecutionRows:
     """One listing's derived rows, grouped for publication, plus their source bindings.
 
     ``tables`` holds the rows of each ``(split, formation year)`` chunk in
-    point order; ``source_row_bindings`` is ``(listing_id, formation_session,
-    entry_source_row_hash, holding_end_source_row_hash)`` per point, the
-    formation session already in its canonical string form.
+    point order. ``source_row_bindings`` holds the canonical JSON bytes of the
+    positional listing, formation and two source hashes per point.
     """
 
     listing_id: str
     tables: dict[tuple[str, int], pa.Table]
-    source_row_bindings: tuple[tuple[str, str, str, str], ...]
+    source_row_bindings: bytes
 
 
 @dataclass(frozen=True)
@@ -566,6 +663,8 @@ class ListingRowDerivation:
     ordered_sessions: tuple[date, ...]
     sealed_formations: frozenset[date]
     _windows: ExecutionDividendWindows = field(init=False, repr=False, compare=False)
+    _schedule: ListingExecutionSchedule = field(init=False, repr=False, compare=False)
+    _groups: dict[tuple[str, int], pa.Array] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Resolve the immutable schedule once for all listings."""
@@ -575,6 +674,18 @@ class ListingRowDerivation:
             ExecutionDividendWindows(
                 recipe=self.recipe, ordered_sessions=self.ordered_sessions, points=self.points
             ),
+        )
+        object.__setattr__(self, "_schedule", ListingExecutionSchedule(self.points))
+        groups: dict[tuple[str, int], list[int]] = {}
+        for position, point in enumerate(self.points):
+            split = (
+                "SEALED_HOLDOUT"
+                if point.formation_session in self.sealed_formations
+                else "DEVELOPMENT"
+            )
+            groups.setdefault((split, point.formation_session.year), []).append(position)
+        object.__setattr__(
+            self, "_groups", {key: pa.array(rows, pa.int32()) for key, rows in groups.items()}
         )
 
     def derive(
@@ -600,39 +711,25 @@ class ListingRowDerivation:
         through = self.ordered_sessions[-1]
         bar_by_session = ExecutionOpens(bars)
         dividends = _action_dividends(tuple(actions), through=through)
-        rows_by_split_year: dict[tuple[str, int], list[dict[str, object]]] = {}
-        bindings: list[tuple[str, str, str, str]] = []
-        rows = derive_listing_execution_rows(
+        rows = self._schedule.derive(
             listing_id=listing_id,
             symbol=symbol,
-            points=self.points,
             windows=self._windows,
             bars=bar_by_session,
             dividends=dividends,
         )
-        for point, row in zip(self.points, rows, strict=True):
-            split = (
-                "SEALED_HOLDOUT"
-                if point.formation_session in self.sealed_formations
-                else "DEVELOPMENT"
-            )
-            rows_by_split_year.setdefault((split, point.formation_session.year), []).append(row)
-            bindings.append(
-                (
-                    listing_id,
-                    str(point.formation_session),
-                    str(row["entry_source_row_hash"]),
-                    str(row["holding_end_source_row_hash"]),
-                )
-            )
-        schema = _schema()
+        sources = pa.table(
+            {
+                "listing_id": rows["listing_id"],
+                "formation_session": self._schedule.formation_strings,
+                "entry_source_row_hash": rows["entry_source_row_hash"],
+                "holding_end_source_row_hash": rows["holding_end_source_row_hash"],
+            }
+        )
         return ListingExecutionRows(
             listing_id=listing_id,
-            tables={
-                key: pa.Table.from_pylist(rows, schema=schema)
-                for key, rows in rows_by_split_year.items()
-            },
-            source_row_bindings=tuple(bindings),
+            tables={key: rows.take(indices) for key, indices in self._groups.items()},
+            source_row_bindings=canonical_utf8_row_list_wire(sources, ensure_ascii=True),
         )
 
 

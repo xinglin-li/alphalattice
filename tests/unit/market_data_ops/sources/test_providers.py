@@ -150,3 +150,60 @@ def test_a_frames_actions_are_its_window_splits_dividends_and_gains(monkeypatch,
     with pytest.raises(ProviderFetchError, match="negative dividend") as refused:
         refuse(start=date(2026, 2, 9), end=date(2026, 2, 9))
     assert refused.value.code == "data.invalid_action_payload"
+
+
+@pytest.mark.proves("market_data_ops.provider_repaired_history_converted_once")
+@pytest.mark.parametrize(
+    ("opens", "splits", "dividends", "refusal"),
+    [
+        ([10.0, 10.5, 10.2, 10.4], [0.0, 0.0, 0.0, 0.0], [0.0] * 4, None),
+        ([10.0, 10.5, 3.5, 3.6], [0.0, 0.0, 3.0, 0.0], [0.0] * 4, "remains close to unrepaired"),
+        ([10.0, 10.5, 60.0, 61.0], [0.0] * 4, [0.0] * 4, "unexplained split-sized"),
+        ([10.0, 10.5, 60.0, 61.0], [0.0] * 4, [0.0, 0.0, 1.0, 0.0], None),
+    ],
+    ids=("repaired", "unrepaired-split", "unexplained-jump", "jump-on-a-cash-day"),
+)
+def test_a_repaired_history_is_converted_once_and_refused_as_the_row_check_refuses(
+    monkeypatch, opens, splits, dividends, refusal
+):
+    """A repaired history's values convert once, a non-finite one to a missing value and a whole
+    volume to its float; its split check reads those columns and goes through the row check only
+    for a history it does not accept, which refuses it by the row check's own words."""
+    from alphalattice.foundation.market_data_ops.sources import providers
+
+    row_checks: list[str] = []
+    row_check = providers.validate_split_adjusted_history
+
+    def counted(rows, *, symbol):
+        row_checks.append(symbol)
+        return row_check(rows, symbol=symbol)
+
+    monkeypatch.setattr(providers, "validate_split_adjusted_history", counted)
+    frame = pd.DataFrame(
+        {
+            "Open": opens,
+            "High": [max(value, 70.0) for value in opens],
+            "Low": [1.0] * 4,
+            "Close": [11.0, float("nan"), float("inf"), 11.0],
+            "Volume": [100, 200, 300, 400],
+            "Adj Close": [9.5, 10.0, 10.5, 11.0],
+            "Stock Splits": splits,
+            "Dividends": dividends,
+            "Capital Gains": [0.0] * 4,
+            "Repaired?": [False, True, True, False],
+        },
+        index=pd.to_datetime(["2026-02-09", "2026-02-10", "2026-02-11", "2026-02-12"], utc=True),
+    )
+    window = {"start": date(2026, 2, 9), "end": date(2026, 2, 12)}
+    if refusal is not None:
+        with pytest.raises(ProviderFetchError, match=refusal) as refused:
+            _provider_read(monkeypatch, frame, "fetch_hydration")(**window)
+        assert refused.value.code == "data.unrepaired_split_adjustment"
+        assert row_checks == ["AAPL"]  # the row check names the refusal
+        return
+    hydration = _provider_read(monkeypatch, frame, "fetch_hydration")(**window)
+    assert row_checks == []  # the columnar check accepted it on the converted columns
+    assert [row["close"] for row in hydration.daily_rows] == [11.0, None, None, 11.0]
+    assert [type(row["volume"]) for row in hydration.daily_rows] == [float] * 4
+    assert hydration.daily_rows[2]["open"] == opens[2]
+    assert hydration.repaired_sessions == (date(2026, 2, 10), date(2026, 2, 11))

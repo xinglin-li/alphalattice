@@ -29,12 +29,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from importlib import resources
 from importlib.util import find_spec
 from itertools import chain
@@ -55,11 +56,13 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     read_panel_part,
 )
 from alphalattice.foundation.data_layer.root import (
-    attach_catalog,
-    catalog,
+    OWED_EVENTS_VERSION,
+    CatalogPartSources,
     catalog_matches,
+    catalog_part_sources,
     configure_read_cache,
-    hold_catalog,
+    open_writer_catalog,
+    owed_events,
     schema_text,
     sql_path,
     statements,
@@ -71,7 +74,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import interruptible
-from alphalattice.kernel.identity import BLAKE3_TAG
+from alphalattice.kernel.identity import BLAKE3_TAG, FileDigestTrust
 from alphalattice.protocols.plugin_contract import CatalogRead
 
 _GROUPING = threading.Lock()
@@ -274,26 +277,6 @@ class Committed(NamedTuple):
     rewritten: int
 
 
-OWED_EVENTS_VERSION: Final = 2
-"""The version of an admission commit's info: the list of events it owes, one per admission. An
-info written before it is one envelope, which reads as a list of one (`owed_events`)."""
-
-
-def owed_events(info: str) -> list[dict[str, Any]]:
-    """The `admission.committed` envelopes an admission snapshot's commit info carries, in their
-    admissions' order. Refused by name: a version this Host does not read."""
-    carried = json.loads(info)
-    if "event_id" in carried:  # one envelope, as a commit before OWED_EVENTS_VERSION wrote it
-        return [carried]
-    if carried.get("version") != OWED_EVENTS_VERSION:
-        raise DataError(
-            f"an admission snapshot's commit info has version {carried.get('version')}, which"
-            " this Host does not read; open the data root with the release that wrote it",
-            code="data_layer.owed_events_version",
-        )
-    return list(carried["events"])
-
-
 def expirable(
     snapshots: list[tuple[int, datetime, str | None]], held: set[str], now: datetime
 ) -> list[int]:
@@ -347,6 +330,7 @@ class StorePort:
     def __init__(self, root: Path, log: HostLog, lake: Any):
         """Hold the data root, its log and the Host's DuckDB session; `open` makes one."""
         self.root, self.log, self.lake = root, log, lake
+        self.catalog_identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         with log.reading() as con:
             self.table_ids = world_table_ids(con)
         self._writer = threading.RLock()
@@ -362,16 +346,22 @@ class StorePort:
 
     @classmethod
     def open(
-        cls, root: Path, log: HostLog, *, owner: Any, owner_lifetime: bool = False
+        cls,
+        root: Path,
+        log: HostLog,
+        *,
+        owner: Any,
+        owner_lifetime: bool = False,
+        wal_held: bool = False,
     ) -> StorePort:
         """Attach the catalog and the reading surface's world macros, then run `start`. The log
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
         library closing its descriptor would release the writer's locks on the file."""
         lake = storage.cursor(owner, owner_lifetime=owner_lifetime)
+        held = None
         try:
             configure_read_cache(lake)
-            if not catalog(root, owner=lake, keep_attached=True):
-                attach_catalog(lake, root)
+            held = open_writer_catalog(root, lake, wal_held=wal_held)
             lake.execute("SET TimeZone = 'UTC'").complete()
             catalog_matches(lake)  # validate the writer's attachment before using its views
             port = cls(root, log, lake)
@@ -394,14 +384,31 @@ class StorePort:
                 " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
                 " FROM lake.telemetry.event"
             ).complete()
-            port._held_catalog = hold_catalog(root)  # last: a failure before it holds nothing
+            port._held_catalog = held
         except BaseException as error:
             try:
                 lake.close()
             except Exception as cleanup:
                 error.add_note(f"Closing the failed lake session: {cleanup}")
+            if held is not None:
+                try:
+                    held.close()
+                except Exception as cleanup:
+                    error.add_note(f"Closing the failed catalog connection: {cleanup}")
             raise
         return port
+
+    @property
+    def panel_catalog_reader(self) -> Callable[[int], CatalogPartSources] | None:
+        """Lend the existing WAL holder where native catalog connections remain current."""
+        return self._read_panel_catalog_parts if self._held_catalog is not None else None
+
+    def _read_panel_catalog_parts(self, snapshot: int) -> CatalogPartSources:
+        catalog_path = self.root / "machine" / "catalog.sqlite"
+        with self._writer:
+            return catalog_part_sources(
+                catalog_path, "results.panel_part", snapshot, held=self._held_catalog
+            )
 
     def telemetry_batch(self, rows: list[dict[str, Any]]) -> int:
         """Commit one already sanitized native export under the catalog's existing writer.
@@ -773,9 +780,26 @@ class StorePort:
         """Admit one typed Panel part by its immutable semantic identity."""
         return publish_panel_part(self, rows, content_hash=content_hash, workspace=workspace)
 
-    def read_panel_part(self, artifact_id: str) -> Any:
-        """Open the exact admitted Panel body in its original order."""
-        return read_panel_part(self, artifact_id)
+    def read_panel_part(
+        self,
+        artifact_id: str,
+        *,
+        columns: Sequence[str] | None = None,
+        start_session: date | None = None,
+        end_session: date | None = None,
+        sessions: Sequence[date] | None = None,
+        listings: Sequence[str] | None = None,
+    ) -> Any:
+        """Open an ordered projection of the exact admitted Panel body."""
+        return read_panel_part(
+            self,
+            artifact_id,
+            columns=columns,
+            start_session=start_session,
+            end_session=end_session,
+            sessions=sessions,
+            listings=listings,
+        )
 
     def publish_results(self, rows: Mapping[str, Any]) -> Committed:
         """Admit Arrow results together, with their rows already ordered at the SQL sink.
@@ -2268,12 +2292,46 @@ def _ordered_results(table: str, rows: Any) -> Any:
 
     key = _admission_key(table, None, False)
     data = _admission_batch(table, None, rows, key)
-    numbers = _number_keys(data.select(list(key)), ascending=True)
+    keys = data.select(list(key))
+    if table in {"risk_covariance_cell", "risk_covariance_order"} and _ordered_risk_keys(keys):
+        return data
+    numbers = _number_keys(keys, ascending=True)
     order = np.argsort(numbers)
     sorted_numbers = numbers[order]
     if (sorted_numbers[1:] == sorted_numbers[:-1]).any():
         _check_repeated(table, data, key, None)  # names the first repeat in input order
     return data.take(order)
+
+
+def _ordered_risk_keys(keys: Any) -> bool:
+    """Prove strict key order using sorted dictionaries and native coordinate indices."""
+    import numpy as np  # lazy: the optional data extra, as Arrow
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+    import pyarrow.compute as pc  # lazy: the optional data extra, as DuckDB
+
+    if keys.num_rows <= 1:
+        return False
+    equal = np.ones(keys.num_rows - 1, dtype=np.bool_)
+    for column in keys.columns:
+        if column.num_chunks != 1 or column.null_count:
+            return False
+        values = column.chunk(0)
+        if pa.types.is_dictionary(values.type):
+            names = values.dictionary
+            if not pa.types.is_string(names.type) or names.null_count:
+                return False
+            if len(names) > 1:
+                increasing = pc.less(names.slice(0, len(names) - 1), names.slice(1))
+                if not np.all(increasing.to_numpy(zero_copy_only=False)):
+                    return False
+            values = values.indices
+        elif not pa.types.is_integer(values.type):
+            return False
+        rank = values.to_numpy()
+        if np.any(equal & (rank[1:] < rank[:-1])):
+            return False
+        equal &= rank[1:] == rank[:-1]
+    return not bool(equal.any())
 
 
 class _BatchAdmission:
@@ -2609,13 +2667,15 @@ legacy judging of an admitting block reads the same ones, so the block holds eac
 def _named_files(lake: Any) -> frozenset[str]:
     """The name of every file the catalog names: data, deletes, and those DuckLake will clean up.
     DuckLake names each file by a fresh UUIDv7, so a name is unique under data/."""
-    rows = lake.execute(
-        " UNION ALL ".join(
-            f"SELECT path FROM {METADATA}.ducklake_{table}"
-            for table in ("data_file", "delete_file", "files_scheduled_for_deletion")
-        )
-    ).fetchall()
-    return frozenset(Path(row[0]).name for row in rows)
+    paths = " UNION ALL ".join(
+        f"SELECT path FROM {METADATA}.ducklake_{table}"
+        for table in ("data_file", "delete_file", "files_scheduled_for_deletion")
+    )
+    separator = "both_slash" if os.name == "nt" else "forward_slash"
+    names = lake.execute(
+        f"SELECT DISTINCT parse_filename(path, false, '{separator}') AS name FROM ({paths})"
+    ).fetchnumpy()
+    return frozenset(names["name"])
 
 
 def _unreadable(error: OSError) -> None:

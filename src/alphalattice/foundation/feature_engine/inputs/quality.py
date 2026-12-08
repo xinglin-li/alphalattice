@@ -22,7 +22,6 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     ListingQualityEvidence,
     UnexplainedRawMove,
 )
-from alphalattice.foundation.feature_engine.storage.contracts import FeatureIneligibilityRun
 from alphalattice.foundation.market_data_ops.sources.universe import (
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
 )
@@ -40,7 +39,7 @@ def qualify_materialized_features(
     factor_ids: Sequence[str],
     listing_ids: Sequence[str],
     rows: pa.Table,
-    ineligibility: Sequence[FeatureIneligibilityRun],
+    ineligibility: pa.Table,
     factor_catalogs: Mapping[str, str] | None = None,
 ) -> MaterializedFeatureQualification:
     """Reuse stored values/reasons; never recompute, fill or infer failed formulas.
@@ -51,13 +50,14 @@ def qualify_materialized_features(
     A layered catalog's evidence is recorded by the part that computes each
     factor (``factor_catalogs``).
     """
-    import pyarrow.compute as pc  # lazy: qualification only reads its dated columns
+    import pyarrow as pa  # lazy: qualification binds its dated columns
+    import pyarrow.compute as pc  # lazy: only qualification filters the Feature evidence
 
     factors, listings = tuple(sorted(set(factor_ids))), tuple(sorted(set(listing_ids)))
     if not factors or not listings:
         raise ValueError("feature.qualification_scope_empty")
     by_listing: dict[str, int] = {}
-    missing_by_row: dict[int, list[str]] = {}
+    missing: list[tuple[int, pa.Array]] = []
     row_hashes = ()
     if rows.num_rows:
         required = {"listing_id", "session_date", "catalog_hash", "row_hash", *factors}
@@ -79,17 +79,54 @@ def qualify_materialized_features(
             or row_catalogs[0].as_py() != catalog_hash
         ):
             raise ValueError("feature.qualification_scope_mismatch")
-        for factor in factors:
+        for factor_index, factor in enumerate(factors):
             values = pc.cast(rows[factor], "double")
             unavailable = pc.or_kleene(pc.is_null(values), pc.invert(pc.is_finite(values)))
-            for index in pc.indices_nonzero(unavailable).to_numpy():
-                missing_by_row.setdefault(index, []).append(factor)
-    reasons = {
-        (run.listing_id, run.factor_id): run.reason
-        for run in ineligibility
-        if run.catalog_hash == (factor_catalogs or {}).get(run.factor_id, catalog_hash)
-        and run.first_session <= session <= run.last_session
-    }
+            indices = pc.indices_nonzero(unavailable)
+            if len(indices):
+                missing.append((factor_index, indices))
+
+    missing_by_row: dict[int, list[tuple[str, str]]] = {}
+    if missing:
+        if not ineligibility.num_rows:
+            raise ValueError("feature.qualification_unavailability_undocumented")
+        factor_indices = pc.index_in(ineligibility["factor_id"], value_set=pa.array(factors))
+        owners = pc.take(
+            pa.array([(factor_catalogs or {}).get(factor, catalog_hash) for factor in factors]),
+            factor_indices,
+        )
+        in_scope = pc.and_(
+            pc.equal(ineligibility["catalog_hash"], owners),
+            pc.and_(
+                pc.less_equal(ineligibility["first_session"], session),
+                pc.greater_equal(ineligibility["last_session"], session),
+            ),
+        )
+        listing_indices = pc.index_in(ineligibility["listing_id"], value_set=rows["listing_id"])
+        keys = pc.add(pc.multiply(pc.cast(listing_indices, "int64"), len(factors)), factor_indices)
+        scoped_keys = pc.filter(keys, in_scope)
+        scoped_reasons = pc.filter(ineligibility["reason"], in_scope)
+        # index_in keeps the first occurrence. Reverse the keys to prefer the last interval.
+        newest_first = pa.array(np.arange(len(scoped_keys) - 1, -1, -1))
+        newest_keys = pc.take(scoped_keys, newest_first)
+        missing_keys = pa.concat_arrays(
+            [
+                pc.add(pc.multiply(pc.cast(indices, "int64"), len(factors)), factor_index)
+                for factor_index, indices in missing
+            ]
+        )
+        matches = pc.index_in(missing_keys, value_set=newest_keys)
+        if matches.null_count:
+            raise ValueError("feature.qualification_unavailability_undocumented")
+        selected = pc.take(scoped_reasons, pc.take(newest_first, matches))
+        offset = 0
+        for factor_index, indices in missing:
+            reasons = selected.slice(offset, len(indices))
+            offset += len(indices)
+            for row_index, reason in zip(
+                indices.to_numpy(), reasons.to_numpy(zero_copy_only=False), strict=True
+            ):
+                missing_by_row.setdefault(row_index, []).append((factors[factor_index], reason))
     eligible: list[str] = []
     pending: list[str] = []
     exclusions: list[tuple[str, tuple[tuple[str, str], ...]]] = []
@@ -101,13 +138,8 @@ def qualify_materialized_features(
             hash_rows.append((listing, None))
             continue
         hash_rows.append((listing, row_hashes[index]))
-        missing = missing_by_row.get(index, [])
-        if any((listing, factor) not in reasons for factor in missing):
-            raise ValueError("feature.qualification_unavailability_undocumented")
-        if missing:
-            exclusions.append(
-                (listing, tuple((factor, reasons[listing, factor]) for factor in missing))
-            )
+        if reasons := missing_by_row.get(index):
+            exclusions.append((listing, tuple(reasons)))
         else:
             eligible.append(listing)
     return MaterializedFeatureQualification(

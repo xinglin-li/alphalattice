@@ -34,6 +34,7 @@ message, no worker error text, no owner refusal prose.
 from __future__ import annotations
 
 import functools
+import logging
 import re
 import subprocess
 import threading
@@ -129,6 +130,7 @@ from alphalattice.interface.local_application.native_bridge import (
     HOSTS,
     codex_command,
     codex_queue_reach,
+    codex_queue_readiness,
     first_line,
     joined_members,
 )
@@ -303,7 +305,15 @@ class WorkspaceActivity:
             operations.goals.profile = lambda goal: self.goal_profile(
                 goal, operations.heartbeats.runtime_paths
             )
+            operations.request_offered = self._wake_changed
         dispatcher.on_command_returned = self.command_returned
+        drive = registry.started
+
+        def started() -> None:  # a queued Task started: the queue's own drive, then the roads
+            drive()
+            self._place_freed()
+
+        registry.started = started
         self._wake_sender = execution_port().open_threads(
             "codex-wake", workers=1, host_lifetime=True
         )
@@ -327,10 +337,43 @@ class WorkspaceActivity:
     # ------------------------------------------------------------ Codex wakes
 
     def _wake_changed(self, task_id: UUID | str | None) -> None:
-        """A Task may have reached a registered wake's event: send it on the wake thread."""
+        """A Task may have reached a registered wake's event, or let a road go on: send the wake
+        and advance the road on the wake thread (None, the start's replay, walks every road due)."""
+        moved = None if task_id is None else str(task_id)
         with self._wake_lock:
             if self._wake_sender is not None:
                 self._wake_sender.submit(self._isolated, lambda: self._send_wakes(task_id))
+                if (operations := self._operations) is not None:
+                    self._wake_sender.submit(
+                        self._isolated, lambda: operations.roads.task_moved(moved)
+                    )
+
+    def _place_freed(self) -> None:
+        """A queued Task started, so a waiting place is free: the roads the queue refused go on,
+        on the wake thread (Task Control's start hook)."""
+        with self._wake_lock:
+            if self._wake_sender is not None and (operations := self._operations) is not None:
+                self._wake_sender.submit(self._isolated, operations.roads.place_freed)
+
+    def queue_road_advance(self, road_id: str) -> None:
+        """Walk a road on the wake thread, one advance at a time, never on a caller's thread:
+        a call records what moves the road (an approval, a decision, an answer received) and
+        waits on its events; answers are filed in the order they arrive."""
+        with self._wake_lock:
+            if self._wake_sender is not None and (operations := self._operations) is not None:
+                self._wake_sender.submit(self._isolated, lambda: operations.roads.advance(road_id))
+
+    def queue_road_advance_at_release(self, road_id: str) -> None:
+        """Walk a road the workspace's gate refused once that gate is next let go: its holder's
+        release is the road's event, as a Task's end is the event of a road waiting on it."""
+        self.gate.after_release(lambda: self.queue_road_advance(road_id))
+
+    def queue_road_wake(self, thread: str, line: str) -> None:
+        """Queue one road answer's Host-authored line to its Codex thread, once, on the wake
+        thread and through the Host's own Codex; an undelivered line is logged by name."""
+        with self._wake_lock:
+            if self._wake_sender is not None:
+                self._wake_sender.submit(self._isolated, lambda: _road_wake(thread, line))
 
     def drain_wakes(self) -> None:
         """Wait for the wakes already handed to the wake thread (tests)."""
@@ -358,6 +401,9 @@ class WorkspaceActivity:
             event = WAIT_EXITS.get(lifecycle)
             if event is None and outcome_of({"lifecycle": lifecycle}) != "PENDING":
                 event = "ENDED"
+            awaited = held.get("awaited_request")
+            if event is None and (operations := self._operations) is not None:
+                event = "OFFERED" if operations.offers(status, awaited) else None
             claimed = (
                 None
                 if event is None
@@ -373,7 +419,7 @@ class WorkspaceActivity:
                 continue
             result = _queue_wake(
                 claimed["thread_id"],
-                _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code)
+                _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code, awaited)
                 + f" Read and verify it with {claimed['read_command']}",
                 claimed.get("codex_path"),
             )
@@ -725,6 +771,11 @@ class WorkspaceActivity:
         """
         self._isolated(lambda: self._record_command_return(command_kind, task_id, failure))
         self._wake_changed(task_id)
+        with self._wake_lock:  # the first use's book run starts its Evidence install
+            if self._wake_sender is not None and (operations := self._operations) is not None:
+                self._wake_sender.submit(
+                    self._isolated, lambda: operations.first_use_task_returned(task_id)
+                )
 
     def _record_command_return(self, command_kind: str, task_id: UUID, failure: str | None) -> None:
         dispatcher = self._dispatcher
@@ -1439,8 +1490,12 @@ class WorkspaceActivity:
             tasks[str(task_id)] = body
         return tasks
 
-    def wake_readiness(self, path: str | None = None) -> dict[str, object]:
-        """Share successful reach probes; retry a supplied path after failure."""
+    def wake_readiness(
+        self, path: str | None = None, *, thread: str | None = None
+    ) -> dict[str, object]:
+        """Prove each registration's thread; cache only the command's observer capability."""
+        if thread is not None:
+            return codex_queue_reach(thread, path, scratch_root=self.workspace)
         with self._lock:
             command, source = codex_command(path)
             if (
@@ -1448,8 +1503,33 @@ class WorkspaceActivity:
                 or self._wake_capability.get("command") != command
                 or (path and not self._wake_capability.get("present"))
             ):
-                self._wake_capability = codex_queue_reach(path)
+                self._wake_capability = codex_queue_readiness(path)
             return {**self._wake_capability, "command_source": source}
+
+    def wake_delivery(self, thread: str) -> dict[str, object] | None:
+        """Tell the requesting Codex thread about a wake the Host could not send."""
+        registry = self._registry
+        if registry is None:
+            return None
+        failed = None
+
+        def read() -> None:
+            nonlocal failed
+            failed = registry.wake_delivery_failure(thread)
+
+        self._isolated(read)
+        if failed is None:
+            return None
+        task_id, code = failed
+        if not isinstance(code, str) or ":" in code or not (words := refusal_words(code)):
+            return None
+        return {
+            "status": "UNDELIVERED",
+            "task_id": task_id,
+            "failure_code": code,
+            **words,
+            "next_requests": {"read": {"operation": "STATUS", "task_id": task_id}},
+        }
 
     def observer_state(self) -> dict[str, object]:
         """Whether recording is trustworthy right now and whether anything was lost.
@@ -1640,21 +1720,26 @@ class WorkspaceActivity:
         return f"{reads.store_epoch}:{reads.head_ordinal()}"
 
 
-def _wake_line(event: str, kind: str, lifecycle: str, failure: str | None) -> str:
+def _wake_line(
+    event: str, kind: str, lifecycle: str, failure: str | None, awaited: str | None = None
+) -> str:
     """What a wake tells its lead first: the Task, what happened in plain words and whose move
     it is, before the command that reads it.
 
     Args:
-        event: The wait's event: ENDED, NEEDS_DECISION or DEFERRED.
+        event: The wait's event: ENDED, NEEDS_DECISION, DEFERRED or OFFERED.
         kind: The Task's kind.
         lifecycle: Its lifecycle now.
         failure: Its latest failure code, if any.
+        awaited: The request an OFFERED wake waited for.
 
     Returns:
         One sentence, ending before the read command.
     """
     task = kind.replace("_", " ").capitalize()
     words = (refusal_words(failure).get("detail") if failure else None) or failure
+    if event == "OFFERED":
+        return f"Host: {task} still runs and now offers {awaited}; your next step is yours."
     if event == "NEEDS_DECISION":
         happened = "needs a decision; yours, or the person's where it says so"
     elif event == "DEFERRED":
@@ -1664,6 +1749,13 @@ def _wake_line(event: str, kind: str, lifecycle: str, failure: str | None) -> st
     else:
         happened = "stopped; its way on is yours, or the person's where it says so"
     return f"Host: {task} {happened}" + (f": {words.rstrip('.')}." if words else ".")
+
+
+def _road_wake(thread: str, line: str) -> None:
+    """Send one road answer's line, naming an undelivered one in the Host's log."""
+    result = _queue_wake(thread, line)
+    if not result.get("delivered"):
+        logging.getLogger(__name__).warning("road.wake_undelivered %s", result.get("failure"))
 
 
 def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str, Any]:

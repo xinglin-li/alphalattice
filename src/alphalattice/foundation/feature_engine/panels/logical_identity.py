@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import struct
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import TypeVar, cast
 
 import numpy as np
@@ -17,7 +16,12 @@ from pydantic import BaseModel
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, PanelChunkFile
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelChunkFile,
+    PanelPart,
+    open_panel_manifest_parts,
+)
 from alphalattice.foundation.feature_engine.contracts import listing_set_digest
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
@@ -232,11 +236,9 @@ class PanelLogicalIdentityPublisher:
         manifest_ref: str,
         *,
         published_at: datetime | None = None,
-        on_chunk_digest: Callable[[Path, str], None] | None = None,
         reuse_source: PanelLogicalIdentityPublisher | None = None,
     ) -> PanelPublicationMarker:
-        """Publish a Panel and report chunk digests, reusing this snapshot's proved parts
-        from the source publisher when copying between stores."""
+        """Publish a Panel, borrowing the source's proved parts when binding a worker view."""
         manifest = self._resolver.load_feature_panel_manifest(manifest_ref)
         snapshot_hash = str(manifest["snapshot_hash"])
         existing = self._store.marker_for_snapshot(snapshot_hash)
@@ -245,9 +247,7 @@ class PanelLogicalIdentityPublisher:
         observed = published_at or observation_time()
         if observed.tzinfo is None or observed.utcoffset() is None:
             raise ValueError("Panel logical publication clock must be timezone-aware")
-        built = self._build_logical_authorities(
-            manifest, on_chunk_digest=on_chunk_digest, reuse_source=reuse_source
-        )
+        built = self._build_logical_authorities(manifest, reuse_source=reuse_source)
         logical_manifest, revision, semantic_index, physical = built
         derivation = self._build_derivation(manifest=manifest, revision=revision)
         self._store.publish_model(
@@ -307,7 +307,6 @@ class PanelLogicalIdentityPublisher:
         self,
         manifest: Mapping[str, object],
         *,
-        on_chunk_digest: Callable[[Path, str], None] | None,
         reuse_source: PanelLogicalIdentityPublisher | None,
     ) -> tuple[
         PanelLogicalContentManifest,
@@ -339,7 +338,9 @@ class PanelLogicalIdentityPublisher:
         )
         axis: set[str] = set()
         for year, year_chunks in _by_year(chunks).items():
-            parts, factor_ids = self._year_parts(year_chunks, factor_summary, factor_ids)
+            parts, factor_ids = (reuse_source or self)._year_parts(
+                year_chunks, factor_summary, factor_ids
+            )
             raw_digests = tuple(part.raw_digest for part in parts)
             annual_item, observed_listings, observed_sessions = _annual_content(
                 parts,
@@ -365,8 +366,6 @@ class PanelLogicalIdentityPublisher:
                     annual_hash=annual_hash,
                     schema_hash=str(manifest["schema_hash"]),
                 )
-                if on_chunk_digest is not None:
-                    on_chunk_digest(part.path, physical_chunk.raw_digest)
                 physical_chunks.append(physical_chunk)
         if factor_ids is None or listing_ids is None:
             raise ValueError("feature_panel.logical_content_mismatch")
@@ -433,15 +432,10 @@ class PanelLogicalIdentityPublisher:
         year_chunks: list[dict[str, object]],
         factor_summary: Mapping[str, object],
         factor_ids: tuple[str, ...] | None,
-    ) -> tuple[list[PanelChunkFile], tuple[str, ...]]:
+    ) -> tuple[list[PanelPart], tuple[str, ...]]:
         """A year's admitted parts in order, with the factor axis they hold."""
         parts = []
-        for raw_chunk in year_chunks:
-            part = self._resolver.open_feature_panel_chunk_ref(
-                uri=str(raw_chunk["uri"]),
-                content_hash=str(raw_chunk["chunk_hash"]),
-                metadata_hash=str(raw_chunk["metadata_hash"]),
-            )
+        for part in open_panel_manifest_parts(self._resolver, year_chunks):
             parts.append(part)
             names = part.schema.names
             observed_factors = tuple(name for name in names if name not in _RESERVED_COLUMNS)
@@ -632,7 +626,7 @@ def _membership_epochs(
 
 
 def _annual_content(
-    parts: list[PanelChunkFile],
+    parts: list[PanelPart],
     year: int,
     published: _Year | None,
     *,
@@ -721,14 +715,18 @@ def _build_annual_logical_content(
         ):
             raise ValueError("feature_panel.logical_content_mismatch")
     else:
-        for session, start, stop in blocks:
-            block = listings.slice(start, stop - start)
-            expected = _member_count(membership_epochs, session)
-            if expected != len(block) or (
-                len(block) > 1
-                and not pc.all(pc.less(block.slice(0, len(block) - 1), block.slice(1))).as_py()
-            ):
-                raise ValueError("feature_panel.logical_content_mismatch")
+        if any(
+            _member_count(membership_epochs, session) != stop - start
+            for session, start, stop in blocks
+        ):
+            raise ValueError("feature_panel.logical_content_mismatch")
+        adjacent = table.num_rows - 1
+        ordered = pc.or_(
+            pc.not_equal(dates.slice(0, adjacent), dates.slice(1)),
+            pc.less(listings.slice(0, adjacent), listings.slice(1)),
+        )
+        if adjacent and not pc.all(ordered).as_py():
+            raise ValueError("feature_panel.logical_content_mismatch")
         listing_ids = tuple(sorted(pc.unique(listings).to_pylist()))
     key_hash = ordered_key_hash(table)
     # The annual column wire puts all validity bytes before any value bytes.
@@ -878,7 +876,7 @@ def _logical_row_digests(
 
 def _physical_chunk(
     *,
-    part: PanelChunkFile,
+    part: PanelPart,
     raw_chunk: Mapping[str, object],
     raw_digest: str,
     year: int,
@@ -896,8 +894,9 @@ def _physical_chunk(
         part=int(str(raw_chunk["part"])) if raw_chunk.get("part") else None,
         schema_hash=schema_hash,
         metadata_hash=str(raw_chunk["metadata_hash"]),
-        compression_codecs=part.compression_codecs,
-        parquet_created_by=part.parquet_created_by,
+        compression_codecs=part.compression_codecs if isinstance(part, PanelChunkFile) else (),
+        parquet_created_by=part.parquet_created_by if isinstance(part, PanelChunkFile) else None,
+        storage=cast(dict[str, object] | None, raw_chunk.get("storage")),
     )
 
 

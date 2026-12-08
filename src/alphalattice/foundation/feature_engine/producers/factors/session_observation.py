@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
@@ -319,32 +319,59 @@ def append_session_observation_values(
     if prefix_size == len(source):
         compute(source.iloc[:0], specification)
         return previous.copy()
-    ordered_positions = (
-        source[["listing_id", "session_date"]]
-        .reset_index(drop=True)
-        .sort_values(["listing_id", "session_date"], kind="mergesort")
-        .index.to_numpy(dtype=np.intp)
+    tail_positions = _chronological_tail_positions(
+        source, prefix_size, owned.minimum_observations - 1
     )
-    ordered = source.iloc[ordered_positions]
-    tails = []
-    for positions in ordered.groupby("listing_id", sort=False).indices.values():
-        original_positions = ordered_positions[np.asarray(positions, dtype=np.intp)]
-        new = np.flatnonzero(original_positions >= prefix_size)
-        if not len(new):
-            continue
-        first = int(new[0])
-        if np.any(original_positions[first:] < prefix_size):
-            return compute(source, specification)
-        tails.append(original_positions[max(0, first - owned.minimum_observations + 1) :])
-    tail_positions = np.sort(np.concatenate(tails)) if tails else np.empty(0, dtype=np.intp)
-    new_positions = tail_positions[tail_positions >= prefix_size]
-    if not np.array_equal(new_positions, np.arange(prefix_size, len(source))):
+    if tail_positions is None:
         return compute(source, specification)
+    new_positions = tail_positions[tail_positions >= prefix_size]
     tail_values = compute(source.iloc[tail_positions], specification).to_numpy(dtype=np.float64)
     values = np.empty(len(source), dtype=np.float64)
     values[:prefix_size] = previous.to_numpy(dtype=np.float64)
     values[new_positions] = tail_values[tail_positions >= prefix_size]
     return pd.Series(values, index=source.index)
+
+
+def _chronological_tail_positions(
+    source: pd.DataFrame, prefix_size: int, history: int
+) -> np.ndarray[Any, np.dtype[np.intp]] | None:
+    """The source positions a finite append recomputes: every new row, and the last
+    ``history`` prefix rows of each listing a new row belongs to; none when unproved.
+
+    Only a source in session order, with every session and every new row's listing
+    present, is proved; there a listing's rows in position order are its rows in
+    session order, so the tail is read from the prefix's end without sorting it.
+    """
+    import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
+
+    sessions, _ = pd.factorize(source["session_date"], sort=True)
+    if (sessions < 0).any() or (np.diff(sessions) < 0).any():
+        return None
+    listings = source["listing_id"].to_numpy()
+    # The window of the prefix's last rows a session-ordered tail needs, else the whole prefix.
+    for start in (max(0, prefix_size - history * (len(source) - prefix_size)), 0):
+        codes, _ = pd.factorize(listings[start:])
+        held, new = codes[: prefix_size - start], codes[prefix_size - start :]
+        if (new < 0).any():
+            return None
+        wanted = np.zeros(int(codes.max()) + 1, dtype=bool)
+        wanted[new] = True
+        counts = np.bincount(held[held >= 0], minlength=len(wanted))
+        if not start or (counts[wanted] >= history).all():
+            break
+    # Each held row's place from the window's end within its listing.
+    backward = held[::-1]
+    order = np.argsort(backward, kind="stable")
+    grouped = backward[order]
+    starts = np.flatnonzero(np.r_[True, grouped[1:] != grouped[:-1]])
+    place = np.empty(len(backward), dtype=np.int64)
+    place[order] = np.arange(len(backward)) - np.repeat(
+        starts, np.diff(np.r_[starts, len(backward)])
+    )
+    kept = ((backward >= 0) & wanted[backward] & (place < history))[::-1]
+    return np.concatenate(
+        (start + np.flatnonzero(kept), np.arange(prefix_size, len(source), dtype=np.intp))
+    ).astype(np.intp, copy=False)
 
 
 def _ordered(source: pd.DataFrame) -> pd.DataFrame:

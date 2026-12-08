@@ -23,6 +23,7 @@ from pathlib import Path
 import psutil
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.config import maintainer_entry
 
 HOST_MODULE = "alphalattice.control.product_host.composition.web_launcher"
 """The module a detached Host runs as (web_launcher._detach's command)."""
@@ -387,6 +388,7 @@ def smoke(
         }
 
 
+@maintainer_entry
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--command", nargs="+", required=True)

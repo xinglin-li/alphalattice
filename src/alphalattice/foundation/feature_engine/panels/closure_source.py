@@ -19,7 +19,10 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     open_workspace_database,
 )
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    open_panel_manifest_part,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -133,11 +136,7 @@ class PanelClosureSourceRepository:
             first = chunks[0]
             if not isinstance(first, dict):
                 raise ValueError("Panel closure source chunk descriptor is invalid")
-            first_part = self._resolver.open_feature_panel_chunk_ref(
-                uri=str(first["uri"]),
-                content_hash=str(first["chunk_hash"]),
-                metadata_hash=str(first["metadata_hash"]),
-            )
+            first_part = open_panel_manifest_part(self._resolver, first)
             schema = first_part.schema
             factor_ids = tuple(
                 column for column in schema.names if column not in PANEL_IDENTITY_COLUMNS
@@ -152,10 +151,10 @@ class PanelClosureSourceRepository:
                 (item for item in chunks if isinstance(item, dict)),
                 key=panel_chunk_order,
             ):
-                part = self._resolver.open_feature_panel_chunk_ref(
-                    uri=str(raw_chunk["uri"]),
-                    content_hash=str(raw_chunk["chunk_hash"]),
-                    metadata_hash=str(raw_chunk["metadata_hash"]),
+                part = (
+                    first_part
+                    if raw_chunk is first
+                    else open_panel_manifest_part(self._resolver, raw_chunk)
                 )
                 axes = part.rows(["session_date", "listing_id"])
                 listing_ids.update(

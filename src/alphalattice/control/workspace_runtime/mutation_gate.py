@@ -128,6 +128,7 @@ class WorkspaceMutationGate:
         self._holder: tuple[str | None, str | None, str, float] | None = None
         self._observation = RLock()
         self._waiters: dict[Thread, tuple[str | None, str | None, str, float]] = {}
+        self._released: list[Callable[[], None]] = []
 
     def holder(self) -> dict[str, object] | None:
         """Who holds the gate now, read without taking it.
@@ -195,8 +196,20 @@ class WorkspaceMutationGate:
             with self._observation:
                 self._waiters.pop(thread, None)
 
+    def after_release(self, call: Callable[[], None]) -> None:
+        """Run ``call`` once, when the gate is next let go, or at once when it is free now.
+
+        A writer the gate refused as busy goes on at its holder's release, with no poll. The call
+        runs on the releasing thread after the gate is free, so it only hands work on.
+        """
+        with self._observation:
+            if self._holder is not None:
+                self._released.append(call)
+                return
+        call()
+
     @contextmanager
-    def _held(self) -> Iterator[None]:
+    def _held(self, due: list[Callable[[], None]]) -> Iterator[None]:
         # Runs with the lock held, so the depth and holder are this owner's alone.
         self._depth += 1
         if self._depth == 1:
@@ -210,6 +223,8 @@ class WorkspaceMutationGate:
             if self._depth == 0:
                 with self._observation:
                     self._holder = None
+                    due.extend(self._released)
+                    self._released.clear()
 
     def run(
         self,
@@ -249,11 +264,14 @@ class WorkspaceMutationGate:
                     deadline = monotonic() + DEFAULT_WAIT_SECONDS
             if not self._wait_for_writer(deadline) and not self._lock.acquire(blocking=False):
                 raise GateBusy(self.holder())
+        due: list[Callable[[], None]] = []
         try:
-            with self._held():
+            with self._held(due):
                 yield
         finally:
             self._lock.release()
+            for call in due:
+                call()
 
     @contextmanager
     def try_hold(self, *, timeout_seconds: float = 30.0) -> Iterator[None]:
@@ -264,8 +282,11 @@ class WorkspaceMutationGate:
             monotonic() + timeout_seconds
         ):
             raise GateBusy(self.holder())
+        due: list[Callable[[], None]] = []
         try:
-            with self._held():
+            with self._held(due):
                 yield
         finally:
             self._lock.release()
+            for call in due:
+                call()

@@ -25,9 +25,14 @@ from alphalattice.investment.risk_research.estimators.catalog import (
 )
 from alphalattice.investment.risk_research.estimators.domains import COVARIANCE_RECIPE_SCHEMA_ID
 from alphalattice.investment.risk_research.experiments.compiler import RiskExperimentCompiler
+from alphalattice.investment.risk_research.experiments.development import RiskDevelopmentCancelled
 from alphalattice.investment.risk_research.experiments.execution import (
     RiskDevelopmentExecutor,
     RiskExperimentExecutor,
+)
+from alphalattice.investment.risk_research.experiments.return_preparation import (
+    RiskReturnPreparation,
+    RiskReturnPreparationVerifier,
 )
 from alphalattice.investment.risk_research.experiments.series import (
     SERIES_CATEGORY,
@@ -38,6 +43,7 @@ from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifac
 from alphalattice.investment.risk_research.surfaces.returns import (
     CausalRiskReturnReader,
     RiskReturnArtifactStore,
+    RiskReturnSurfaceError,
 )
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import (
@@ -319,11 +325,10 @@ def test_risk_series_computes_each_scope_once_and_verifies_every_child(tmp_path,
     verify(evidence)
 
 
-def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
-    """One development run over a synthetic full-axis surface; its matrix hashes and evaluations."""
-
+def _synthetic_surface(root, days, authority, values, *, missing=()):
+    """A synthetic full-axis return surface backed by the retained chunk."""
     ids = authority.ordered_listing_ids
-    input_store = RiskReturnArtifactStore(root / "input")
+    input_store = RiskReturnArtifactStore(root)
     rows = []
     for i, day in enumerate(days):
         for j, listing in enumerate(ids):
@@ -340,9 +345,9 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
                 action_set_hash=fixture_digest("0"),
             )
             rows.append({**row, "row_hash": canonical_hash(row)})
-    with surface_history(root / "v0210"):  # a 0.2.10 workspace's file, read outside a Host
+    with surface_history(root.with_name(root.name + "-v0210")):
         chunk = input_store.publish_chunk(pa.Table.from_pylist(rows))
-        keep_risk_return(root / "input", chunk)
+        keep_risk_return(root, chunk)
     epoch = seal_contract(
         RiskUniverseEpoch,
         "epoch_hash",
@@ -351,7 +356,7 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
         panel_snapshot_hash=authority.panel_snapshot_hash,
         ordered_listing_ids=ids,
     )
-    surface = seal_contract(
+    return seal_contract(
         CausalRiskReturnSurface,
         "surface_hash",
         epoch=epoch,
@@ -383,8 +388,12 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
             else {}
         ),
     )
-    envelope = ResearchExperimentEnvelope.create(
-        kind="risk.covariance-development",
+
+
+def _synthetic_envelope(days, authority, *, kind):
+    """The fixture's frozen window and execution policy."""
+    return ResearchExperimentEnvelope.create(
+        kind=kind,
         schema_id="research-experiment",
         data_snapshot_handle="fixture",
         universe_handle="fixture",
@@ -401,6 +410,12 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
         },
         output_workspace="risk-output",
     )
+
+
+def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
+    """One development run over a synthetic full-axis surface; its matrix hashes and evaluations."""
+    surface = _synthetic_surface(root / "input", days, authority, values, missing=missing)
+    envelope = _synthetic_envelope(days, authority, kind=RiskExperimentCompiler.kind)
     document = {
         "experiment": envelope.model_dump(mode="json"),
         "risk": {
@@ -461,9 +476,86 @@ def _synthetic_run(root, days, authority, values, *, missing=(), captured=None):
     return matrix_hashes, projected["result"]["evaluations"]
 
 
+@pytest.mark.proves("risk_research.return_preparation_keeps_its_sealed_body")
+def test_return_preparation_proves_its_body_and_honors_cancellation(tmp_path):
+    """Return preparation verifies exact bytes and checks for cancellation before writing."""
+    days, original = _authority()
+    values = np.random.default_rng(91).normal(0, 0.01, (len(days), 3))
+    source = fixture_digest("e")
+    authority = ResolvedResearchAuthority.create(
+        **original.model_dump(exclude={"authority_hash", "execution_input_binding_hash"}),
+        execution_input_binding_hash=source,
+    )
+    artifact_root = tmp_path / "artifacts"
+    returns_root = artifact_root / "research-risk-inputs" / blake3_filename(source)
+    surface = _synthetic_surface(returns_root, days, authority, values)
+    RiskReturnArtifactStore(returns_root).publish_manifest(surface)
+    envelope = _synthetic_envelope(days, authority, kind=RiskReturnPreparation.kind)
+    document = {"experiment": envelope.model_dump(mode="json"), "risk": {}}
+    cancellation_checks = iter((False, False, False, True))
+    preparation = RiskReturnPreparation(
+        lambda _: ((surface,), lambda **_: surface.source_watermark_hash),
+        CausalRiskReturnReader(returns_root),
+        cancelled=lambda: next(cancellation_checks),
+    )
+    compiled = preparation.compile_desk_program(
+        envelope=envelope, document=document, authority=authority
+    )
+    program = SealedResearchProgram.create(
+        kind=envelope.kind,
+        envelope_hash=envelope.envelope_hash,
+        resolved_sessions=authority.sessions,
+        authority_hash=authority.authority_hash,
+        **compiled.model_dump(),
+    )
+    output = tmp_path / "output"
+    execution = preparation.execute(
+        program=program, document=document, authority=authority, output_workspace=output
+    )
+    assert execution.numerical_call_count == 0
+    assert len(execution.artifact_uris) == 1
+    evidence = ResearchExecutionEvidence.create(
+        kind=program.kind,
+        program_hash=program.program_hash,
+        desk_program_hash=program.desk_program_hash,
+        method_binding_hash=program.method_binding_hash,
+        authority_hash=authority.authority_hash,
+        **execution.model_dump(),
+    )
+    verifier = RiskReturnPreparationVerifier(artifact_root)
+    verifier.verify(
+        program=program, evidence=evidence, authority=authority, output_workspace=output
+    )
+    assert verifier.verified_binding is not None
+    assert verifier.verified_binding.return_surface_hash == surface.surface_hash
+    assert verifier.verified_binding.input_binding_hash == execution.desk_input_binding_hash
+
+    cancelled_output = tmp_path / "cancelled"
+    with pytest.raises(RiskDevelopmentCancelled, match="cancelled_during_input_preparation"):
+        preparation.execute(
+            program=program,
+            document=document,
+            authority=authority,
+            output_workspace=cancelled_output,
+        )
+    assert not cancelled_output.exists()
+
+    (chunk,) = surface.chunks
+    chunk_path = (
+        returns_root
+        / "data-operations/risk-returns/chunks"
+        / f"{blake3_filename(chunk.content_hash)}.parquet"
+    )
+    chunk_path.write_bytes(chunk_path.read_bytes()[:16])
+    with pytest.raises(RiskReturnSurfaceError, match="return_chunk_tampered"):
+        verifier.verify(
+            program=program, evidence=evidence, authority=authority, output_workspace=output
+        )
+    assert verifier.verified_binding is None
+
+
 def test_the_realized_next_session_never_enters_the_formations_covariance(tmp_path):
-    """T's covariance is estimated from returns through T; the realized T+1 row only
-    evaluates it. The only row that may change a matrix at T is a row at or before T."""
+    """Covariance uses returns through T and the realized T+1 return evaluates the matrix."""
 
     days, authority = _authority()
     formations = authority.sessions  # days[314:317]; the realized row of the last is days[317]

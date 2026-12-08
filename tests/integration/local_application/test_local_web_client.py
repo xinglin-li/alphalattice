@@ -32,7 +32,7 @@ from alphalattice.interface.local_application.client import (
 )
 from alphalattice.interface.local_application.retrieval_environment import interpreter_path
 from tests.portfolio_strategy_lab.cli_support import _cli
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import serve_conflict
 from tests.pytest_environment import served_root
 
@@ -200,10 +200,13 @@ def test_workspace_context_is_opt_in_and_one_unreadable_section_stays_explicit(l
     assert len(live.session.task_control_registry.tasks()) == before
 
 
-@pytest.mark.parametrize("fault", ["human_token", "workspace", "actor_payload"])
-def test_external_client_refuses_spoofing_before_operation_dispatch(
-    read_only_live, monkeypatch, fault
-):
+@pytest.mark.parametrize("fault", ["human_token", "workspace", "actor_payload", "goal_page"])
+def test_external_client_refuses_spoofing_before_operation_dispatch(request, monkeypatch, fault):
+    """External operations, including Goal continuations, require the serving client's authority."""
+    if fault == "goal_page":
+        _assert_goal_list_continuation_authority(request.getfixturevalue("live"), monkeypatch)
+        return
+    read_only_live = request.getfixturevalue("read_only_live")
     tasks_before = read_only_live.session.task_control_registry.tasks()
     client = LocalResearchClient(read_only_live.workspace)
     if fault == "human_token":
@@ -217,12 +220,69 @@ def test_external_client_refuses_spoofing_before_operation_dispatch(
         "execute",
         lambda *a, **k: pytest.fail("unauthorized operation dispatched"),
     )
-    request = {"operation": "TASKS"}
+    document = {"operation": "TASKS"}
     if fault == "actor_payload":
-        request["caller"] = "HUMAN"
-    result = client.request(request)
+        document["caller"] = "HUMAN"
+    result = client.request(document)
     assert "refused" in result or result.get("status") == "REFUSED"
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
+
+
+def _assert_goal_list_continuation_authority(live, monkeypatch):
+    from alphalattice.interface.local_application.client import WHOLE_REFERENCE, short_references
+    from tests.portfolio_strategy_lab.goal_support import DECLARATION
+
+    client = LocalResearchClient(live.workspace)
+    for title in ("Cost study", "Turnover study"):
+        opened = client.request(
+            {
+                "operation": "GOAL_OPEN",
+                "goal_declaration": {**DECLARATION, "title": title, "objective": f"Run {title}"},
+            }
+        )
+        assert opened["status"] == "GOAL_SAVED"
+    first_request = {"operation": "GOAL_LIST", "page_size": 1}
+    first = client.request(first_request)
+    token = first["next_page_token"]
+    assert short_references(first)["next_page_token"] == token
+    assert WHOLE_REFERENCE.search(token) is None
+    continuation = {**first_request, "page_token": token}
+    connection = client.connection
+    with monkeypatch.context() as unauthenticated:
+        unauthenticated.setattr(
+            type(live.operations), "execute", lambda *_a, **_k: pytest.fail("page dispatched")
+        )
+        client.connection = dataclasses.replace(
+            connection, token=live.web.application.session_token
+        )
+        refused = client.request(continuation)
+        assert refused["refused"] == "local_web.external_token_invalid"
+    client.connection = connection
+
+    following = client.request(continuation)
+    full, raw = client.exchange({"operation": "GOAL_LIST"})
+    assert first["goals"] + following["goals"] == full["goals"]
+    assert "next_page_token" not in following and b'"next_page_token"' not in raw
+    assert (
+        _json(live, "/api/goals?history_limit=1")["next_cursor"] == first["goals"][0]["goal_hash"]
+    )
+    for query in (f"page_token={token}", "page_size=1"):
+        status, _headers, body = _request(live, f"/api/goals?{query}", cookie=None, token=None)
+        assert status == 400 and json.loads(body)["refused"] == "local_web.operation_fields_invalid"
+
+    task = str(uuid4())
+    for supplied, expected in (
+        ({"page_token": "broken"}, ("goal.page_token_invalid", "INVALID_ARGUMENT")),
+        ({"task_id": task}, ("goal.page_token_scope_mismatch", "INVALID_ARGUMENT")),
+    ):
+        refusal = client.request({**continuation, **supplied})
+        assert refusal["status"] == "REFUSED"
+        assert (refusal["error_info"]["reason"], refusal["error_info"]["category"]) == expected
+        assert refusal["failure_code"] == expected[0]
+        assert refusal["next_action"] == "RESTART_GOAL_LIST"
+        restart = refusal["next_requests"]["restart"]
+        assert restart == first_request | ({"task_id": task} if "task_id" in supplied else {})
+        assert len(client.request(restart)["goals"]) == 1
 
 
 def test_cli_serve_starts_from_outside_the_repo_and_stale_discovery_is_replaced(
@@ -774,6 +834,25 @@ def test_a_compact_answer_is_one_read_and_names_each_part_it_left_out() -> None:
     assert shown["activation"] == linked["activation"]
     refusal = {"refused": True, "failure_code": "x.y", "allowed": [f"OP_{i}" for i in range(20)]}
     assert compact_display(refusal, whole=True)["data"] == refusal
+    # Registered refusal metadata too large whole keeps its head and whole leading field paths in
+    # its share; the page it names reads every other path exactly.
+    field = {"field": ["rows", 0, "x" * 80], "message": "The request field is invalid."}
+    info = {"category": "INVALID_ARGUMENT", "reason": "x.y", "field_violations": [field] * 400}
+    view = compact_display({**refusal, "error_info": info, "pad": "p" * 40000}, whole=True)
+    left = view["data"]["error_info"]["field_violations_left"]
+    assert (
+        left["section"] in view["omitted_sections"]
+        and len(json.dumps(view)) <= COMPACT_ANSWER_BYTES
+    )
+    kept = view["data"]["error_info"]["field_violations"]
+    assert view["data"]["error_info"]["category"] == "INVALID_ARGUMENT" and kept == [field] * len(
+        kept
+    )
+    assert (
+        len(answer_part({"error_info": info}, left["section"])["value"])
+        == left["count"]
+        == 400 - len(kept)
+    )
     rows = {"items": [{"row": i, "text": "y" * 500} for i in range(200)]}
     assert compact_display(rows)["omitted_sections"] == ["items.3:"]
     first = compact_display(answer_part(rows, "items")["value"], section="items")

@@ -58,7 +58,7 @@ from alphalattice.control.task_control.registry import (
     TaskVersionStale,
 )
 from alphalattice.interface.local_application.activity import OperationObserver
-from alphalattice.interface.local_application.cli_contract import STOPPED_STATES
+from alphalattice.interface.local_application.cli_contract import STOPPED_STATES, refusal_words
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
@@ -493,24 +493,29 @@ def register_wake(
     observed_at: datetime,
     observer: OperationObserver | None = None,
     codex_path: str | None = None,
+    awaited_request: str | None = None,
 ) -> dict[str, object]:
-    """Hold a lead's wake on a Task that still moves by itself (WAKE).
+    """Hold a lead's wake on a Task that still moves by itself (WAKE), and with
+    ``awaited_request`` also at that request's first offer.
 
     A stopped Task moves only on a request, so its wake is refused with the read that names its
     way on; an unknown Task is refused by name.
     """
     task_id, thread, read = wake
-    ready = {} if observer is None else observer.wake_readiness(codex_path)
+    ready = {} if observer is None else observer.wake_readiness(codex_path, thread=thread)
     if not ready.get("present"):
-        # A Host that finds Codex but cannot open its store (an agent's sandbox) says so.
-        unreachable = ready.get("reason") == "CODEX_UNREACHABLE"
+        reason = ready.get("reason")
+        code = {
+            "CODEX_UNREACHABLE": "local_client.codex_unreachable",
+            "CODEX_THREAD_NOT_FOUND": "local_client.codex_thread_not_found",
+        }.get(str(reason), "local_client.codex_queue_unavailable")
         return {
-            **refused(
-                "local_client.codex_unreachable"
-                if unreachable
-                else "local_client.codex_queue_unavailable"
+            **refused(code),
+            **(
+                {"codex_reach": {"detail": refusal_words(code)["detail"]}}
+                if reason == "CODEX_UNREACHABLE"
+                else {}
             ),
-            **({"codex_reach": {"detail": ready.get("detail")}} if unreachable else {}),
             "next_action": "WAIT_IN_THE_TURN",
             "next_requests": {"read": {"operation": "STATUS", "task_id": str(task_id)}},
         }
@@ -523,7 +528,12 @@ def register_wake(
                 "next_requests": {"read": {"operation": "STATUS", "task_id": str(task_id)}},
             }
         held = registry.register_wake(
-            task_id, thread, read, observed_at=observed_at, codex_path=codex_path
+            task_id,
+            thread,
+            read,
+            observed_at=observed_at,
+            codex_path=codex_path,
+            awaited_request=awaited_request,
         )
     except TaskNotFoundError:
         return refused("task_control.task_not_found")

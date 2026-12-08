@@ -53,6 +53,15 @@ def test_a_carried_chunk_is_admitted_only_with_the_rows_its_identity_names(tmp_p
     with a profile, which an outcome never has, is refused."""
     chunk = _chunk((0.01, -0.02))
     digest = chunk_identity(chunk)
+    assert digest == canonical_hash(
+        {
+            "rows": [
+                (row["listing_id"], str(row["formation_session"]), row["row_hash"])
+                for row in chunk.to_pylist()
+            ],
+            "schema": "desktop-causal-execution-outcome",
+        }
+    )
     parts = pa.concat_tables((chunk.slice(0, 1), chunk.slice(1)))
     assert chunk_identity(parts) == digest
     carried_chunk_check(tmp_path, digest, None, chunk)

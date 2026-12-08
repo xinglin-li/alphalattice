@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import os
+import shutil
 import textwrap
 from collections import Counter
 from dataclasses import replace
@@ -23,11 +25,14 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 )
 from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
+from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
 from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
 from alphalattice.kernel.identity import file_stamp
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
@@ -268,11 +273,103 @@ _SAVED = (
 )
 
 
+def _training_status_after_writer(workspace, input_features, monkeypatch, *, moves_revision):
+    """Keep two Task reads on one memo key while the status's source or readiness changes."""
+    from types import SimpleNamespace
+
+    from alphalattice.control.product_host.maintenance import data_update
+    from alphalattice.control.product_host.research_authoring import model_training
+
+    class ComponentInputsRead(Exception):
+        pass
+
+    bundle = SimpleNamespace(binding_hash="kept-training-bundle", sessions=DAYS)
+    component = SimpleNamespace(component_id="training", ordered_feature_ids=input_features)
+    seen = []
+    reads = journal_scans = 0
+    admission_scans = []
+    whole_read = data_update.read_input_status
+    fingerprint = MarketDataRepository.maintenance_revision_fingerprint
+
+    def scan(*args, **kwargs):
+        nonlocal journal_scans
+        journal_scans += 1
+        return fingerprint(*args, **kwargs)
+
+    def read_status(*args, **kwargs):
+        nonlocal reads
+        reads += 1
+        return whole_read(*args, **kwargs)
+
+    def read_component(*args, training_factor_ids, **kwargs):
+        admission_scans.append(journal_scans)
+        read_workspace_component_inputs(*args, **kwargs)
+        assert kwargs["inputs"].writer_revision is not None
+        assert journal_scans == admission_scans[-1]
+        seen.append(kwargs["expected_source_hash"])
+        raise ComponentInputsRead
+
+    monkeypatch.setattr(MarketDataRepository, "maintenance_revision_fingerprint", scan)
+    monkeypatch.setattr(data_update, "read_input_status", read_status)
+    monkeypatch.setattr(model_training, "read_input_status", read_status)
+    monkeypatch.setattr(model_training, "read_factor_bundle", lambda *_: bundle)
+    monkeypatch.setattr(model_training, "factor_input_paths", lambda *_: (workspace, None))
+    monkeypatch.setattr(model_training, "read_workspace_component_inputs", read_component)
+
+    def prepare():
+        model_training.prepare_component_training_inputs(
+            workspace=workspace,
+            input_binding_hash=bundle.binding_hash,
+            components=(component,),
+            observed_at=OBSERVED_AT,
+            lifecycle="LIGHT",
+        )
+
+    if moves_revision:
+        for expected_scans in (1, 0):
+            before_task = journal_scans
+            with pytest.raises(ComponentInputsRead):
+                prepare()
+            assert admission_scans[-1] - before_task == expected_scans
+        assert seen[0] == seen[1]
+        market = MarketDataRepository(workspace)
+        ready = market.readiness.load("us-current-index-research")
+        manifest = market.load_universe_manifest(ready.active_manifest_id)
+        listing = manifest.listings[0]
+        provider = manifest.profile.provider
+        corrected = RawDailyBar(listing.listing_id, provider, DAYS[-1], 310, 313, 308, 312, 1000)
+        market.apply_validated_batch(
+            manifest,
+            SanitizedBatch(provider, (corrected,), ()),
+            ingestion_id="input-status-writer",
+            observed_at=OBSERVED_AT + timedelta(minutes=1),
+        )
+    else:
+        market = MarketDataRepository(workspace)
+        ready = market.readiness.load("us-current-index-research")
+        fields = {name: getattr(ready, name) for name in _SAVED}
+        market.readiness.save(
+            **fields, status="FEATURE_BUILDING", observed_at=OBSERVED_AT + timedelta(minutes=1)
+        )
+        with pytest.raises(ValueError, match=r"strategy_score\.workspace_inputs_not_ready"):
+            prepare()
+        market.readiness.save(
+            **fields, status=ready.status, observed_at=OBSERVED_AT + timedelta(minutes=2)
+        )
+
+    assert reads == 1
+    with pytest.raises(ComponentInputsRead):
+        prepare()
+    assert reads == 2
+    assert len(set(seen)) == (2 if moves_revision else 1)
+
+
 @pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
 @pytest.mark.parametrize(
     ("written", "refusal"),
     [
         pytest.param(None, None, id="no-writer"),
+        pytest.param("LAST_INSTANCE_CLOSED", None, id="last-instance-closes-between-rechecks"),
         pytest.param("RESEARCH_READY", None, id="a-readiness-writer-moving-nothing-else"),
         pytest.param(
             "FEATURE_BUILDING",
@@ -284,6 +381,8 @@ _SAVED = (
             r"strategy_score\.workspace_inputs_not_ready",
             id="a-spy-reference-refresh-before-its-panel",
         ),
+        pytest.param("DATA_REVISION", None, id="a-new-source-revision-between-training-tasks"),
+        pytest.param("RESEARCH_RESTORED", None, id="ready-again-between-training-tasks"),
     ],
 )
 def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
@@ -293,9 +392,30 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
     status whole once; a writer that moves a recorded revision makes the next recheck read it
     whole, which answers or refuses by the same code as a whole read, before the capture is used."""
     from alphalattice.control.product_host.composition.strategy_score_inputs import (
+        read_workspace_component_inputs,
         workspace_input_status,
     )
     from alphalattice.control.product_host.maintenance import data_update
+
+    if written in {"DATA_REVISION", "RESEARCH_RESTORED"}:
+        _training_status_after_writer(
+            input_workspace, input_features, monkeypatch, moves_revision=written == "DATA_REVISION"
+        )
+        return
+
+    def replace_market_store(path: Path) -> None:
+        with storage.outside(path, replacing=True):
+            # Replace the fixture's file with an equal private copy whose stat no longer
+            # matches the writer's recorded close. The original session seed stays intact.
+            replacement = path.with_name("retained-copy.duckdb")
+            shutil.copyfile(path, replacement)
+            stamp = path.stat()
+            os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+            replacement.replace(path)
+
+    if written == "LAST_INSTANCE_CLOSED":
+        database = MarketDataRepository(input_workspace).database
+        replace_market_store(database.path)
 
     whole: Counter[str] = Counter()
     read, hashed = data_update.read_input_status, data_update.score_source_identity
@@ -317,9 +437,27 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         expected_source_hash=inputs.source_identity,
         ordered_feature_ids=input_features,
     )
+    read_workspace_component_inputs(
+        input_workspace,
+        formation=DAYS[-1],
+        observed_at=OBSERVED_AT,
+        expected_source_hash=inputs.source_identity,
+        ordered_feature_ids=input_features,
+        inputs=inputs,
+    )
     prepare_workspace_component_inputs(input_workspace, **request, inputs=inputs)
     assert inputs.recheck() is inputs and inputs.recheck().source_identity
     assert (whole["read"], whole["hash"]) == (1, 1)  # one read, one source hash, kept
+    if written == "LAST_INSTANCE_CLOSED":
+        with storage.outside(database.path, replacing=True):
+            pass  # close the last instance without moving any stored input
+        assert inputs.recheck() is inputs
+        assert (whole["read"], whole["hash"]) == (1, 1)
+        replace_market_store(database.path)
+        replaced = inputs.recheck()
+        assert replaced is not inputs and replaced.source_identity == inputs.source_identity
+        assert (whole["read"], whole["hash"]) == (2, 2)
+        return
     if written is None:
         return
     market = MarketDataRepository(input_workspace)
@@ -357,12 +495,59 @@ _WHOLE_STATUS_READS = frozenset(
 every chunk footer, then its hash. A stage or request reads it once and rechecks its handle."""
 
 
-def _whole_status_reads_in_loops(source: str, path: str) -> list[str]:
-    """Each whole input-status read inside a loop's body or a comprehension: a read repeated per
-    request, formation or Task, where the stage's handle and its `recheck` serve."""
-    found = []
+_STAGE_STATUS_READS = frozenset({"read_input_status", "workspace_input_status"})
+_REQUEST_SOURCE_OWNER = "control/product_host/composition/decision_advancement.py"
+
+
+def _whole_status_calls(node: ast.AST, *, enter_definitions: bool = True) -> list[tuple[int, str]]:
+    calls = []
+    pending = [node]
+    while pending:
+        child = pending.pop()
+        if not enter_definitions and isinstance(
+            child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+        ):
+            continue
+        if isinstance(child, ast.Call):
+            name = getattr(child.func, "id", None) or getattr(child.func, "attr", None)
+            if name in _WHOLE_STATUS_READS:
+                calls.append((child.lineno, name))
+        pending.extend(ast.iter_child_nodes(child))
+    return sorted(calls)
+
+
+def _stage_status_reads(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, path: str
+) -> list[tuple[int, str]]:
+    reads = sorted(
+        call
+        for statement in node.body
+        for call in _whole_status_calls(statement, enter_definitions=False)
+        if call[1] in _STAGE_STATUS_READS
+    )
+    if path == _REQUEST_SOURCE_OWNER and node.name == "_source_now":
+        # This named fallback acquires a source for a caller outside the request scope.
+        fallback = (
+            "if held is None:\n"
+            "    return workspace_input_status(self.session.workspace).source_identity"
+        )
+        for statement in node.body:
+            if isinstance(statement, ast.If) and ast.unparse(statement) == fallback:
+                reads.remove((statement.body[0].lineno, "workspace_input_status"))
+                break
+    return reads[1:]
+
+
+def _repeated_whole_status_reads(source: str, path: str) -> list[str]:
+    """Find repeated whole reads in a loop or in the same stage function body."""
+    if not any(name in source for name in _WHOLE_STATUS_READS):
+        return []
+    found: set[tuple[int, str]] = set()
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.For | ast.AsyncFor):
+        repeated: list[ast.AST] = []
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found.update(_stage_status_reads(node, path))
+        elif isinstance(node, ast.For | ast.AsyncFor):
             repeated = [*node.body, *node.orelse]
         elif isinstance(node, ast.While):
             repeated = [node.test, *node.body, *node.orelse]
@@ -373,22 +558,14 @@ def _whole_status_reads_in_loops(source: str, path: str) -> list[str]:
                 *(test for each in node.generators for test in each.ifs),
                 *(each.iter for each in node.generators[1:]),  # run once per outer item
             ]
-        else:
-            continue
         for part in repeated:
-            for call in ast.walk(part):
-                if not isinstance(call, ast.Call):
-                    continue
-                name = getattr(call.func, "id", None) or getattr(call.func, "attr", None)
-                if name in _WHOLE_STATUS_READS:
-                    found.append(f"{path}:{call.lineno} {name}")
-    return sorted(set(found))
+            found.update(_whole_status_calls(part))
+    return [f"{path}:{line} {name}" for line, name in sorted(found)]
 
 
 @pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")
 def test_no_stage_reads_the_workspace_input_status_whole_in_a_loop() -> None:
-    """A loop never reads the input status whole: a stage carries the status it read once
-    (`read_input_status`, `workspace_input_status`) and rechecks its recorded revisions."""
+    """A stage carries the status it read once and rechecks its recorded revisions."""
     repeated = textwrap.dedent(
         """
         def seal(requests, workspace, source):
@@ -398,19 +575,86 @@ def test_no_stage_reads_the_workspace_input_status_whole_in_a_loop() -> None:
             return [s for day in requests for s in read_input_status(workspace, day).sessions]
         """
     )
-    assert _whole_status_reads_in_loops(repeated, "sample.py") == [
+    assert _repeated_whole_status_reads(repeated, "sample.py") == [
         "sample.py:4 workspace_score_source_identity",
         "sample.py:6 read_input_status",
     ]
     carried = repeated.replace(
         "workspace_score_source_identity(workspace)", "inputs.recheck()"
     ).replace("read_input_status(workspace, day)", "inputs.status")
-    assert _whole_status_reads_in_loops(carried, "sample.py") == []
+    assert _repeated_whole_status_reads(carried, "sample.py") == []
+    sequential = textwrap.dedent(
+        """
+        def seal(workspace):
+            inputs = workspace_input_status(workspace)
+            if inputs.status:
+                return workspace_input_status(workspace)
+            return inputs
+        """
+    )
+    assert _repeated_whole_status_reads(sequential, "sample.py") == [
+        "sample.py:5 workspace_input_status",
+    ]
+    assert (
+        _repeated_whole_status_reads(
+            sequential.replace(
+                "return workspace_input_status(workspace)", "return inputs.recheck()"
+            ),
+            "sample.py",
+        )
+        == []
+    )
+    suppressed = textwrap.dedent(
+        """
+        def seal(workspace):
+            with suppress(ValueError):
+                inputs = workspace_input_status(workspace)
+                raise ValueError("changed")
+            return workspace_input_status(workspace)
+        """
+    )
+    assert _repeated_whole_status_reads(suppressed, "sample.py") == [
+        "sample.py:6 workspace_input_status",
+    ]
+    assert (
+        _repeated_whole_status_reads(
+            suppressed.replace(
+                "return workspace_input_status(workspace)", "return inputs.recheck()"
+            ),
+            "sample.py",
+        )
+        == []
+    )
+    assert _repeated_whole_status_reads(
+        suppressed.replace('raise ValueError("changed")', "return inputs"), "sample.py"
+    ) == ["sample.py:6 workspace_input_status"]
+    nested = textwrap.dedent(
+        """
+        def seal(workspace, binding, rejected):
+            with suppress(ValueError):
+                with verified_array_read_scope():
+                    inputs = workspace_input_status(workspace)
+                    if rejected:
+                        raise ValueError("changed")
+                return inputs
+            return read_input_status(workspace, binding)
+        """
+    )
+    assert _repeated_whole_status_reads(nested, "sample.py") == [
+        "sample.py:9 read_input_status",
+    ]
+    assert (
+        _repeated_whole_status_reads(
+            nested.replace("read_input_status(workspace, binding)", "inputs.recheck()"),
+            "sample.py",
+        )
+        == []
+    )
     root = Path(strategy_score_inputs.__file__).resolve().parents[3]
     offenders = [
         hit
         for path in sorted(root.rglob("*.py"))
-        for hit in _whole_status_reads_in_loops(
+        for hit in _repeated_whole_status_reads(
             path.read_text(encoding="utf-8"), path.relative_to(root).as_posix()
         )
     ]

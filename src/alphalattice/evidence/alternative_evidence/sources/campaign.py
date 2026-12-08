@@ -30,11 +30,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import sec_campaign_line_hash
@@ -94,6 +98,12 @@ class SecCampaignLedger:
     the file still ends where this holder last left it
     (`sec_campaign_ledger_stale` otherwise), so a writer that got past the
     lock cannot make this one append on a stale balance.
+
+    Within the process the holder is one object several Tasks share, so it
+    has one turn (`holding`): the acquisition that takes it spends alone,
+    and another waits until that turn ends, then reads the ledger settled
+    as the first left it. Every line is written under the turn, so two
+    threads never append on one tail.
     """
 
     def __init__(self, path: Path, declaration: SecCampaignDeclaration) -> None:
@@ -107,6 +117,7 @@ class SecCampaignLedger:
         self._attempts = 0
         self._bodies: set[str] = set()
         self._lock: WorkspaceLock | None = None
+        self._turn = threading.RLock()
         self.resumed = False
 
     @property
@@ -114,12 +125,34 @@ class SecCampaignLedger:
         """Report whether this process owns the ledger lock."""
         return self._lock is not None
 
+    @contextmanager
+    def holding(self) -> Iterator[SecCampaignLedger]:
+        """Take the campaign's one turn for an acquisition, waiting while another holds it.
+
+        The waiter wakes when the holder's turn ends and reads the ledger as it settled:
+        the file must still end where the holder left it (`sec_campaign_ledger_stale`).
+        """
+        with self._turn:
+            self._require_current_tail()
+            yield self
+
     def close(self) -> None:
-        """Release the campaign's ownership; the ledger stays as written."""
-        lock = self._lock
-        self._lock = None
-        if lock is not None:
-            lock.release()
+        """Release the campaign's ownership in its turn; the ledger stays as written.
+
+        An acquisition holding the turn keeps the OS lock until it ends, so no second holder
+        can open the campaign while a line is still being appended.
+        """
+        with self._turn:
+            lock = self._lock
+            self._lock = None
+            if lock is not None:
+                lock.release()
+
+    def released_after(self, teardown: Callable[[], object]) -> None:
+        """Run the holder's teardown (its transport's close), then release, in one turn."""
+        with self._turn:
+            teardown()
+            self.close()
 
     def __enter__(self) -> SecCampaignLedger:
         """Return the locked ledger for a context manager."""
@@ -221,7 +254,7 @@ class SecCampaignLedger:
     def _write_head(self) -> None:
         staged = self._head_path.with_name(self._head_path.name + ".tmp")
         staged.write_text(self._previous, encoding="utf-8")
-        os.replace(staged, self._head_path)
+        replace_with_retry(staged, self._head_path)
 
     def _matches(self, line: dict[str, object]) -> bool:
         declared = self.declaration
@@ -314,33 +347,35 @@ class SecCampaignLedger:
         return frozenset(self._bodies)
 
     def reserve(self, *, url: str, resource: str, maximum_bytes: int) -> int:
-        """One attempt and the most it may read, written before it is made."""
-        sequence = self._attempts + 1
-        self._append(
-            {
-                "kind": "RESERVE",
-                "sequence": sequence,
-                "url": url,
-                "resource": resource,
-                "reserved_bytes": maximum_bytes,
-                "at": utc_now().isoformat(),
-            }
-        )
-        return sequence
+        """One attempt and the most it may read, written before it is made, in the turn."""
+        with self._turn:
+            sequence = self._attempts + 1
+            self._append(
+                {
+                    "kind": "RESERVE",
+                    "sequence": sequence,
+                    "url": url,
+                    "resource": resource,
+                    "reserved_bytes": maximum_bytes,
+                    "at": utc_now().isoformat(),
+                }
+            )
+            return sequence
 
     def settle(self, sequence: int, *, actual_bytes: int, outcome: str) -> None:
-        """What the reserved attempt actually read, partial or complete."""
-        if sequence not in self._reserved:
-            raise ValueError("alternative_evidence.sec_campaign_settlement_unknown")
-        self._append(
-            {
-                "kind": "SETTLE",
-                "sequence": sequence,
-                "actual_bytes": actual_bytes,
-                "outcome": outcome,
-                "at": utc_now().isoformat(),
-            }
-        )
+        """What the reserved attempt actually read, partial or complete, in the turn."""
+        with self._turn:
+            if sequence not in self._reserved:
+                raise ValueError("alternative_evidence.sec_campaign_settlement_unknown")
+            self._append(
+                {
+                    "kind": "SETTLE",
+                    "sequence": sequence,
+                    "actual_bytes": actual_bytes,
+                    "outcome": outcome,
+                    "at": utc_now().isoformat(),
+                }
+            )
 
     def summary(self) -> dict[str, object]:
         """Report the campaign's spent and remaining budgets."""

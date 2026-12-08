@@ -30,6 +30,7 @@ def execute(
                 operations.data_issues.readback(
                     limit=request.history_limit or 25,
                     cursor=request.history_cursor,
+                    case_token=request.data_issue_case_token,
                     delegated_by=operations._data_decisions(caller),
                 ),
             )

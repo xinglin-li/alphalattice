@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.analysis_policy",
+   "predecessor": "blake3:5735bfcf92aabf80e31f3e695752a19d639cafebf8bb849002e556707830eafc",
+   "successor": "blake3:87969e3cb25ca1e0960df2384fb9b6ba17cf8d628a1ae9194c1b43c90fb69561",
+   "change": "A table view proved as it is read is not rendered again at its reopen",
+   "reason": "The packet's table view proof keeps the same rule: a view whose exact inputs and text this Host process sealed as it rendered them is checked against that seal, and any other is rendered and refused as before; the two roles move by source only, and every bundle's bytes and reviewed result are unchanged"
+  },
+  {
+   "role": "alternative_evidence.retrieval_binding",
+   "predecessor": "blake3:7cf766d031b9b1206f3be8eb388b950169226d0e887d07fdb17425e6e655316a",
+   "successor": "blake3:3dd7fef9ca6d88b7117fa5e6e22220d61ea220571746eb80c1aab53be9699769",
+   "change": "A table view proved as it is read is not rendered again at its reopen",
+   "reason": "The packet's table view proof keeps the same rule: a view whose exact inputs and text this Host process sealed as it rendered them is checked against that seal, and any other is rendered and refused as before; the two roles move by source only, and every bundle's bytes and reviewed result are unchanged"
+  }
+ ]
+}

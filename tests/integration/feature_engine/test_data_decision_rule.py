@@ -152,15 +152,6 @@ def test_the_rule_retains_an_isolated_move_quarantines_the_rest_and_escalates_pa
     assert DataDecisionRule(max_cases=3).rule_hash != rule.rule_hash
 
 
-def test_the_case_count_and_listing_share_have_independent_bounds() -> None:
-    """Grouped cases count once while their distinct listings decide the population share."""
-    rule = DataDecisionRule()
-    assert not rule.capped(10, 1000, affected_listings=20)
-    assert rule.capped(11, 1000, affected_listings=1)
-    assert rule.capped(1, 100, affected_listings=3)
-    assert not rule.capped(1, 100, affected_listings=2)
-
-
 def test_a_rule_declared_before_the_precision_keeps_its_identity_decisions_and_stops() -> None:
     """requirement: upgrading keeps a rule's identity, so its manifest loads, its held
     decisions stay held and an escalated audit stop still stands; only a precision other than

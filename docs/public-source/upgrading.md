@@ -1,7 +1,26 @@
 # Upgrading AlphaLattice
-Last checked: 2026-11-29 against 0.2.11
+Last checked: 2026-12-08 against 0.2.12
+
+## Upgrade from 0.2.11
+
+0.2.12 opens a 0.2.11 or 0.2.10 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and write down the
+   workspace's absolute path.
+2. Stop the existing Host with `alphalattice host stop` and wait until it has
+   released the workspace.
+3. Install 0.2.12 with Python 3.14 as [Getting started](getting-started.md)
+   describes. Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+   the Host on the same workspace:
+
+   ```powershell
+   alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
+   ```
 
 ## Upgrade from 0.2.10
+
+**Historical: 0.2.10 to 0.2.11.**
 
 0.2.11 opens a 0.2.10 data root and research workspace in place; no data moves.
 
@@ -9,8 +28,8 @@ Last checked: 2026-11-29 against 0.2.11
    workspace's absolute path.
 2. Stop the 0.2.10 Host with `alphalattice host stop` and wait until it has
    released the workspace.
-3. Install 0.2.11 with Python 3.14 as [Getting started](getting-started.md)
-   describes. Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+3. Install the wheel from the [0.2.11 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.11) with Python 3.14.
+   Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
    the Host on the same workspace:
 
    ```powershell
@@ -22,15 +41,14 @@ the next section describes.
 
 ## Start with fresh data on 0.2.10
 
-0.2.10 opens only data created in its BLAKE3 format. Keep your earlier data root,
+Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. Keep your earlier data root,
 workspace and backups together with the original release. Use that release to
 read the records or restore those backups.
 
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
    and data-root paths. Stop your own Host with `alphalattice host stop` and wait
    for it to release its workspace if you are replacing that installation.
-2. Use Python 3.14 for the 0.2.10 checkout or wheel. Follow the
-   [installation checks](getting-started.md) for the installation you choose.
+2. Follow the [0.2.12 installation instructions](install.md) with Python 3.14.
 3. Set `ALPHALATTICE_DATA_ROOT` to the absolute path of a fresh data root in
    the shell where you launch the Host. You can also give the absolute path
    through the global `--data-root` option. With that root selected, use a
@@ -46,7 +64,7 @@ read the records or restore those backups.
 An earlier data root is refused as `data_layer.schema_mismatch`, an earlier
 workspace as `research_workspace.manifest_before_blake3`, and an earlier backup
 as `workspace_backup.generation_before_blake3`. Use the original release for those
-stores. A fresh data root and workspace are the way to start research on 0.2.10.
+stores. Use a fresh data root and workspace to start research on 0.2.10 or later.
 
 ## Upgrading within releases through 0.2.9
 

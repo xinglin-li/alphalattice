@@ -1202,7 +1202,7 @@
       "consumers": [
         "cli:issue list"
       ],
-      "description": "Lists data issues with their evidence, options, decisions and grants, a page at a time.",
+      "description": "Lists data issues with evidence, options, decisions and grants by page or exact case.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_operations:route"
       ],
@@ -1212,6 +1212,7 @@
         "answer": "alphalattice.interface.local_application.answers.DataIssuesAnswer",
         "request": {
           "allowed": [
+            "data_issue_case_token",
             "history_cursor",
             "history_limit"
           ],
@@ -3418,6 +3419,8 @@
             "agent_session",
             "history_cursor",
             "history_limit",
+            "page_size",
+            "page_token",
             "task_id"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
@@ -4618,6 +4621,87 @@
       },
       "stability": "userspace"
     },
+    "operation:ROAD_CANCEL": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:road cancel"
+      ],
+      "description": "Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.roads:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.roads",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RoadCancelAnswer",
+        "request": {
+          "allowed": [
+            "road_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "road_id"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ROAD_PROPOSE": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:road propose"
+      ],
+      "description": "Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved; given a bundle folder, the road whose briefs named it and the answers that road still awaits.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.roads:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.roads",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RoadProposeAnswer",
+        "request": {
+          "allowed": [
+            "bundle_directory",
+            "road",
+            "road_inputs"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "road"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:ROAD_RUN": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:road run"
+      ],
+      "description": "Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), past the one --road-checkpoint names when no decision is sent, or STILL_RUNNING at --max-wait.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.roads:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.roads",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.RoadRunAnswer",
+        "request": {
+          "allowed": [
+            "road",
+            "road_checkpoint",
+            "road_decision",
+            "road_id",
+            "road_inputs",
+            "wait_seconds",
+            "wake_thread"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:RUN": {
       "conformance_suite": [],
       "consumers": [
@@ -4681,6 +4765,7 @@
         "answer": "alphalattice.interface.local_application.answers.TaskStatusAnswer",
         "request": {
           "allowed": [
+            "awaited_request",
             "status_section",
             "task_id",
             "wait_seconds"
@@ -4875,6 +4960,7 @@
         "answer": "alphalattice.interface.local_application.answers.StrategyActivateAnswer",
         "request": {
           "allowed": [
+            "bundle_directory",
             "person_confirmation",
             "task_id"
           ],
@@ -5292,7 +5378,7 @@
       "consumers": [
         "cli:activity notify"
       ],
-      "description": "Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision or is deferred; returns at once, the wake held in the Task's journal across turns and restarts.",
+      "description": "Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision, is deferred or first offers the awaited request; returns at once, the wake held in the Task's journal across turns and restarts.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_client"
       ],
@@ -5302,6 +5388,7 @@
         "answer": "alphalattice.interface.local_application.answers.WakeRegisterAnswer",
         "request": {
           "allowed": [
+            "awaited_request",
             "task_id",
             "wake_codex_path",
             "wake_read",
@@ -5600,7 +5687,7 @@
           "open_threads(self, name: str, *, workers: int, host_lifetime: bool=False) -> ThreadWork",
           "close_work_pools(self, *, deadline: float) -> None",
           "loky_stream(self, calls: Iterable[LokyCall[T]], *, workers: int, name: str) -> AbstractContextManager[Iterator[T]]",
-          "kept_worker_admission(self) -> KeptWorkerAdmission | None",
+          "kept_worker_admission(self, *, minimum: int=2) -> KeptWorkerAdmission | None",
           "close_idle_loky(self, *, deadline: float | None=None) -> None"
         ],
         "KeptCallFactory": [
@@ -5617,6 +5704,25 @@
           "cancel_batch(self, futures: Iterable[Future[Any]]) -> None",
           "close(self, *, deadline: float | None=None, cancel_pending: bool=True) -> None"
         ]
+      },
+      "stability": "internal"
+    },
+    "port:files": {
+      "conformance_suite": [],
+      "consumers": [
+        "domain_contracts",
+        "execution",
+        "identity",
+        "kernel_resources"
+      ],
+      "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
+      "implementations": [
+        "alphalattice.kernel.files"
+      ],
+      "kind": "port",
+      "owner": "alphalattice.kernel.files",
+      "schema": {
+        "FilesPort": []
       },
       "stability": "internal"
     },

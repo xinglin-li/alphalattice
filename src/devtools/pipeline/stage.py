@@ -36,8 +36,9 @@ from devtools.architecture.git_inputs import (
 from devtools.pipeline.definition import PATH, Definition, DefinitionError, Row, Stage, load
 from devtools.pipeline.facets import FACETS, PRESENCE_FACETS, WORD_FACETS, facet_changed
 from devtools.pipeline.receipt import Writer, _now, verify
+from devtools.testing.isolation import owned_roots
 from devtools.testing.requirements import edited_families, file_holders, layer, selection
-from devtools.testing.sizes import classify, reach
+from devtools.testing.sizes import classify, reach, reach_paths
 
 
 def _changed_test_files(pairs: list[tuple[list[str], str]]) -> list[tuple[list[str], str]]:
@@ -206,6 +207,29 @@ def _matched(paths: Iterable[str], globs: Iterable[str]) -> bool:
     """Whether any of these paths is one of the globs (a plain path matches only itself)."""
     globs = tuple(globs)
     return any(fnmatchcase(path, glob) for path in paths for glob in globs)
+
+
+def declared_reach_holders(
+    paths: set[str], sources: Mapping[str, str], policy: Mapping[str, Any]
+) -> tuple[str, ...]:
+    """Resolve the declared path input patterns to the tests in the exact Git tree."""
+    reached: dict[str, list[str]] = {}
+    for row in policy.get("reach", ()):
+        if row.get("per_file") is True or not _matched(paths, row.get("inputs", ())):
+            continue
+        pattern = row["pattern"]
+        reached.setdefault(pattern.partition("::")[0], []).append(pattern)
+    return tuple(
+        sorted(
+            {
+                holder.node
+                for path, patterns in reached.items()
+                if path in sources
+                for holder in file_holders(path, sources[path], size_scope=True)
+                if any(fnmatchcase(holder.node, pattern) for pattern in patterns)
+            }
+        )
+    )
 
 
 def registered_holders(
@@ -455,6 +479,8 @@ def _scan_patterns(call: ast.Call, qualified: str) -> tuple[ast.AST, str, bool] 
             and isinstance(call.args[0].value, str)
         ):
             return call.func.value, call.args[0].value, call.func.attr == "rglob"
+    elif qualified == "os.walk" and call.args:
+        return call.args[0], "*", True
     elif qualified == "tests.structural.source_shape_samples.scanned" and call.args:
         pattern = call.args[1] if len(call.args) > 1 else ast.Constant("*.py")
         if isinstance(pattern, ast.Constant) and isinstance(pattern.value, str):
@@ -473,14 +499,21 @@ def structural_holders(
     changed: set[str],
     sources: Mapping[str, str],
     module_paths: Mapping[str, PurePosixPath],
+    *,
+    tree_policy: dict[str, Any] | None = None,
 ) -> tuple[str, ...]:
-    """Match changed paths to the directory scans each structural test reaches."""
+    """Match structural scans to edits, or find staged whole-tree scans missing their inputs."""
+
+    def test_path(path: str) -> bool:
+        if tree_policy is not None:
+            return path.startswith("tests/") and not path.startswith("tests/structural/")
+        return path.startswith("tests/structural/")
+
     functions = _helper_functions(
         {
             path: source
             for path, source in sources.items()
-            if path.startswith("tests/structural/")
-            or path == "src/devtools/architecture/structural.py"
+            if test_path(path) or path == "src/devtools/architecture/structural.py"
         }
     )
 
@@ -507,7 +540,10 @@ def structural_holders(
     paths = tuple(PurePosixPath(path) for path in changed)
 
     def reaches(
-        name: str, arguments: Mapping[str, tuple[PurePosixPath, ...]], stack: frozenset[str]
+        name: str,
+        arguments: Mapping[str, tuple[PurePosixPath, ...]],
+        stack: frozenset[str],
+        inputs: Sequence[str],
     ) -> bool:
         path, node, globals_ = functions[name]
         if name in stack:
@@ -535,16 +571,29 @@ def structural_holders(
             if (
                 binding in functions
                 and isinstance(functions[binding][1], (ast.Assign, ast.AnnAssign))
-                and reaches(binding, {}, stack)
+                and reaches(binding, {}, stack, inputs)
             ):
                 return True
         for call in (part for part in body if isinstance(part, ast.Call)):
             qualified = ""
             if isinstance(call.func, ast.Name):
                 qualified = aliases.get(call.func.id, f"{module}.{call.func.id}")
+            elif isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name):
+                owner = call.func.value.id
+                qualified = f"{aliases.get(owner, owner)}.{call.func.attr}"
             if scan := _scan_patterns(call, qualified):
                 receiver, pattern, recursive = scan
                 for root in _path_values(receiver, local):
+                    if tree_policy is not None:
+                        if (
+                            recursive
+                            and root.as_posix() in {"src", "tools"}
+                            and "*" not in inputs
+                            and f"{root}/*" not in inputs
+                            and f"{root}/{pattern}" not in inputs
+                        ):
+                            return True
+                        continue
                     pattern_path = root / ("**" if recursive else ".") / pattern
                     if any(path.full_match(pattern_path) for path in paths):
                         return True
@@ -559,20 +608,31 @@ def structural_holders(
                     bound.update(
                         {kw.arg: _path_values(kw.value, local) for kw in call.keywords if kw.arg}
                     )
-                    if reaches(qualified, bound, stack):
+                    if reaches(qualified, bound, stack, inputs):
                         return True
         return False
 
-    return tuple(
-        sorted(
-            f"{path}::{name.removeprefix(_module_name(path) + '.').replace('.', '::')}"
-            for name, (path, node, _) in functions.items()
-            if path.startswith("tests/structural/test_")
+    found = []
+    for name, (path, node, _) in functions.items():
+        if (
+            test_path(path)
+            and (
+                Path(path).name.startswith("test_")
+                or (tree_policy is not None and path.endswith("_test.py"))
+            )
             and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name.startswith("test_")
-            and reaches(name, {}, frozenset())
-        )
-    )
+        ):
+            nodeid = f"{path}::{name.removeprefix(_module_name(path) + '.').replace('.', '::')}"
+            row = reach(nodeid, tree_policy) if tree_policy is not None else None
+            if reaches(name, {}, frozenset(), (row or {}).get("inputs", ())):
+                found.append(nodeid)
+    return tuple(sorted(found))
+
+
+def undeclared_tree_readers(sources: Mapping[str, str], policy: dict[str, Any]) -> tuple[str, ...]:
+    """Name tests whose declared reach omits a repository-wide walk."""
+    return structural_holders(set(), sources, {}, tree_policy=policy)
 
 
 def derived_holders(pairs: list[tuple[list[str], str]]) -> tuple[str, ...]:
@@ -894,6 +954,7 @@ def _size_selection(
         edited = tuple(family for family in edited if family not in owed)
         rows = selection_readers(policy)
         paths = {path for _meta, path in pairs}
+        declared_paths = reach_paths((meta[4], path) for meta, path in pairs)
         helpers: tuple[str, ...] = ()
         sources: dict[str, str] = {}
         module_paths: dict[str, PurePosixPath] = {}
@@ -904,12 +965,13 @@ def _size_selection(
             [
                 node
                 for node in structural_holders(paths, sources, module_paths)
-                if not (reach(node, policy) or {}).get("per_file")
+                if reach(node, policy) is None
             ]
         )
         derived = selection(
             (
                 *derived_holders(pairs),
+                *declared_reach_holders(declared_paths, sources, policy),
                 *registered_holders(paths, sources, rows),
                 *facet_holders(pairs, blobs, rows),
             )
@@ -1154,9 +1216,15 @@ def _call(argv: list[str], log: Path, context: Context, env: dict[str, str]) -> 
     """Run one row's process within the stage's deadline; its output goes to the row's log."""
     began = time.monotonic()
     stopped = None
-    environment = {**os.environ, **env, "ALPHALATTICE_PIPELINE_STAGE": context.stage}
-    if "ALPHALATTICE_DATA_ROOT" not in env:
-        environment.pop("ALPHALATTICE_DATA_ROOT", None)
+    # A row's product roots are the stage's own unless it names its own: never an inherited
+    # person's root, nor the person's folders a root left unset falls back to (1207-L-12). The
+    # test host's verified shared model kit stays the store it was given with (model_store_root).
+    roots = owned_roots(context.out / "roots")
+    store = os.environ.get("ALPHALATTICE_MODEL_STORE", "")
+    kit = os.environ.get("ALPHALATTICE_TEST_MODEL_KIT", "")
+    if store and kit and os.path.realpath(store) == os.path.realpath(kit):
+        roots["ALPHALATTICE_MODEL_STORE"] = store
+    environment = {**os.environ, **roots, **env, "ALPHALATTICE_PIPELINE_STAGE": context.stage}
     with log.open("w", encoding="utf-8") as stream:
         try:
             process = spawn.run(

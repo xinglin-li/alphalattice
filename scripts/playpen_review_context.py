@@ -10,6 +10,7 @@ from pathlib import Path
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
+from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 
 
 def _git(*args: str) -> str:
@@ -21,6 +22,7 @@ def _git(*args: str) -> str:
     ).stdout.strip()
 
 
+@maintainer_entry
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)

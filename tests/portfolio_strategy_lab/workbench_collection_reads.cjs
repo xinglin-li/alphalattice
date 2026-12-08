@@ -15,7 +15,7 @@ const abortError = () => Object.assign(new Error('Fixture transport aborted'), {
 const HASH = 'a'.repeat(64);
 const TASK = '11111111-2222-4333-8444-555555555555';
 
-function environment() {
+function environment(transport) {
   const requests = [], gates = new Map(), answers = new Map(), downloads = [], objectEntries = [];
   const hash = {value:'#page=books'};
   const bootstrap = new Map([
@@ -25,10 +25,10 @@ function environment() {
     ['/api/experiments', {experiments:[],refusals:[]}],
     ['/api/decisions', {decisions:[]}],
   ]);
-  function hold(url, body, {ignoreSignal=false,contentType='application/json',rawText=undefined,phase='fetch',textError=null}={}) {
+  function hold(url, body, {ignoreSignal=false,contentType='application/json',status=200,rawText=undefined,phase='fetch',textError=null}={}) {
     assert.ok(!gates.has(url), 'one explicit gate per request');
     let release, reject;
-    const gate = {url, body, ignoreSignal, contentType, rawText, phase, textError, entered:false, bodyEntered:false,
+    const gate = {url, body, ignoreSignal, contentType, status, rawText, phase, textError, entered:false, bodyEntered:false,
       promise:new Promise((resolve, fail) => {release=resolve;reject=fail;})};
     gate.release = () => release();
     gate.reject = reject;
@@ -53,7 +53,8 @@ function environment() {
     } else if (answers.has(endpoint)) body=answers.get(endpoint);
     else if (bootstrap.has(route)) body=bootstrap.get(route);
     else throw Error('Unscripted owner read: '+endpoint);
-    return {ok:true,status:200,headers:{get:()=>held?.contentType || 'application/json'},text:async()=>{
+    const status = held?.status ?? 200;
+    return {ok:status >= 200 && status < 300,status,headers:{get:()=>held?.contentType || 'application/json'},text:async()=>{
       row.textReads++;
       if (held?.phase === 'body') {
         held.bodyEntered=true;
@@ -71,7 +72,7 @@ function environment() {
     location:{search:'',get hash(){return hash.value;}},
     hashParams:()=>new URLSearchParams(hash.value.slice(1)),
     replaceHash(update){const q=new URLSearchParams(hash.value.slice(1));for(const [k,v] of Object.entries(update))q.set(k,v);hash.value='#'+q;},
-    fetch:fetchMock, render(){}, patchMain(){}, clone:value=>JSON.parse(JSON.stringify(value)),
+    fetch:transport || fetchMock, render(){}, patchMain(){}, clone:value=>JSON.parse(JSON.stringify(value)),
     readPreference:()=>null, Window:{render(){},inspectorMode:()=>null},
     Inspect:{reopenFromAddress(){},resetWindow(){},selectObservation(){}},
     objectEntry:key=>{objectEntries.push(key);return true;},
@@ -341,9 +342,13 @@ async function sharedWireSubscribers() {
   }
 }
 async function independentWireInterpretation() {
-  for(const strictFirst of [true,false]) {
+  for(const strictFirst of [true,false]) for(const problem of [false,true]) {
     const e=environment(),url='/api/fixture/unavailable';
-    const held=e.hold(url,{status:'UNAVAILABLE',failure_code:'fixture.owner_unavailable',message:'fixture refusal'});
+    const legacy={status:'UNAVAILABLE',failure_code:'fixture.owner_unavailable',message:'fixture refusal'};
+    const extension={category:'UNAVAILABLE',reason:legacy.failure_code,field_violations:[{field:['request',0]}]};
+    const held=problem
+      ? e.hold(url,{...extension,legacy_answer:legacy},{contentType:'Application/Problem+Json; charset=utf-8',status:503})
+      : e.hold(url,legacy);
     let strict,descriptive;
     if(strictFirst){strict=outcome(e.data.read(url));descriptive=e.data.readShared(url,true);}
     else{descriptive=e.data.readShared(url,true);strict=outcome(e.data.read(url));}
@@ -351,6 +356,9 @@ async function independentWireInterpretation() {
     const refused=await strict,accepted=await descriptive;
     assert.equal(refused.error?.body?.failure_code,'fixture.owner_unavailable','strict caller keeps the typed refusal');
     assert.equal(accepted.failure_code,'fixture.owner_unavailable','only the permissive caller accepts unavailable metadata');
+    assert.equal(refused.error.message,'fixture.owner_unavailable: fixture refusal','the legacy advice survives decoding');
+    const info=refused.error.body.error_info;
+    assert.deepEqual(info && JSON.parse(JSON.stringify(info)),problem ? extension : undefined);
     assert.equal(e.requests.length,1);assert.equal(held.request.textReads,1);
     assert.notEqual(refused.error.body,accepted,'each caller parses its own owner body');
   }
@@ -402,6 +410,14 @@ async function documentWireInterpretation() {
   assert.equal(document.value,null);assert.equal(document.text,'<article>fixture</article>');
   assert.equal(unreadable.error?.body?.refused,'local_web.service_answer_unreadable','JSON caller cannot accept an HTML document');
   assert.equal(e.requests.length,1);assert.equal(held.request.textReads,1,'HTML and JSON interpret one raw body independently');
+  for(const [contentType, body] of [
+    ['text/plain', {status:'OK'}],
+    ['application/problem+json', {category:'UNAVAILABLE', legacy_answer:[]}],
+  ]) {
+    const rejected=e.hold(url,body,{contentType});
+    const read=outcome(e.data.readShared(url));await entered(rejected);rejected.release();
+    assert.equal((await read).error?.body?.refused,'local_web.service_answer_unreadable');
+  }
 }
 async function failedTextRetry() {
   const e=environment(),url='/api/fixture/text-failure';
@@ -433,7 +449,72 @@ async function mutationWireIsolation() {
   assert.ok(e.requests.every(r=>!r.aborted),'application GET and admitted writes survive leaving');
 }
 
+async function servedWire(launch) {
+  const origin=new URL(launch).origin, endpoint='/api/workspace/cpu-budget';
+  const entered=await fetch(launch,{redirect:'manual'});
+  assert.equal(entered.status,303);
+  const cookie=entered.headers.get('set-cookie').split(';',1)[0];
+  const exchanges=[];
+  let legacyOnly=true;
+  const e=environment(async (url,init)=>{
+    const method=init.method || 'GET';
+    const headers={...init.headers,Cookie:cookie,...(method==='POST' ? {Origin:origin} : {})};
+    if(legacyOnly)headers.Accept='application/json';
+    const response=await fetch(origin+url,{...init,headers});
+    exchanges.push({url,method,accept:init.headers.Accept,media:response.headers.get('content-type'),status:response.status});
+    if(url!=='/api/session?context=1')return response;
+    // Hold the valid launch cookie while the Workbench starts with an older write token.
+    const session=await response.json();
+    return new Response(JSON.stringify({...session,session_token:'stale-fixture'}),{headers:response.headers});
+  });
+  await e.data.connect();
+  assert.equal(e.data.workspaceStatus,'ready');
+  const legacy=(await outcome(e.data.readShared(endpoint))).error;
+  assert.equal(exchanges.at(-1).media,'application/json; charset=utf-8');
+  legacyOnly=false;
+  const problem=(await outcome(e.data.readShared(endpoint))).error;
+  assert.match(exchanges.at(-1).accept,/application\/problem\+json/);
+  assert.equal(exchanges.at(-1).media,'application/problem+json');
+  assert.equal(problem.message,legacy.message);
+  const {error_info:legacyInfo,...legacyAnswer}=legacy.body;
+  const {error_info:problemInfo,...problemAnswer}=problem.body;
+  assert.deepEqual(problemAnswer,legacyAnswer);
+  assert.equal(legacyInfo.reason,'task_control.queue_full: existing queue is occupied');
+  const {reason,...problemMetadata}=problemInfo;
+  const {reason:legacyReason,...legacyMetadata}=legacyInfo;
+  assert.deepEqual(problemMetadata,legacyMetadata);
+  assert.equal((await e.data.readShared(endpoint,true)).status,'UNAVAILABLE');
+  const {refusal}=library.words(root,page=>'#page='+page);
+  const markup=String(refusal(problem.body));
+  assert.ok(markup.includes('RESOURCE_EXHAUSTED') && markup.includes('task_control.queue_full'));
+  assert.ok(markup.includes('request.cpu_budget') && markup.includes('The queue owner kept this exact advice.'));
+  assert.deepEqual(problem.body.next_requests,{capacity:{operation:'CPU_BUDGET_SHOW'}});
+
+  exchanges.length=0;
+  const refused=(await outcome(e.data.post(endpoint,{cpu_budget:'2'}))).error;
+  assert.equal(refused.body.refused,'local_web.session_token_invalid');
+  assert.match(refused.message,/session_renewed: .*confirm again/);
+  assert.match(exchanges[0].accept,/application\/problem\+json/);
+  assert.deepEqual(exchanges.map(x=>[x.method,x.url,x.media,x.status]),[
+    ['POST',endpoint,'application/json; charset=utf-8',403],
+    ['GET','/api/session','application/json; charset=utf-8',200],
+  ]);
+  const path='/api/experiments/run', payload={experiment_plan_hash:HASH};
+  legacyOnly=true;
+  const existing=await e.data.post(path,payload);
+  assert.equal(exchanges.at(-1).status,200);
+  legacyOnly=false;
+  const negotiated=await outcome(e.data.post(path,payload));
+  assert.equal(exchanges.at(-1).media,'application/problem+json');
+  assert.equal(exchanges.at(-1).status,400);
+  return {reason,task:negotiated.value ?? null,legacyTask:existing};
+}
+
 (async()=>{
+  if(process.argv[3]==='--served'){
+    const trace=await servedWire(process.argv[4]);
+    finish();console.log(JSON.stringify(trace));return;
+  }
   await pageLifetime();
   await selectedResultLifetime();
   await selectedTaskLookup();

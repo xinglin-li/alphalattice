@@ -32,7 +32,7 @@ from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
-from alphalattice.foundation.data_layer.history_surfaces import SURFACE_KINDS
+from alphalattice.foundation.data_layer.history_surfaces import SURFACE_TABLES
 from alphalattice.foundation.data_layer.log import HostLog, envelope
 from alphalattice.foundation.data_layer.store import (
     RESULTS_KEYS,
@@ -267,7 +267,7 @@ def test_native_observations_commit_once_and_read_only_their_conversation(root, 
                 assert catalog.execute("PRAGMA journal_mode = DELETE").fetchone() == ("delete",)
         else:
             monkeypatch.setattr(
-                catalog_owner, "enable_catalog_wal", lambda root: None, raising=False
+                catalog_owner, "enable_catalog_wal", lambda root, **_: None, raising=False
             )
         driver = """
 import sys
@@ -956,8 +956,7 @@ def _check_failed_stage_removes_partial_write(tmp_path, monkeypatch):
 
 _OPEN_HELPERS = {
     "configure_read_cache": None,
-    "catalog": False,
-    "attach_catalog": None,
+    "open_writer_catalog": None,
     "catalog_matches": None,
     "world_table_ids": (),
     "view_statements": ("CREATE VIEW open_test_view AS SELECT 1",),
@@ -984,7 +983,9 @@ def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
     statement = Mock(spec=["complete"])
     lake.execute.side_effect = lambda sql: fail() if step in sql else statement
     owner = Mock(cursor=Mock(return_value=lake))
-    for name, result in _OPEN_HELPERS.items():
+    held_catalog = Mock(spec=["close"])
+    helpers = _OPEN_HELPERS | {"open_writer_catalog": held_catalog}
+    for name, result in helpers.items():
         monkeypatch.setattr(
             storeport, name, fail if name == step else lambda *a, value=result, **kw: value
         )
@@ -994,6 +995,10 @@ def _check_open_failure_closes_its_session(tmp_path, monkeypatch, step):
     lake.close.assert_called_once_with()
     owner.cursor.assert_called_once_with()
     owner.close.assert_not_called()
+    if step in ("configure_read_cache", "open_writer_catalog"):
+        held_catalog.close.assert_not_called()
+    else:
+        held_catalog.close.assert_called_once_with()
 
 
 @pytest.mark.parametrize(
@@ -1440,6 +1445,28 @@ def _check_arrow_results_publish_as_one_admission(root, *, dictionary=False):
             "risk_covariance_cell": 2,
             "risk_covariance_order": 2,
         }
+        if dictionary:
+            ordered = pa.table(
+                {
+                    "artifact_id": pa.DictionaryArray.from_arrays([0, 0], ["risk-b"]),
+                    "listing_i": pa.DictionaryArray.from_arrays([0, 1], [LISTING, MOVED]),
+                    "listing_j": pa.DictionaryArray.from_arrays([0, 0], [LISTING, MOVED]),
+                    "value": [0.3, 0.7],
+                }
+            )
+            duplicate = ordered.take(pa.array([0, 0, 1])).combine_chunks()
+            with pytest.raises(DataError, match="appears twice in one admission"):
+                publish({"risk_covariance_cell": duplicate})
+            assert port.lake.execute(
+                "SELECT max(snapshot_id) FROM lake.snapshots()"
+            ).fetchall() == [(result.snapshot,)]
+            admitted = publish({"risk_covariance_cell": ordered})
+            assert (admitted.snapshot, admitted.rows) == (result.snapshot + 1, 2)
+            assert port.lake.execute(
+                "SELECT listing_i::VARCHAR, listing_j::VARCHAR, value"
+                " FROM lake.results.risk_covariance_cell WHERE artifact_id = 'risk-b'"
+                " ORDER BY listing_i, listing_j"
+            ).fetchall() == [(LISTING, LISTING, 0.3), (MOVED, LISTING, 0.7)]
 
 
 def _check_panel_part_admission_and_workspace_holds(root):
@@ -1448,6 +1475,7 @@ def _check_panel_part_admission_and_workspace_holds(root):
             "session_date": pa.array([date(2024, 1, 3), date(2024, 1, 2)], type=pa.date32()),
             "listing_id": ["second", "first"],
             "row_hash": ["sha-second", "sha-first"],
+            "materialization_receipt_hash": ["original", "original"],
             "not_lexical": [-0.0, None],
             "another_factor": [None, 3.5],
         }
@@ -1458,7 +1486,12 @@ def _check_panel_part_admission_and_workspace_holds(root):
             log.record("workspace.created", ("workspace", workspace), {"name": workspace})
         first = port.publish_panel_part(rows, content_hash=content, workspace="w1")
         retry = port.publish_panel_part(rows, content_hash=content, workspace="w1")
-        held = port.publish_panel_part(rows, content_hash=content, workspace="w2")
+        replay = rows.set_column(
+            rows.schema.get_field_index("materialization_receipt_hash"),
+            "materialization_receipt_hash",
+            pa.array(["later", "later"]),
+        )
+        held = port.publish_panel_part(replay, content_hash=content, workspace="w2")
         assert first == retry == held
         assert first.catalog_snapshot > 0
         bodies = log.read("SELECT artifact_id FROM artifact WHERE content_digest = ?", (content,))
@@ -1472,12 +1505,28 @@ def _check_panel_part_admission_and_workspace_holds(root):
         restored = port.read_panel_part(first.artifact_id)
         assert restored.equals(rows, check_metadata=True)
         assert math.copysign(1.0, restored["not_lexical"][0].as_py()) == -1.0
-        with pytest.raises(DataError, match="Panel part commitment conflict"):
-            port.publish_panel_part(
-                rows.replace_schema_metadata({b"semantic": b"different"}),
-                content_hash=content,
-                workspace="w1",
-            )
+
+        projected = port.read_panel_part(
+            first.artifact_id,
+            columns=("not_lexical", "session_date"),
+            start_session=date(2024, 1, 2),
+            end_session=date(2024, 1, 3),
+            sessions=(date(2024, 1, 2), date(2024, 1, 3)),
+            listings=("first", "second"),
+        )
+        assert projected.equals(rows.select(("not_lexical", "session_date")), check_metadata=True)
+        assert math.copysign(1.0, projected["not_lexical"][0].as_py()) == -1.0
+        assert port.read_panel_part(
+            first.artifact_id, sessions=(date(2024, 1, 2),), listings=("first",)
+        ).equals(rows.slice(1), check_metadata=True)
+        for different in (
+            rows.replace_schema_metadata({b"semantic": b"different"}),
+            replay.set_column(
+                rows.schema.get_field_index("not_lexical"), "not_lexical", pa.array([0.0, None])
+            ),
+        ):
+            with pytest.raises(DataError, match="Panel part commitment conflict"):
+                port.publish_panel_part(different, content_hash=content, workspace="w1")
         assert port.read_panel_part(first.artifact_id).equals(rows, check_metadata=True)
 
 
@@ -1545,8 +1594,20 @@ def test_a_derived_partition_is_written_once_and_valid_only_for_its_inputs(root,
     """StorePort writes each derived partition once, valid for its inputs alone, and keeps it
     while a workspace roots it; parts written together store what each part alone stores; and
     the catalog connection it holds idle is closed when that hold or the writer's close fails."""
+    catalog_path = root / "machine" / "catalog.sqlite"
+    catalog_opens = []
+    connect = sqlite3.connect
+
+    def counted(database, *args, **kwargs):
+        if database == catalog_path:
+            catalog_opens.append(database)
+        return connect(database, *args, **kwargs)
+
     with HostLog.open(root) as log:
-        port = open_store_fixture(root, log)
+        with monkeypatch.context() as observe:
+            observe.setattr(sqlite3, "connect", counted)
+            port = open_store_fixture(root, log)
+        assert catalog_opens == [catalog_path]
         derive = partial(port.derive, FEATURES, recipe_key="r1", compute_ms=5)
         written = [derive(factors("d1", "momentum"), parts=parts("d1"))]
         written.append(derive(factors("d1", "momentum"), parts=parts("d1")))  # held already
@@ -2239,7 +2300,7 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
     kept = ("superseded", "rewritten")  # the versions' own records, keyed by no fact
     assert sorted(WORLD_KEYS) == [table for table in schemas["world"] if table not in kept]
     # The surface and Panel result tables are installed by their first admission.
-    made_later = set(SURFACE_KINDS) | {"panel_body", "panel_part"}
+    made_later = set(SURFACE_TABLES) | {"panel_body", "panel_part"}
     assert set(RESULTS_KEYS) - made_later <= set(schemas["results"])
     assert made_later <= set(RESULTS_KEYS) and not made_later & set(schemas["results"])
     at = "TIMESTAMP WITH TIME ZONE"  # 0.2.7's types in its field order; only its doubles are null

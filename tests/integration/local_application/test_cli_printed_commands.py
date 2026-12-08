@@ -48,6 +48,9 @@ def test_every_refusal_and_answer_template_command_parses(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Owner recovery words and generated answer offers use the real CLI parser."""
+    # monkeypatch holds sys.path from here, so the retrieval site a parsed command's setup read
+    # appends where this checkout has one is gone again at teardown (1207-T1-42).
+    monkeypatch.syspath_prepend(tmp_path)
     from alphalattice.control.product_host.research_authoring.model_extensions import (
         ModelExtensions,
     )

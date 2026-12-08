@@ -7,8 +7,12 @@ import json
 import os
 import struct
 import threading
+import zipfile
+from collections.abc import Iterator
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -97,6 +101,48 @@ def test_a_legacy_packed_lane_reads_back_as_its_bytes_alone(tmp_path: Path) -> N
     assert refused.value.failure.code == "data_layer.array_profile_mismatch"
 
 
+@pytest.mark.proves("data_layer.array_door_keeps_every_lane_kind_bit_exact")
+@pytest.mark.parametrize("form", ["numpy", "stable"])
+def test_npz_lanes_keep_their_wire_and_decode_to_immutable_arrays(form: str) -> None:
+    """Each NPZ writer matches its existing wire and decodes its columns without changing bits."""
+    columns = {"values": np.array([1.5, -0.0]), "eligible": np.array([True, False])}
+    legacy = BytesIO()
+    if form == "numpy":
+        np.savez(legacy, **columns)
+        wire = arrays.npz_bytes(columns)
+    else:
+        with zipfile.ZipFile(legacy, "w", zipfile.ZIP_STORED) as archive:
+            for name, values in columns.items():
+                member = BytesIO()
+                np.save(member, values, allow_pickle=False)
+                archive.writestr(zipfile.ZipInfo(f"{name}.npy"), member.getvalue())
+        wire = arrays.stable_npz_bytes(columns)
+
+    assert wire == legacy.getvalue()
+    with zipfile.ZipFile(BytesIO(wire)) as archive:
+        decoded = [
+            (member, arrays.immutable_npy_array(archive.read(member)))
+            for member in archive.namelist()
+        ]
+    assert [
+        (name, values.dtype, values.tobytes(), values.flags.writeable) for name, values in decoded
+    ] == [
+        (f"{name}.npy", values.dtype, values.tobytes(), False) for name, values in columns.items()
+    ]
+
+
+@pytest.mark.proves("data_layer.array_door_keeps_every_lane_kind_bit_exact")
+def test_a_proved_npz_snapshot_names_the_files_stamp_and_bytes(tmp_path: Path) -> None:
+    """Proving a file returns its unchanged bytes and stamp only for the right digest."""
+    path = tmp_path / "lane.npz"
+    wire = arrays.npz_bytes({"value": np.array([1.5, -0.0])})
+    path.write_bytes(wire)
+
+    assert arrays.proved_array_snapshot(path, blake3_digest(wire)) == (file_stamp(path), wire)
+    assert arrays.proved_array_bytes(path, blake3_digest(b"a different body")) is None
+    assert path.read_bytes() == wire
+
+
 @pytest.mark.proves("data_layer.array_door_refuses_a_wrong_dtype_or_shape_by_name")
 def test_equal_bytes_of_another_dtype_or_shape_are_another_array() -> None:
     """One digest, three arrays: the artifact_id binds the dtype and shape with the bytes."""
@@ -183,6 +229,40 @@ def test_a_lane_file_read_in_place_proves_its_name(tmp_path: Path, suffix: str) 
         _rewrite(path, lane + 1.0, [2])
     with pytest.raises(DataError) as refused:
         arrays.read_file(path)
+    assert refused.value.failure.code == "data_layer.array_tampered"
+
+
+@pytest.mark.proves("data_layer.a_parquet_file_is_read_from_the_mapping_that_proves_its_seal")
+def test_a_parquet_file_reads_back_from_the_mapping_that_proves_its_seal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement: a Parquet file Data writes has the bytes pandas wrote before, and reads back
+    whole or projected from the open file that proves its seal, refused once a byte changes."""
+
+    def sealed(path: Path, write: Any) -> str:  # the trust door's writer, without its record
+        with path.open("wb") as out:
+            write(out)
+        return blake3_digest(path.read_bytes())
+
+    monkeypatch.setattr(arrays, "write_sealed_file", sealed)
+    monkeypatch.setattr(
+        arrays, "verified_file_digest", lambda p, **_: blake3_digest(p.read_bytes())
+    )
+    frame, earlier, path = (
+        pa.table({"id": ["A", "B"], "value": [1.5, None]}).to_pandas(),
+        BytesIO(),
+        tmp_path / "v",
+    )
+    frame.to_parquet(earlier, index=False, compression="zstd")
+    rows = pa.Table.from_pandas(frame, preserve_index=False)
+    seal = arrays.write_parquet_file(path, rows)
+    assert path.read_bytes() == earlier.getvalue() == arrays.parquet_bytes(rows)
+    assert seal == blake3_digest(path.read_bytes())
+    assert arrays.read_parquet_file(path, seal).equals(arrays.parquet_table(earlier.getvalue()))
+    assert arrays.read_parquet_file(path, columns=["value"]).equals(rows.select(["value"]))
+    pq.write_table(rows.set_column(1, "value", pa.array([2.5, None])), path, compression="zstd")
+    with pytest.raises(DataError) as refused:
+        arrays.read_parquet_file(path, seal)
     assert refused.value.failure.code == "data_layer.array_tampered"
 
 
@@ -285,19 +365,18 @@ class _Center:
 
     def __init__(self, record: _Record, now: int = 0) -> None:
         self.record, self.now = record, now
+        self.ticks: Iterator[int] = iter(())  # readings the clock gives before `now`
         self.trust = FileDigestTrust(
             store=record,
             lock=threading.Lock(),
             span=lambda _kind, _name: nullcontext(),
-            time_ns=lambda: self.now,
+            time_ns=lambda: next(self.ticks, self.now),
             trusting=lambda: True,
         )
         file_facts.bind_sealed(self.trust.sealed, self.read)
 
     def read(self, path: Path, digest: str, handle: Any) -> file_facts.SealRead:
-        if (stamp := self.trust.reuse_stamp(handle)) is None:
-            return False, None
-        return self.trust.held(path, holding=digest.__eq__, handle=handle) == digest, stamp
+        return self.trust.seal_read(path, digest, handle)
 
     def settle(self, path: Path) -> None:
         """Past the racy tick of `path`'s newest clock, without waiting."""
@@ -335,11 +414,11 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
         def __init__(self, source: Any, **options: Any) -> None:
             self.reader = opened(source, **options)
 
-        def read(self) -> Any:
-            table = self.reader.read()
+        def read(self, **options: Any) -> Any:
+            table = self.reader.read(**options)
             if rewrites:
                 rewrites.pop()
-                _rewritten(path, path.read_bytes())
+                _rewritten(path, path.read_bytes(), mapped=True)
                 center.settle(path)
             return table
 
@@ -349,11 +428,17 @@ def _rewritten_while_read(monkeypatch: pytest.MonkeyPatch, path: Path, center: _
     monkeypatch.setattr(arrays.pq, "ParquetFile", Rewritten)
 
 
-def _rewritten(path: Path, body: bytes) -> None:
+def _rewritten(path: Path, body: bytes, *, mapped: bool = False) -> None:
     """`body` written in place, its stamp moved past the last one: a rewrite inside one clock
-    tick keeps the file's mtime on Windows, and a case tests a stamp change, not the clock."""
+    tick keeps the file's mtime on Windows, and a case tests a stamp change, not the clock. A
+    body read through its mapping is written over its bytes (`mapped`), since Windows refuses
+    to truncate a mapped file."""
     before = path.stat().st_mtime_ns
-    path.write_bytes(body)
+    if mapped:
+        with path.open("r+b") as stream:
+            stream.write(body)
+    else:
+        path.write_bytes(body)
     os.utime(path, ns=(before, before + 10**9))
 
 
@@ -404,7 +489,13 @@ FORMS = {
         "data_layer.array_tampered",
     ),
     "no record bound: every read proves": ("unbound", 3, None),
+    "a fresh write whose clock crosses the racy tick during its first seal read: marked, then "
+    "trusted": ("crossing", 1, None),
 }
+FORCED = {"fresh": 3, "crossing": 1}
+"""The proofs the writer's seal would have spared but for the racy tick, each under its census
+mark: a fresh write's three reads. An unsealed body's proof is its read's own on either side of
+the tick, as every other form's is."""
 
 
 @pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
@@ -412,8 +503,9 @@ FORMS = {
 def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
     tmp_path: Path, center: _Center, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """requirement: a body sealed by its writer or a proving read is trusted only while its
-    settled stamp holds across the read; else it is proved, and other values are refused."""
+    """requirement: a sealed body is trusted only while its settled stamp holds across the read,
+    else proved (under the census mark when only the racy tick refused its seal) and other values
+    refused."""
     form, proofs, code = FORMS[name]
     columns = KINDS["three columns of one 2-D shape"]
     array = arrays.describe(columns)
@@ -434,6 +526,8 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
         _changed(path, center)
     if form == "legacy":
         file_facts.record_sealed(path, f"blake3:{array.artifact_id}")  # its seal's old form
+    if form == "crossing":  # the clock reads inside the tick once, then past it for good
+        center.ticks = iter([center.now])
     if form not in ("fresh", "unsealed"):
         center.settle(path)
     if form in ("restart", "placed"):
@@ -451,6 +545,13 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
     if form == "observed":
         _rewritten_while_read(monkeypatch, path, center)
     counted = _counted_proofs(monkeypatch)
+    marks: list[tuple[str, str]] = []
+
+    def marked(kind: str, name: str) -> Any:
+        marks.append((kind, name))
+        return nullcontext()
+
+    monkeypatch.setattr(arrays, "span", marked)
     for index in range(3):
         if code is not None:
             with pytest.raises(DataError) as refused:
@@ -461,3 +562,94 @@ def test_a_sealed_body_is_proved_once_while_its_stamp_holds(
         if form == "unsealed" and index == 0:
             center.settle(path)
     assert len(counted) == proofs
+    assert [mark for mark in marks if mark[0] == "verify"] == [
+        ("verify", "file_stamp_unsettled")
+    ] * FORCED.get(form, 0)
+
+
+@pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
+def test_published_array_keeps_its_writer_proof_until_the_body_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer's scoped proof covers a fresh readback only while its exact stamp holds."""
+    (tmp_path / "blobs").mkdir()
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    monkeypatch.setattr(facts, "wall_time_ns", lambda: 0)
+    payload = b"daily packed"
+    other = arrays.describe_packed(b"other packed").body().tobytes()
+
+    class Log:
+        row: tuple[str, str, str] | None = None
+
+        def read(self, sql: str, _args: tuple[Any, ...]) -> list[Any]:
+            if "FROM definition_current" in sql:
+                return [(1,)]
+            return [] if self.row is None else [self.row]
+
+        def record(self, _event, subject, attrs, *, workspace, committed) -> None:
+            assert workspace is None
+            self.row = (subject[1], "present", json.dumps(attrs["shape"]))
+            committed(True)
+
+    log = Log()
+    counted = _counted_proofs(monkeypatch)
+    with facts.verified_file_scope():
+        digest = arrays.keep_packed(
+            tmp_path, cast(Any, log), payload, workspace=None, durable=False
+        )
+        assert arrays.read_packed(tmp_path, log.read, digest) == payload
+        assert len(counted) == 1
+        with facts.full_content_proof():
+            assert arrays.read_packed(tmp_path, log.read, digest) == payload
+        assert len(counted) == 2
+        assert log.row is not None
+        path = tmp_path / "blobs" / log.row[0]
+        _rewritten(path, other)
+        with pytest.raises(DataError) as refused:
+            arrays.read_packed(tmp_path, log.read, digest)
+        assert refused.value.failure.code == "data_layer.array_tampered"
+        assert len(counted) == 3
+
+
+@pytest.mark.proves("data_layer.array_body_proved_once_through_the_center")
+@pytest.mark.parametrize("settles", [False, True], ids=["same-tick", "crosses-tick"])
+def test_a_recent_packed_body_reuses_its_decode_only_for_the_same_bytes(
+    tmp_path: Path, center: _Center, monkeypatch: pytest.MonkeyPatch, settles: bool
+) -> None:
+    """Reuse a proved packed decode and refuse other bytes under the same observed stamp."""
+    payload = b"packed input"
+    array = arrays.describe_packed(payload)
+    replacement = arrays.describe_packed(b"other input!").body().tobytes()
+    path, read = _kept(tmp_path, array)
+    file_facts.record_sealed(path, arrays._artifact_seal(array.artifact_id))
+    with path.open("rb") as handle:
+        original_stamp = file_facts.handle_stamp(handle)
+    clock = max(original_stamp[-2:]) + 10**9
+    center.now = clock
+    monkeypatch.setattr(
+        arrays.spawn, "tree_memory", lambda _kind: SimpleNamespace(budget_bytes=2**20)
+    )
+    memo = arrays.DecodedArrayBodies()
+    monkeypatch.setattr(arrays, "decoded_array_bodies", lambda _root, _create: memo)
+    monkeypatch.setattr(file_facts, "handle_stamp", lambda _handle: original_stamp)
+    decodes: list[str] = []
+
+    def observe_decode(kind: str, detail: str) -> Any:
+        if (kind, detail) == ("serialize", "parquet_decode"):
+            decodes.append(detail)
+        return nullcontext()
+
+    monkeypatch.setattr(arrays, "span", observe_decode)
+    assert arrays.read_packed(tmp_path, read, array.content_digest) == payload
+    if settles:
+        center.settle(path)
+    assert arrays.read_packed(tmp_path, read, array.content_digest) == payload
+    unchanged_decodes = len(decodes)
+
+    center.now = clock
+    _rewritten(path, replacement)
+    with pytest.raises(DataError) as refused:
+        arrays.read_packed(tmp_path, read, array.content_digest)
+    assert refused.value.failure.code == "data_layer.array_tampered"
+    assert unchanged_decodes == 1

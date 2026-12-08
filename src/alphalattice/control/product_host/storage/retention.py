@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer.panel_storage import (
+    LegacyPanelCleanupFile,
+    legacy_panel_cleanup_file,
+)
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -204,9 +209,19 @@ class BoundedStorageRetentionOwner:
                 "storage.cleanup_plan_stale", "Storage references changed; preview again."
             )
         completed = self.governance_root / "input-cleanup-completed" / name
-        for name, digest in payload["targets"].items():
-            released = started.exists() and not (self.workspace / name).exists()
-            if eligible_targets.get(name) != digest and not released:
+        panel_files = {}
+        for relative, digest in payload["targets"].items():
+            try:
+                panel_file = legacy_panel_cleanup_file(self.workspace, relative)
+            except ValueError as error:
+                raise StorageRetentionError(
+                    "storage.retention_root_mismatch", "Cleanup target is outside input storage."
+                ) from error
+            if panel_file is not None:
+                panel_files[relative] = panel_file
+            target = panel_file or self.workspace / relative
+            released = started.exists() and not target.exists()
+            if eligible_targets.get(relative) != digest and not released:
                 raise StorageRetentionError(
                     "storage.cleanup_target_protected",
                     "A target is not eligible under current roots.",
@@ -217,41 +232,45 @@ class BoundedStorageRetentionOwner:
                     "storage.retention_root_mismatch", "Cleanup receipt differs."
                 )
             return 0
-        targets = []
+        targets: list[Path | LegacyPanelCleanupFile] = []
         for relative, expected in payload["targets"].items():
-            target = (self.workspace / relative).resolve()
+            target = panel_files.get(relative) or (self.workspace / relative).resolve()
             if started.exists() and not target.exists():
-                continue  # released by this plan's start (a 0.2.7 input copy among them)
-            allowed = (
-                relative.startswith(
-                    (
-                        "artifacts/feature-panel/chunks/",
-                        "artifacts/data-operations/execution-outcomes/development/chunks/",
+                continue  # this admitted cleanup already released the file
+            if isinstance(target, Path):
+                allowed = (
+                    relative.startswith(
+                        "artifacts/data-operations/execution-outcomes/development/chunks/"
                     )
-                )
-                and relative.endswith(".parquet")
-            ) or (
-                relative.startswith(
-                    (
-                        "artifacts/alpha-research/current/workspace-observation-history/",
-                        "artifacts/data-operations/execution-outcomes/local-qa-preparation/",
+                    and relative.endswith(".parquet")
+                ) or (
+                    relative.startswith(
+                        (
+                            "artifacts/alpha-research/current/workspace-observation-history/",
+                            "artifacts/data-operations/execution-outcomes/local-qa-preparation/",
+                        )
                     )
+                    and relative.endswith((".parquet", ".json"))
                 )
-                and relative.endswith((".parquet", ".json"))
-            )
-            if (
-                not target.is_relative_to(self.workspace)
-                or not allowed
-                or target.relative_to(self.workspace).as_posix() != relative
-            ):
-                raise StorageRetentionError(
-                    "storage.retention_root_mismatch", "Cleanup target is outside input storage."
-                )
-            if not target.exists() and not started.exists():
+                if (
+                    not target.is_relative_to(self.workspace)
+                    or not allowed
+                    or target.relative_to(self.workspace).as_posix() != relative
+                ):
+                    raise StorageRetentionError(
+                        "storage.retention_root_mismatch",
+                        "Cleanup target is outside input storage.",
+                    )
+            if not target.exists():
                 raise StorageRetentionError(
                     "storage.cleanup_plan_stale", "Input disappeared before cleanup admission."
                 )
-            if target.exists() and file_content_hash(target) != expected:
+            digest = (
+                target.digest()
+                if isinstance(target, LegacyPanelCleanupFile)
+                else file_content_hash(target)
+            )
+            if digest != expected:
                 raise StorageRetentionError("storage.cleanup_plan_stale", "Input bytes changed.")
             targets.append(target)
         self._publish("input-cleanup-started", plan_hash, payload)
@@ -262,9 +281,7 @@ class BoundedStorageRetentionOwner:
             target.unlink()
             deleted += 1
         self._publish_availability(tuple(payload["targets"]), plan_hash)
-        if reconcile_panels is not None and any(
-            relative.startswith("artifacts/feature-panel/") for relative in payload["targets"]
-        ):
+        if reconcile_panels is not None and panel_files:
             reconcile_panels()
         self._publish("input-cleanup-completed", plan_hash, payload)
         return deleted
@@ -313,7 +330,7 @@ class BoundedStorageRetentionOwner:
             )
         if not target.exists():
             staged.write_bytes(content)
-            os.replace(staged, target)
+            replace_with_retry(staged, target)
             record_sealed(target, identity)
         staged.unlink(missing_ok=True)
 

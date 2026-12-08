@@ -17,6 +17,8 @@ from alphalattice.foundation.data_layer.history_alpha_arrays import (
 from alphalattice.foundation.data_layer.history_carried_results import (
     CarriedCheck,
     _import_carried_results,
+    carried_panel_files,
+    import_carried_panel_parts,
 )
 from alphalattice.foundation.data_layer.history_knowledge import (
     CARRIED_KNOWLEDGE,
@@ -41,6 +43,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     release_history,
     workspace_on_log,
 )
+from alphalattice.foundation.data_layer.panel_storage import verify_legacy_input_file
 from alphalattice.foundation.data_layer.reading import (
     CONDITION_METRICS,
     CONDITION_TYPE,
@@ -52,6 +55,8 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
     duckdb_session,
     enable_catalog_wal,
+    hold_catalog,
+    world_table_ids,
 )
 
 
@@ -95,9 +100,20 @@ def open_history(
                     with _lock:
                         _open["duckdb"] = owner
                     has_catalog = (where / "machine" / "catalog.sqlite").is_file()
+                    catalog_tables = None
                     if has_catalog:
-                        enable_catalog_wal(where)
-                    session = reading_session(where, log=False, owner=owner)
+                        wal = hold_catalog(where, initialize=True)
+                        if wal is None:
+                            enable_catalog_wal(where)
+                        else:
+                            with _lock:
+                                _open["catalog_wal"] = wal
+                        with log.reading() as con:
+                            if not con.in_transaction:
+                                catalog_tables = world_table_ids(con)
+                    session = reading_session(
+                        where, log=False, owner=owner, catalog_tables=catalog_tables
+                    )
                     if has_catalog:
                         catalog_reader = CatalogReader(session, catalog="read_lake")
                     else:
@@ -184,7 +200,9 @@ def open_history(
             _release_failed_opening(workspace, bound, error)
             raise
     try:  # outside the lock: its writers take the StorePort's guard
-        _import_carried_results(folder, carried_checks or {})
+        _import_carried_results(
+            folder, carried_checks or {}, root=where, log=log, workspace=workspace
+        )
     except BaseException as error:
         _release_failed_opening(workspace, bound, error)
         raise
@@ -216,18 +234,26 @@ def move_carried(
 
     lanes, bindings = (folder / arrays.CARRIED).is_dir(), (folder / inputs.CARRIED).is_dir()
     knowledge = (folder / CARRIED_KNOWLEDGE).exists(follow_symlinks=False)
-    if not (lanes or bindings or knowledge):
+    panels = carried_panel_files(folder)
+    if not (lanes or bindings or knowledge or panels):
         return 0
     log = held()
     held_id = workspace_on_log(folder, folder.name, workspace_id)
     root = Path(_open["root"])
-    count = 0
+    count = import_carried_panel_parts(root, log, folder, workspace=held_id)
     if lanes:
         count += arrays.import_carried(root, log, folder, workspace=held_id)
         _import_alpha_parts(root, log, folder, held_id)
         _import_kept_files(log, folder, held_id)
     if bindings:
-        count += inputs.import_carried(root, log, folder, workspace=held_id, check=input_check)
+        count += inputs.import_carried(
+            root,
+            log,
+            folder,
+            workspace=held_id,
+            check=input_check,
+            verify_legacy_panel=verify_legacy_input_file,
+        )
     if knowledge:
         count += import_carried_knowledge(log, folder, held_id)
     return count

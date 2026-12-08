@@ -384,6 +384,7 @@ class PortfolioResearchOperationRequest:
     before it answers; at most 20 seconds. A follow asks with it instead of polling."""
     status_section: Literal["storage"] | None = None
     """The optional Task status section to compute on an explicit read."""
+    awaited_request: str | None = None
     after: str | None = None
     limit: int | None = None
     watch: tuple[UUID, ...] | None = None
@@ -406,6 +407,13 @@ class PortfolioResearchOperationRequest:
     goal_seen: str | None = None
     capability: str | None = None
     params: dict[str, Any] | None = None
+    road: str | None = None
+    road_inputs: dict[str, Any] | None = None
+    road_id: str | None = None
+    road_decision: dict[str, Any] | None = None
+    road_checkpoint: int | None = None
+    page_size: int | None = None
+    page_token: str | None = None
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""
@@ -631,6 +639,14 @@ class PortfolioResearchOperationRequest:
                 bad = LocalApplicationError(f"portfolio_research.operation_field_{code}:{named}")
                 bad.allowed = sorted(allowed)
                 raise bad
+        if self.page_size is not None and (
+            type(self.page_size) is not int or not 1 <= self.page_size <= 50
+        ):
+            raise LocalApplicationError("goal.page_size_outside_1_50")
+        if (self.page_size is not None or self.page_token is not None) and (
+            self.history_limit is not None or self.history_cursor is not None
+        ):
+            raise LocalApplicationError("goal.pagination_modes_conflict")
 
     @staticmethod
     def field_contract(

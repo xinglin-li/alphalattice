@@ -162,6 +162,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "CANCEL_REQUESTED,DEFERRED,QUEUED,RUNNING",
     ): "a status long poll waits for these to move; a deferral moves when its resume is sent",
     (
+        "interface/local_application/mcp_stdio.py",
+        "_WAITING_LIFECYCLES",
+        "CANCEL_REQUESTED,DEFERRED,QUEUED,RUNNING",
+    ): "the MCP wait follows the Host STATUS long poll within its remaining budget and "
+    "returns settled or recovery-required states immediately",
+    (
         "control/product_host/composition/portfolio_research_operations.py",
         "_FINISHED_LIFECYCLES",
         "CANCELLED,SUCCEEDED",

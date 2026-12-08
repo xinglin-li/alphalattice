@@ -21,12 +21,14 @@ from alphalattice.control.data_platform.readiness import (
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
+    named_workspace_id,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
 )
 from alphalattice.control.workspace_runtime.content_store import full_content_proof
+from alphalattice.foundation.data_layer.history import workspace_on_log
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
@@ -986,8 +988,8 @@ def test_due_raw_and_feature_rechecks_are_both_planned_and_executed(
             )
         if audit and clock_now == tomorrow:
             for row in result.get(audited, ()):
-                if row["session_date"] == restated:
-                    row["volume"] += 1
+                if row["session_date"] == restated:  # a restated price; volume alone is a revision
+                    row["open"] = row["high"] if row["open"] != row["high"] else row["low"]
         return result
 
     monkeypatch.setattr(provider, "fetch_daily", short_history)
@@ -1275,6 +1277,7 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
 
     restore_seed(current_member_seed)  # its market rows live in the machine it was built on
     workspace = copy_workspace(current_member_seed, tmp_path / "excluded-candidate")
+    workspace_on_log(workspace, workspace.name, named_workspace_id(workspace))
     binding = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, binding.workspace_id)
     market = MarketDataRepository(workspace)
@@ -1373,11 +1376,10 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     qualified_seed, tmp_path
 ):
     """behaviour: candidate projection never discards a real member's last owed session."""
-    import pyarrow.parquet as pq
-
     from alphalattice.control.data_platform.readiness import WorkspaceReadinessGate
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+    from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_part
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
         PanelClosureArtifactStore,
     )
@@ -1473,12 +1475,8 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     payload = resolver.load_feature_panel_manifest(str(snapshot["manifest_uri"]))
     rows = []
     for chunk in payload["chunks"]:
-        path = resolver.resolve_feature_panel_chunk_ref(
-            uri=str(chunk["uri"]),
-            content_hash=str(chunk["chunk_hash"]),
-            metadata_hash=str(chunk["metadata_hash"]),
-        )
-        rows.extend(pq.read_table(path, columns=["listing_id", "session_date"]).to_pylist())
+        part = open_panel_manifest_part(resolver, chunk)
+        rows.extend(part.rows(["listing_id", "session_date"]).to_pylist())
     assert any(
         row["listing_id"] == removed.listing_id and row["session_date"] == NOW.date()
         for row in rows
@@ -1502,6 +1500,7 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
 
     restore_seed(current_member_seed)  # its market rows live in the machine it was built on
     workspace = copy_workspace(current_member_seed, tmp_path / "unknown-source")
+    workspace_on_log(workspace, workspace.name, named_workspace_id(workspace))
     binding = bind_existing_data_workspace(workspace).data_update
     assert binding is not None
     market = MarketDataRepository(workspace)

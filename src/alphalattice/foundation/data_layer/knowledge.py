@@ -8,7 +8,6 @@ workspace or rebuild reads that same vector. Each int8 batch has one scale per d
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
 import time
@@ -28,6 +27,7 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
+    replace_with_retry,
     retry_held,
 )
 from alphalattice.foundation.data_layer.chain import canonical, digest
@@ -331,7 +331,7 @@ class _LexicalView:
         )
         self.reader = self.index.searcher()
         self.words = WordCounts()
-        self.bounds: dict[str | None, dict[str, tuple[int, int]]] = {}
+        self.bounds: dict[str | None, dict[str, list[int]]] = {}
         top = self.reader.search(
             tantivy.Query.all_query(), limit=1, count=False, order_by_field="rowid"
         ).hits
@@ -434,15 +434,18 @@ class _LexicalView:
 
     def read_bounds(self, con: sqlite3.Connection) -> None:
         """Keep compact ordinal bounds for native admission and full-source ranges."""
-        scopes: dict[str | None, dict[str, tuple[int, int]]] = {None: {}}
-        for version, recipe, low, high in con.execute(
-            "SELECT version_id, recipe_id, min(ordinal), max(ordinal) FROM knowledge_chunk"
-            " GROUP BY version_id, recipe_id"
-        ):
-            scopes.setdefault(recipe, {})[version] = (low, high)
-            floor, ceiling = scopes[None].get(version, (low, high))
-            scopes[None][version] = (min(low, floor), max(high, ceiling))
-        self.bounds = scopes
+        overall, recipes = con.execute(
+            "WITH bounds AS ("
+            " SELECT version_id, recipe_id, min(ordinal) AS low, max(ordinal) AS high"
+            " FROM knowledge_chunk GROUP BY version_id, recipe_id),"
+            " overall AS (SELECT version_id, min(low) AS low, max(high) AS high"
+            " FROM bounds GROUP BY version_id),"
+            " recipes AS (SELECT recipe_id, json_group_object(version_id, json_array(low, high))"
+            " AS versions FROM bounds GROUP BY recipe_id)"
+            " SELECT (SELECT json_group_object(version_id, json_array(low, high)) FROM overall),"
+            " (SELECT json_group_object(recipe_id, json(versions)) FROM recipes)"
+        ).fetchone()
+        self.bounds = {None: json.loads(overall), **json.loads(recipes)}
 
     def term(self, text: str) -> Any:
         """Parse one already split word or Han phrase."""
@@ -468,22 +471,20 @@ class _LexicalView:
 
     def scope_query(
         self,
-        admitted: Sequence[tuple[str, str]],
+        admitted: Mapping[str, Sequence[str]],
         ranges: tuple[tuple[str, int, int], ...],
         recipe_id: str | None,
     ) -> Any:
         """Keep source versions and chunk ordinals in the native filter below ranking."""
         query = self.engine.Query
         bounds = self.bounds.get(recipe_id, {})
-        admitted = [(version, source) for version, source in admitted if version in bounds]
         all_recipes = recipe_id is None or set(self.bounds) == {None, recipe_id}
         if ranges:
-            by_source: dict[str, list[str]] = {}
-            for version, source in admitted:
-                by_source.setdefault(source, []).append(version)
             by_bounds: dict[tuple[int, int] | None, set[str]] = {}
             for source, lo, hi in ranges:
-                for version in by_source.get(source, ()):
+                for version in admitted.get(source, ()):
+                    if version not in bounds:
+                        continue
                     first, last = bounds[version]
                     lower, upper = max(first, lo), min(last, hi)
                     if lower <= upper:
@@ -503,12 +504,13 @@ class _LexicalView:
                     )
                 clauses.append(part)
             gate = self.union(clauses) if clauses else query.empty_query()
-        elif all_recipes and len(admitted) == len(bounds):
-            return None
         else:
-            gate = query.term_set_query(
-                self.schema, "version", [version for version, _ in admitted]
-            )
+            versions = [
+                version for group in admitted.values() for version in group if version in bounds
+            ]
+            if all_recipes and len(versions) == len(bounds):
+                return None
+            gate = query.term_set_query(self.schema, "version", versions)
         if not all_recipes:
             gate = self.intersect(
                 (gate, query.term_query(self.schema, "recipe", recipe_id, index_option="basic"))
@@ -937,41 +939,40 @@ class KnowledgeStore:
         con: sqlite3.Connection, recipe_id: str, plan: _ChunkWrite
     ) -> tuple[Chunk, ...]:
         version_id, expected, tokens = plan.version_id, plan.expected, plan.tokens
+        planned = json.dumps(expected)
+        held, equal = con.execute(
+            "WITH held AS ("
+            " SELECT row_number() OVER (ORDER BY ordinal) - 1, char_start, char_end, chunk_digest"
+            " FROM knowledge_chunk WHERE version_id = ? AND recipe_id = ?)"
+            " SELECT count(*), CASE WHEN count(*) = ? THEN NOT EXISTS ("
+            " SELECT * FROM held EXCEPT SELECT CAST(key AS INTEGER), json_extract(value, '$[0]'),"
+            " json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?))"
+            " ELSE 0 END FROM held",
+            (version_id, recipe_id, len(expected), planned),
+        ).fetchone()
+        if held and not equal:
+            raise DataError(
+                "the indexed source chunks differ", code="data_layer.knowledge_source_conflict"
+            )
+        if not held and expected:
+            con.execute(
+                "INSERT INTO knowledge_chunk"
+                " SELECT uuid7(), ?, ?, CAST(key AS INTEGER), json_extract(value, '$[0]'),"
+                " json_extract(value, '$[1]'), json_extract(value, '$[2]')"
+                " FROM json_each(?) ORDER BY CAST(key AS INTEGER)",
+                (version_id, recipe_id, planned),
+            )
+            con.execute(
+                "INSERT INTO knowledge_fts(rowid, fts_text)"
+                " SELECT c.rowid, j.value FROM json_each(?) j CROSS JOIN knowledge_chunk c"
+                " WHERE c.version_id = ? AND c.recipe_id = ? AND c.ordinal = j.key",
+                (json.dumps(tokens), version_id, recipe_id),
+            )
         rows = con.execute(
             "SELECT chunk_id, char_start, char_end, chunk_digest FROM knowledge_chunk"
             " WHERE version_id = ? AND recipe_id = ? ORDER BY ordinal",
             (version_id, recipe_id),
         ).fetchall()
-        if rows and [tuple(row[1:]) for row in rows] != expected:
-            raise DataError(
-                "the indexed source chunks differ", code="data_layer.knowledge_source_conflict"
-            )
-        if not rows:
-            rows = [(uuid7(), *item) for item in expected]
-            con.executemany(
-                "INSERT INTO knowledge_chunk VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [
-                    (
-                        row[0],
-                        version_id,
-                        recipe_id,
-                        ordinal,
-                        row[1],
-                        row[2],
-                        row[3],
-                    )
-                    for ordinal, row in enumerate(rows)
-                ],
-            )
-            rowids = con.execute(
-                "SELECT rowid FROM knowledge_chunk WHERE version_id = ? AND recipe_id = ?"
-                " ORDER BY ordinal",
-                (version_id, recipe_id),
-            ).fetchall()
-            con.executemany(
-                "INSERT INTO knowledge_fts(rowid, fts_text) VALUES (?, ?)",
-                [(rowid[0], text) for rowid, text in zip(rowids, tokens, strict=True)],
-            )
         return tuple(Chunk(*row) for row in rows)
 
     def optimize(self) -> None:
@@ -1037,8 +1038,14 @@ class KnowledgeStore:
             scope.workspace,
         )
         with self.log.lexical_reading() as con:
-            rows = [tuple(row) for row in con.execute(admitted, filters)]
-            if not rows:
+            (grouped,) = con.execute(
+                "SELECT json_group_object(source_id, json(versions)) FROM ("
+                " SELECT source_id, json_group_array(version_id) AS versions"
+                f" FROM ({admitted}) GROUP BY source_id)",
+                filters,
+            ).fetchone()
+            by_source = json.loads(grouped)
+            if not by_source:
                 return ()
             index = self._lexical_view(con)
             common: frozenset[str] = frozenset()
@@ -1055,12 +1062,11 @@ class KnowledgeStore:
             terms = [term for term in terms if term.lower() not in common]
             if not terms:
                 return ()
-            groups = [rows]
-            if per_source:
-                by_source: dict[str, list[tuple[str, str]]] = {}
-                for version, source in rows:
-                    by_source.setdefault(source, []).append((version, source))
-                groups = list(by_source.values())
+            groups = (
+                [{source: versions} for source, versions in by_source.items()]
+                if per_source
+                else [by_source]
+            )
             gates = [index.scope_query(group, scope.ranges, recipe_id) for group in groups]
 
             def rank(clauses: Sequence[Any]) -> dict[int, float]:
@@ -1342,7 +1348,8 @@ def decode_batches(
     for batch, (positions, ordinals) in held.items():
         with log.reading() as con:
             blob, scales, count = con.execute(
-                "SELECT vectors, scales, count FROM knowledge_embedding_batch WHERE batch_id = ?",
+                "SELECT vectors, scales, count FROM knowledge_embedding_batch"
+                " WHERE batch_id = ? LIMIT 1",
                 (batch,),
             ).fetchone()
         for start in range(0, len(positions), DECODED):
@@ -1637,7 +1644,7 @@ class NumpyVectorIndex:
                 sources=np.array([source for source, _ in self._places]),
                 ordinals=np.array([ordinal for _, ordinal in self._places], dtype=np.int64),
             )
-        os.replace(names, self._stem.with_suffix(".npz"))
+        replace_with_retry(names, self._stem.with_suffix(".npz"))
         tail.unlink(missing_ok=True)  # its records follow an earlier sidecar: never read again
         self._base_rows, self._tail_bytes = len(self._ids), 0
 

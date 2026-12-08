@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:7024cce9d22f2cc435e337ecda7feb24760fd0ca6fec6c64ea959cef771fc11d",
+   "successor": "blake3:b93fc3d09f74ecd0463245bf8c0ae0b5a7fd0c28eff6c7a0d760a41a36d5a1a5",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:0d717145c411f4c0658c3d752d49869512ed2c1b6af36c9b07ef7d0495ded52f",
+   "successor": "blake3:07d8db7f8b06a83232624f91e38ea6b4321aa1769e89093b1bd725aea6d95889",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:3b121896081f568a72ae891fe3001a3c6a45079a4850a9d41366162af3438eab",
+   "successor": "blake3:f183c0055900348f2a1d288a741de569e15761c1474cf391a189b6824f545ad3",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3a9a15ab9dd9f012c7a76fef904b01065da7e374e897f351b3314c26335e1a69",
+   "successor": "blake3:e981695430d2e6848abee59748b2abce7f5ee9510a754d9b19d9f2fadbdbda4d",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5b09a2bab89c7b98310b8b1f9637713a27fded470a4f0a905131a55a4479fb32",
+   "successor": "blake3:7abd6162291a853755b1a32290a0f85b8dc5b2b855a9b684a15867d0bb9ccd2f",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:4ceae3dbcc16c206b018fcdb9d69bd8fe65df86bab1b138fb4068cf93444d3e2",
+   "successor": "blake3:8cd7cffdc9aa14d9a6d2c3e1b7ee9b7d5bbff77fb070c4cd43d8b58d7ee3c3d3",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:31bf08b6ece9a8d85bdc1a9022e7686cbeb84b2e6402a9625f83fcf71b000698",
+   "successor": "blake3:990815f44d6bee048847e087d9eb5c7b2dc05edbec85218030f2dbeebe0b2047",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:ac5f133e0bbd029ea21cc31050710f4caec1c0dbecf6fa2a4c4ce1573b6305bc",
+   "successor": "blake3:5316b91a34d56a6c17cde9cb52b1aa67b86f1dd2be0f2a2bccb09d3366614fc8",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:542dde65bf87538e5b11c6a7a6f12a11e87c24e785d875fca82e458716ac7287",
+   "successor": "blake3:5a184211c58ef549df3fad4d8ed9e05940108b6ee6ec3a56dd4d461641524dba",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8930ea0003f95725ff146586527d1d89acc04e0a62c41af2a0bd571982e8a6cf",
+   "successor": "blake3:56602cb2726e8b901f0c5ef50b99c958598cfcf7d4abc8aff4f3a3104d7a772b",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5659520bbbd23f084767c1194629622bd4d19b5fe3508e7b99ae6596159ce698",
+   "successor": "blake3:1abebab92fdf1cd9319b3ad14a4f0af354fb7c7e69a19da0441f9ab32e957ee2",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:20a05825dd8dc0b69f579029543bcd852b029385af29d12a9d26b082ce6ff9cb",
+   "successor": "blake3:f32a18e33c628f99c38c5920afd136a8844fc835696df85bffd18b2a0231f3c5",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:35105a83cf41fa7f2e7cdb56c4f05f47da426f199ba85b38d372de64a6f53b7a",
+   "successor": "blake3:8719067d866fa302ab7edb2387175c4081256e260b5fedebe5a5356ec965a53b",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ae51ccd0e53498ad078b155202639ff3ab1418a39e660875a2978f9787812c44",
+   "successor": "blake3:1915560f4b067606582ece930833f052d57082872789ede8af5e92caa837509c",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:071a1e9de4d2fbbb7c0e7845e7cf58f4d40f4845462ee2889fe2108abc79aee9",
+   "successor": "blake3:e81aa77b59cb3df6cc03ac569874ec1bc1ed5732c08af801d66e2e84cc6279c6",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1adacfc529c6d9712e411ca075a52334e1ac06df876673871e12c16a5d1e7d1d",
+   "successor": "blake3:ac56ecdefc634f552f8218b12acff3f34c163ec8c90e460f737a5d10cddba13a",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1adacfc529c6d9712e411ca075a52334e1ac06df876673871e12c16a5d1e7d1d",
+   "successor": "blake3:ac56ecdefc634f552f8218b12acff3f34c163ec8c90e460f737a5d10cddba13a",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:c22b9c0ed27b974ab8f44cc65022ea643cc8ca4bb3099820f5917db0e5c91132",
+   "successor": "blake3:3e2cda2870e71ab709cbfb8c562b5e19cb48897428dd29f98ced7cfe23f315d1",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:8c77e6aa0756489f47d464dac8bbc4061e575d157289df9d08b8fc879905d409",
+   "successor": "blake3:4c28317d0d64ecb52b83ac71384d56b99843b2fb368dfa588181e7fabfe62c7b",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:ed8cafb237c6fb65ada99b1befb8505117219515e2ace0f2e4e0471ff1578bdb",
+   "successor": "blake3:8b8a5a0beeb7e9d261a42bd434e7b5e29fe6aa20661ddea6891e6600aedf19a2",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:ecb399bc262e0c040b319c88e3881bdb92cb6ac9028ae566f0d04e74afab575c",
+   "successor": "blake3:85594095dadec5bcd313e2245650e0cce2d6c68f18ee87462ac0199e8d11b617",
+   "change": "Plan strategy training inputs from the Panel's verified listing axis",
+   "reason": "The same reviewed change rebuilt alone on develop: the listing axis proves an unsealed part's rows before counting it, and the readers reached through the research authority resolver move their source fingerprint only; the replay at the exact clean head reads all equal over 47,372 records and the first-use decisions read equal over 1,468 records, so stored results are unchanged"
+  }
+ ]
+}

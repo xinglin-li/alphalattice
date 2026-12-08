@@ -264,3 +264,7 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     """For the person's next yes to a decision already made: the nonce its refusal named."""
     question_code: str | None = None
     """The offered catalog code; None explicitly retains an uncoded legacy reply."""
+    question_id: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    )
+    """The exact question a held road offered."""

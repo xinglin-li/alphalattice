@@ -14,7 +14,10 @@ from alphalattice.control.product_host.research_authoring.authority import (
 )
 from alphalattice.control.task_control.contracts import TaskRecord
 from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
-from alphalattice.investment.risk_research.experiments.contracts import RISK_EXPERIMENT_KIND
+from alphalattice.investment.risk_research.experiments.contracts import (
+    RISK_EXPERIMENT_KIND,
+    RISK_RETURN_PREPARATION_KIND,
+)
 from alphalattice.protocols.research_authoring.contracts import (
     ResearchExecutionEvidence,
     ResolvedResearchAuthority,
@@ -88,9 +91,9 @@ def plan_impact(
         }
         work = "MODEL_FIT_AND_SCORE"
         preserved = ["SOURCE_PRICES"]
-    elif kind == RISK_EXPERIMENT_KIND:
+    elif kind in {RISK_EXPERIMENT_KIND, RISK_RETURN_PREPARATION_KIND}:
         upstream = {"disposition": "SEALED_RISK_INPUT_REVALIDATED_AT_RUN"}
-        work = "RISK_MODEL"
+        work = "RISK_RETURN_SURFACE" if kind == RISK_RETURN_PREPARATION_KIND else "RISK_MODEL"
         preserved = ["ALPHA_FIT", "FEATURE_VALUES", "SOURCE_PRICES"]
     else:
         upstream = {"disposition": "SEALED_FACTOR_INPUT_REVALIDATED_AT_RUN"}

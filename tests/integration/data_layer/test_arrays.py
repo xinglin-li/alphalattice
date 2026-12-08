@@ -13,8 +13,14 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.spans import collect, readout
+from alphalattice.control.workspace_runtime.verified_facts import (
+    full_content_proof,
+    verified_file_scope,
+)
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
+from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support.history_fixtures import open_store_fixture
 from tests._support.identity_fixtures import fixture_digest
 
@@ -62,11 +68,14 @@ def test_two_workspaces_citing_one_lane_hold_one_body(
         return
     log, root = history.held(), history.data_root()
     lane = {"value": np.arange(5.0)}
-    for workspace in (_workspace(log, "w1"), _workspace(log, "w2"), "w1", "w2"):
-        arrays.keep(root, log, lane, workspace=workspace)
+    with verified_file_scope():
+        for workspace in (_workspace(log, "w1"), _workspace(log, "w2"), "w1", "w2"):
+            arrays.keep(root, log, lane, workspace=workspace)
+        _check_the_host_reuses_only_a_proved_decode(root, lane)
     holds = log.read("SELECT root_kind, root_id FROM live_ref ORDER BY root_id")
     assert [tuple(row) for row in holds] == [("workspace", "w1"), ("workspace", "w2")]
-    assert [path.name for path in (root / "blobs").iterdir()] == [arrays.describe(lane).artifact_id]
+    described = arrays.describe(lane)
+    assert [path.name for path in (root / "blobs").iterdir()] == [described.artifact_id]
     # An Alpha part's typed relation and its body share the same workspace holders.
     workspaces = ("w1", "w2")
     for workspace in (*workspaces, *workspaces):
@@ -83,6 +92,33 @@ def test_two_workspaces_citing_one_lane_hold_one_body(
         )
         assert [row[0] for row in rows] == ["w1", "w2"]
     assert len(list((root / "blobs").iterdir())) == 2
+
+
+def _check_the_host_reuses_only_a_proved_decode(root, lane):
+    """Read the same held body from two Tasks and decode again if the proof cannot be reused."""
+    described = arrays.describe(lane)
+    digest = described.content_digest
+    with collect() as ledger:
+        for name in ("first", "second"):
+            with use_resource_lease(ResourceLease(name, ResourceAmounts(memory_bytes=4096))):
+                assert history.read_array(digest, packed=True) == lane["value"].tobytes()
+        with full_content_proof():
+            assert history.read_array(digest, packed=True) == lane["value"].tobytes()
+        with use_resource_lease(ResourceLease("small", ResourceAmounts(memory_bytes=1))):
+            for _ in range(2):
+                assert history.read_array(digest, packed=True) == lane["value"].tobytes()
+        path = root / "blobs" / described.artifact_id
+        # Keep a valid Parquet table under the same path. Only the value proof can refuse it.
+        replacement = arrays.describe({"value": lane["value"] + 1})
+        replacement.write(path)
+        try:
+            with pytest.raises(DataError, match="does not prove its digest"):
+                history.read_array(digest, packed=True)
+        finally:
+            described.write(path)
+    spans = readout(ledger)["spans"]
+    decodes = [row["count"] for row in spans if row["detail"] == "parquet_decode"]
+    assert decodes == [5]
 
 
 def _check_collected_array_can_be_kept_again(

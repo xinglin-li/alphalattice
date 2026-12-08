@@ -1416,6 +1416,15 @@ PUBLICATION = {"update_publication_hash": "p" * 64, "position_basis": "CONDITION
 """A date's sealed publication, as an update's readback names it."""
 
 
+def _chained_review(client: Any, args: Any) -> dict[str, Any]:
+    """The review's chain, as the first use and the Host's evidence road run it: a book or a
+    date's Evidence to its Analyst bundles, ending at the first stop."""
+    root = Path(args.bundle_root).resolve()
+    client_module._bundle_output(root, {})
+    chain = client_module._chain(client, args, "book_review")
+    return client_module._reviewed(chain, args, str(args.strategy_package_id), root)
+
+
 def _review_args(root: Path, update: str | None = None) -> SimpleNamespace:
     return SimpleNamespace(
         strategy_package_id="pkg", bundle_root=root, max_wait=None, update_task_id=update
@@ -1460,7 +1469,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
             marker.parent.mkdir()
         marker.write_bytes(b"kept")
         with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
-            client_module._review_steps(review_client, args)
+            _chained_review(review_client, args)
         assert marker.read_bytes() == b"kept"
         assert host.sent == []
         return
@@ -1496,7 +1505,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         if preparation == "consent-absent":
             args.evidence_as_of = "2026-10-12T12:01:00+00:00"
             args.preparation_binding_hash = "c" * 64
-        answer = client_module._review_steps(review_client, args)
+        answer = _chained_review(review_client, args)
         if preparation == "carry-forward":
             assert answer["status"] == "EVIDENCE_PREPARED", answer
             assert answer["evidence"]["status"] == "NOTHING_NEW"
@@ -1571,7 +1580,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
                 pipe = ClosingPipe()
                 output.setattr(client_module.sys, "stdout", pipe)
                 output.setattr(client_module.sys, "stderr", pipe)
-            answer = client_module._review_steps(review_client, args)
+            answer = _chained_review(review_client, args)
     except BrokenPipeError:
         pytest.fail("A closed output pipe interrupted Analyst bundle writing.")
     if preparation == "pending-at-cap":
@@ -1651,13 +1660,13 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     }
     set_analyst_reads(host.workspace, mode="SUBAGENTS", bundles=2, relayed_by=None)
     for index in range(2):  # the person's answer stands for later reviews within its count
-        repeated = client_module._review_steps(host, _review_args(tmp_path / f"repeat-{index}"))
+        repeated = _chained_review(host, _review_args(tmp_path / f"repeat-{index}"))
         assert "ask_now" not in repeated and repeated["analyst_reads"] == "SUBAGENTS"
         assert repeated["next_action"] == "DISPATCH_ANALYSTS"
         assert repeated["evidence"]["prepared_task_id"] == "t-evidence"
         assert host.prepares == 1
     set_analyst_reads(host.workspace, mode="IN_SESSION", bundles=2, relayed_by=None)
-    here = client_module._review_steps(host, _review_args(tmp_path / "in-session"))
+    here = _chained_review(host, _review_args(tmp_path / "in-session"))
     assert here["detail"] == REVIEW_DETAIL[here["next_action"]]
     assert here["next_action"] == "READ_EACH_BUNDLE_HERE"
     request, seen = host.request, []
@@ -1671,7 +1680,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         return result
 
     host.request = moved
-    changed = client_module._review_steps(host, _review_args(tmp_path / "moved"))
+    changed = _chained_review(host, _review_args(tmp_path / "moved"))
     assert changed["book_review"]["stopped_at"] == "evidence_prepared" and host.prepares == 1
     host.request = request
     assert {d["task_id"] for d in host.sent if d["operation"] == "STATUS"} == {
@@ -1683,11 +1692,11 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
     resume.evidence_as_of = host.prepared_request["evidence_as_of"]
     resume.preparation_binding_hash = host.prepared_request["preparation_binding_hash"]
     host.prerequisites = False
-    stopped = client_module._review_steps(host, _review_args(tmp_path / "prerequisite-missing"))
+    stopped = _chained_review(host, _review_args(tmp_path / "prerequisite-missing"))
     assert stopped["book_review"]["stopped_at"] == "evidence_preview"
     host.prerequisites = True
     before_resume = len(host.sent)
-    resumed = client_module._review_steps(host, resume)
+    resumed = _chained_review(host, resume)
     assert resumed["evidence"]["prepared_task_id"] == answer["evidence"]["prepared_task_id"]
     assert [bundle["files"] for bundle in resumed["analyst_bundles"]] == [
         bundle["files"] for bundle in answer["analyst_bundles"]
@@ -1701,7 +1710,7 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         "detail": "AAPL filing rejected heading_path",
         "next_action": "REPORT_THE_CAUSE_AND_READ_COVERAGE",
     }
-    stopped = client_module._review_steps(empty, _review_args(tmp_path / "empty-analysts"))
+    stopped = _chained_review(empty, _review_args(tmp_path / "empty-analysts"))
     assert stopped["book_review"]["stopped_at"] == "evidence"
     assert stopped["failed_units"] == [empty.failure]
     assert stopped["next_requests"]["coverage"]["operation"] == "EVIDENCE_CRO"
@@ -1711,7 +1720,7 @@ def test_a_book_review_stops_at_the_first_answer_that_needs_another_step(tmp_pat
     """requirement: a missing prerequisite ends the call with that answer,
     its way on kept and the steps taken named; no bundle is written."""
     host = _ScriptedHost(tmp_path / "workspace", prerequisites=False)
-    answer = client_module._review_steps(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
+    answer = _chained_review(host, _review_args(tmp_path / "analysts"))  # type: ignore[arg-type]
 
     assert answer["status"] == "EVIDENCE_PREREQUISITES_MISSING"
     assert answer["next_requests"] == {"setup": {"operation": "EVIDENCE_SETUP"}}
@@ -1728,37 +1737,27 @@ def test_a_review_of_a_dates_positions_binds_their_publication(
 
     def with_progress(doc, timeout=None):
         if doc["operation"] == "RESEARCH_UPDATE_READBACK":
-            receipt, progress = map(json.loads, capsys.readouterr().err.splitlines())
+            *_, receipt, progress = map(json.loads, capsys.readouterr().err.splitlines())
             assert receipt["task_id"] == "t-update" and "output_file" not in receipt
             assert progress == dict(
                 flow="book_review", step="update", operation=doc["operation"], task_id="t-update"
-            )
-        if doc["operation"] == "WAKE_REGISTER":
-            lines = map(json.loads, capsys.readouterr().err.splitlines())
-            receipt = next(line for line in lines if line.get("output_file"))
-            assert (
-                receipt["task_id"]
-                == json.loads(Path(receipt["output_file"]).read_text())["task_id"]
-                == doc["task_id"]
             )
         return request(doc, timeout)
 
     host.request = with_progress
     monkeypatch.setenv("CODEX_THREAD_ID", str(uuid4()))
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
-    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: host)
-    host.selected_url = lambda *_: ""  # type: ignore[attr-defined]
-    line = [
-        *("--workspace", str(host.workspace), "--view", "full", "strategy-book", "review"),
-        *("--package", "pkg", "--dir", str(tmp_path / "analysts"), "--update", "t-update"),
-        *("--notify", "codex-queue", "--output", str(tmp_path / "review.json")),
-    ]
-    assert main(line, serve=lambda _: 0) == 0
-    capsys.readouterr()
+    args = SimpleNamespace(
+        **vars(_review_args(tmp_path / "analysts", "t-update")),
+        command="book-review",
+        notify="codex-queue",
+        output=None,
+    )
+    waked = _chained_review(host, args)  # the chain's first running Task holds its wake
+    assert waked["status"] == "WAKE_REGISTERED"
     wake = next(d for d in host.sent if d["operation"] == "WAKE_REGISTER")
     assert wake["task_id"] == "t-evidence"
-    assert main([*shlex.split(wake["wake_read"])[1:], "--view", "full"], serve=lambda _: 0) == 0
-    answer = json.loads(capsys.readouterr().out)["data"]
+    answer = _chained_review(host, _review_args(tmp_path / "analysts", "t-update"))
 
     assert answer["status"] == "BOOK_REVIEW_READY"
     assert answer["positions"]["review_selector"]["update_publication_hash"] == "p" * 64
@@ -1786,6 +1785,8 @@ class _ReviewHost:
         self.held = set[str]()  # directories an earlier attempt's bundle holds
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        if document["operation"] == "ROAD_PROPOSE":  # a collection no review road wrote
+            return {"status": "ROAD_PROPOSED", "road": document["road"]}
         self.sent.append(document)
         match document["operation"]:
             case "AGENT_ANSWER_SUBMIT" if len(self.queued) >= self.places:
@@ -2264,11 +2265,22 @@ class _RoadHost(_FirstUseHost):
         super().__init__(workspace, stopped=("CONFIRMED_PENDING_REVALIDATION",))
         self.review = _ScriptedHost(workspace)
         self.held = False
+        self.road = True  # the Host starts the review road on the activated book
         self.packages = ["pkg"]
+        self.first_use: str | None = None  # the package the installation names for a first use
+        self.evidence_stops: list[dict[str, Any]] = []
+        """The Evidence preview's stops before it is ready, each answered once."""
+        self.consent: dict[str, Any] = {"status": "CONSENT_SET"}
 
     def request(self, document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         task = {"status": "ADMITTED", "lifecycle": "QUEUED"}
         match document["operation"]:
+            case "EVIDENCE_PREVIEW" if self.evidence_stops:
+                answer = self.evidence_stops.pop(0)
+            case "EVIDENCE_INSTALL":
+                answer = {**task, "task_id": "t-install"}
+            case "EVIDENCE_CONSENT_SET":
+                answer = self.consent
             case "RESEARCH_STRATEGY_CONTROLS":
                 plan = {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": {}}
                 answer = {"status": "CONTROLS", "next_requests": {"plan": plan}}
@@ -2281,6 +2293,8 @@ class _RoadHost(_FirstUseHost):
                 answer["next_requests"] = {"install_non_default": install}
             case "RESEARCH_STRATEGY_INSTALL":
                 answer = {"status": "INSTALLED", "strategy_package_ids": self.packages}
+                if self.first_use is not None:
+                    answer["first_use_strategy_package_id"] = self.first_use
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg"}
                 answer = {**task, "task_id": "t-book"}
@@ -2293,6 +2307,15 @@ class _RoadHost(_FirstUseHost):
                 plan = {"status": "HELD" if self.held else "PLANNED"}
                 update = {"plan": plan, **({} if self.held else {"run": {**task, "task_id": "u"}})}
                 answer = {"status": "ACTIVE", "strategy_package_id": "pkg", "update": update}
+                if self.road:
+                    review = {"operation": "ROAD_RUN", "road_id": "r-1"}
+                    answer["next_requests"] = {"review": review}
+            case "ROAD_PROPOSE":  # the road a folder's checkpoints named, on its update
+                found = {"road_id": "r-1", "road_inputs": {"update_task_id": "u"}}
+                answer = {"status": "ROAD_PROPOSED", **(found if self.road else {})}
+            case "ROAD_RUN":  # the Host's review road on the activated book, at its briefs
+                checkpoint = {"next_action": "DISPATCH_ANALYSTS", "analyst_shares": [["a"]]}
+                answer = {"status": "JUDGEMENT", "road_id": "r-1", "checkpoint": checkpoint}
             case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
                 answer = self.review.request(document, timeout)
             case operation if operation.startswith("EVIDENCE_"):
@@ -2303,26 +2326,52 @@ class _RoadHost(_FirstUseHost):
         return answer
 
 
+_EVIDENCE_INSTALL = {"operation": "EVIDENCE_INSTALL", "evidence_setup": "--acquire-sec --install"}
+_EVIDENCE_MISSING = {
+    "status": "EVIDENCE_PREREQUISITES_MISSING",
+    "next_requests": {"install": _EVIDENCE_INSTALL},
+    "delegation": "first-use-goal:g",  # the caller's current first-use delegation, the Host's
+    "setup": {"pack": {"present": True}},  # a directory check: the installer still decides
+}
+_CONSENT_SHORT = {
+    "status": "REFUSED",
+    "failure_code": "evidence.consent_required",
+    "source_ways": {"next_requests": {"consent": {"operation": "EVIDENCE_CONSENT_SET"}}},
+}
+
+
 @pytest.mark.proves("local_application.first_use_carries_the_road")
 def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
-    tmp_path: Path, setup_done: dict[str, str], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    setup_done: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """requirement (one agent wait): one first-use call opens the dated goal, asks the person's
-    questions once as it opens, and carries the road to the review's preparation."""
+    questions once as it opens, and carries the road to the review road the Host started on the
+    activated book, joined at once, so its briefs reach the lead while the date's update runs."""
     host = _RoadHost(tmp_path / "workspace")
-    host.packages = ["pkg", "pkg-2"]  # the installed two: the road takes the first listed
+    # The installed two in their shipped order: the road takes the one the installation names.
+    host.packages, host.first_use = ["pkg-2", "pkg"], "pkg"
     answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
-    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "RESEARCH_UPDATE_READBACK")
+    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "ROAD_RUN")
     assert [sent.index(operation) for operation in road] == sorted(
         sent.index(operation) for operation in road
     )
     assert sent.index("WORKSPACE_PREPARE_CONFIRM") < sent.index("RESEARCH_STRATEGY_CONTROLS")
     statuses = {d["task_id"] for d in host.sent if d["operation"] == "STATUS"}
-    assert {"t-resumed", "t-strategy", "t-book", "u", "t-evidence"} <= statuses
-    assert (answer["status"], answer["next_action"]) == ("BOOK_REVIEW_READY", "ASK_THE_PERSON_ONCE")
-    assert [bundle["unit"] for bundle in answer["analyst_bundles"]] == ["u1", "u2"]
+    assert {"t-resumed", "t-strategy", "t-book"} <= statuses
+    assert "u" not in statuses  # the road is joined at once, never after the update
+    joined = next(d for d in host.sent if d["operation"] == "ROAD_RUN")
+    named = str((tmp_path / "analysts").resolve())  # `--dir`, named in the activation
+    assert {k: v for k, v in joined.items() if k != "wait_seconds"} == {
+        "operation": "ROAD_RUN",
+        "road_id": "r-1",
+    }
+    activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE")
+    assert activated["bundle_directory"] == named
+    assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
@@ -2333,8 +2382,8 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         i for i, line in enumerate(said) if line.get("operation") == "DATA_ISSUES"
     )
 
-    # A wake's rerun names the road's package and update: with both packages forward, it resumes
-    # that package's update to the review, building, booking and activating nothing again.
+    # A wake's rerun names the road's package and update: with both packages forward, it joins
+    # the road its folder names, building, booking and activating nothing again.
     host.prepared, sent_before = True, len(host.sent)
     host.forwards = [
         {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "activation": {"status": "ACTIVE"}},
@@ -2343,13 +2392,25 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     woken = _first_use(
         host, bundle_root=tmp_path / "woken-analysts", strategy_package_id="pkg", update_task_id="u"
     )
-    assert woken["status"] == "BOOK_REVIEW_READY", woken
+    assert woken["status"] == "JUDGEMENT", woken
     again = {d["operation"] for d in host.sent[sent_before:]}
     assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE"}, again
+    assert "ROAD_PROPOSE" in again and not any(
+        d.get("task_id") == "u" for d in host.sent[sent_before:]
+    )
+    # A rerun on another update joins no road its folder names on "u": it reads its own update.
+    sent_before = len(host.sent)
+    other = _first_use(
+        host, bundle_root=tmp_path / "woken-analysts", strategy_package_id="pkg", update_task_id="v"
+    )
+    assert other["status"] == "JUDGEMENT", other
+    joined = [d for d in host.sent[sent_before:] if d["operation"] == "ROAD_RUN"]
+    assert [d.get("road_inputs", {}).get("update_task_id") for d in joined] == ["v"], joined
+    assert any(d.get("task_id") == "v" for d in host.sent[sent_before:])
     assert woken["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
 
     # Without --dir the first use ends at its prepared data, as it always has; a held update
-    # stops at the activation, which stands.
+    # still joins the road on the book, which reads it while the update waits for its data.
     host = _RoadHost(tmp_path / "workspace-2")
     stopped = _first_use(host)
     assert stopped["next_action"] == "BUILD_THE_STRATEGY"
@@ -2362,18 +2423,86 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     host = _RoadHost(tmp_path / "workspace-3")
     host.held = True
     held = _first_use(host, bundle_root=tmp_path / "analysts-3")
-    assert (
-        held["first_use"]["stopped_at"] == "activate" and held["update"]["plan"]["status"] == "HELD"
+    assert (held["status"], held["road_id"]) == ("JUDGEMENT", "r-1")
+    # With no road from the Host (the network not allowed), the update is followed to its end
+    # and the agent's own review runs on it; a held update then stops at the activation.
+    host = _RoadHost(tmp_path / "workspace-5")
+    host.road = False
+    own = _first_use(host, bundle_root=tmp_path / "analysts-5")
+    assert own["status"] == "JUDGEMENT", own
+    joined = next(d for d in host.sent if d["operation"] == "ROAD_RUN")
+    assert {k: v for k, v in joined.items() if k != "wait_seconds"} == (
+        client_module.first_use_review("pkg", str((tmp_path / "analysts-5").resolve()), update="u")
     )
-    assert not any(d["operation"] == "RESEARCH_UPDATE_READBACK" for d in host.sent)
+    assert any(d.get("task_id") == "u" for d in host.sent if d["operation"] == "STATUS")
+    host = _RoadHost(tmp_path / "workspace-6")
+    host.road, host.held = False, True
+    held = _first_use(host, bundle_root=tmp_path / "analysts-6")
+    assert held["first_use"]["stopped_at"] == "activate"
+    assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates"]
+    assert [q["code"] for q in questions] == ["network.daily_updates", "review.analyst_reads"]
     assert questions[0]["words"] in stopped["first_use"]["ask_now"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
     assert "confirm:c1:retain" in stopped["next_requests"]
+
+
+@pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")
+def test_a_delegated_preparation_takes_each_evidence_step_the_host_offers_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """requirement (no agent step): the review's preparation, as the Host's road runs it, takes
+    each Evidence step the first use's delegation gives, once, and an undelegated one stays the
+    person's."""
+    # Under the delegation the Host names, the preparation takes the Evidence install the preview
+    # offers, after its packs, then the default consent, each once, and answers the review
+    # prepared; an offer met again, or a step refused, is its answer. An install offered with
+    # no delegation stays the person's. Every install hands its packs to their installer, which
+    # decides what verifies: here, where the setup reads its pack folders present, its store
+    # boundary refuses a store inside a workspace before any download. The other cases' packs
+    # are a stand-in installer's, which answers installed.
+    monkeypatch.chdir(tmp_path)  # where the stand-in installer below is found
+    held = tmp_path / "held-workspace"
+    held.mkdir()
+    (held / "research-workspace.json").write_bytes(b"{}")
+    monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(held / "models"))
+    (tmp_path / "packs_installed.py").write_bytes(b'print(\'{"status": "INSTALLED"}\')\n')
+    undelegated = {k: v for k, v in _EVIDENCE_MISSING.items() if k != "delegation"}
+    evidence = {"EVIDENCE_PREVIEW", "EVIDENCE_INSTALL", "EVIDENCE_CONSENT_SET"}
+    installer = client_module.RETRIEVAL_PACK_SETUP
+    answers = {}
+    for case, stops, consent, packs in (
+        ("offered", [_EVIDENCE_MISSING, _CONSENT_SHORT], {"status": "CONSENT_SET"}, None),
+        ("met again", [_EVIDENCE_MISSING, _EVIDENCE_MISSING], {"status": "CONSENT_SET"}, None),
+        ("refused", [_CONSENT_SHORT], {"status": "REFUSED", "failure_code": "consent"}, None),
+        ("undelegated", [undelegated], {"status": "CONSENT_SET"}, None),
+        ("packs refused", [_EVIDENCE_MISSING], {"status": "CONSENT_SET"}, installer),
+    ):
+        monkeypatch.setattr(client_module, "RETRIEVAL_PACK_SETUP", packs or "packs_installed")
+        host = _RoadHost(tmp_path / case)
+        host.evidence_stops, host.consent = list(stops), consent
+        args = _review_args(tmp_path / f"{case}-analysts", update="u")
+        chain = client_module._chain(host, args, "evidence_review")  # type: ignore[arg-type]
+        found = client_module.review_subject(chain, args, "pkg")
+        assert isinstance(found, client_module.ReviewSubject)
+        ready = client_module.delegated_preparation(chain, args, found)
+        answer = ready if isinstance(ready, dict) else {"status": "PREPARED"}
+        sent = [d["operation"] for d in host.sent if d["operation"] in evidence]
+        answers[case] = (answer["status"], answer.get("failure_code"), sent)
+
+    preview, install, consent = "EVIDENCE_PREVIEW", "EVIDENCE_INSTALL", "EVIDENCE_CONSENT_SET"
+    ready = [preview, preview]  # the ready preview, then its admitted preparation's units
+    assert answers == {
+        "offered": ("PREPARED", None, [preview, install, preview, consent, *ready]),
+        "met again": ("EVIDENCE_PREREQUISITES_MISSING", None, [preview, install, preview]),
+        "refused": ("REFUSED", "consent", [preview, consent]),
+        "undelegated": ("EVIDENCE_PREREQUISITES_MISSING", None, [preview]),
+        "packs refused": ("REFUSED", "model_store.store_inside_workspace", [preview]),
+    }
+    assert not (held / "models").exists()  # refused before the store is written
 
 
 def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_record(
@@ -2397,6 +2526,8 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
     ]
     assert answer["next_action"] == "BUILD_THE_STRATEGY"
     assert answer["next_command"] == road[1]["command"]
+    launch = answer.get("next_command_launch", "")
+    assert "run_in_background" in launch and "--notify codex-queue" in launch
     # regression (a fresh-folder first use): read again later, the road names the step the
     # workspace reached, an installed package's book run or the book it already holds.
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
@@ -2559,9 +2690,7 @@ def _lifecycle_study(component: str) -> dict[str, object]:
 
 
 class _BuildHost:
-    """A Host answering a strategy's controls, training, studies and installation, admitting
-    each as its owner does: training and the strategy's preparation only beside no unfinished
-    Task, a study whenever."""
+    """A Host serving build controls, with a separate Risk return and covariance boundary."""
 
     timeout = client_module.DEFAULT_HTTP_WAIT_SECONDS
 
@@ -2575,6 +2704,7 @@ class _BuildHost:
         done: frozenset[str] = frozenset(),
         failing: frozenset[str] = frozenset(),
         refused: frozenset[str] = frozenset(),
+        return_timing: str | None = None,
     ):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
         self.covers, self.missing, self.failing = covers, missing, failing
@@ -2583,12 +2713,18 @@ class _BuildHost:
         self.unfinished: set[str] = set()
         self.admitted: list[tuple[str, frozenset[str]]] = []
         self.wake_read = ""
+        self.wake_awaited: str | None = None
+        self.return_timing = return_timing
+        self.return_ready = return_timing == "beside"
+        self.return_waited = False
 
     def controls(self) -> dict[str, Any]:
         held = self.done - self.failing  # a failed study holds nothing
         trained = {"t-train-G2", "t-train-G6"} <= held
         alphas = {"t-alpha-G2", "t-alpha-G6"} <= held
-        covered = "t-risk" in held and self.covers
+        covered = self.covers and (
+            "t-risk" in held or ("t-risk" in self.unfinished and self.return_ready)
+        )
         step = "EXPERIMENT_CONTROLS" if trained else "MODEL_TRAINING_INPUT_PLAN"
         routes = {} if alphas else {f"component:{c}": c for c in ("G2", "G6")}
         routes = {name: c for name, c in routes.items() if f"t-alpha-{c}" not in held}
@@ -2660,6 +2796,51 @@ class _BuildHost:
                 kind = document["of"]["experiment"]["kind"]
                 task = "t-risk" if kind == "risk" else f"t-alpha-{kind}"
                 return self.admit(task, exclusive=False)
+            case "STATUS" if (
+                self.return_timing == "between"
+                and document["task_id"] == "t-risk"
+                and "t-risk" in self.unfinished
+                and not (
+                    self.return_ready
+                    and document.get("wait_seconds")
+                    and document.get("awaited_request") != "strategy_controls"
+                )
+            ):
+                # The returns are sealed after this read answers, before the next one arrives. A
+                # wait that begins on them answers at once only when it names the request it
+                # awaits; else the Host waits for the next move, the Risk Task's end (below).
+                offered, self.return_ready = self.return_ready, True
+                return {
+                    "status": "RUNNING",
+                    "lifecycle": "RUNNING",
+                    "task_kind": "research_experiment",
+                    "task_id": "t-risk",
+                    "next_requests": (
+                        {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+                        if offered
+                        else {}
+                    ),
+                }
+            case "STATUS" if (
+                self.return_timing in ("beside", "last")
+                and document["task_id"] == "t-risk"
+                and "t-risk" in self.unfinished
+                and not (self.return_waited and document.get("wait_seconds"))
+            ):
+                if document.get("wait_seconds"):
+                    self.return_ready = True
+                    self.return_waited = True
+                return {
+                    "status": "RUNNING",
+                    "lifecycle": "RUNNING",
+                    "task_kind": "research_experiment",
+                    "task_id": "t-risk",
+                    "next_requests": (
+                        {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+                        if self.return_ready
+                        else {}
+                    ),
+                }
             case "STATUS":
                 self.unfinished.discard(document["task_id"])
                 self.done.add(document["task_id"])
@@ -2680,23 +2861,30 @@ class _BuildHost:
                 return {"status": "REFUSED", "failure_code": "research_experiment.not_published"}
             case "WAKE_REGISTER":
                 self.wake_read = document["wake_read"]
+                self.wake_awaited = document.get("awaited_request")
                 return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "RESEARCH_STRATEGY_PREPARE":
                 read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": "t-strategy"}
+                assert not self.return_timing or self.return_ready
                 return {
-                    **self.admit("t-strategy", exclusive=True),
+                    **self.admit("t-strategy", exclusive=not self.return_timing),
                     "next_requests": {"readback": read},
                 }
             case "RESEARCH_STRATEGY_READBACK":
                 install = {"operation": "RESEARCH_STRATEGY_INSTALL", "task_id": "t-strategy"}
                 return {"status": "SUCCEEDED", "next_requests": {"install_non_default": install}}
             case "RESEARCH_STRATEGY_INSTALL":
-                packages = ["BAL", "G6"]
+                packages = ["G6", "BAL"]  # the shipped order: the first use's book is not first
                 return {
                     "status": "INSTALLED_NON_DEFAULT_RESEARCH",
                     "strategy_package_ids": packages,
+                    "first_use_strategy_package_id": "BAL",
                     "book_weight_rules": {"BAL": "ew", "G6": "mu.iv0"},
                     "detail": "An installed strategy uses its frozen book's sizing.",
+                    "next_requests": {
+                        f"books:{p}": {"operation": "CONTROLS", "strategy_package_id": p}
+                        for p in packages
+                    },
                 }
         raise AssertionError(document)
 
@@ -2713,6 +2901,9 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
         "complete",
         "risk-beside",
         "resumed",
+        "returns-beside",
+        "returns-last",
+        "returns-between",
         "flow-deadline",
         "receipt-deadline",
         "notify-deadline",
@@ -2728,6 +2919,34 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     """requirement (fewer agent steps): one call trains, runs the Alpha studies and the Risk study
     (beside the next Alpha study once a calibrated one names its window), then plans, prepares and
     installs, naming the book review next."""
+    # The Strategy preparation starts beside the Risk study once its returns are sealed, even
+    # when they are sealed after one read answers and before the next read's wait begins.
+    if case in ("returns-beside", "returns-last", "returns-between"):
+        return_timing = case.removeprefix("returns-")
+        done = {"t-train-G2", "t-train-G6", "t-alpha-G6"}
+        if return_timing == "last":
+            done.add("t-alpha-G2")
+        host = _BuildHost(
+            tmp_path / "workspace",
+            missing=("G6", "G2"),
+            done=frozenset(done),
+            return_timing=return_timing,
+        )
+        answer = _build(host)
+        assert answer["status"] == "STRATEGY_INSTALLED"
+        assert [running for task, running in host.admitted if task == "t-strategy"] == [{"t-risk"}]
+        assert (
+            next(s for s in answer["studies"] if s["task_id"] == "t-risk")["outcome"] == "PENDING"
+        )
+        if return_timing == "between":  # under a Codex wake, the Host also wakes at the offer
+            done.add("t-alpha-G2")  # the Risk study is the one Task left to follow
+            host = _BuildHost(tmp_path / "wake", missing=("G6", "G2"), done=frozenset(done))
+            chain = client_module._Chain(
+                host, "strategy_build", float("inf"), wake=("thread", "rerun"), receipt=print
+            )
+            assert client_module._built(chain, [])["task_id"] == "t-risk"
+            assert host.wake_awaited == "strategy_controls"
+        return
     if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
         done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
         host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), done=frozenset(done))
@@ -2776,9 +2995,19 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     # The Risk study covers the named window from its formation history, not the default.
     risk = next(s for s in answer["studies"] if s["task_id"] == "t-risk")
     assert risk["sessions"] == {"start": "2021-06-30", "end": "2026-09-04"}
-    # Each installed package's book run is offered; the agent chooses.
+    # Only the first use's book run is offered, the package the installation names, not the first
+    # it lists; the other is named with its controls and book run, for after it, so no check runs.
+    run = {"operation": "RUN", "spec": {"strategy_package_id": "BAL"}}
+    controls = {"operation": "CONTROLS", "strategy_package_id": "BAL"}
     assert answer["next_action"] == "RUN_THE_BOOK"
-    assert {"book:BAL", "book:G6"} <= set(answer["next_requests"])
+    assert answer["next_requests"] == {"books:BAL": controls, "book:BAL": run}
+    assert answer["other_packages"] == [
+        {
+            "strategy_package_id": "G6",
+            "controls": {"operation": "CONTROLS", "strategy_package_id": "G6"},
+            "book": {"operation": "RUN", "spec": {"strategy_package_id": "G6"}},
+        }
+    ]
 
 
 @pytest.mark.parametrize(

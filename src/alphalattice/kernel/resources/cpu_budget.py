@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol
 
 from alphalattice.kernel.config import Change, declare
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.files import replace_with_retry
 
 EXECUTION_DIRECTORY = "execution"
 CPU_BUDGET_FILE = "cpu-budget.json"
@@ -81,7 +82,7 @@ def write_cpu_budget(execution_root: Path, encoded: str) -> None:
         path = execution_root / CPU_BUDGET_FILE
         staged = path.with_name(path.name + ".partial")
         staged.write_text(encoded, encoding="utf-8")
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
 
 
 AUTO_FOREGROUND_PROCESSORS_PER_CORE = 8

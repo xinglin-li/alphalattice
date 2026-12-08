@@ -1150,6 +1150,12 @@
       "size": "medium"
     },
     {
+      "pattern": "tests/integration/local_application/test_mcp_stdio.py*",
+      "description": "Exercises the installed MCP transport and workspace read tools across Host replacement.",
+      "owner": "tests.portfolio_strategy_lab",
+      "size": "medium"
+    },
+    {
       "pattern": "tests/integration/local_application/test_runtime_launchers.py*",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium"
@@ -2147,6 +2153,62 @@
       "reason": "The installed Sector campaign needs at least 252 development sessions and a 252-session sealed holdout, beyond the development set's 502 sessions.",
       "size_contract": "nightly_only",
       "admitted": "2026-11-19: 1.3 s in the merge gate's 02:15 reach; heavy data leaves the merge queue for the nightly."
+    },
+    {
+      "pattern": "tests/integration/market_data_ops/test_raw_rebase.py::test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Proves quarter locality against two real cold Panel materializations beside the kept workspace's first build and two incremental rebuilds (five builds over three workspaces); its body took 39.20 s solo alone on Windows, 33.08 s with its fixtures warm.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/market_data_ops/test_raw_rebase.py::test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Builds the kept Panel, crashes the rebase between its owed cells and the Panel's rebuild, then rebuilds and compares, all through real builds; its body took 33.18 s solo alone on Windows.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit*",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Each exclusion runs a confirmed real-Host data update with a new candidate and then rereads every member's raw bars and action audits; the bodies took 25.44 to 31.11 s solo alone on Windows, after 30.55 to 34.41 s of seed setup.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update_runs.py::test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Runs two real-Host data updates, one after a second activation and one after the deactivation, on a seed that ran the first activation's update; the body took 38.30 s solo alone on Windows, after 30.58 s of seed setup.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows by its own body, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
+      "owner": "tests.workspace_maintenance",
+      "reason": "The confirmed Data Update and readback of the removed member's final owed Panel row took 33.97 s in isolation on Windows develop f954cb7ea, with 31.47 s in the call.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_an_unknown_accumulated_listing_is_still_refused",
+      "owner": "tests.workspace_maintenance",
+      "reason": "The isolated Windows proof that a saved request cannot authorize an unknown listing took 37.76 s on develop f954cb7ea, including 28.40 s in setup for the maintained current-member workspace.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-05: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/feature_engine/test_local_data_update.py::test_due_raw_and_feature_rechecks_are_both_planned_and_executed*",
+      "owner": "tests.workspace_maintenance",
+      "reason": "Each case runs two or three confirmed real-Host data updates (the candidates' first update, their recheck and, for the owed audit, its approved resume); run alone on Windows at 195d9fa09 the calls took 41.67 to 52.65 s, and 33 to 41 s on mac1.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-08: over the 30 s Medium admission when run alone on Windows, so it moves to the nightly at its measured size; the owed-audit rule stays at commit in test_providers.py::test_only_a_restatement_of_stored_history_waits_for_approval and test_adjusted_precision.py's mixed case.",
+      "timeout_seconds": 300
     }
   ],
   "budget_admissions": [
@@ -2279,6 +2341,41 @@
       "budget": "large:tests/integration/sector_research/test_sector_research_development.py::test_the_campaign_compares_calibrates_decides_and_replays*",
       "value": 900,
       "admitted": "2026-11-19: a heavy-data test moved to the nightly (the person, 11-19); as a Large test it is killed only as hung, at Bazel's large timeout of 900 s"
+    },
+    {
+      "budget": "large:tests/integration/market_data_ops/test_raw_rebase.py::test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/market_data_ops/test_raw_rebase.py::test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit*",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update_runs.py::test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_an_unknown_accumulated_listing_is_still_refused",
+      "value": 300,
+      "admitted": "2026-12-05: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_due_raw_and_feature_rechecks_are_both_planned_and_executed*",
+      "value": 300,
+      "admitted": "2026-12-08: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",
@@ -2295,6 +2392,40 @@
     "release"
   ],
   "reach": [
+    {
+      "pattern": "tests/integration/alpha_research/test_array_surface.py::test_full_development_reader_is_not_an_active_api*",
+      "owner": "tests.alpha_research",
+      "inputs": [
+        "src/*.py",
+        "scripts/*.py"
+      ],
+      "reason": "It scans Python source and scripts for active calls to the retired reader.",
+      "escape_class": "a retired reader re-enters the active API",
+      "review_date": "2026-12-05"
+    },
+    {
+      "pattern": "tests/integration/chief_risk_officer/test_portfolio_review_decision.py::test_the_local_web_composition_reaches_the_review_seam_and_no_agent_adapter*",
+      "owner": "tests.alternative_evidence_desk",
+      "inputs": [
+        "src/*.py"
+      ],
+      "reason": "It rebuilds the product import closure from the source tree.",
+      "escape_class": "the local web composition imports an agent adapter",
+      "review_date": "2026-12-05"
+    },
+    {
+      "pattern": "tests/integration/local_application/test_wheel_runtime.py::test_the_console_entry_and_runtime_exceptions_are_explicit*",
+      "owner": "tests.release",
+      "inputs": [
+        "src/*.py",
+        "pyproject.toml",
+        "config/release/*",
+        "config/requirements-retrieval.lock"
+      ],
+      "reason": "It inventories runtime JSON named in source and inspects the runtime manifest and entry point.",
+      "escape_class": "runtime content missing from the installed wheel",
+      "review_date": "2026-12-05"
+    },
     {
       "pattern": "tests/structural/test_registries.py::test_the_tree_adds_nothing_to_a_registry_without_registering_it*",
       "owner": "tests.structural",

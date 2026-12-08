@@ -34,6 +34,9 @@ from tests.feature_engine.panel_workspace import (
     development_panel_inputs,
     panel_workspace,
 )
+from tests.feature_engine.panel_workspace import (
+    panel_machine as panel_machine,
+)
 from tests.researcher_methodology_surface.real_workspace import (
     AS_OF,
     DEVELOPMENT_SYMBOLS,
@@ -48,15 +51,16 @@ from tests.researcher_methodology_surface.real_workspace import (
     copy_fresh_workspace,
     session_fresh_seed,
 )
+from tests.researcher_methodology_surface.session_workspace import restore_seed
 
 
 @pytest.fixture
 def fresh_workspace(tmp_path_factory: pytest.TempPathFactory, tmp_path: Path) -> RealRiskWorkspace:
     """A private copy of the product-written, session-fresh build."""
 
-    return copy_fresh_workspace(
-        tmp_path_factory, tmp_path / "fresh-real-workspace", DEVELOPMENT_SYMBOLS
-    )
+    seed = session_fresh_seed(tmp_path_factory, DEVELOPMENT_SYMBOLS)
+    restore_seed(seed[0])
+    return copy_fresh_workspace(seed, tmp_path / "fresh-real-workspace", DEVELOPMENT_SYMBOLS)
 
 
 def test_closure_opened_at_genesis_and_never_claimed_admission(
@@ -96,7 +100,7 @@ def test_return_surface_reads_back_through_the_production_reader(
 
 
 def test_panel_manifest_resolves_through_the_same_resolver_production_uses(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, panel_machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Keep the prepared composition until the published manifest is durable."""
 
@@ -279,11 +283,11 @@ def test_a_second_consumer_restores_the_golden_workspace_with_the_same_identitie
         stream.write(b"private consumer mutation")
     assert digest(seed) == original
     assert digest(sibling.workspace / "market-data.duckdb") == original
-    session_seed, _ = session_fresh_seed(tmp_path_factory, DEVELOPMENT_SYMBOLS)
-    session_db = session_seed / "workspace/market-data.duckdb"
+    session_seed = session_fresh_seed(tmp_path_factory, DEVELOPMENT_SYMBOLS)
+    session_db = session_seed[0] / "workspace/market-data.duckdb"
     session_original = digest(session_db)
     fresh_sibling = copy_fresh_workspace(
-        tmp_path_factory, tmp_path / "fresh-sibling", DEVELOPMENT_SYMBOLS
+        session_seed, tmp_path / "fresh-sibling", DEVELOPMENT_SYMBOLS
     )
     with (fresh_workspace.workspace / "market-data.duckdb").open("ab") as stream:
         stream.write(b"fresh consumer mutation")

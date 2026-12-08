@@ -61,6 +61,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     DAILY_ASK,
     DAILY_ASK_HOW,
     DAILY_WORDS,
+    GIVE_VERDICT,
     LEAD_PUBLISHED,
     MEMBER_COMMANDS,
     NO_NUMBER,
@@ -72,11 +73,18 @@ from alphalattice.control.product_host.composition.committee_words import (
     RELAY_WORD,
     ROUTE_END,
     ROUTE_STANCE,
+    RULE_OWED,
     RULE_WORDS,
+    SEND_STANCE,
+    START_THEN_STANCE,
     SUGGESTIONS,
+    TAKE_LATE_TURN,
     TAKE_TURN,
+    TURN_IN,
     UNRULED_ON,
     VERDICT_RULE,
+    WAIT_REVEAL,
+    WAIT_TURNS,
 )
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalStore
@@ -254,9 +262,10 @@ def member_key(seed: str, thread: str, role: str) -> str:
 def addressed(read: Mapping[str, Any]) -> bool:
     """Whether a member's read holds what its wait is for: a refusal, what the floor addresses
     to it (`for_you` or its open turn), the settled debate or the close."""
+    step = str(read.get("next_action") or "")
     return read.get("status") != "COMMITTEE_FLOOR" or bool(
         read.get("for_you")
-        or read.get("next_action") == "TAKE_YOUR_DISCUSSION_TURN"
+        or (step and not step.startswith("WAIT_"))
         or read.get("settled")
         or read.get("stage") == "CLOSED"
     )
@@ -793,7 +802,11 @@ def operate(
             )
             with suppress(ValueError, OSError):
                 file_floor()
-            return {"status": "COMMITTEE_MESSAGE_ACCEPTED", "message_id": number}
+            accepted: dict[str, object] = {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
+            accepted |= {"message_id": number}
+            if role != "PM" and request.committee_message.kind == "PASS":
+                accepted |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
+            return accepted
         if request.operation == "COMMITTEE_OPEN":
             publication = dated()
             if publication is None:
@@ -825,12 +838,24 @@ def operate(
         file_floor()
     read = state(found, role, request.committee_seen or 0, now)
     offered = {"report": read["delivery"]} if read["stage"] == "CLOSED" else {}
-    if read["stage"] == "DEBATE" and _turn_open(found, role, now):
+    member = {"committee_role": role, "committee_key": request.committee_key}
+    if read["stage"] == "STANCES" and role is not None:
+        step = _stance_step(found, member, now)
+        offered |= step.pop("next_requests", {})
+        read |= step
+    elif read["stage"] == "DEBATE" and _turn_open(found, role, now):
         # The member's one turn is its next step, so a member that follows only its route
         # speaks or passes rather than ending at the reveal.
         read["next_action"] = "TAKE_YOUR_DISCUSSION_TURN"
-        read["detail"] = TAKE_TURN.format(at=floor_status(found, now)["discussion_closes_at"])
+        words = TAKE_TURN if _stance_in(found, role) else TAKE_LATE_TURN
+        read["detail"] = words.format(at=floor_status(found, now)["discussion_closes_at"])
         offered |= _turn_offers(found, request, task)
+    elif read["stage"] == "DEBATE" and role == "PM":
+        step = _pm_debate_step(found, member, now)
+        offered |= step.pop("next_requests", {})
+        read |= step
+    elif read["stage"] == "DEBATE" and _passed_turn(found, role):
+        read |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
     return {
         "status": "COMMITTEE_FLOOR",
         **floor_status(found, now),
@@ -849,10 +874,105 @@ def _turn_offers(
     sent = {"operation": "COMMITTEE_SUBMIT", **member, "update_task_id": task}
     mine = [m for m in floor.messages if m["role"] == role]
     objects = [p for m in mine for p, said in m["positions"].items() if said == "OBJECT"]
-    return {
+    offers = {
         "challenge": sent
         | {"committee_message": {"kind": "CHALLENGE", "text": None, "targets": objects}},
-        "pass": sent | {"committee_message": {"kind": "PASS", "text": "Nothing to add."}},
+    }
+    # A PASS needs the member's stance (`_turn_refused`), so a member without one is offered none.
+    if _stance_in(floor, role):
+        offers["pass"] = sent | {"committee_message": {"kind": "PASS", "text": "Nothing to add."}}
+    return offers
+
+
+def _stance_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """A member's step while the round is blind: its own stance, offered while `_late` still
+    admits it; else the wait for the reveal, naming whose stances it waits on."""
+    owed = _stances_owed(floor, now)
+    if member["committee_role"] in owed:
+        sent = member | {"update_task_id": floor.opened["update_task_id"]}
+        stance = sent | {"committee_message": {"kind": "STANCE", "text": None}}
+        return {
+            "next_action": "SEND_YOUR_STANCE",
+            "detail": SEND_STANCE.format(roles=_named(owed)),
+            "next_requests": {"stance": {"operation": "COMMITTEE_SUBMIT", **stance}},
+        }
+    return {"next_action": "WAIT_FOR_THE_REVEAL", "detail": WAIT_REVEAL.format(roles=_named(owed))}
+
+
+def _stances_owed(floor: Floor, now: datetime) -> list[str]:
+    """The stances the blind round still waits on, specialists first: each one not in that its
+    sender may still send. Past the stance window a specialist's is LATE (`_late`), so only the
+    PM's, which the reveal always needs, is still owed."""
+    closed = not _stance_window_open(floor, now)
+    return [r for r in (*ROLES[1:], "PM") if not _stance_in(floor, r) and (r == "PM" or not closed)]
+
+
+def _stance_window_open(floor: Floor, now: datetime) -> bool:
+    """Whether a specialist's stance is still admitted: before `stances_close_at` (`_late`)."""
+    return now < datetime.fromisoformat(floor.opened["stances_close_at"])
+
+
+def _stance_in(floor: Floor, role: str | None) -> bool:
+    """Whether this role's stance is on the floor."""
+    return any(m["role"] == role and m["kind"] == "STANCE" for m in floor.messages)
+
+
+def _named(roles: Sequence[str]) -> str:
+    """Roles in words: `PM`, `RISK and PM`, `ALPHA, RISK and PM`."""
+    return " and ".join([", ".join(roles[:-1]), roles[-1]] if len(roles) > 1 else roles)
+
+
+def _passed_turn(floor: Floor, role: str | None) -> bool:
+    """Whether this specialist passed its one turn: it has nothing to add, and its part ends."""
+    return role in ROLES[1:] and any(
+        m["role"] == role and m["kind"] == "PASS" for m in floor.messages
+    )
+
+
+def _pm_debate_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The PM's step on a debating floor: its owed ruling or verdict, else its wait on the
+    specialists whose turns are the floor's next step."""
+    return _pm_step(floor, member, now) or {
+        "next_action": "WAIT_FOR_THE_TURNS",
+        "detail": WAIT_TURNS.format(roles=_named(floor_status(floor, now)["waiting_on"])),
+    }
+
+
+def _pm_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The PM's step on a debating floor, so its read names the floor's next mover: each ruling
+    it owes while the floor debates, beside the verdict once the debate has settled (past the
+    discussion window an unruled challenge no longer holds it); nothing while a specialist's turn
+    is the step, when its wait waits."""
+    sent = member | {"update_task_id": floor.opened["update_task_id"]}
+    owed = sorted(_owed_challenges(floor, "PM"), key=lambda alias: int(alias[1:]))
+    offers = _rulings(owed, sent)
+    if settled(floor, now):
+        offers |= {
+            f"verdict:{outcome}": {
+                "operation": "COMMITTEE_SUBMIT",
+                **sent,
+                "committee_message": {"kind": "VERDICT", "text": None, "outcome": outcome},
+            }
+            for outcome in sorted(OUTCOMES["VERDICT"])
+        }
+    elif not owed:
+        return {}
+    step = ("RULE_THE_CHALLENGES", RULE_OWED) if owed else ("GIVE_THE_VERDICT", GIVE_VERDICT)
+    return {"next_action": step[0], "detail": step[1], "next_requests": offers}
+
+
+def _rulings(owed: Sequence[str], member: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each owed ruling as a template: once per challenge and outcome, its words left to the
+    PM."""
+    return {
+        f"rule:{challenge}:{outcome}": {
+            "operation": "COMMITTEE_SUBMIT",
+            **member,
+            "committee_message": {"kind": "RULING", "text": None, "reply_to": challenge}
+            | {"outcome": outcome, "targets": [], "positions": {}},
+        }
+        for challenge in owed
+        for outcome in sorted(OUTCOMES["RULING"])
     }
 
 
@@ -873,20 +993,44 @@ def _opened(floor: Floor, session: tuple[str, str], task: str, now: datetime) ->
         for member in ("ALPHA", "RISK", "CRO")
     }
     read = {"read": {"operation": "COMMITTEE_READ", "update_task_id": task}}
+    step: dict[str, Any] = {"detail": OPENER_WORDS, "next_requests": read}
+    if mine:
+        # The opener's next steps: the members, then its own stance before any wait.
+        pm = {"committee_role": "PM", "committee_key": floor.key("PM")}
+        # A reopen after lost context resumes the PM's step at the floor's stage; a closed
+        # floor's is its read, which offers the report.
+        stage = floor.stage(now)
+        step = (
+            _stance_step(floor, pm, now)
+            if stage == "STANCES"
+            else _pm_debate_step(floor, pm, now)
+            if stage == "DEBATE"
+            else {"next_requests": read}
+        )
+        # Past the stance window no member's stance can arrive, so the PM's stance is alone.
+        if step.get("next_action") == "SEND_YOUR_STANCE" and _stance_window_open(floor, now):
+            step |= {"next_action": "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"}
+            step |= {"detail": START_THEN_STANCE}
+    members_may_send = floor.stage(now) == "STANCES" and _stance_window_open(floor, now)
     return {
         "status": "COMMITTEE_OPEN",
         "stage": floor.stage(now),
         **({"pm_key": floor.key("PM"), "pm_route": pm_route(floor)} if mine else {}),
-        **({} if mine else {"detail": OPENER_WORDS}),
-        "next_requests": {**({} if mine else read), **bundles},
+        **{k: v for k, v in step.items() if k != "next_requests"},
+        # Once no member's stance can arrive, the PM's own step is its next move, without them.
+        "next_requests": {
+            **step.get("next_requests", {}),
+            **(bundles if not mine or members_may_send else {}),
+        },
     }
 
 
 def _turn_open(floor: Floor, role: str | None, now: datetime) -> bool:
-    """Whether this specialist may still take its turn: its stance is in, its turn not yet
-    taken, and the discussion window, past which `_late` refuses it, still open."""
+    """Whether this specialist may still take its turn: its turn not yet taken, and the
+    discussion window, past which `_late` refuses it, still open. A specialist whose stance
+    missed its window may still challenge or reply, and `settled` waits on its turn."""
     kinds = {m["kind"] for m in floor.messages if m["role"] == role}
-    open_ = role in ROLES[1:] and "STANCE" in kinds and not kinds & TURN
+    open_ = role in ROLES[1:] and not kinds & TURN
     return open_ and not floor.discussion_over(now)
 
 
@@ -1058,8 +1202,7 @@ def floor_status(floor: Floor, now: datetime) -> dict[str, Any]:
 def _standing(floor: Floor, stage: str, now: datetime) -> dict[str, Any]:
     """`floor_status` and `waiting_on` for `floor_status`."""
     if stage != "DEBATE":
-        spoke = {m["role"] for m in floor.messages if m["kind"] == "STANCE"}
-        waiting = [r for r in (*ROLES[1:], "PM") if r not in spoke and stage == "STANCES"]
+        waiting = _stances_owed(floor, now) if stage == "STANCES" else []
         return {"floor_status": stage, "waiting_on": waiting}
     if floor.discussion_over(now) or settled(floor, now):
         status = "WINDOW_PASSED" if floor.discussion_over(now) else "SETTLED"
@@ -1123,16 +1266,7 @@ def _owed(
         sent = message.model_dump(mode="json") | {"text": renamed}
         return {"corrected": {"operation": "COMMITTEE_SUBMIT", **member, "committee_message": sent}}
     owed = [] if floor is None or message is None or rule != "UNRULED" else _unruled(floor, message)
-    return {
-        f"rule:{challenge}:{outcome}": {
-            "operation": "COMMITTEE_SUBMIT",
-            **member,
-            "committee_message": {"kind": "RULING", "text": None, "reply_to": challenge}
-            | {"outcome": outcome, "targets": [], "positions": {}},
-        }
-        for challenge in owed
-        for outcome in sorted(OUTCOMES["RULING"])
-    }
+    return _rulings(owed, member)
 
 
 def _within_agenda(
@@ -2037,8 +2171,11 @@ def pm_route(floor: Floor) -> tuple[str, ...]:
     return (
         "Prepare the three members' bundles, then start the three together, each in its own "
         "session from its bundle, so their stances arrive at once.",
-        "As PM send your own STANCE (the round is blind), then a RULING on each CHALLENGE "
-        "addressed to you (ADOPT, REJECT or FOR_THE_PERSON). Your wait returns `settled` once "
+        "Right after starting them, before any wait and before you answer the person, send your "
+        "own STANCE with its reason: the round is blind and never reveals without it, so the "
+        "members wait on yours. Then send a RULING on each CHALLENGE addressed to "
+        "you (ADOPT, REJECT or FOR_THE_PERSON); you take no discussion turn of your own, your "
+        "rulings and verdict are the PM's word. Your wait returns `settled` once "
         "every member has spoken or passed its turn and no challenge stands unruled, or once the "
         "discussion window has passed: give the VERDICT then, your discussion record: "
         f"{VERDICT_RULE} End your reply to the person with the report's last line: {NO_NUMBER}",

@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.inputs.closure_source import (
@@ -57,8 +58,10 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 from tests._support.identity_fixtures import fixture_digest as _hash
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 
 NOW = datetime(2026, 8, 7, 14, tzinfo=UTC)
 
@@ -562,7 +565,8 @@ def test_commit_before_marker_is_reconciled_without_recomputing_store(
     assert ledger.require_head(catalog.binding.catalog_hash).transition_cursor == 1
 
 
-def test_new_listing_is_closed_with_the_complete_factor_axis(tmp_path) -> None:
+def test_new_listing_is_closed_with_the_complete_factor_axis(tmp_path, panel_machine) -> None:
+    history.workspace_on_log(tmp_path, tmp_path.name)
     catalog, feature_state, artifact_store, ledger, coordinator = _fixture(tmp_path)
     addition = _write(
         catalog=catalog,
@@ -597,6 +601,7 @@ def test_new_listing_is_closed_with_the_complete_factor_axis(tmp_path) -> None:
         content_hash=_hash("post-addition-chunk"),
         metadata={"fixture": "post-addition-panel"},
     )
+    assert descriptor.storage is not None
     root = ledger.root_for_head(head)
     recipe = ledger.recipe_for_root(root)
     binding = PanelRecoveryBindingPublisher(ledger=ledger, resolver=resolver).publish(
@@ -612,6 +617,7 @@ def test_new_listing_is_closed_with_the_complete_factor_axis(tmp_path) -> None:
                 "uri": descriptor.uri,
                 "chunk_hash": descriptor.content_hash,
                 "metadata_hash": descriptor.metadata_hash,
+                "storage": descriptor.storage.to_payload(),
             },
         ),
         panel_source_state_hash=_hash("post-addition-source"),
@@ -656,7 +662,10 @@ def test_store_failure_leaves_prior_state_and_same_admission_can_retry(
     assert ledger.require_head(catalog.binding.catalog_hash).transition_cursor == 1
 
 
-def test_panel_recovery_binding_requires_a_clean_head_and_exact_sector_map(tmp_path) -> None:
+def test_panel_recovery_binding_requires_a_clean_head_and_exact_sector_map(
+    tmp_path, panel_machine
+) -> None:
+    history.workspace_on_log(tmp_path, tmp_path.name)
     catalog, _store, _artifact_store, ledger, _coordinator = _fixture(tmp_path)
     resolver = PanelArtifactResolver(tmp_path / "artifacts")
     session = date(2026, 8, 5)
@@ -673,6 +682,7 @@ def test_panel_recovery_binding_requires_a_clean_head_and_exact_sector_map(tmp_p
         content_hash=chunk_hash,
         metadata={"fixture": "recovery-binding"},
     )
+    assert descriptor.storage is not None
     root = ledger.root_for_head(ledger.require_head(catalog.binding.catalog_hash))
     recipe = ledger.recipe_for_root(root)
     binding = PanelRecoveryBindingPublisher(ledger=ledger, resolver=resolver).publish(
@@ -688,6 +698,7 @@ def test_panel_recovery_binding_requires_a_clean_head_and_exact_sector_map(tmp_p
                 "uri": descriptor.uri,
                 "chunk_hash": descriptor.content_hash,
                 "metadata_hash": descriptor.metadata_hash,
+                "storage": descriptor.storage.to_payload(),
             },
         ),
         panel_source_state_hash=_hash("source-state"),
@@ -777,7 +788,7 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
     root = ledger.root_for_head(ledger.require_head(catalog.binding.catalog_hash))
     recipe = ledger.recipe_for_root(root)
     receipt = partial(_sector_activation_receipt, recipe)
-    monkeypatch.setattr(persistence, "pause", lambda _seconds: None)
+    monkeypatch.setattr(kernel_files, "pause", lambda _seconds: None)
 
     ledger.publish_sector_activation(receipt(recipe.sector_map_hash))
     pointer = artifact_store.root / ledger._pointer_name("sector-maps", recipe.sector_revision)
@@ -851,7 +862,7 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
         ledger.publish_sector_activation(receipt(_hash("third-map")))
     assert refusals["pointer_calls"] == 1
     monkeypatch.undo()
-    monkeypatch.setattr(persistence, "pause", lambda _seconds: None)
+    monkeypatch.setattr(kernel_files, "pause", lambda _seconds: None)
 
     # The next legitimate attempt converges: the receipt and marker the store
     # already holds are not rewritten, only the pointer moves.
@@ -890,7 +901,7 @@ def test_closure_artifact_replace_failure_cleans_staging_and_retry_reuses_bytes(
             raise PermissionError("fixture sharing violation")
 
         fault.setattr(persistence.os, "replace", blocked)
-        fault.setattr(persistence, "pause", lambda _: None)
+        fault.setattr(kernel_files, "pause", lambda _: None)
         with pytest.raises(WorkspaceConflictError):
             publish()
     assert not target.exists()
@@ -912,7 +923,7 @@ def test_shared_replace_preserves_the_default_catalog_bound(tmp_path, monkeypatc
         raise PermissionError("fixture")
 
     monkeypatch.setattr(persistence.os, "replace", blocked)
-    monkeypatch.setattr(persistence, "pause", waits.append)
+    monkeypatch.setattr(kernel_files, "pause", waits.append)
     with pytest.raises(WorkspaceConflictError) as failure:
         persistence.replace_with_retry(tmp_path / "staged", tmp_path / "catalog")
     assert waits == [0.01, 0.025, 0.05, 0.1]

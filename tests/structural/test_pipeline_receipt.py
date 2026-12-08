@@ -1280,9 +1280,8 @@ def test_flake_candidates_use_distinct_verified_heads_and_registered_owners(
     assert callable(select), "test health must derive automatic quarantine candidates"
     root = Path(__file__).resolve().parents[2]
     policy = json.loads((root / "config/registries/test-sizes.json").read_text("utf-8"))
-    policy["defaults"].append({"pattern": "tests/a/*", "owner": "tests.a", "size": "medium"})
-    if case == "no-owner-policy":
-        policy["defaults"] = [{"pattern": "tests/b/*", "owner": "tests.b", "size": "medium"}]
+    if case != "no-owner-policy":
+        policy["defaults"].append({"pattern": "tests/a/*", "owner": "tests.a", "size": "medium"})
     if case in {"already-held", "held-repeat", "held-family", "held-sibling", "held-pattern"}:
         selector = "tests/a/test_x.py::test_c" + (
             "[0]" if case == "held-sibling" else "*" if case == "held-pattern" else ""

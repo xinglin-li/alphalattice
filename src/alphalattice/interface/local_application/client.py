@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import deque
@@ -19,9 +20,10 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Timer
-from typing import Any, Final, Literal, Self, cast
+from typing import Any, BinaryIO, Final, Literal, Self, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
 from alphalattice.interface.local_application import cli_invocation
@@ -74,7 +76,10 @@ from alphalattice.interface.local_application.cli_profile import AGENT_COMMANDS
 from alphalattice.interface.local_application.failure_codes import (
     LocalResearchClientError as LocalResearchClientError,
 )
-from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
+from alphalattice.interface.local_application.failure_codes import (
+    client_recovery_fields,
+    host_contact_error,
+)
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
@@ -726,9 +731,33 @@ def _stdin() -> bytes:
     return payload
 
 
-def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
+def _sealed_answer_payload(path: Path, handle: BinaryIO, size: int, digest: str) -> bytes:
+    """Return the exact bytes proved against the issued result's file seal."""
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: sealed reads
+        full_content_proof,
+        verified_file_digest,
+    )
+
+    if os.fstat(handle.fileno()).st_size != size:
+        raise LocalResearchClientError("local_client.saved_answer_invalid")
+    kept: list[bytes] = []
+    with full_content_proof():
+        observed = verified_file_digest(path, handle=handle, kept=kept)
+    (payload,) = kept
+    if observed != digest or len(payload) != size:
+        raise LocalResearchClientError("local_client.saved_answer_invalid")
+    return payload
+
+
+def _document_read(
+    path: Path, limit: int, *, expected_digest: str | None = None
+) -> tuple[bytes, str]:
+    """Read a bounded UTF-8 document, keeping both its bytes and its normalized text."""
     try:
-        if path == Path("-"):
+        if expected_digest is not None:
+            with path.open("rb") as source:
+                payload = _sealed_answer_payload(path, source, limit, expected_digest)
+        elif path == Path("-"):
             payload = _stdin()[: limit + 1]
         else:
             with path.open("rb") as source:
@@ -742,7 +771,7 @@ def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
             }
             raise failure
         # Preserve the former read_text() universal-newline behavior on Windows.
-        return payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        return payload, payload.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except LocalResearchClientError:
         raise
     except FileNotFoundError as error:
@@ -754,6 +783,11 @@ def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
         failure = LocalResearchClientError("local_client.document_unreadable")
         failure.document_location = {"file": str(path), "expected": "a readable UTF-8 file"}
         raise failure from error
+
+
+def _text(path: Path, *, limit: int = MAXIMUM_REQUEST_BODY_BYTES) -> str:
+    """Read a bounded UTF-8 document as normalized text."""
+    return _document_read(path, limit)[1]
 
 
 def _yaml_value(path: Path, expected: str, *, text: str | None = None) -> Any:
@@ -1368,12 +1402,17 @@ def output_replacement(
     raise error
 
 
+def saved_answer_json(body: dict[str, Any], raw: bytes) -> bytes:
+    """The full JSON answer, unwrapping an owner's verbatim JSON export when present."""
+    return body["json"].encode("utf-8") if isinstance(body.get("json"), str) else raw
+
+
 def _save_output(
     path: Path, body: dict[str, Any], raw: bytes, format: str, *, replace: bool = False
 ) -> None:
     """Save full JSON/YAML or HTML; replace only refusal retries or this admission's successor."""
     if format == "json":
-        payload = body["json"].encode("utf-8") if isinstance(body.get("json"), str) else raw
+        payload = saved_answer_json(body, raw)
     elif format == "yaml":
         from alphalattice.protocols.research_authoring.selection import (  # lazy: write YAML
             dump_declaration,
@@ -1424,7 +1463,7 @@ def _write_new(path: Path, payload: bytes, *, replace: bool = False) -> None:
         if replace:
             staged = path.with_name(path.name + ".tmp")
             staged.write_bytes(payload)
-            os.replace(staged, path)
+            replace_with_retry(staged, path)
             return
         with path.open("xb") as stream:
             stream.write(payload)
@@ -1434,9 +1473,10 @@ def _write_new(path: Path, payload: bytes, *, replace: bool = False) -> None:
 
 _SHOWN_REFERENCE = re.compile(r"(?<![/\\])" + WHOLE_REFERENCE.pattern + r"(?![/\\]|\.[A-Za-z])")
 """A whole hash or id outside a path: a path keeps its values whole, so it still opens."""
+COMPACT_UUID_REFERENCE = r"[0-9a-f]{8}-[0-9a-f]{3}"
 _SHORT_REFERENCE = re.compile(
     rf"{BLAKE3_TAG}[0-9a-f]{{12}}|(?<!{BLAKE3_TAG})[0-9a-f]{{12}}"
-    r"|[0-9a-f]{8}-[0-9a-f]{3}"
+    rf"|{COMPACT_UUID_REFERENCE}"
 )
 """The first twelve characters of a digest or UUID, with the BLAKE3 tag retained."""
 _REFERENCE_KEYS = ("_id", "_hash", "_ids", "_hashes")
@@ -1639,6 +1679,36 @@ def _hold_next(answer: dict[str, Any], budget: int, *, strict: bool = False) -> 
     answer["next_left"] = {"count": len(names) - len(kept), "list": "--list-next"}
 
 
+ERROR_INFO_BYTES = COMPACT_ANSWER_BYTES // 4
+"""What a bounded display's refusal metadata prints at most: its category, exact reason and
+catalog words whole, then whole field violations in order while they fit."""
+
+
+def bounded_error_info(info: dict[str, Any], budget: int = ERROR_INFO_BYTES) -> dict[str, Any]:
+    """``info`` whole when it fits ``budget``; else whole leading field violations, with
+    `field_violations_left` counting the rest and naming the --section page that reads them."""
+    violations = info.get("field_violations")
+    if _size(info) <= budget or not isinstance(violations, list):
+        return info
+    head = {**info, "field_violations": []}
+    # The count and its page are held back at their longest so the violations shown stay whole.
+    left = {"count": len(violations), "section": f"error_info.field_violations.{len(violations)}:"}
+    size, kept = _size(head) + _size({"field_violations_left": left}), 0
+    for item in violations:
+        size += _size(item) + 2
+        if size > budget:
+            break
+        kept += 1
+    return {
+        **head,
+        "field_violations": violations[:kept],
+        "field_violations_left": {
+            "count": len(violations) - kept,
+            "section": f"error_info.field_violations.{kept}:",
+        },
+    }
+
+
 def _listing_page(
     listing: dict[str, Any], start: int, budget: int | None
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -1721,6 +1791,7 @@ _IMPORTANT: Final = frozenset(
     {
         "status",
         "session_binding",
+        "wake_delivery",
         "workbench",
         "answer_status",
         "task_lifecycle",
@@ -1896,6 +1967,13 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         if isinstance(body, dict) and not section
         else {}
     )
+    if isinstance(body, dict) and not section and isinstance(body.get("error_info"), dict):
+        # A refusal's category, reason and whole field paths read first, within their own share.
+        kept["error_info"] = bounded_error_info(
+            body["error_info"], min(ERROR_INFO_BYTES, budget // 4)
+        )
+        if left := kept["error_info"].get("field_violations_left"):
+            omissions.append(left["section"])
     spent += _size(kept)
     rest = {k: v for k, v in body.items() if k not in kept} if kept else body
     displayed = render(rest, section, 0)
@@ -1961,30 +2039,20 @@ def answer_part(body: dict[str, Any], path: str) -> dict[str, Any]:
     return {"section": path, "value": value, **({"unit": unit} if unit else {})}
 
 
-def saved_answer(
-    path: Path, *, section: str | None = None, list_sections: bool = False
-) -> dict[str, Any]:
-    """Read a full owner snapshot without a Host or reverification.
+SAVED_ANSWER_BYTES = 4 * 1024 * 1024
+"""The CLI saved-answer reader's input size limit."""
 
-    Selections retain the full owner answer. Requests stay data; references stay whole.
 
-    Args:
-        path: Full JSON/YAML, or ``-`` for stdin.
-        section: Owner path, index or slice.
-        list_sections: Select root paths.
-
-    Returns:
-        Snapshot, full answer and selected part or paths.
-
-    Raises:
-        LocalResearchClientError: Invalid file, representation or path.
-    """
+def _read_saved_snapshot(
+    path: Path, limit: int, *, expected_digest: str | None = None
+) -> tuple[bytes, dict[str, Any]]:
+    """Validate one full saved owner snapshot and retain the original bytes."""
     from alphalattice.protocols.research_authoring.selection import (  # lazy: read YAML answers
         load_safe_yaml_document,
         yaml,
     )
 
-    text = _text(path, limit=4 * 1024 * 1024)
+    raw, text = _document_read(path, limit, expected_digest=expected_digest)
     if text.lstrip().startswith("<"):
         raise LocalResearchClientError("local_client.saved_answer_format_unavailable:html")
     try:
@@ -2032,6 +2100,33 @@ def saved_answer(
         raise LocalResearchClientError("local_client.saved_answer_incomplete")
     if {"schema_version", "operation", "outcome", "data", "timing"} <= body.keys():
         raise LocalResearchClientError("local_client.saved_answer_invalid")
+    return raw, body
+
+
+def saved_answer_bytes(path: Path, *, size: int, digest: str) -> bytes:
+    """Read the exact sealed bytes of a full saved owner snapshot."""
+    return _read_saved_snapshot(path, size, expected_digest=digest)[0]
+
+
+def saved_answer(
+    path: Path, *, section: str | None = None, list_sections: bool = False
+) -> dict[str, Any]:
+    """Read a full owner snapshot without a Host or reverification.
+
+    Selections retain the full owner answer. Requests stay data; references stay whole.
+
+    Args:
+        path: Full JSON/YAML, or ``-`` for stdin.
+        section: Owner path, index or slice.
+        list_sections: Select root paths.
+
+    Returns:
+        Snapshot, full answer and selected part or paths.
+
+    Raises:
+        LocalResearchClientError: Invalid file, representation or path.
+    """
+    _, body = _read_saved_snapshot(path, SAVED_ANSWER_BYTES)
     if section is not None and list_sections:
         raise LocalResearchClientError("local_client.saved_answer_invalid")
     reading: dict[str, Any] = {
@@ -2151,21 +2246,23 @@ def _read_through_restarts(
     client: LocalResearchClient,
     document: dict[str, Any],
     deadline: float,
+    *,
+    margin: float | None = None,
 ) -> tuple[LocalResearchClient, dict[str, Any] | None]:
-    """Read through a slow reply or a restart within the caller's wait budget."""
+    """Read through a slow reply or a restart within the caller's wait budget; a long poll's
+    answer has `margin` seconds past the Host's wait to arrive (`_POLL_MARGIN` unless named)."""
+    margin = _POLL_MARGIN if margin is None else margin
 
     def read(read_by: float, *, reply_pending: bool) -> tuple[dict[str, Any] | None, bool]:
         remaining = max(0.0, read_by - time.monotonic())
         request = {k: v for k, v in document.items() if k != "wait_seconds"}
         socket_budget = getattr(client, "timeout", None) or DEFAULT_HTTP_WAIT_SECONDS
-        timeout = remaining if reply_pending else remaining + _POLL_MARGIN
+        timeout = remaining if reply_pending else remaining + margin
         # Leave reply time inside the socket budget, even with a short --request-timeout.
-        wait_seconds = min(
-            document.get("wait_seconds", 0.0), min(socket_budget, timeout) - _POLL_MARGIN
-        )
+        wait_seconds = min(document.get("wait_seconds", 0.0), min(socket_budget, timeout) - margin)
         if wait_seconds > 0:
             request["wait_seconds"] = wait_seconds
-            timeout = wait_seconds + _POLL_MARGIN
+            timeout = wait_seconds + margin
         try:
             body = client.request(request, timeout=timeout)
         except LocalResearchClientError as error:
@@ -2306,6 +2403,7 @@ def _follow(
     deadline: float | None = None,
     receipt: _FollowReceipt = _follow_receipt,
     rebind: Callable[[LocalResearchClient], None] | None = None,
+    until_offer: str | None = None,
 ) -> dict[str, Any]:
     """Follow work across Host restarts, ending at an action, stage boundary or deadline.
 
@@ -2363,6 +2461,8 @@ def _follow(
     # Say once: this call is the wait, never poll.
     receipt(client, body, document)
     delay, last, current, began, moved = 0.25, None, body, 0.0, False
+    # The Host answers a wait at once when the Task already offers the awaited request.
+    awaited = {} if trial or until_offer is None else {"awaited_request": until_offer}
     # An incident open when the follow began is not news; a new one wakes it (GY2, WK).
     known = (body.get("incident") or {}).get("key")
 
@@ -2374,7 +2474,7 @@ def _follow(
         request = (
             document
             if trial or remaining < 0.1
-            else {**document, "wait_seconds": round(min(20.0, remaining), 3)}
+            else {**document, "wait_seconds": round(min(20.0, remaining), 3), **awaited}
         )
         began = time.monotonic()
         previous_client = client
@@ -2422,6 +2522,8 @@ def _follow(
             return final(current, "INCIDENT")
         if outcome_of(current) != "PENDING":
             return final(current, "ENDED" if outcome_of(current) == "OK" else "STOPPED")
+        if until_offer is not None and until_offer in offered_requests(current):
+            return current
         if each_stage and int(current.get("verified_stage_count") or 0) > held:
             return final(current, "STAGE_VERIFIED")
         return None
@@ -2651,8 +2753,10 @@ class _Chain:
     def _rebind(self, client: LocalResearchClient) -> None:
         self.client = client
 
-    def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        """The admitted Task followed to its end; None when it ended well."""
+    def followed(
+        self, step: str, body: dict[str, Any], *, until_offer: str | None = None
+    ) -> dict[str, Any] | None:
+        """Follow an admitted Task to its end or to a specified request it offers."""
         if outcome_of(body) != "PENDING":
             return None if outcome_of(body) == "OK" else self.stop(step, body)
         if self.wake is not None and body.get("task_id") and task_state(body) not in WAIT_EXITS:
@@ -2666,6 +2770,8 @@ class _Chain:
                     "task_id": str(body["task_id"]),
                     "wake_thread": thread,
                     "wake_read": read,
+                    # The wake also comes at the request this chain goes on from.
+                    **({"awaited_request": until_offer} if until_offer else {}),
                 },
             )
             return self.stop(step, registered)
@@ -2677,10 +2783,17 @@ class _Chain:
             deadline=self.deadline,
             receipt=self.receipt,
             rebind=self._rebind,
+            until_offer=until_offer,
         )
         self.steps.append({"step": step + "_task", "sent": "STATUS", "outcome": outcome_of(ended)})
         self.followed_answer = ended
-        return None if outcome_of(ended) == "OK" else self.stop(step, ended)
+        if outcome_of(ended) == "OK" or (
+            until_offer is not None
+            and outcome_of(ended) == "PENDING"
+            and until_offer in offered_requests(ended)
+        ):
+            return None
+        return self.stop(step, ended)
 
     @staticmethod
     def offered(body: dict[str, Any], name: str) -> dict[str, Any] | None:
@@ -2751,24 +2864,32 @@ class _Chain:
         return bundles
 
 
+def _codex_queue_thread(client: LocalResearchClient, deadline: float) -> str:
+    """This Codex session's thread, once the Host can queue a line to it; refused otherwise."""
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: Codex wakes only
+        codex_command,
+        codex_queue_readiness,
+    )
+
+    activity = {"operation": "ACTIVITY_LIST"}
+    observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
+        "observer", {}
+    )
+    path = codex_command()[0]
+    ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
+    if not ready.get("present"):
+        raise LocalResearchClientError("local_client.codex_queue_unavailable")
+    return _codex_thread()
+
+
 def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> _Chain:
     deadline = _deadline(args.max_wait)
     wake = None
     if getattr(args, "notify", None) == "codex-queue":
-        from alphalattice.interface.local_application.native_bridge import (
-            codex_command,
-            codex_queue_readiness,
+        wake = (
+            _codex_queue_thread(client, deadline),
+            join([*_entry_of(client), *_rerun(args)], shell()),
         )
-
-        activity = {"operation": "ACTIVITY_LIST"}
-        observer = client.request(activity, timeout=_flow_allowance(deadline, activity)).get(
-            "observer", {}
-        )
-        path = codex_command()[0]
-        ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
-        if not ready.get("present"):
-            raise LocalResearchClientError("local_client.codex_queue_unavailable")
-        wake = (_codex_thread(), join([*_entry_of(client), *_rerun(args)], shell()))
     return _Chain(
         client, name, deadline, wake=wake, receipt=getattr(args, "_follow_receipt", _follow_receipt)
     )
@@ -2798,17 +2919,276 @@ def _next_output(output: str | Path) -> Path:
     return following
 
 
+_EVIDENCE_ROAD: Final = "evidence-review"
+"""The Host's registered review road, which `strategy-book review` and `review continue` run."""
+
+
+def _wake_thread(
+    client: LocalResearchClient, args: argparse.Namespace, deadline: float
+) -> str | None:
+    """With `--notify codex-queue`, this Codex thread once the Host can queue to it; refused
+    before any work otherwise."""
+    if getattr(args, "notify", None) != "codex-queue":
+        return None
+    return _codex_queue_thread(client, deadline)
+
+
+def road_run(
+    client: LocalResearchClient,
+    document: dict[str, Any],
+    deadline: float,
+    *,
+    wake_thread: str | None = None,
+) -> dict[str, Any]:
+    """`road run`: the road's answer at its next checkpoint, read in bounded reads.
+
+    The first read approves, joins or decides as the document says; each later one names the
+    road as the last answer's run request does, through a Host restart, until an answer other
+    than STILL_RUNNING or the wait's cap. With a Codex `wake_thread`, the Host holds the road's
+    wake for it and the one read returns at once."""
+    if wake_thread is not None:
+        wake = {**document, "wake_thread": wake_thread}
+        return client.request(wake, timeout=_flow_allowance(deadline, wake))
+    if (bound := document.pop("wait_seconds", None)) is not None:  # `--wait-seconds`: its own cap
+        deadline = min(deadline, time.monotonic() + float(bound))
+    body: dict[str, Any] | None = None
+    # Each read leaves its reply margin inside the time left; once only the margin is left, one
+    # bounded read waits out the rest, so a checkpoint published inside the bound is returned.
+    margin = min(_POLL_MARGIN, (deadline - time.monotonic()) / 2)
+    while (left := deadline - time.monotonic()) > 0:
+        began, last = time.monotonic(), left <= margin
+        request = {
+            **document,
+            "wait_seconds": round(left if last else min(HOST_WAIT, left - margin), 3),
+        }
+        read_by = deadline if last else deadline - margin
+        client, read = _read_through_restarts(client, request, read_by, margin=margin)
+        if read is None:
+            break
+        if read.get("failure_code") == "local_client.connection_lost_task_may_still_run":
+            return read
+        body = read
+        if body.get("status") != "STILL_RUNNING":
+            return body
+        document = dict(body["next_requests"]["run"])
+        if last:
+            break
+        spaced(began, deadline)  # a Host that answered at once is not asked again at once
+    if body is None:
+        return {"status": "STILL_RUNNING", "wait_status": "MAX_WAIT_REACHED", **document}
+    return {**body, "wait_status": "MAX_WAIT_REACHED"}
+
+
 def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
-    """Follow a book or date's Evidence offers to Analyst bundles, ending at the first stop."""
+    """`strategy-book review`: the review road on a book or a date's positions, approved or
+    joined on these arguments and run on the Host to its next checkpoint."""
     root = Path(args.bundle_root).resolve()
     _bundle_output(root, {})
-    chain = _chain(client, args, "book_review")
-    return _reviewed(chain, args, str(args.strategy_package_id), root)
+    deadline = _deadline(args.max_wait)
+    thread = _wake_thread(client, args, deadline)
+    given = {
+        "strategy_package_id": str(args.strategy_package_id),
+        "bundle_directory": str(root),
+        "update_task_id": getattr(args, "update_task_id", None),
+        "evidence_as_of": getattr(args, "evidence_as_of", None),
+        "preparation_binding_hash": getattr(args, "preparation_binding_hash", None),
+        "cro_directory": None
+        if (cro := getattr(args, "cro_root", None)) is None
+        else str(Path(cro).resolve()),
+    }
+    document = {
+        "operation": "ROAD_RUN",
+        "road": _EVIDENCE_ROAD,
+        "road_inputs": {name: value for name, value in given.items() if value is not None},
+    }
+    answer = road_run(client, document, deadline, wake_thread=thread)
+    checkpoint = answer.get("checkpoint")
+    if answer.get("status") != "REFUSED" or not isinstance(checkpoint, dict):
+        return answer
+    # The book review reports the Evidence owner's stop and keeps the Road's recovery handle.
+    return {
+        **answer,
+        **{key: checkpoint[key] for key in ("status", "next_action") if key in checkpoint},
+        "next_requests": {**(checkpoint.get("next_requests") or {}), **answer["next_requests"]},
+    }
+
+
+FIRST_USE_REVIEW: Final = "output/first-use/review"
+"""The first use's review folder, under its workspace: the Host's own road names it, so the
+agent's run of the same road joins it."""
+
+
+def first_use_review(
+    package: str, folder: str | None = None, *, book: str | None = None, update: str | None = None
+) -> dict[str, Any]:
+    """A first use's review road: the Host's, on the activated book (`book`, its run's Task),
+    approved at the activation and handed the date's update once admitted; or, where the Host
+    started none (the network not allowed), the agent's own on the date's update. Its bundles go
+    to the folder the activation named (`first-use prepare --dir`), else to the first use's own."""
+    inputs = {
+        "strategy_package_id": package,
+        "bundle_directory": folder or FIRST_USE_REVIEW,
+        **({"book_task_id": book} if book else {}),
+        **({"update_task_id": update} if update else {}),
+    }
+    return {"operation": "ROAD_RUN", "road": _EVIDENCE_ROAD, "road_inputs": inputs}
+
+
+def delegated_preparation(
+    chain: _Chain, args: argparse.Namespace, found: ReviewSubject, *, packs: bool = True
+) -> ReviewPreparation | dict[str, Any]:
+    """The review's preparation, taking each Evidence step the Host offers under the first use's
+    delegation and preparing again, each step once: the install the delegation names, then the
+    default consent it gives. Outside a delegation the Host offers neither, so the preparation's
+    stop is the answer, as it is to the agent. With `packs`, an install downloads its retrieval
+    packs first (the agent's own process); the Host's road passes False, since its walk runs no
+    child: its install waits on its Task and refuses by name if a pack is missing."""
+    ready = review_preparation(chain, args, found)
+    taken: set[str] = set()
+    while isinstance(ready, dict):
+        offer = evidence_offer(ready)
+        if offer is None or offer[0] in taken:
+            break
+        taken.add(offer[0])
+        if (ended := evidence_step(chain, *offer, packs=packs)) is not None:
+            return ended
+        ready = review_preparation(chain, args, found)
+    return ready
 
 
 def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path) -> dict[str, Any]:
     """The review's preparation on `chain`: a book or a date's Evidence to its Analyst bundles."""
-    client = chain.client
+    found = review_subject(chain, args, package)
+    if isinstance(found, dict):
+        return found
+    ready = review_preparation(chain, args, found)
+    if isinstance(ready, dict):
+        return ready
+    return review_prepared(
+        chain,
+        root=root,
+        readback=found.readback,
+        package=package,
+        update=found.update,
+        subject=found.subject,
+        preview=ready.preview,
+        current=ready.current,
+        prepared=ready.prepared,
+        resuming=ready.resuming,
+    )
+
+
+def evidence_offer(stopped: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The Evidence step a stopped preparation offers the agent: the authority's install (its
+    issuers named by the Host) where the Host names the caller's current first-use delegation
+    beside it, else the default consent its source ways offer only under that delegation. An
+    install offered without one stays the person's."""
+    install = (stopped.get("next_requests") or {}).get("install")
+    if (
+        isinstance(install, dict)
+        and install.get("operation") == "EVIDENCE_INSTALL"
+        and stopped.get("delegation")
+    ):
+        return "evidence_install", install
+    consent = ((stopped.get("source_ways") or {}).get("next_requests") or {}).get("consent")
+    if isinstance(consent, dict) and consent.get("operation") == "EVIDENCE_CONSENT_SET":
+        return "evidence_consent", consent
+    return None
+
+
+def evidence_step(
+    chain: _Chain, step: str, request: dict[str, Any], *, packs: bool = True
+) -> dict[str, Any] | None:
+    """Send an offered Evidence step, an install after its packs (`packs`) and followed to its
+    Task's end; None when it succeeded, else the stop."""
+    if step == "evidence_install" and packs and (refused := _retrieval_packs(chain, request)):
+        return refused
+    sent = chain.send(step, request)
+    ended = chain.followed(step, sent)
+    chain.followed_answer = None
+    return ended
+
+
+RETRIEVAL_PACK_SETUP: Final = "alphalattice.control.product_host.composition.retrieval_pack_setup"
+"""The retrieval packs' installer, the setup's `pack` step: its store boundary and refusals."""
+
+
+def _retrieval_packs(chain: _Chain, install: dict[str, Any]) -> dict[str, Any] | None:
+    """The retrieval store's packs an install binds, by their installer's own command within
+    the road's allowance; None when installed, else its refusal, with its way on, as the stop.
+
+    The installer decides which packs verify: a verified pack returns with no download, and a
+    missing or altered file is fetched again.
+
+    The download is the setup's, which the delegation that names the install lets the agent
+    take. Its child is stopped at the road's deadline, which ends the call as any request's
+    does; every file already verified is kept, so the next call continues it.
+    """
+    from alphalattice.capabilities.domain_contracts import spawn  # lazy: an Evidence install
+    from alphalattice.capabilities.knowledge.model_store import RETRIEVAL_STORE  # lazy: its recipe
+
+    command = [
+        sys.executable,
+        "-m",
+        RETRIEVAL_PACK_SETUP,
+        "--install",
+        RETRIEVAL_STORE,
+        "--network",
+    ]
+    try:
+        done = spawn.run(
+            command,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_flow_allowance(chain.deadline, install),
+        )
+    except subprocess.TimeoutExpired as error:
+        expired = LocalResearchClientError("local_client.flow_deadline")
+        expired.transport_request = install
+        raise expired from error
+    printed = "\n" + done.stdout  # its progress lines, then its answer's object
+    try:
+        answer = json.loads(printed[printed.index("\n{") :])
+    except ValueError:
+        answer = {
+            "status": "REFUSED",
+            "failure_code": f"model_store.install_interrupted:exit_{done.returncode}",
+        }
+    chain.steps.append(
+        {
+            "step": "retrieval_packs",
+            "sent": None,
+            "outcome": "OK" if done.returncode == 0 else "REFUSED",
+        }
+    )
+    return None if done.returncode == 0 else chain.stop("retrieval_packs", answer)
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewSubject:
+    """What a review reads Evidence for: a book's report or a date's published positions."""
+
+    readback: dict[str, Any]
+    subject: dict[str, Any]
+    update: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewPreparation:
+    """A review's Evidence preparation once its Task has ended, with the offers it left."""
+
+    preview: dict[str, Any]
+    prepared: dict[str, Any]
+    current: dict[str, Any]
+    resuming: bool
+
+
+def review_subject(
+    chain: _Chain, args: argparse.Namespace, package: str
+) -> ReviewSubject | dict[str, Any]:
+    """The review's first step: the book run and its report, or a date's positions; a stop's
+    answer when it cannot go on. The Host's evidence-review road runs it as its `book` step."""
     update = getattr(args, "update_task_id", None)
     if update:
         # The date's published positions, bound by their publication's hash.
@@ -2827,30 +3207,46 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
         run = chain.send("book", {"operation": "RUN", "spec": controls["template"]})
         if (ended := chain.followed("book", run)) is not None:
             return ended
-        # A book's Task names no result when it ends; the saved results do, by their Task.
-        result_hash = run.get("result_hash")
-        if run.get("task_id"):
-            results = chain.send("book_result", {"operation": "RESULTS"})
-            result_hash = next(
-                (
-                    row.get("result_hash")
-                    for row in results.get("results") or []
-                    if row.get("task_id") == run["task_id"]
-                ),
-                None,
-            )
-            if result_hash is None:
-                return chain.stop("book_result", results)
-        readback = chain.send("book_readback", {"operation": "REPORT", "result_hash": result_hash})
-        subject = {
-            "task_id": run.get("task_id"),
-            "result_hash": result_hash,
-            "disposition": run.get("disposition"),
-            "review_selector": readback.get("review_selector"),
-        }
+        return book_of(chain, run.get("task_id"), run.get("result_hash"), run.get("disposition"))
+    return ReviewSubject(readback, subject, update)
+
+
+def book_of(
+    chain: _Chain, task: str | None, result_hash: str | None = None, disposition: Any = None
+) -> ReviewSubject | dict[str, Any]:
+    """A book run's subject: its result and report. A book's Task names no result when it ends;
+    the saved results do, by their Task."""
+    if task:
+        results = chain.send("book_result", {"operation": "RESULTS"})
+        result_hash = next(
+            (
+                row.get("result_hash")
+                for row in results.get("results") or []
+                if row.get("task_id") == task
+            ),
+            None,
+        )
+        if result_hash is None:
+            return chain.stop("book_result", results)
+    readback = chain.send("book_readback", {"operation": "REPORT", "result_hash": result_hash})
+    subject = {
+        "task_id": task,
+        "result_hash": result_hash,
+        "disposition": disposition,
+        "review_selector": readback.get("review_selector"),
+    }
+    return ReviewSubject(readback, subject, None)
+
+
+def review_preparation(
+    chain: _Chain, args: argparse.Namespace, found: ReviewSubject
+) -> ReviewPreparation | dict[str, Any]:
+    """The review's Evidence step: preview, prepare or resume, and the prepared Task's offers;
+    a stop's answer when it cannot go on. The road runs it as its `preparation` step."""
+    client, readback = chain.client, found.readback
     preview_request = chain.offered(readback, "evidence_preview")
     if preview_request is None:
-        return chain.stop("update" if update else "book_readback", readback)
+        return chain.stop("update" if found.update else "book_readback", readback)
     captured = {
         field: getattr(args, field, None)
         for field in ("evidence_as_of", "preparation_binding_hash")
@@ -2890,18 +3286,7 @@ def _reviewed(chain: _Chain, args: argparse.Namespace, package: str, root: Path)
                 "evidence_as_of": prepared.get("evidence_as_of") or preview.get("evidence_as_of"),
                 "next_requests": current["next_requests"],
             }
-    return review_prepared(
-        chain,
-        root=root,
-        readback=readback,
-        package=package,
-        update=update,
-        subject=subject,
-        preview=preview,
-        current=current,
-        prepared=prepared,
-        resuming=resuming,
-    )
+    return ReviewPreparation(preview, prepared, current, resuming)
 
 
 def _answer_folders(root: Path, package: str | None) -> list[Path]:
@@ -2920,7 +3305,7 @@ def _answer_folders(root: Path, package: str | None) -> list[Path]:
 
 def _review_published(
     chain: _Chain,
-    args: argparse.Namespace,
+    package: str | None,
     evidence: dict[str, Any],
     receipts: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -2938,24 +3323,26 @@ def _review_published(
         "steps": chain.steps,
         "next_action": "REPORT_THE_REVIEW",
     }
-    package = getattr(args, "strategy_package_id", None)
     if package:
-        controls = chain.send(
-            "activation", {"operation": "CONTROLS", "strategy_package_id": str(package)}
-        )
-        activation = controls.get("activation")
-        result["activation"] = activation
-        offered = (activation or {}).get("next_requests") or {}
-        result["next_requests"] = {
-            name: value for name, value in offered.items() if isinstance(value, dict)
-        }
-        result["next_action"] = (
-            "OFFER_ACTIVATION" if "activate" in offered else result["next_action"]
-        )
+        result = _activation_offer(chain, package, result)
     if "next_action" in evidence:  # a dated review's committee as its floor stands
         result["next_requests"] = {**evidence["next_requests"], **result.get("next_requests", {})}
         result["next_action"] = evidence["next_action"]
     return result
+
+
+def _activation_offer(chain: _Chain, package: str, result: dict[str, Any]) -> dict[str, Any]:
+    """A published review's answer with `--package`'s activation offer read and followed."""
+    controls = chain.send(
+        "activation", {"operation": "CONTROLS", "strategy_package_id": str(package)}
+    )
+    activation = controls.get("activation")
+    offered = (activation or {}).get("next_requests") or {}
+    requests = {name: value for name, value in offered.items() if isinstance(value, dict)}
+    answer = {**result, "activation": activation, "next_requests": requests}
+    if "activate" in offered:
+        answer["next_action"] = "OFFER_ACTIVATION"
+    return answer
 
 
 def _cro_bundle(chain: _Chain, request: dict[str, Any], root: Path) -> dict[str, Any]:
@@ -2985,10 +3372,86 @@ def _free_or_folder(path: Path) -> bool:
 
 
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
-    """Submit written answers to their first correction or publication, then follow its offer."""
+    """`review continue`: on the review road whose checkpoints named these folders, send the
+    answers it still awaits from them and run it on to its next checkpoint; a collection no
+    road named, or only a completed one, is submitted to its first correction or publication and
+    its offer followed: a completed road's review stands, and the review's own continue answers
+    for it. A cancelled road answers its end."""
     root = Path(args.bundle_root).resolve()
+    deadline = _deadline(args.max_wait)
+    thread = _wake_thread(client, args, deadline)
+    cro = getattr(args, "cro_root", None)
+    package = args.strategy_package_id
+    locate = {"operation": "ROAD_PROPOSE", "road": _EVIDENCE_ROAD, "bundle_directory": str(root)}
+    located = client.request(locate, timeout=_flow_allowance(deadline, locate))
+    if outcome_of(located) != "OK":
+        return located
+    if not located.get("road_id") or located.get("ended") == "ENDED":
+        return review_continue(
+            _chain(client, args, "review_continue"),
+            root,
+            package=package,
+            cro_root=None if cro is None else Path(cro).resolve(),
+        )
+    awaited = [Path(folder) for folder in located.get("answers_awaited") or ()]
+    ready = [p for p in awaited if root in (p, p.parent) and (p / "answer.json").is_file()]
+    run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
+    if cro is not None:  # the road writes the CRO's bundle there, unless it already has
+        run["road_inputs"] = {"cro_directory": str(Path(cro).resolve())}
+        if ready:  # the road takes it before the answers that move its walk go in
+            held = client.request(run, timeout=_flow_allowance(deadline, run))
+            if held.get("status") == "REFUSED":
+                return held
+    for folder in ready:
+        submit = {
+            "operation": "AGENT_ANSWER_SUBMIT",
+            "bundle_directory": str(folder),
+            "agent_answer": _document(folder / "answer.json"),
+        }
+        answered = client.request(submit, timeout=_flow_allowance(deadline, submit))
+        if answered.get("status") != "ACCEPTED":
+            return answered
+    if awaited and len(ready) == len(awaited):  # every answer it waits for went in just now
+        run["road_checkpoint"] = int(located["checkpoint_seq"])
+    ran = road_run(client, run, deadline, wake_thread=thread)
+    final = ran.get("checkpoint") or {}
+    publication = final.get("publication") or {}
+    subject, reviewed = publication.get("subject"), publication.get("review_publication_hash")
+    if (
+        ran.get("status") != "ENDED"
+        or final.get("status") != "REVIEW_PUBLISHED"
+        or not isinstance(subject, dict)
+        or not subject
+        or not reviewed
+    ):
+        return ran
+    # The review the road published, read by the subject and review hash it recorded and
+    # answered as the review's own continue answers it: its Evidence, its committee and, given
+    # --package, its activation.
     chain = _chain(client, args, "review_continue")
-    if (root / BUNDLE_WORKSPACE).is_file() and not (root / "answer.json").is_file():
+    read = {"operation": "EVIDENCE_CRO", **subject, "review_publication_hash": reviewed}
+    evidence = chain.send("evidence", read)
+    published = _review_published(chain, package, evidence, list(final.get("receipts") or []))
+    return {**published, "road_id": ran.get("road_id")}
+
+
+def review_continue(
+    chain: _Chain,
+    root: Path,
+    *,
+    package: str | None,
+    cro_root: Path | None,
+    answers: Mapping[Path, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The review's answers sent from their folders to their first correction or publication,
+    then its offer followed: the CRO's bundle after the Analysts', the publication after the
+    CRO's. The command finds the folders under `root` and reads each answer as it sends it;
+    the Host's evidence-review road gives the exact answers it checked (`answers`)."""
+    if (
+        answers is None
+        and (root / BUNDLE_WORKSPACE).is_file()
+        and not (root / "answer.json").is_file()
+    ):
         reads = chain.send(
             "analyst_reads", {"operation": "ANALYST_READS", "bundle_directory": str(root)}
         )
@@ -3003,7 +3466,30 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
                 "steps": chain.steps,
                 **pending,
             }
-    folders = _answer_folders(root, args.strategy_package_id)
+    folders = _answer_folders(root, package) if answers is None else list(answers)
+    filed = file_answers(chain, folders, answers)
+    if isinstance(filed, dict):
+        return filed
+    receipts, roles, book = filed
+    evidence = chain.send("evidence", book)
+    return review_read(
+        chain,
+        package,
+        evidence,
+        receipts,
+        roles=roles,
+        root=root,
+        folders=folders,
+        cro_root=cro_root,
+    )
+
+
+def file_answers(
+    chain: _Chain, folders: list[Path], answers: Mapping[Path, Mapping[str, Any]] | None
+) -> tuple[list[dict[str, Any]], set[str], dict[str, Any]] | dict[str, Any]:
+    """Send each folder's answer, as it holds it or as `answers` gives it, and follow each
+    accepted publication to its end: the receipts, the roles that answered and the request that
+    reads the subject's Evidence; else the answer that stops it (corrections asked, a refusal)."""
     receipts: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
     published: list[dict[str, Any]] = []
@@ -3011,7 +3497,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     book: dict[str, Any] | None = None
     followed = 0
     for folder in folders:
-        answer = _document(folder / "answer.json")
+        answer = _document(folder / "answer.json") if answers is None else dict(answers[folder])
         submit = {
             "operation": "AGENT_ANSWER_SUBMIT",
             "bundle_directory": str(folder),
@@ -3059,9 +3545,25 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
             return ended
     if book is None:
         return chain.stop("submit", published[-1])
-    evidence = chain.send("evidence", book)
+    return receipts, roles, book
+
+
+def review_read(
+    chain: _Chain,
+    package: str | None,
+    evidence: dict[str, Any],
+    receipts: list[dict[str, Any]],
+    *,
+    roles: set[str],
+    root: Path,
+    folders: list[Path],
+    cro_root: Path | None,
+) -> dict[str, Any]:
+    """The review's offer followed once its answers are filed (`roles`, none when a date's
+    positions left nothing to read): the CRO's bundle after the Analysts', the publication
+    after the CRO's."""
     if roles == {"CRO"}:
-        return _review_published(chain, args, evidence, receipts)
+        return _review_published(chain, package, evidence, receipts)
     remaining = len(analyst_bundle_requests(evidence))
     dossier_request = chain.offered(evidence, "dossier")
     if dossier_request is None:
@@ -3087,9 +3589,9 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     cro_request = offered_requests(dossier).get("cro_bundle")
     if not isinstance(cro_request, dict):
         return chain.stop("dossier", {**dossier, "remaining_bundles": remaining})
-    if getattr(args, "cro_root", None) is None:
+    if cro_root is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
-    written = _cro_bundle(chain, cro_request, Path(args.cro_root).resolve())
+    written = _cro_bundle(chain, cro_request, cro_root)
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
         return chain.stop("cro_bundle", {**written, "remaining_bundles": remaining})
@@ -3140,28 +3642,20 @@ _FIRST_USE_ROAD: Final = (
     ),
     (
         "review",
-        (
-            *("strategy-book", "review", "--package", "<package>"),
-            *("--dir", "<workspace>/output/<session>/analysts", "--update", "<update-task>"),
-        ),
-        "Prepares Evidence on the date's published positions and writes each Analyst's bundle; "
-        "start one Evidence Analyst per bundle.",
+        ("road", "run", "--road-id", "<review-road>"),
+        "The Host started the review road on the date's update when activation admitted it "
+        "(`next_requests.review`), and it prepares Evidence on the date's published positions "
+        "in `--dir` once they publish: run it in the background to its next checkpoint, then "
+        "start at most three Evidence Analysts, each on its share of the bundles.",
     ),
     (
         "cro",
-        (
-            "review",
-            "continue",
-            "--dir",
-            "<workspace>/output/<session>/analysts",
-            "--cro-dir",
-            "<workspace>/output/<session>/cro",
-        ),
+        ("review", "continue", "--dir", "<dir>"),
         "Reads the Analysts' accepted answers and writes the CRO's bundle; start the CRO.",
     ),
     (
         "publish",
-        ("review", "continue", "--dir", "<workspace>/output/<session>/cro"),
+        ("review", "continue", "--dir", "<dir>-cro"),
         "Publishes the review of the date's positions.",
     ),
     (
@@ -3196,6 +3690,7 @@ _NOT_RECORDED: Final = (
 def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
+        FIRST_USE_BACKGROUND,
         delegated_network,
         first_use_asks,
         target_sessions,
@@ -3272,8 +3767,9 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         package = getattr(args, "strategy_package_id", None)  # the road's own, across a wake
         chosen = [i for i in forwards if package in (None, i.get("strategy_package_id"))]
         if root is not None and note is None and client.goal and len(chosen) == 1:
-            # Named the review's folder, the goal delegates the road: it goes on to the review's
-            # preparation. Without it, a first use ends at its prepared data, as it always has.
+            # Named the review's folder, the goal delegates the road: it goes on to the review
+            # the Host starts on the date's update, its bundles in that folder. Without it, a
+            # first use ends at its prepared data.
             others = [
                 str(i["strategy_package_id"])
                 for i in forwards
@@ -3281,7 +3777,13 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             ]
             ended = _forward(chain, args, chosen[0], Path(root).resolve(), others)
             if ended is not None:
-                return {**ended, chain.name: {**answer[chain.name], **ended.get(chain.name, {})}}
+                answer = {
+                    **ended,
+                    chain.name: {**answer[chain.name], **ended.get(chain.name, {})},
+                }
+                if "next_command" in answer:
+                    answer["next_command_launch"] = FIRST_USE_BACKGROUND
+                return answer
         forward: dict[str, Any] = forwards[0] if forwards else {}
         package = forward.get("strategy_package_id")
         if package and forward.get("status") != "NO_BOOK_YET":
@@ -3292,6 +3794,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             answer["next_command"] = road[2 if package else 1]["command"].replace(
                 "<package>", str(package)
             )
+    if "next_command" in answer:
+        answer["next_command_launch"] = FIRST_USE_BACKGROUND
     return answer
 
 
@@ -3376,14 +3880,15 @@ def _forward(
     """The first use's road past its preparation, under its goal's delegation, from where the
     workspace stands (`forward`, its one RUN_FORWARD intent): the strategy built on its
     defaults, its book run, activated as the goal carries the person's yes, the date's first
-    update followed to its end, then the review's preparation into `root` (`--dir`).
+    update followed to its end, then the review road the Host started on that update in `root`
+    (`--dir`), joined to its next checkpoint.
 
     Each step is the request the agent sends by hand, under the same caller; the first stop or
     the review's person question is the answer. An installation serving several packages goes
-    on with the first it lists, its books' shipped order, and names it from then on (`--package`
-    in a Codex wake's rerun, beside `--update`), so a rerun resumes the same package; the answer
-    names the others (`others`, or the build's) with their book requests, to offer the person
-    once the first use is done. None where the road holds nothing this call takes: a strategy
+    on with the first use's book it names (else the first it lists) and names it from then on
+    (`--package` in a Codex wake's rerun, beside `--update`), so a rerun resumes the same package;
+    the answer names the others (`others`, or the build's) with their book requests, to offer the
+    person once the first use is done. None where the road holds nothing this call takes: a strategy
     already running forward with no update named.
     """
     package = forward.get("strategy_package_id")
@@ -3393,15 +3898,12 @@ def _forward(
         packages = [str(p) for p in built.get("strategy_package_ids") or []]
         if built.get("status") != "STRATEGY_INSTALLED" or not packages:
             return built  # the build's own stop
-        (package, *others), status = packages, "NO_BOOK_YET"
+        (package, others), status = _first_use(built), "NO_BOOK_YET"
     if getattr(args, "strategy_package_id", None) != package:
         args = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
         if chain.wake is not None:  # a Codex wake's rerun goes on with this package
             chain.wake = (chain.wake[0], join([*_entry_of(chain.client), *_rerun(args)], shell()))
-    later = [
-        {"strategy_package_id": p, "book": {"operation": "RUN", "spec": {"strategy_package_id": p}}}
-        for p in others
-    ]
+    later = [_later(p, {}) for p in others]
     ended = _booked(chain, args, package, status, root)
     if ended is None or not later:
         return ended
@@ -3412,9 +3914,25 @@ def _booked(
     chain: _Chain, args: argparse.Namespace, package: str, status: object, root: Path
 ) -> dict[str, Any] | None:
     """The road from `package`'s book: run when it has none yet, activated under the goal's
-    delegation, the date's update followed to its end, then the review's preparation."""
+    delegation with the review's folder named, then the review road the Host started on the
+    activated book, joined at once, so its first briefs reach the lead while the date's update
+    runs or is held. Where the Host started none, the date's update is followed to its end and
+    the agent's own review road runs on it. Both prepare in `root`."""
     update = getattr(args, "update_task_id", None)
+    wake = None if chain.wake is None else chain.wake[0]
+    if update is not None:  # a rerun: the Host's road on this update, by its folder, else its own
+        locate = {
+            "operation": "ROAD_PROPOSE",
+            "road": _EVIDENCE_ROAD,
+            "bundle_directory": str(root),
+        }
+        located = chain.client.request(locate, timeout=_flow_allowance(chain.deadline, locate))
+        named = (located.get("road_inputs") or {}).get("update_task_id")
+        if outcome_of(located) == "OK" and located.get("road_id") and named == update:
+            joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
+            return road_run(chain.client, joined, chain.deadline, wake_thread=wake)
     if update is None:
+        _bundle_output(root, {})  # a folder the review cannot take is refused before activation
         if status == "NO_BOOK_YET":
             book = {"operation": "RUN", "spec": {"strategy_package_id": package}}
             if (ended := chain.followed("book", chain.send("book", book))) is not None:
@@ -3428,7 +3946,11 @@ def _booked(
         activate = chain.offered(activation, "activate")
         if activate is None:
             return chain.stop("activation", controls)
-        activated = chain.send("activate", activate)
+        activated = chain.send("activate", {**activate, "bundle_directory": str(root)})
+        if outcome_of(activated) != "REFUSED" and (
+            review := chain.offered(activated, "review")
+        ):  # the Host's road on the activated book: its briefs come before the update ends
+            return road_run(chain.client, review, chain.deadline, wake_thread=wake)
         run = (activated.get("update") or {}).get("run") or {}
         if outcome_of(activated) == "REFUSED" or not run.get("task_id"):
             return chain.stop("activate", activated)  # refused, or its date's update held
@@ -3441,8 +3963,9 @@ def _booked(
     chain.followed_answer = None
     if (ended := chain.followed("update", run)) is not None:
         return ended
-    _bundle_output(root, {})
-    return _reviewed(chain, args, package, root)
+    # The Host started no road: the agent's own review on the date's update.
+    document = first_use_review(package, str(root), update=update)
+    return road_run(chain.client, document, chain.deadline, wake_thread=wake)
 
 
 _ROUNDS: Final = 4
@@ -3458,11 +3981,10 @@ def _build_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[
     Each round reads the controls and takes every step offered, each to its end: missing
     training inputs, each component's Alpha study, then the Risk study once a calibrated study
     names its window; then plan, preparation and installation. The Risk study starts as soon as
-    its window is named and runs beside the next Alpha study, as the Host admits; every other
-    step runs one Task at a time. Finished steps are reused; the first stop is the answer, with
-    the studies started and each ended one's outcome, once the studies running beside it have
-    ended. An agent choosing a
-    model, a window or a parent sends the steps itself.
+    its window is named and runs beside the next Alpha study and the preparation that uses its
+    sealed returns, as the Host admits. Finished steps are reused. A stop during the studies
+    includes their outcomes once the studies running beside it end. An agent choosing a model,
+    a window or a parent sends the steps itself.
     """
     chain = _chain(client, args, "strategy_build")
     carried = _carried(chain, getattr(args, "study_task_ids", None) or [])
@@ -3516,22 +4038,35 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
         routes = _routes(controls)
         if not routes:
             break
-        beside: list[dict[str, Any]] = []  # a Risk study running beside the studies after it
+        beside: list[dict[str, Any]] = []  # the Risk study while the other inputs come ready
         while routes:
             name, route = routes.pop(0)
             started = _started(chain, route, studies, controls.get("risk_windows") or [])
             if chain.name in started:
                 return _after(chain, beside, started, studies) or started
-            if name == "risk" and routes and outcome_of(started) == "PENDING":
-                beside.append(started)  # only a running Risk study has the next one beside it
+            if name == "risk" and outcome_of(started) == "PENDING":
+                beside.append(started)
                 continue
             if (ended := _followed(chain, started, studies)) is not None:
                 return _after(chain, beside, ended, studies) or ended
             if routes and not beside and all(name != "risk" for name, _ in routes):
                 controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
                 routes = [route for route in _routes(controls) if route[0] == "risk"] + routes
-        if (ended := _after(chain, beside, None, studies)) is not None:
-            return ended
+        if beside:
+            controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
+            if _declared_strategy_plan(chain, controls):
+                break
+            if (
+                ended := chain.followed("task", beside[0], until_offer="strategy_controls")
+            ) is not None:
+                return ended
+            follow = chain.followed_answer or {}
+            if chain.offered(follow, "strategy_controls"):
+                controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
+                if _declared_strategy_plan(chain, controls):
+                    break
+                if (ended := _after(chain, [follow], None, studies)) is not None:
+                    return ended
     else:
         return chain.stop("controls", controls)
     plan_request = chain.offered(controls, "plan")
@@ -3557,28 +4092,56 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
     packages = installed.get("strategy_package_ids") or []
     if outcome_of(installed) != "OK" or not packages:
         return chain.stop("install", installed)
-    # The installation may serve several packages; each one's book, the numerical check before
-    # it runs forward, is the agent's to choose and run.
+    # The installation may serve several packages. The book offered, the numerical check before
+    # a package runs forward, is the first use's, the package its road goes on with (`_forward`);
+    # the others are named with their book requests, for the person once the first use is done,
+    # so no check runs for a package nobody activates.
+    first, others = _first_use(installed)
+    offered = installed.get("next_requests") or {}
     return {
         "status": "STRATEGY_INSTALLED",
         "strategy_package_ids": packages,
         "authority_hash": installed.get("authority_hash"),
         **{
             field: installed[field]
-            for field in ("book_weight_rules", "detail")
+            for field in ("book_weight_rules", "detail", "first_use_strategy_package_id")
             if field in installed
         },
         "studies": studies,
         "steps": chain.steps,
         "next_action": "RUN_THE_BOOK",
         "next_requests": {
-            **(installed.get("next_requests") or {}),
-            **{
-                f"book:{package}": {"operation": "RUN", "spec": {"strategy_package_id": package}}
-                for package in packages
-            },
+            **{name: v for name, v in offered.items() if name.partition(":")[2] not in others},
+            f"book:{first}": {"operation": "RUN", "spec": {"strategy_package_id": first}},
         },
+        **({"other_packages": [_later(p, offered) for p in others]} if others else {}),
     }
+
+
+def _first_use(installed: dict[str, Any]) -> tuple[str, list[str]]:
+    """The package a first use goes on with, as the installation names it (else the first it
+    lists), and the others in the installation's order."""
+    packages = [str(p) for p in installed.get("strategy_package_ids") or []]
+    named = installed.get("first_use_strategy_package_id")
+    first = named if named in packages else packages[0]
+    return first, [p for p in packages if p != first]
+
+
+def _later(package: str, offered: dict[str, Any]) -> dict[str, Any]:
+    """A package the first use does not go on with: its controls read, as the installation offers
+    it, and its book run, for the person once the first use is done."""
+    book = {"operation": "RUN", "spec": {"strategy_package_id": package}}
+    controls = offered.get(f"books:{package}")
+    return {
+        "strategy_package_id": package,
+        **({"controls": controls} if controls else {}),
+        "book": book,
+    }
+
+
+def _declared_strategy_plan(chain: _Chain, controls: dict[str, Any]) -> bool:
+    """Whether the Host offered a plan with its inputs filled."""
+    return isinstance((chain.offered(controls, "plan") or {}).get("experiment_document"), dict)
 
 
 def _routes(controls: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
@@ -3796,10 +4359,12 @@ def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> di
     deadline = _deadline(args.max_wait)
 
     def answered(read: dict[str, Any] | None) -> bool:
+        # A read naming this member's own move answers; one naming a wait (WAIT_...) waits on.
+        step = str((read or {}).get("next_action") or "")
         return read is not None and bool(
             outcome_of(read) != "OK"
             or read.get("for_you")
-            or read.get("next_action") == "TAKE_YOUR_DISCUSSION_TURN"
+            or (step and not step.startswith("WAIT_"))
             or read.get("settled")
             or read.get("stage") == "CLOSED"
         )
@@ -3963,6 +4528,12 @@ def run(
                 answer["data"] = _listing_page(listing, next_from, None)[0]
         if compact:
             _hold_next(answer, COMPACT_NEXT_BYTES)
+            # Envelope and body that fit together print whole (compact_display's test); only a
+            # refusal that does not fit holds the envelope's error_info to its share.
+            if isinstance(answer.get("error_info"), dict):
+                head = _size(short_references({**answer, "data": None}))
+                if head + _size(body) + len(_FULL_RESPONSE) + 160 > COMPACT_ANSWER_BYTES:
+                    answer["error_info"] = bounded_error_info(answer["error_info"])
         if compact and listing is not None and not selected:
             room = max(
                 COMPACT_DATA_FLOOR_BYTES,
@@ -4051,11 +4622,16 @@ def run(
                     client, None, {"operation": "STATUS", "task_id": document["task_id"]}
                 )
             directory = _bundle_directory(document)
-            body, raw_body = (
-                client.report_html(str(document.get("result_hash")))
-                if document.get("operation") in {"REPORT", "EXPORT"} and args.format == "html"
-                else client.exchange(document)
-            )
+            if document.get("operation") == "ROAD_RUN":
+                deadline = _deadline(getattr(args, "max_wait", None))
+                thread = _wake_thread(client, args, deadline)
+                body, raw_body = road_run(client, document, deadline, wake_thread=thread), None
+            else:
+                body, raw_body = (
+                    client.report_html(str(document.get("result_hash")))
+                    if document.get("operation") in {"REPORT", "EXPORT"} and args.format == "html"
+                    else client.exchange(document)
+                )
             if after_send is not None:
                 after_send(document, body)
             if (named := named_read(document, body)) is not body:
@@ -4123,7 +4699,6 @@ def run(
         )
         failed = (code, failed_document, error.__cause__, actual_timeout, body is not None)
         refusal, transport = failure_with_hosts(*failed, Path(args.workspace))
-        holder: OccupiedHost = error.occupied_host or {}
         if body is not None:
             # A local failure preserves the owner's outcome and admitted Task's receipt
             # , so the agent inspects it without resending admitted work.
@@ -4167,12 +4742,7 @@ def run(
                     next_requests=transport.pop("next_requests", None),
                     next_commands=error.next_commands,
                     context=_context(args.workspace, getattr(args, "goal", None)),
-                    **holder,
-                    **{
-                        field: getattr(error, field)
-                        for field in ("document_location", "document_size", "short_reference")
-                        if getattr(error, field) is not None
-                    },
+                    **client_recovery_fields(error),
                     **transport,
                 ),
                 default=_json_value,

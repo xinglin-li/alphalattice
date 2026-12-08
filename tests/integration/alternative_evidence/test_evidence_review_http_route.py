@@ -16,7 +16,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -412,9 +412,8 @@ def test_a_captured_preparation_is_reused_after_time_moves_on(
             assert later_preview["next_requests"]["analyst_bundle_u01"]["task_id"] == task_id
             assert len(service.registry.tasks()) == count + 1
 
-        # The actual review command reuses the same Host Task on both reruns.
+        # The review's chain reuses the same Host Task on both reruns.
         from alphalattice.interface.local_application import client as client_module
-        from alphalattice.interface.local_application.cli import main
 
         class ReviewClient:
             workspace = service.session.workspace
@@ -434,29 +433,18 @@ def test_a_captured_preparation_is_reused_after_time_moves_on(
                     }
                 return client.request(document, timeout=timeout)
 
-        monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: ReviewClient())
-        for rerun in range(2):
-            assert (
-                main(
-                    [
-                        "--workspace",
-                        str(service.session.workspace),
-                        "--view",
-                        "full",
-                        "strategy-book",
-                        "review",
-                        "--package",
-                        "book",
-                        "--dir",
-                        str(tmp_path / f"rerun-bundles-{rerun}"),
-                        "--update",
-                        "published",
-                    ],
-                    serve=lambda _: 0,
-                )
-                == 0
+        for rerun in range(2):  # the review's chain, as the first use and the Host's road run it
+            args = SimpleNamespace(
+                strategy_package_id="book",
+                bundle_root=tmp_path / f"rerun-bundles-{rerun}",
+                update_task_id="published",
+                evidence_as_of=None,
+                preparation_binding_hash=None,
+                max_wait=None,
             )
-            answer = json.loads(capsys.readouterr().out)["data"]
+            review = cast(client_module.LocalResearchClient, ReviewClient())
+            chain = client_module._chain(review, args, "book_review")
+            answer = client_module._reviewed(chain, args, "book", args.bundle_root)
             assert answer["evidence"]["prepared_task_id"] == task_id
             assert answer["evidence"]["evidence_as_of"] == captured["evidence_as_of"]
             assert len(service.registry.tasks()) == count + 1

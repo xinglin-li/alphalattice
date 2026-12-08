@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:de6b688fe9a0a898d3c71d6d39f50fb0d0b1432dbad2d746165c1f7a4204c908",
+   "successor": "blake3:999a3c9986faf0acfb94243f308e4e8f6cfeaa621de379afa6e2a06a16dddf15",
+   "change": "Fetch market data while applying completed batches during setup",
+   "reason": "The onboarding stream refills fetches while a chunk applies and now keeps the Host checkpoint and the staged-audit refusal boundaries; the three roles move by source fingerprint only, and the development comparison reads all equal over 47,372 records and 11 market families, so stored results are unchanged (carried across composition on 2a312d5f68f97fbd8d3efd3f91458f3a2a479acf)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:943de481a0387913b8f67baef9140a4d6cf14c3d7d5722e7c4ce1c99aea5abda",
+   "successor": "blake3:c1e218bd27eb3003395012bb42d53d4d8fbc1c23766d9a1b38e48d04e21c7023",
+   "change": "Fetch market data while applying completed batches during setup",
+   "reason": "The onboarding stream refills fetches while a chunk applies and now keeps the Host checkpoint and the staged-audit refusal boundaries; the three roles move by source fingerprint only, and the development comparison reads all equal over 47,372 records and 11 market families, so stored results are unchanged (carried across composition on 2a312d5f68f97fbd8d3efd3f91458f3a2a479acf)"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:62b9ae6949ee213ecf29e294491d4d7b4d7b6232f78ec5a88c5bddf0ecd6295a",
+   "successor": "blake3:b63ab76139ca053e992481458eed1709874a96df17a75a906f1009b730233d0a",
+   "change": "Fetch market data while applying completed batches during setup",
+   "reason": "The onboarding stream refills fetches while a chunk applies and now keeps the Host checkpoint and the staged-audit refusal boundaries; the three roles move by source fingerprint only, and the development comparison reads all equal over 47,372 records and 11 market families, so stored results are unchanged (carried across composition on 2a312d5f68f97fbd8d3efd3f91458f3a2a479acf)"
+  }
+ ]
+}

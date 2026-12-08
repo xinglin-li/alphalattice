@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from itertools import chain, groupby, pairwise
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, TypeVar, cast, overload
+from uuid import uuid4
 
 import duckdb
 import numpy as np
@@ -21,14 +22,19 @@ from pyarrow import compute as pc
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_utf8_row_list_wire,
+    canonical_utf8_row_list_wires,
     float64_json_values,
     utf8_value_hashes,
 )
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    STAGE_WIRE_BYTES,
+    ScopedStageDigests,
+    StageWires,
     open_stage_digests,
     stage_canonical_digest,
     stage_digest,
 )
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     WorkspaceDatabase,
@@ -96,7 +102,9 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     mapping_in_force,
     receipt_payload,
     record_series_revisions,
+    rescaled,
     standing,
+    tail_rescale,
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import (
     RawBarRebase,
@@ -130,9 +138,7 @@ def _evidence_number(value: float | None) -> object:
 
 FeaturePersistenceTimingSink = Callable[[str, float], None]
 _ONBOARDING_ACTIONS = ", ".join(item.name for item in fields(CorporateActionEvent))
-_RAW_BAR_READ_ROWS: Final = 4_096
-_RAW_EVIDENCE_STAGE_ENTRIES: Final = 64
-_RAW_EVIDENCE_WIRE_BYTES: Final = 32_768
+_RAW_BAR_READ_ROWS: Final = market_snapshots.RECORD_BATCH_ROWS
 _MAPPING_EVIDENCE_COLUMNS = ("provider_symbol", "effective_from", "effective_to", "lifecycle_state")
 _ACTION_EVIDENCE_COLUMNS = ("effective_date", "action_kind", "payload_hash", "status")
 _ACTION_REVISION_COLUMNS = (
@@ -143,6 +149,8 @@ _ACTION_REVISION_COLUMNS = (
     "next_payload_hash",
 )
 _hash_evidence_wire = functools.partial(stage_canonical_digest, already_encoded=True)
+
+
 FeaturePersistenceSqlProfiler = Callable[
     [duckdb.DuckDBPyConnection, str], AbstractContextManager[None]
 ]
@@ -213,9 +221,14 @@ MARKET_DELTA: Final = (
         day DATE,
         scope VARCHAR,
         observed_at TIMESTAMP NOT NULL,
-        revision_id VARCHAR
+        revision_id VARCHAR,
+        row_key VARCHAR
     )
     """,
+    "ALTER TABLE market_delta ADD COLUMN IF NOT EXISTS row_key VARCHAR",
+    "ALTER TABLE market_profile ADD COLUMN IF NOT EXISTS input_revision VARCHAR",
+    "ALTER TABLE bar_revision ADD COLUMN IF NOT EXISTS reapplied_seq BIGINT",
+    "ALTER TABLE corporate_action_revision ADD COLUMN IF NOT EXISTS reapplied_seq BIGINT",
 )
 """The market data writers' journal of what they wrote that world has not published: rows written
 in each write's own transaction, so it holds exactly the committed, unpublished writes. A row
@@ -290,15 +303,22 @@ _BOOTSTRAP_TABLES: Final = (
 
 
 def _ensure_market_journal(connection: duckdb.DuckDBPyConnection) -> None:
-    """Initialize the existing journal and sequence only when the write can see them missing:
-    asked of the catalog once a schema revision (`catalog_answer`)."""
+    """Install the journal and input revision together when a workspace lacks their shape."""
 
     def held() -> bool:
         ready = storage.first(
             connection.execute(
-                "SELECT EXISTS (SELECT 1 FROM duckdb_tables()"
+                "SELECT EXISTS (SELECT 1 FROM duckdb_columns()"
                 " WHERE database_name = current_database() AND schema_name = 'main'"
-                " AND table_name = 'market_delta') AND EXISTS (SELECT 1 FROM duckdb_sequences()"
+                " AND table_name = 'market_delta' AND column_name = 'row_key')"
+                " AND EXISTS (SELECT 1 FROM duckdb_columns()"
+                " WHERE database_name = current_database() AND schema_name = 'main'"
+                " AND table_name = 'market_profile' AND column_name = 'input_revision')"
+                " AND (SELECT count(*) FROM duckdb_columns()"
+                " WHERE database_name = current_database() AND schema_name = 'main'"
+                " AND table_name IN ('bar_revision', 'corporate_action_revision')"
+                " AND column_name = 'reapplied_seq') = 2"
+                " AND EXISTS (SELECT 1 FROM duckdb_sequences()"
                 " WHERE database_name = current_database() AND schema_name = 'main'"
                 " AND sequence_name = 'market_delta_seq')"
             )
@@ -317,17 +337,31 @@ def record_delta(
     rows: str,
     date_column: str,
     observed_at: datetime,
+    *,
+    row_key: str = "NULL",
 ) -> None:
     """Journal (MARKET_DELTA) the market rows a write changed, in the write's open transaction:
     `rows`, a relation of their listing_id, provider and `date_column`, one journal row per
-    distinct key."""
+    distinct key. `row_key` names a raw row with the empty string or an action with its kind.
+    Adjusted closes leave it null because they do not add a raw row to the watermark.
+    """
     _ensure_market_journal(connection)
-    connection.execute(
-        f"INSERT INTO market_delta ({COLUMNS}) SELECT nextval('market_delta_seq'), ?, listing_id,"
-        f" provider, day, NULL, ?, NULL FROM (SELECT DISTINCT listing_id, provider,"
-        f" {date_column} AS day FROM ({rows}))",
-        [kind, _utc_naive(observed_at)],
+    inserted = storage.first(
+        connection.execute(
+            f"INSERT INTO market_delta ({COLUMNS}, row_key)"
+            " SELECT nextval('market_delta_seq'), ?, listing_id, provider, day, NULL, ?, NULL, key"
+            " FROM (SELECT DISTINCT listing_id, provider,"
+            f" {date_column} AS day, {row_key} AS key FROM ({rows}))",
+            [kind, _utc_naive(observed_at)],
+        )
     )
+    if inserted[0]:
+        _record_input_revision(connection)
+
+
+def _record_input_revision(connection: duckdb.DuckDBPyConnection) -> None:
+    """Mark every Market profile that can read these shared source rows in this transaction."""
+    connection.execute("UPDATE market_profile SET input_revision = ?", [uuid4().hex])
 
 
 def record_scope(
@@ -372,6 +406,25 @@ def record_revisions(
         ).complete()
 
 
+def _record_reapplications(
+    connection: duckdb.DuckDBPyConnection,
+    table: str,
+    revision_ids: str,
+    parameters: Sequence[object],
+) -> None:
+    """Record a change that reused an already appended transition instead of adding a revision.
+
+    The original revision keeps its identity and observed time. The journal sequence records
+    which of a key's known transitions its writer reapplied most recently.
+    """
+    _ensure_market_journal(connection)
+    connection.execute(
+        f"UPDATE {table} SET reapplied_seq = nextval('market_delta_seq')"
+        f" WHERE revision_id IN ({revision_ids})",
+        parameters,
+    )
+
+
 def _record_events(
     connection: duckdb.DuckDBPyConnection,
     events: Sequence[CorporateActionEvent],
@@ -388,9 +441,17 @@ def _record_events(
             "listing_id": pa.array([e.listing_id for e in events], pa.string()),
             "provider": pa.array([e.provider for e in events], pa.string()),
             "effective_date": pa.array([e.effective_date for e in events], pa.date32()),
+            "action_kind": pa.array([e.action_kind for e in events], pa.string()),
         },
     ):
-        record_delta(connection, "actions", f"FROM {name}", "effective_date", observed_at)
+        record_delta(
+            connection,
+            "actions",
+            f"FROM {name}",
+            "effective_date",
+            observed_at,
+            row_key="action_kind",
+        )
 
 
 def _action_hash(event: CorporateActionEvent) -> str:
@@ -614,6 +675,8 @@ class _AdjustedRefresh:
     receipt: Callable[..., ActionAuditReceipt]
     tolerance: float = 0.0
     actions: Iterable[date] = ()
+    implied: Mapping[date, float] = field(default_factory=dict)
+    """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
 
 
 ADJUSTED_YEAR = "adjusted_year"
@@ -693,45 +756,8 @@ def _selected_providers(
     return dict(zip(selected["listing_id"].tolist(), selected["provider"].tolist(), strict=True))
 
 
-def _read_market_records[T](
-    reader: Iterable[pa.RecordBatch], publish: Callable[[tuple[Any, ...]], T]
-) -> Iterator[T]:
-    """Build the public record at its returning boundary, one Arrow batch at a time."""
-    for batch in reader:
-        columns = []
-        for column in batch.columns:
-            kind = column.type
-            # Arrow's NumPy bridge casts a nullable integer to double unless its
-            # bitmap is carried separately. Preserve the full integer payload.
-            values = (
-                pc.fill_null(column, pa.scalar(0, kind))
-                if pa.types.is_integer(kind) and column.null_count
-                else column
-            ).to_numpy(zero_copy_only=False)
-            if pa.types.is_date(kind):
-                values = values.astype("datetime64[D]")
-            elif pa.types.is_timestamp(kind):
-                values = values.astype("datetime64[us]")
-            boxed = values.astype(object)
-            if column.null_count:
-                boxed[pc.is_null(column).to_numpy(zero_copy_only=False)] = None
-            columns.append(boxed)
-        yield from map(publish, zip(*columns, strict=True))
-
-
-@contextmanager
-def _market_records[T](
-    connection: duckdb.DuckDBPyConnection,
-    query: str,
-    params: Sequence[object],
-    publish: Callable[[tuple[Any, ...]], T],
-) -> Iterator[Iterator[T]]:
-    """Keep a projected read open until its market records have been consumed."""
-    with (
-        closing(connection.sql(query, params=params)) as relation,
-        relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
-    ):
-        yield _read_market_records(reader, publish)
+_read_market_records = market_snapshots.read_records
+_market_records = market_snapshots.records
 
 
 def _market_evidence_batches(
@@ -753,6 +779,16 @@ def _market_evidence_batches(
                     batch.slice(int(start), int(end - start))
                 )
     return by_listing
+
+
+def _mapping_in_force(table: pa.Table, as_of_session: date) -> pa.ChunkedArray:
+    """Whether each mapping row is in force at the session: begun, and not yet ended."""
+    as_of = pa.scalar(as_of_session, pa.date32())
+    ends = table.column("effective_to")
+    return pc.and_(
+        pc.less_equal(table.column("effective_from"), as_of),
+        pc.or_kleene(pc.is_null(ends), pc.greater_equal(ends, as_of)),
+    )
 
 
 def _evidence_wire(batches: Sequence[pa.RecordBatch], columns: Sequence[str]) -> str:
@@ -961,6 +997,35 @@ class _BarColumns:
 
     sessions: np.ndarray
     closes: np.ndarray
+
+
+def _stored_history(saved: Sequence[pa.RecordBatch]) -> AdjustedHistory:
+    """A listing's stored adjusted closes, as read in batches, as one ordered history."""
+    return AdjustedHistory(
+        pa.chunked_array(
+            [batch.column("session_date") for batch in saved], type=pa.date32()
+        ).to_numpy(),
+        pa.chunked_array(
+            [batch.column("adjusted_close") for batch in saved], type=pa.float64()
+        ).to_numpy(),
+    )
+
+
+def _implied_factors(
+    actions: Iterable[CorporateActionEvent], bars: _BarColumns
+) -> dict[date, float]:
+    """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
+    day's dividends together) over the raw close of the session before it, where held."""
+    paid: dict[date, float] = {}
+    for action in actions:
+        if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
+            paid[action.effective_date] = paid.get(action.effective_date, 0.0) + action.cash_amount
+    factors = {}
+    for day, amount in paid.items():
+        at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
+        if at:
+            factors[day] = 1.0 - amount / float(bars.closes[at - 1])
+    return factors
 
 
 @dataclass(frozen=True)
@@ -4576,7 +4641,10 @@ class MarketDataRepository(WorkspaceRepository):
         )
         appended = connection.execute(
             """
-            INSERT INTO corporate_action_revision VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO corporate_action_revision (
+                revision_id, listing_id, provider, effective_date, action_kind,
+                revision_kind, prior_payload_hash, next_payload_hash, observed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING
             RETURNING revision_id
             """,
@@ -4592,9 +4660,16 @@ class MarketDataRepository(WorkspaceRepository):
                 observed_at,
             ],
         )
-        record_revisions(
-            connection, "actions", appended.fetchnumpy()["revision_id"].tolist(), observed_at
-        )
+        written = appended.fetchnumpy()["revision_id"].tolist()
+        if written:
+            record_revisions(connection, "actions", written, observed_at)
+        else:
+            _record_reapplications(
+                connection,
+                "corporate_action_revision",
+                "SELECT ?",
+                [revision_id],
+            )
 
     def _upsert_actions_by_listing(
         self,
@@ -4606,9 +4681,10 @@ class MarketDataRepository(WorkspaceRepository):
         """Upsert many events; each listing's counts of INSERTED and of CORRECTED or RESTORED.
 
         The outcome of every event is the one ``_upsert_action`` decides -- the current rows of
-        the events' listings and providers are read in one statement, an event without a current
-        row is inserted, the rest are judged one by one -- and the inserts, the bulk of a first
-        hydration, land as one relation instead of one statement each.
+        the events' keys, with their hash and status, are read in one statement; an event without
+        a current row is inserted, one whose current row already holds it ACTIVE is UNCHANGED, and
+        the rest, or a key this call already rewrote, are judged one by one -- and the inserts,
+        the bulk of a first hydration, land as one relation instead of one statement each.
         """
         if not events:
             return {}
@@ -4616,27 +4692,46 @@ class MarketDataRepository(WorkspaceRepository):
             (event.listing_id, event.provider, event.effective_date, event.action_kind)
             for event in events
         ]
-        keys = connection.execute(
+        found = connection.execute(
             """
-            SELECT scope.position
+            SELECT scope.position, current.payload_hash, current.status
             FROM (
                 SELECT unnest(?::VARCHAR[]) AS listing_id, unnest(?::VARCHAR[]) AS provider,
                        unnest(?::DATE[]) AS effective_date, unnest(?::VARCHAR[]) AS action_kind,
                        generate_subscripts(?::VARCHAR[], 1) - 1 AS position
             ) AS scope
-            SEMI JOIN corporate_action_current AS current
+            JOIN corporate_action_current AS current
               USING (listing_id, provider, effective_date, action_kind)
             """,
             [*map(list, zip(*natural_keys, strict=True)), [event.listing_id for event in events]],
-        ).fetchnumpy()["position"]
-        existing = {natural_keys[index] for index in keys}
+        ).fetchnumpy()
+        existing = {
+            natural_keys[index]: (str(digest), str(status))
+            for index, digest, status in zip(
+                found["position"].tolist(),
+                found["payload_hash"].tolist(),
+                found["status"].tolist(),
+                strict=True,
+            )
+        }
         tally: dict[str, list[int]] = {event.listing_id: [0, 0] for event in events}
         fresh: list[CorporateActionEvent] = []
         changed: list[CorporateActionEvent] = []
         seen: set[tuple[str, str, date, str]] = set()
+        rewritten: set[tuple[str, str, date, str]] = set()
         for event, key in zip(events, natural_keys, strict=True):
+            current = existing.get(key)
+            if (
+                current is not None
+                and current[1] == "ACTIVE"
+                and key not in rewritten
+                and current[0] == _action_hash(event)
+            ):
+                continue
             if key in existing or key in seen:
                 outcome = self._upsert_action(connection, event, observed_at=observed_at)
+                if outcome != "UNCHANGED":
+                    rewritten.add(key)
                 tally[event.listing_id][0] += int(outcome == "INSERTED")
                 tally[event.listing_id][1] += int(outcome in {"CORRECTED", "RESTORED"})
                 if outcome != "UNCHANGED":
@@ -4677,7 +4772,14 @@ class MarketDataRepository(WorkspaceRepository):
                     FROM {stage}
                     """
                 )
-                record_delta(connection, "actions", f"FROM {stage}", "effective_date", observed_at)
+                record_delta(
+                    connection,
+                    "actions",
+                    f"FROM {stage}",
+                    "effective_date",
+                    observed_at,
+                    row_key="action_kind",
+                )
             finally:
                 connection.unregister(stage)
             for event in fresh:
@@ -4813,7 +4915,10 @@ class MarketDataRepository(WorkspaceRepository):
                 with closing(
                     connection.sql(
                         f"""
-                        INSERT INTO corporate_action_revision
+                        INSERT INTO corporate_action_revision (
+                            revision_id, listing_id, provider, effective_date, action_kind,
+                            revision_kind, prior_payload_hash, next_payload_hash, observed_at
+                        )
                         SELECT {retracted_action_revision_sql("retracted")}, listing_id, provider,
                                effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
                                ?::TIMESTAMP
@@ -4832,12 +4937,28 @@ class MarketDataRepository(WorkspaceRepository):
                     appended.column("revision_id"),
                     item.observed_at,
                 )
+                if appended.num_rows < retracted.num_rows:
+                    revision = retracted_action_revision_sql("retracted")
+                    with _staged_rows(
+                        connection,
+                        "new_retractions",
+                        {"revision_id": appended.column("revision_id")},
+                    ) as written:
+                        _record_reapplications(
+                            connection,
+                            "corporate_action_revision",
+                            f"SELECT revision_id FROM (SELECT {revision}"
+                            f" AS revision_id FROM {name} AS retracted)"
+                            f" ANTI JOIN {written} USING (revision_id)",
+                            [],
+                        )
                 record_delta(
                     connection,
                     "actions",
                     f"SELECT * FROM {name}",
                     "effective_date",
                     item.observed_at,
+                    row_key="action_kind",
                 )
             finally:
                 connection.unregister(name)
@@ -4850,10 +4971,11 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         onboarding_id: str,
         observed_at: datetime,
-    ) -> None:
+    ) -> dict[str, date]:
         """Retain sanitized payloads for audit/resume without publishing canonical rows: each of
         its own listings and with its own ingestion id, in one transaction, each listing's stage
-        replaced and its unit RAW_READY through its last session."""
+        replaced and its unit RAW_READY through its last session. Return the committed through
+        dates by listing for the unit observer."""
         payload = pa.concat_tables(
             batch.bars.append_column(
                 "ingestion_id", pa.array([ingestion_id] * batch.bars.num_rows, pa.string())
@@ -4872,7 +4994,7 @@ class MarketDataRepository(WorkspaceRepository):
                 self._assert_manifest_scope(manifest, staged)
                 if (found["owners"] != 1).any():
                     raise ValueError("payloads staged together must name distinct listings")
-                listings = list(
+                through_by_listing = dict(
                     zip(staged, found["through"].astype("datetime64[D]").tolist(), strict=True)
                 )
                 for table in ("onboarding_raw_stage", "onboarding_action_stage"):
@@ -4905,10 +5027,14 @@ class MarketDataRepository(WorkspaceRepository):
                     connection.unregister("onboarding_actions")
             self.update_current_universe_onboarding_listing(
                 onboarding_id=onboarding_id,
-                units=[(listing, "RAW_READY", None, through) for listing, through in listings],
+                units=[
+                    (listing, "RAW_READY", None, through)
+                    for listing, through in through_by_listing.items()
+                ],
                 observed_at=observed_at,
                 _connection=connection,
             )
+        return through_by_listing
 
     def _onboarding_bar_table(
         self, onboarding_id: str, listing_ids: Sequence[str], *, through: date
@@ -5201,7 +5327,10 @@ class MarketDataRepository(WorkspaceRepository):
                         with closing(
                             connection.sql(
                                 f"""
-                                INSERT INTO bar_revision
+                                INSERT INTO bar_revision (
+                                    revision_id, listing_id, provider, session_date,
+                                    prior_payload_hash, next_payload_hash, observed_at, reason
+                                )
                                 SELECT {raw_bar_revision_sql("changed")},
                                        listing_id, provider, session_date, prior_hash, next_hash,
                                        ?::TIMESTAMP, 'provider_fact_correction'
@@ -5217,6 +5346,22 @@ class MarketDataRepository(WorkspaceRepository):
                         record_revisions(
                             connection, "bars", appended.column("revision_id"), observed_at
                         )
+                        if appended.num_rows < sum(count["corrected"] for count in counts):
+                            revision = raw_bar_revision_sql("changed")
+                            with _staged_rows(
+                                connection,
+                                "new_bar_revisions",
+                                {"revision_id": appended.column("revision_id")},
+                            ) as written:
+                                _record_reapplications(
+                                    connection,
+                                    "bar_revision",
+                                    "SELECT revision_id FROM "
+                                    f"(SELECT {revision} AS revision_id FROM {name} AS changed)"
+                                    f" ANTI JOIN {written}"
+                                    " USING (revision_id)",
+                                    [],
+                                )
                     finally:
                         with suppress(duckdb.Error):
                             connection.execute(f"DROP TABLE {name}").complete()
@@ -5232,6 +5377,7 @@ class MarketDataRepository(WorkspaceRepository):
                     f"SELECT listing_id, provider, session_date FROM ({changed_raw})",
                     "session_date",
                     observed_at,
+                    row_key="''",
                 )
                 target = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
                 connection.execute(
@@ -5356,14 +5502,7 @@ class MarketDataRepository(WorkspaceRepository):
         if not batches:
             raise ValueError("listing has no provider symbol mapping")
         table = pa.Table.from_batches(batches).select(_MAPPING_EVIDENCE_COLUMNS)
-        as_of = pa.scalar(as_of_session, pa.date32())
-        ends = table.column("effective_to")
-        active = table.filter(
-            pc.and_(
-                pc.less_equal(table.column("effective_from"), as_of),
-                pc.or_kleene(pc.is_null(ends), pc.greater_equal(ends, as_of)),
-            )
-        )
+        active = table.filter(_mapping_in_force(table, as_of_session))
         return stage_digest(
             (self.path, "mapping", listing_id, provider, as_of_session),
             canonical_utf8_row_list_wire(active if active.num_rows else table).decode(),
@@ -5405,11 +5544,32 @@ class MarketDataRepository(WorkspaceRepository):
             )
         finally:
             connection.close()
+        if any(not batches.get(listing_id) for listing_id in ordered_ids):
+            raise ValueError("listing has no provider symbol mapping")
+        # Every listing's mapping in one table and one encoding pass: each listing's wire is the
+        # one `_mapping_column_digest` writes, its rows in force at the session or else all.
+        table = pa.Table.from_batches(
+            [batch for listing_id in ordered_ids for batch in batches[listing_id]]
+        ).select(_MAPPING_EVIDENCE_COLUMNS)
+        counts = [sum(b.num_rows for b in batches[listing_id]) for listing_id in ordered_ids]
+        in_force = _mapping_in_force(table, as_of_session).to_numpy(zero_copy_only=False)
+        keep = np.ones(table.num_rows, dtype=bool)
+        kept: list[int] = []
+        start = 0
+        for count in counts:
+            rows = in_force[start : start + count]
+            if rows.any():
+                keep[start : start + count] = rows
+            kept.append(int(keep[start : start + count].sum()))
+            start += count
+        wires = canonical_utf8_row_list_wires(table.filter(pa.array(keep)), kept)
         return {
-            listing_id: self._mapping_column_digest(
-                listing_id, provider, as_of_session, batches.get(listing_id, ())
+            listing_id: stage_digest(
+                (self.path, "mapping", listing_id, provider, as_of_session),
+                wire.decode(),
+                _hash_evidence_wire,
             )
-            for listing_id in ordered_ids
+            for listing_id, wire in zip(ordered_ids, wires, strict=True)
         }
 
     def historical_revision_since(
@@ -5533,7 +5693,9 @@ class MarketDataRepository(WorkspaceRepository):
         A listing's current payload hashes and bar revisions in its range, by session (and
         revisions by observation), under one provider: the evidence an action audit and a
         Feature write bind. ``ranges`` maps a listing to its provider and first and last session.
-        A stage can reuse a digest while the original canonical bytes still match.
+        A stage reuses a digest while the original canonical bytes still match: it keeps the
+        wires it built, within its one byte bound (`ScopedStageDigests.wires`), and a call holds
+        at most that bound of wires itself; a wire past it streams into BLAKE3 instead.
         When sessions is supplied, return the observed dates there from the same bar rows.
         """
         if not ranges:
@@ -5543,25 +5705,38 @@ class MarketDataRepository(WorkspaceRepository):
         high = max(end for _provider, _start, end in ranges.values())
         prefix = b'{"current":['
         stage = open_stage_digests()
+        kept = stage.wires if isinstance(stage, ScopedStageDigests) else None
         wires: dict[str, bytearray] = {}
-        slots: dict[str, tuple[object, ...]] = {}
-        if stage is not None:
-            remaining = _RAW_EVIDENCE_STAGE_ENTRIES - len(stage)
-            for listing in scope:
-                slot = (self.path, "raw", listing, *ranges[listing])
-                if slot in stage or len(slots) < remaining:
-                    wires[listing] = bytearray(prefix)
-                    slots[listing] = slot
+        held = [0]  # this call's wire bytes, admitted within the stage's bound
+        for listing in scope if kept is not None else ():
+            if held[0] + len(prefix) > STAGE_WIRE_BYTES:
+                break
+            wires[listing] = bytearray(prefix)
+            held[0] += len(prefix)
         digests = {listing: identity_blake3(prefix) for listing in scope if listing not in wires}
 
         def append(listing: str, piece: bytes) -> None:
             wire = wires.get(listing)
             if wire is not None:
-                if len(wire) + len(piece) <= _RAW_EVIDENCE_WIRE_BYTES:
+                if held[0] + len(piece) <= STAGE_WIRE_BYTES:
                     wire.extend(piece)
+                    held[0] += len(piece)
                     return
+                held[0] -= len(wire)
                 digests[listing] = identity_blake3(wires.pop(listing))
             digests[listing].update(piece)
+
+        def reused(store: StageWires, listing: str) -> str:
+            # The finished wire leaves the call whole: compared in place, and kept as the
+            # same buffer, never copied.
+            slot = (self.path, "raw", listing, *ranges[listing])
+            wire = wires.pop(listing)
+            prior = store.get(slot)
+            if prior is not None and prior[0] == wire:
+                return prior[1]
+            digest = tagged_blake3(identity_blake3(wire))
+            store[slot] = wire, digest
+            return digest
 
         if sessions is not None:
             sessions.update((listing, set()) for listing in scope)
@@ -5608,12 +5783,8 @@ class MarketDataRepository(WorkspaceRepository):
                 append(listing, suffix)
         return {
             listing: (
-                stage_digest(
-                    slots[listing],
-                    bytes(wires[listing]),
-                    lambda wire: tagged_blake3(identity_blake3(wire)),
-                )
-                if listing in wires
+                reused(kept, listing)
+                if kept is not None and listing in wires
                 else tagged_blake3(digests[listing])
             )
             for listing in scope
@@ -5814,14 +5985,7 @@ class MarketDataRepository(WorkspaceRepository):
             scope_start, scope_end = refresh.scope_start, refresh.scope_end
             full_history = refresh.full_history
             saved = priors.pop(key)
-            prior = AdjustedHistory(
-                pa.chunked_array(
-                    [batch.column("session_date") for batch in saved], type=pa.date32()
-                ).to_numpy(),
-                pa.chunked_array(
-                    [batch.column("adjusted_close") for batch in saved], type=pa.float64()
-                ).to_numpy(),
-            )
+            prior = _stored_history(saved)
             observed = AdjustedHistory(
                 np.array([point.session_date for point in points], "datetime64[D]"),
                 np.fromiter((point.adjusted_close for point in points), np.float64, len(points)),
@@ -5842,13 +6006,28 @@ class MarketDataRepository(WorkspaceRepository):
             )
             if full_history and prior and len(added_sessions) and not adds_after_prior:
                 raise ValueError("full provider adjusted series changed its historical session set")
-            observed, next_values, disclosed = standing(
-                prior,
-                observed,
-                refresh.tolerance,
-                replaces=full_history,
-                actions=refresh.actions,
+            factor = (
+                tail_rescale(prior, observed, refresh.tolerance, refresh.implied)
+                if prior and not full_history and refresh.implied
+                else None
             )
+            if factor is not None:
+                # A new dividend's rescale of the whole stored series is the store's own: its
+                # closed years too are read and rewritten, and no fetch or audit is asked.
+                if held:
+                    held, saved = {}, stored({key: date.min})[key]
+                    prior = _stored_history(saved)
+                observed, next_values, disclosed = rescaled(
+                    prior, observed, factor, refresh.tolerance
+                )
+            else:
+                observed, next_values, disclosed = standing(
+                    prior,
+                    observed,
+                    refresh.tolerance,
+                    replaces=full_history,
+                    actions=refresh.actions,
+                )
             prior_years = self._adjusted_year_digests(prior)
             prior_hash = (
                 self._provider_adjusted_series_hash(prior_years, held) if prior or held else None
@@ -5967,7 +6146,9 @@ class MarketDataRepository(WorkspaceRepository):
             epoch=epoch,
             values=renewed_by_scope,
         )
-        record_series_revisions(connection, revisions, observed_at)
+        if record_series_revisions(connection, revisions, observed_at):
+            _ensure_market_journal(connection)
+            _record_input_revision(connection)
         return made_all
 
     def provider_adjusted_closes(
@@ -6582,6 +6763,7 @@ class MarketDataRepository(WorkspaceRepository):
                             receipt=receipt_for,
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
+                            implied=_implied_factors(item.actions, bars[listing]),
                         )
                     )
                 receipts = [
@@ -7985,10 +8167,10 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> dict[str, object]:
         """Return payload-free source state for causal-outcome exact reuse.
 
-        Current row values are never returned. New/deleted rows change the row
-        counts; corrected rows and actions change the append-only revision
-        counters. The immutable outcome manifest remains the authority for the
-        exact source-row hashes consumed by an initial publication.
+        Keep the published writer's coverage and the append-only revision counts in the legacy
+        identity. A correction reapplied after a revert moves the writer's reapplication record
+        even when the revision journal already holds that transition. The immutable outcome
+        manifest still proves the exact rows consumed at publication.
         """
         manifest_listing_ids = tuple(sorted(item.listing_id for item in manifest.listings))
         listing_ids = (
@@ -7996,35 +8178,24 @@ class MarketDataRepository(WorkspaceRepository):
             if listing_ids is not None
             else manifest_listing_ids
         )
-        connection = self._connect(read_only=True)
-        try:
-            raw = storage.first(
-                connection.execute(
-                    """
-                SELECT count(*), min(session_date), max(session_date),
-                       count(DISTINCT listing_id)
-                FROM raw_daily_bar_current
-                WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
-                """,
-                    [listing_ids, through],
-                )
+        with self.database.read_transaction(bind_relations=False) as connection:
+            indexed = market_snapshots.enabled(connection)
+            published = market_snapshots.recorded_source_counts(
+                connection, self.path, listing_ids, through, indexed=indexed
             )
+            if published is None:
+                with span("read", "market_watermark_without_writer_keys"):
+                    raw, actions = self._physical_source_counts(
+                        connection, listing_ids, through, indexed=indexed
+                    )
+            else:
+                raw, actions = published
             bar_revision = storage.first(
                 connection.execute(
                     """
                 SELECT count(*), max(observed_at)
                 FROM bar_revision
                 WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
-                """,
-                    [listing_ids, through],
-                )
-            )
-            actions = storage.first(
-                connection.execute(
-                    """
-                SELECT count(*), min(effective_date), max(effective_date)
-                FROM corporate_action_current
-                WHERE listing_id IN (SELECT unnest(?)) AND effective_date <= ?
                 """,
                     [listing_ids, through],
                 )
@@ -8040,8 +8211,7 @@ class MarketDataRepository(WorkspaceRepository):
                 )
             )
             rebased = watermark(connection, listing_ids)
-        finally:
-            connection.close()
+            reapplied = market_snapshots.source_reapplications(connection, listing_ids, through)
         values = {
             "manifest_revision": manifest.revision_sha256,
             "through": through,
@@ -8059,9 +8229,61 @@ class MarketDataRepository(WorkspaceRepository):
             "action_revision_latest_observed_at": action_revision[1],
             **rebased,
         }
+        if reapplied:
+            values["source_reapplications_hash"] = _canonical_hash(reapplied)
         if listing_ids != manifest_listing_ids:
             values["coverage_listing_set_hash"] = _canonical_hash(listing_ids)
         return {**values, "watermark_hash": _canonical_hash(values)}
+
+    def _physical_source_counts(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        listing_ids: Sequence[str],
+        through: date,
+        *,
+        indexed: bool,
+    ) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+        """The compatibility path for a physical or partly published workspace."""
+        raw_table = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
+        action_table = market_snapshots.pending_table(self.path, "corporate_action_current")
+        if indexed:
+            # Pending bodies override the selected writer keys at their full source key.
+            bars = "listing_id, provider, session_date"
+            events = "listing_id, provider, effective_date, action_kind"
+            versions = market_snapshots.VERSIONS
+            anchor = market_snapshots.ANCHOR
+            raw_table = f"""(
+                SELECT {bars} FROM {raw_table}
+                UNION SELECT listing_id, provider, day FROM {versions}
+                WHERE world_table = 'raw_bar' AND EXISTS (FROM {anchor})
+            )"""
+            action_table = f"""(
+                SELECT {events} FROM {action_table}
+                UNION SELECT listing_id, provider, day, action_key FROM {versions}
+                WHERE world_table = 'corporate_action' AND EXISTS (FROM {anchor})
+            )"""
+        raw = storage.first(
+            connection.execute(
+                f"""
+            SELECT count(*), min(session_date), max(session_date),
+                   count(DISTINCT listing_id)
+            FROM {raw_table}
+            WHERE listing_id IN (SELECT unnest(?)) AND session_date <= ?
+            """,
+                [listing_ids, through],
+            )
+        )
+        actions = storage.first(
+            connection.execute(
+                f"""
+            SELECT count(*), min(effective_date), max(effective_date)
+            FROM {action_table}
+            WHERE listing_id IN (SELECT unnest(?)) AND effective_date <= ?
+            """,
+                [listing_ids, through],
+            )
+        )
+        return raw, actions
 
     def _listings(self, sql: str, args: Sequence[object]) -> list[str]:
         """The listing ids a workspace query names: a manifest's members, a reference's."""

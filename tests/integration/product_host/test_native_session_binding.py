@@ -259,6 +259,7 @@ def test_host_bind_refuses_unadmitted_paths_and_session_fields(live, monkeypatch
     answer, _ = LocalResearchClient(live.workspace)._exchange("/api/client/session/bind", payload)
     assert answer["status"] == "REFUSED"
     assert answer["failure_code"] == expected
+    assert answer.get("error_info", {}).get("reason") == expected
     assert not (project / ".codex" / BINDING_NAME).exists()
 
 
@@ -929,7 +930,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert set(fitting["choices"]) == {"IN_SESSION", "SUBAGENTS"}
     store = live.operations.goals.store
     reserving, overlapping = Event(), Event()
-    reserve, ask = store.reserve_relay, store.decisions.ask
+    reserve, ask = store.reserve_relay, store.decisions.ask_all
     before_replacement = []
 
     def reserve_during_read(key, record, *, operation):
@@ -937,10 +938,10 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
         assert overlapping.wait(15), "the second Analyst request did not reach the reservation"
         return reserve(key, record, operation=operation)
 
-    def capture_question(kind, operation, request, **options):
-        if operation == "ANALYST_READS":
+    def capture_question(kind, asked, **options):
+        if any(operation == "ANALYST_READS" for operation, _request, _key in asked):
             before_replacement.extend(decisions("question"))
-        return ask(kind, operation, request, **options)
+        return ask(kind, asked, **options)
 
     def read_larger_offer():
         assert reserving.wait(15), "the fitting relay did not reach reservation"
@@ -958,7 +959,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
             overlapping.set()
 
     monkeypatch.setattr(store, "reserve_relay", reserve_during_read)
-    monkeypatch.setattr(store.decisions, "ask", capture_question)
+    monkeypatch.setattr(store.decisions, "ask_all", capture_question)
     said = "Yes, read these in this session."
     with ThreadPoolExecutor(max_workers=1) as executor:
         newer = executor.submit(read_larger_offer)

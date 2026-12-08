@@ -383,9 +383,15 @@ def _validate_schedule(ordered: pa.Table, *, expected_span: int) -> None:
             ("actual_session_span", "max"),
         ]
     )
-    for name in ("entry_session", "holding_end_session", "actual_session_span"):
-        if bool(pc.any(pc.not_equal(schedule[f"{name}_min"], schedule[f"{name}_max"])).as_py()):
-            raise FactorTargetBoundaryError("factor_research.target_schedule_axis_mismatch")
+    mismatches = pc.or_kleene(
+        pc.not_equal(schedule["entry_session_min"], schedule["entry_session_max"]),
+        pc.or_kleene(
+            pc.not_equal(schedule["holding_end_session_min"], schedule["holding_end_session_max"]),
+            pc.not_equal(schedule["actual_session_span_min"], schedule["actual_session_span_max"]),
+        ),
+    )
+    if pc.any(mismatches).as_py():
+        raise FactorTargetBoundaryError("factor_research.target_schedule_axis_mismatch")
     spans = np.asarray(schedule["actual_session_span_min"].to_numpy(), dtype=np.int64)
     if not bool(np.all(spans == expected_span)):
         raise FactorTargetBoundaryError("factor_research.target_horizon_mismatch")

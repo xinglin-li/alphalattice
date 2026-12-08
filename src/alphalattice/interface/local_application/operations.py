@@ -151,7 +151,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_ISSUES": Command(
         "issue",
         "list",
-        "Lists data issues with their evidence, options, decisions and grants, a page at a time.",
+        "Lists data issues with evidence, options, decisions and grants by page or exact case.",
         collection=True,
     ),
     "DATA_ISSUE_CONFIRM": Command(
@@ -232,12 +232,34 @@ GRAMMAR: Final[dict[str, Command]] = {
         "receipt.",
         "capability",
     ),
+    "ROAD_PROPOSE": Command(
+        "road",
+        "propose",
+        "Shows a registered road for these inputs: its steps, their kinds and operations, and "
+        "its id when it is already approved; given a bundle folder, the road whose briefs named "
+        "it and the answers that road still awaits.",
+        "road",
+    ),
+    "ROAD_RUN": Command(
+        "road",
+        "run",
+        "Approves or joins a road and walks it on the Host; answers at its next checkpoint "
+        "(JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), past the one --road-checkpoint names "
+        "when no decision is sent, or STILL_RUNNING at --max-wait.",
+    ),
+    "ROAD_CANCEL": Command(
+        "road",
+        "cancel",
+        "Ends a road CANCELLED and asks its running step's Task to stop at its safe point; "
+        "finished steps stay for a later road.",
+        "road_id",
+    ),
     "WAKE_REGISTER": Command(
         "activity",
         "notify",
         "Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task "
-        "ends, needs a decision or is deferred; returns at once, the wake held in the Task's "
-        "journal across turns and restarts.",
+        "ends, needs a decision, is deferred or first offers the awaited request; returns at "
+        "once, the wake held in the Task's journal across turns and restarts.",
     ),
     "SESSION_USAGE_READ": Command(
         "session",
@@ -1197,6 +1219,7 @@ FLAGS: Final[dict[str, str]] = {
     "origin_task_id": "origin",
     "person_confirmation": "person-said",
     "status_section": "section",
+    "awaited_request": "until-offered",
     "portfolio_session": "session",
     "position_basis": "basis",
     "preparation_binding_hash": "preparation",
@@ -1331,8 +1354,8 @@ def _limits(spec: dict[str, Any], definitions: dict[str, Any]) -> str:
     """A field's choices and range as its contract states them, in a few words."""
     found: list[str] = []
     for option in _schema_options(spec, definitions):
-        if option.get("enum"):
-            found.append("one of " + ", ".join(str(v) for v in option["enum"]))
+        if choices := option.get("enum") or ([option["const"]] if "const" in option else []):
+            found.append("one of " + ", ".join(str(v) for v in choices))
         low = option.get("minimum", option.get("exclusiveMinimum"))
         high = option.get("maximum", option.get("exclusiveMaximum"))
         if low is not None or high is not None:
@@ -1371,6 +1394,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("workspace", "The workspace: its inputs, recent studies and Tasks, what flows need."),
             ("session", "An agent session's binding to its workspace: bind, unbind, usage."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
+            ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),
             ("task", "A Task, the work a command started: show it, wait on it, cancel it."),
             ("activity", "The activity feed, and a wait on a Task or a goal."),

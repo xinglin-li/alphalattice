@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event, Thread, get_ident
 from time import monotonic
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 from uuid import uuid4
@@ -3017,20 +3017,30 @@ def _daily_update(asleep: timedelta) -> None:
     assert ran == [now[0]]  # once, never once for each day it slept through
 
 
-def _follow(published: bool, chunk: bool = False) -> None:
+def _follow(published: bool, chunk: bool = False, risk: bool = False) -> None:
     """A STATUS follow on a running Task whose Task Control row arrives, or never does; on a
-    preparation, a hydration chunk's listings landing in the same stage move it on too."""
+    preparation, a hydration chunk's listings move it on. A Risk study offers its sealed returns
+    while the same stage is still running."""
     task, reads, follow = uuid4(), [], cast(Any, PortfolioResearchOperations._moved_on)
-    kind = PREPARATION_TASK_KIND if chunk else "research"
+    kind = PREPARATION_TASK_KIND if chunk else "research_experiment" if risk else "research"
     running, staged = (
-        SimpleNamespace(lifecycle=TaskLifecycle.RUNNING, verified_stage_count=count, task_kind=kind)
-        for count in (0, int(not chunk))
+        SimpleNamespace(
+            lifecycle=TaskLifecycle.RUNNING,
+            verified_stage_count=count,
+            task_kind=kind,
+            task_id=task,
+        )
+        for count in (0, int(not chunk and not risk))
     )
     answers, loaded = [running], [25]
+    return_surface: list[tuple[Path, str] | None] = [None]
 
     def stage() -> None:  # the Task's own writer: its row lands, its subject is published
         answers.append(staged)
-        loaded.append(50)
+        if risk:
+            return_surface[0] = Path("risk-returns"), "sealed-source"
+        else:
+            loaded.append(50)
         EVENTS.publish(("task", str(task)))
 
     def status(_task_id: object) -> SimpleNamespace:
@@ -3042,13 +3052,21 @@ def _follow(published: bool, chunk: bool = False) -> None:
     host = SimpleNamespace(
         dispatcher=SimpleNamespace(status=status),
         preparation=SimpleNamespace(listings_loaded=lambda _task_id: loaded[-1]),
+        experiments=SimpleNamespace(risk_returns=lambda _task_id: return_surface[0]),
+    )
+    host._strategy_returns_ready = MethodType(
+        PortfolioResearchOperations._strategy_returns_ready, host
     )
     if published:
         begun = monotonic()
         moved = follow(host, task, running, 5.0)
         # A chunk moves the count the status body reads, not the projection returned.
-        assert moved is staged or (chunk and moved is running)
-        assert monotonic() - begun < 3.0 and loaded == [25, 50]
+        assert moved is staged or ((chunk or risk) and moved is running)
+        assert monotonic() - begun < 3.0
+        if risk:
+            assert host._strategy_returns_ready(moved) and moved.verified_stage_count == 0
+        else:
+            assert loaded == [25, 50]
         assert len(reads) <= 2  # once subscribed, once on the event
         return
     begun = monotonic()
@@ -3062,6 +3080,30 @@ def _follow(published: bool, chunk: bool = False) -> None:
         ),
     ):
         never.wait(0, timeout=0.05, what=f"Task {task}")
+
+
+def _named_offer() -> None:
+    """A wait naming the Strategy controls answers at once when the Risk returns were sealed
+    after the caller's first read and before the wait subscribed: no baseline absorbs them."""
+    task = uuid4()
+    running = SimpleNamespace(
+        lifecycle=TaskLifecycle.RUNNING,
+        verified_stage_count=0,
+        task_kind="research_experiment",
+        task_id=task,
+    )
+    host = SimpleNamespace(
+        dispatcher=SimpleNamespace(status=lambda _task_id: running),
+        experiments=SimpleNamespace(risk_returns=lambda _task_id: (Path("returns"), "sealed")),
+    )
+    host._strategy_returns_ready = MethodType(
+        PortfolioResearchOperations._strategy_returns_ready, host
+    )
+    host.offers = MethodType(PortfolioResearchOperations.offers, host)
+    follow = cast(Any, PortfolioResearchOperations._moved_on)
+    begun = monotonic()
+    assert follow(host, task, running, 5.0, "strategy_controls") is running
+    assert monotonic() - begun < 3.0
 
 
 def _ended() -> None:
@@ -3180,6 +3222,13 @@ def _signal_after_timeout() -> None:
         pytest.param(
             lambda: _follow(True, chunk=True),
             id="a wait on a preparation returns as a chunk's listings land",
+        ),
+        pytest.param(
+            lambda: _follow(True, risk=True),
+            id="a Risk wait returns when its sealed returns land before covariance",
+        ),
+        pytest.param(
+            _named_offer, id="a wait naming an offer sealed before it subscribed answers at once"
         ),
         pytest.param(
             lambda: _follow(False),

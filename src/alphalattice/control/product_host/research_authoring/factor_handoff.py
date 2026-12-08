@@ -21,6 +21,7 @@ from alphalattice.capabilities.alpha_modeling.runtime.lightgbm_threads import (
     lightgbm_fit_threads,
     lightgbm_threads,
 )
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.product_host.composition.research_authoring import (
     build_research_program_workflow,
 )
@@ -358,7 +359,7 @@ def execute_alpha_in_child(
             ),
             encoding="utf-8",
         )
-        pending.replace(path)
+        replace_with_retry(pending, path)
 
     with (
         history.collect_alpha_parts(staging) as parts,

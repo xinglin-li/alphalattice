@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:4eea8e9f54c67e7ff622422492b5cb15ccc2e849628c5181a6275a1a6de72418",
+   "successor": "blake3:dfa5a4f5e1c43a6c3971e28d7d6c163c385a99f0b62307978baf45d75a2ff336",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d7c472844b38ae2080f482f18967c46b626e49ea9fa3dc54e7a38a08e2bffd1b",
+   "successor": "blake3:c0a0c2218e2dffc38e66b76a183238627b54df2b408a3f4f853791428e2f6941",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8471c679feb9d1d2e627c23d95c89331c6e8281c6b4b26549565d9764283c0b3",
+   "successor": "blake3:5b5492edfcc8388f434b321126c10f5069e804d66d0f685db93e65e6cabf47cc",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8849a61830aa98e0c8d66ed5cbe1f20f423da529943f117a66143073abb09929",
+   "successor": "blake3:a95c0ade1c69e9cb6a927cde91df074546f7939b30d99e21218dc74eda360edd",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:b3d46f44431337c8b88e7c853a3871bd7de38f702c56384b6f9ac032d895a1ce",
+   "successor": "blake3:4ed2a39eb1e79363c8dc1154f6b6f6f2715178540577bc8088dea307e76dd524",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:590956292ce5df1fd5390b69ee4b496960bd67c03a9e5e8fa6f2eae883ff9d24",
+   "successor": "blake3:3a6e513415d518281c7081d253bb05d1fc3f4a8d21f848be4bf1d5fc0a65d538",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:0bb6b863295fe75489954c2ef53bb3674f327e86d1bda4cd0c83168a55a4ccbe",
+   "successor": "blake3:3baff12a9b085e45c16879a75a1104db1150c646cd9310aae89161136c92486d",
+   "change": "Keep Data and Market results columnar through their owners",
+   "reason": "Data and market rows stay in Arrow through their owners' reads instead of row-by-row Python conversions; each owner's results are unchanged and the development replay reads all records equal"
+  }
+ ]
+}

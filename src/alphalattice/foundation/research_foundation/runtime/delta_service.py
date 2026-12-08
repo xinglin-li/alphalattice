@@ -7,8 +7,6 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
-import pyarrow.parquet as pq
-
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import (
     WorkProgressUpdate,
@@ -17,6 +15,7 @@ from alphalattice.control.observation_runtime.telemetry.progress import (
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.data_layer.panel_storage import panel_storage_facts
 from alphalattice.foundation.factor_research.publication.artifacts import (
     FactorResearchArtifactStore,
 )
@@ -66,7 +65,6 @@ from alphalattice.foundation.research_foundation.runtime.delta import (
 from alphalattice.foundation.research_foundation.storage.repository import (
     ResearchFoundationStateRepository,
 )
-from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 PRE_RESEARCH_DELTA_POLICY_HASHES = (
     canonical_hash(
@@ -1057,7 +1055,10 @@ class PreResearchDeltaService:
         *,
         prior_head: VerifiedPreResearchHead | None,
     ) -> PreResearchStorageEvidence:
-        chunk_hashes = tuple(str(value["chunk_hash"]) for value in panel.get("chunks", ()))  # type: ignore[index]
+        chunks = panel.get("chunks")
+        if not isinstance(chunks, list):
+            raise ValueError("feature panel manifest has no chunk catalog")
+        chunk_hashes = tuple(str(value["chunk_hash"]) for value in chunks)
         prior_chunk_hashes: set[str] = set()
         if prior_head is not None:
             prior_panel = self.resolver.load_feature_panel_manifest(
@@ -1067,54 +1068,15 @@ class PreResearchDeltaService:
                 str(value["chunk_hash"])
                 for value in prior_panel.get("chunks", ())  # type: ignore[index]
             }
-        compressed = 0
-        uncompressed = 0
-        for chunk_hash in chunk_hashes:
-            path = (
-                self.artifact_root
-                / "feature-panel"
-                / "chunks"
-                / f"{blake3_filename(chunk_hash)}.parquet"
-            )
-            compressed += path.stat().st_size
-            metadata = pq.ParquetFile(path).metadata
-            uncompressed += sum(
-                metadata.row_group(group).column(column).total_uncompressed_size
-                for group in range(metadata.num_row_groups)
-                for column in range(metadata.num_columns)
-            )
-        reachable_hashes: set[str] = set(chunk_hashes)
-        manifests_root = self.artifact_root / "feature-panel" / "manifests"
-        for manifest_path in manifests_root.glob("*.json"):
-            manifest_hash = blake3_from_filename(manifest_path.stem)
-            if manifest_hash is None:
-                raise ValueError("artifact content hash must be tagged BLAKE3")
-            historic = self.resolver.load_feature_panel_manifest(
-                ArtifactResolver.feature_panel_manifest_uri(manifest_hash)
-            )
-            reachable_hashes.update(
-                str(value["chunk_hash"])
-                for value in historic.get("chunks", ())  # type: ignore[index]
-            )
-        reachable = sum(
-            (
-                self.artifact_root
-                / "feature-panel"
-                / "chunks"
-                / f"{blake3_filename(chunk_hash)}.parquet"
-            )
-            .stat()
-            .st_size
-            for chunk_hash in reachable_hashes
-        )
+        storage = panel_storage_facts(self.resolver, chunks)
         reused = sum(chunk_hash in prior_chunk_hashes for chunk_hash in chunk_hashes)
         return PreResearchStorageEvidence(
-            compressed_bytes=compressed,
-            uncompressed_bytes=uncompressed,
+            compressed_bytes=storage.compressed_bytes,
+            uncompressed_bytes=storage.uncompressed_bytes,
             chunk_count=len(chunk_hashes),
             newly_written_chunks=len(chunk_hashes) - reused,
             content_reused_chunks=reused,
-            cumulative_reachable_panel_bytes=reachable,
+            cumulative_reachable_panel_bytes=storage.reachable_bytes,
             reachability_class="HEAD",
         )
 

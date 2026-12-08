@@ -195,6 +195,9 @@ type PortfolioResearchOperation = Literal[
     "COMMITTEE_READ",
     "PLUGIN_LIST",
     "PLUGIN_INVOKE",
+    "ROAD_PROPOSE",
+    "ROAD_RUN",
+    "ROAD_CANCEL",
 ]
 
 

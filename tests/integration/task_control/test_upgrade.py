@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -145,7 +146,7 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
         def killed(*_paths: object) -> None:
             raise _Killed
 
-        patch.setattr(owner.os, "replace", killed)
+        patch.setattr(os, "replace", killed)
         with pytest.raises(_Killed):
             family.step(None)
     assert path.is_file()  # the old file is kept until its import is set aside
@@ -226,7 +227,7 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
         later["content_hash"] = canonical_hash(later)
         TaskTelemetry.record_json(progress, later)
         # A copy opens with its Tasks' telemetry where they kept it, the snapshot as its latest.
-        copy, publish = tmp_path / "copy", owner.os.replace
+        copy, publish = tmp_path / "copy", os.replace
         with monkeypatch.context() as patch:  # killed carrying its telemetry: no store yet
 
             def killed_at_the_telemetry(source: Path, target: Path) -> None:
@@ -234,7 +235,7 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
                     raise _Killed
                 publish(source, target)
 
-            patch.setattr(owner.os, "replace", killed_at_the_telemetry)
+            patch.setattr(os, "replace", killed_at_the_telemetry)
             with pytest.raises(_Killed):
                 owner.carry_tasks(tmp_path, copy)
         assert not owner._store(copy).exists()
@@ -484,7 +485,7 @@ def test_a_kill_between_the_import_and_the_retirement_resumes_with_nothing_lost(
     def killed(*_paths: object) -> None:
         raise _Killed
 
-    monkeypatch.setattr(owner.os, "replace", killed)
+    monkeypatch.setattr(os, "replace", killed)
     with pytest.raises((_Killed, Exception)) as ended:
         lose_the_log_keeping_frozen_requests(registry, gate, monkeypatch, tmp_path / "data")
     assert ended.type is _Killed, f"the import refused before the kill: {ended.value!r}"
@@ -512,7 +513,7 @@ def test_a_kill_between_the_import_and_the_retirement_resumes_with_nothing_lost(
     wal = store.with_name(f"{store.name}.wal")
     for path in (store, wal):
         path.write_bytes(path.name.encode())
-    real, done = owner.os.replace, []
+    real, done = os.replace, []
 
     def after_the_store(source: object, target: object) -> None:
         if len(done) == 2:  # the set's record, then the store: the WAL is left behind
@@ -520,10 +521,10 @@ def test_a_kill_between_the_import_and_the_retirement_resumes_with_nothing_lost(
         real(source, target)
         done.append(target)
 
-    monkeypatch.setattr(owner.os, "replace", after_the_store)
+    monkeypatch.setattr(os, "replace", after_the_store)
     with pytest.raises(_Killed):
         owner.set_aside(runtime, (store, wal, runtime / owner.REQUESTS_DIRECTORY))
-    monkeypatch.setattr(owner.os, "replace", real)
+    monkeypatch.setattr(os, "replace", real)
     DuckDbTaskControlRegistry(store, gate=gate)
     assert not store.exists() and not wal.exists()
     kept = (runtime / RETIRED_DIRECTORY).iterdir()  # the first set's requests are a directory

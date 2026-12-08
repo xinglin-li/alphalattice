@@ -49,7 +49,7 @@ function fixture(responses = {}, initial = '#page=evidence', inspector = '') {
       if (gate) {gates.delete(parsed.pathname); gate.entered = true; await gate.promise;}
       const body = responses[parsed.pathname]?.(parsed.searchParams);
       assert.notEqual(body, undefined, 'unmapped owner read: ' + url);
-      return {ok: true, text: async () => JSON.stringify(body)};
+      return {ok: true, headers: {get: () => 'application/json'}, text: async () => JSON.stringify(body)};
     },
   };
   library.context(c, appDir);

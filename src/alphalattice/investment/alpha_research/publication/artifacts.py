@@ -16,14 +16,11 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_rows
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import (
-    immutable_npz_arrays,
-    iter_immutable_npz_arrays,
-    npz_bytes,
-    stable_npz_bytes,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_value,
@@ -31,18 +28,36 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_source_proof,
     verified_source_value,
 )
+from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.arrays import (
+    immutable_npz_arrays,
+    iter_immutable_npz_arrays,
+    npz_bytes,
+    stable_npz_bytes,
+)
+from alphalattice.foundation.data_layer.history_alpha_arrays import keep_packed_alpha_part
 from alphalattice.foundation.data_layer.history_alpha_scores import (
     FrozenScoreKeys,
     FrozenScoreRegistrations,
 )
+from alphalattice.foundation.data_layer.history_surfaces import (
+    ALPHA_CANDIDATE_SCORE,
+    ALPHA_CANDIDATE_SNAPSHOT_KIND,
+    ALPHA_SELECTED_SCORE,
+    keep_alpha_publication_chunk,
+    read_alpha_publication_chunk,
+)
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
+    prefix_sectors,
+)
+from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
+    PanelFeatureBoundaryError,
 )
 from alphalattice.investment.alpha_research.scores.product_replay import (
     HeterogeneousVintageFeatureSurface,
 )
-from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
 
 from ..experiments.contracts import AlphaCandidateRole, AlphaCandidateStatus
 from ..experiments.development_artifacts import (
@@ -96,6 +111,16 @@ from .workspace_history import (
 )
 
 _OHLCV = frozenset({"open", "high", "low", "close", "volume"})
+_Decoded = tuple[tuple[str, npt.NDArray[Any]], ...]
+
+
+def _observation_part_key(root: object, content_hash: str) -> tuple[str, str, str]:
+    """A decoded frozen block's key in its request: its store root and content identity."""
+    return ("alpha-observation-part", str(root), content_hash)
+
+
+def _decoded_bytes(values: _Decoded) -> int:
+    return sum(array.nbytes for _, array in values)
 
 
 def count_scored_development_rows(availability: pa.ChunkedArray) -> int:
@@ -115,24 +140,32 @@ class _Earlier:
         self.store, self.source, self.blocks = store, source, cast(tuple[str, ...] | None, None)
         self.kept: list[int] = []
 
+    def matching_snapshot(
+        self, *, allow_equal: bool = False
+    ) -> FrozenScoreObservationSnapshot | None:
+        sessions = self.source.formation_sessions
+        formulas = tuple(sorted(self.source.formula_values))
+        found: FrozenScoreObservationSnapshot | None = None
+        folder = self.store.root / "current/frozen-observation-snapshots"
+        for path in sorted(folder.glob("*.json")):
+            value = FrozenScoreObservationSnapshot.model_validate_json(path.read_text("utf-8"))
+            size = len(value.formation_sessions)
+            if (
+                value.ordered_listing_ids == self.source.ordered_listing_ids
+                and value.ordered_formula_ids == formulas
+                and value.array_blocks is not None
+                and (size < len(sessions) or (allow_equal and size == len(sessions)))
+                and sessions[:size] == value.formation_sessions
+                and (not allow_equal or (not value.rebases and not value.kept_blocks))
+                and (found is None or size > len(found.formation_sessions))
+            ):
+                found = value
+        return found
+
     def block(self, index: int) -> str | None:
         if self.blocks is None:
-            sessions, found = self.source.formation_sessions, None
-            folder = self.store.root / "current/frozen-observation-snapshots"
-            for path in sorted(folder.glob("*.json")):
-                value = FrozenScoreObservationSnapshot.model_validate_json(path.read_text("utf-8"))
-                same = (
-                    value.ordered_listing_ids == self.source.ordered_listing_ids
-                    and value.ordered_formula_ids == tuple(sorted(self.source.formula_values))
-                    and value.array_blocks is not None
-                    and len(value.formation_sessions) < len(sessions)
-                    and sessions[: len(value.formation_sessions)] == value.formation_sessions
-                )
-                if same and (
-                    found is None or len(value.formation_sessions) > len(found.formation_sessions)
-                ):
-                    found = value
-            self.blocks = () if found is None else found.array_blocks
+            found = self.matching_snapshot()
+            self.blocks = () if found is None else (found.array_blocks or ())
         return self.blocks[index] if index < len(self.blocks) else None
 
 
@@ -155,6 +188,18 @@ def _close(
                 return None
             decoded[name] = old
     return decoded if decoded.keys() == payload.keys() else None
+
+
+def _snapshot_sectors(
+    snapshot: FrozenScoreObservationSnapshot, size: int
+) -> tuple[tuple[slice, dict[str, str]], ...]:
+    """The Sector runs of a snapshot's first `size` sessions, from its record alone."""
+    sectors = (
+        dict(snapshot.sector_by_listing_id)
+        if snapshot.sector_history is None
+        else snapshot.sector_history.history(dict(snapshot.sector_by_listing_id))
+    )
+    return prefix_sectors(sectors, snapshot.formation_sessions, size)
 
 
 FROZEN_BLOCK_SESSIONS = 21
@@ -290,6 +335,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         source: FrozenPriceVolumeInputs,
         *,
         disposition: Literal["RECORDED_INPUT_QA", "SYNTHETIC_INPUT_QA"],
+        predecessor: str | None = None,
     ) -> FrozenScoreObservationSnapshot:
         """Persist declared price/volume/context arrays and seal their frozen observation record.
 
@@ -300,6 +346,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         Args:
             source: Dated input axes, classification, source identity and numerical arrays.
             disposition: Declared recorded-input or synthetic-input QA disposition.
+            predecessor: The snapshot this one extends, when the caller holds one: each of its
+                blocks whose values this source repeats exactly is linked by its identity, after
+                its body is read and proved, and only the other blocks are encoded.
 
         Returns:
             Sealed observation snapshot selecting the packed array payload.
@@ -308,13 +357,20 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             ValueError: Existing identity-addressed payload or snapshot conflicts with this
                 publication.
         """
-        return self._publish_observations(source, disposition)[0]
+        return self._publish_observations(source, disposition, predecessor=predecessor)[0]
 
     def freeze_workspace_observations(
         self, source: FrozenPriceVolumeInputs
     ) -> tuple[FrozenScoreObservationSnapshot, FrozenPriceVolumeInputs]:
         """Publish workspace observations and hand their sealed values to the current inference."""
-        snapshot, arrays = self._publish_observations(source, "RECORDED_INPUT_QA", project=True)
+        predecessor = None
+        if not source.rebases and not source.kept_rows:
+            found = _Earlier(self, source).matching_snapshot(allow_equal=True)
+            if found is not None:
+                predecessor = found.snapshot_hash
+        snapshot, arrays = self._publish_observations(
+            source, "RECORDED_INPUT_QA", project=True, predecessor=predecessor
+        )
         for name, values in arrays.items():
             if values.flags.writeable:
                 arrays[name] = view = values.view()
@@ -327,6 +383,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         disposition: Literal["RECORDED_INPUT_QA", "SYNTHETIC_INPUT_QA"],
         *,
         project: bool = False,
+        predecessor: str | None = None,
     ) -> tuple[FrozenScoreObservationSnapshot, dict[str, npt.NDArray[Any]]]:
         arrays: dict[str, npt.NDArray[Any]] = {
             **{
@@ -360,6 +417,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         # so a block with no other change keeps its bytes; the rebases scale them when read.
         listings, kept = source.ordered_listing_ids, source.kept_rows
         earlier = _Earlier(self, source) if source.rebases else None
+        extended = self._extended(source, predecessor) if not source.rebases and not kept else None
         blocks: list[str] = []
         changed: dict[str, npt.NDArray[Any]] = {}
         for index, start in enumerate(
@@ -377,6 +435,10 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 )
                 for name, values in prepared.items()
             }
+            linked = self._linked_prefix_block(extended, index, payload)
+            if linked is not None:
+                blocks.append(linked)
+                continue
             block, retained = self._block(payload, earlier, index)
             blocks.append(block)
             if project and (earlier is not None or kept):
@@ -440,23 +502,29 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     ) -> tuple[str, dict[str, npt.NDArray[Any]] | None]:
         """A frozen block's file: the earlier snapshot's at this index when a rebase day's new
         values differ from it only by rounding, with its decoded columns for projection."""
-        packed = stable_npz_bytes(payload)
         category = "current/frozen-observation-arrays"
-        digest = tagged_blake3(integrity_blake3(packed))
-        if earlier is not None and history.alpha_part_body_digest(digest, category) is None:
+        decoded: dict[str, npt.NDArray[Any]] | None = None
+
+        def predecessor() -> str | None:
+            nonlocal decoded
+            assert earlier is not None
             block = earlier.block(index)
             if block is not None:
                 content = self._frozen_payload("frozen-observation-arrays", block)
                 decoded = _close(content, payload, earlier.source.rebase_agreement)
                 if decoded is not None:
                     earlier.kept.append(index)
-                    return (
-                        self._publish_packed_bytes(
-                            category=category, payload=content, durable=False
-                        ),
-                        decoded,
-                    )
-        return self._publish_packed_bytes(category=category, payload=packed, durable=False), None
+                    return block
+            return None
+
+        digest = keep_packed_alpha_part(
+            category,
+            lambda: stable_npz_bytes(payload),
+            capacity=self._packed_capacity,
+            durable=False,
+            prefer_retained=predecessor if earlier is not None else None,
+        )
+        return digest, decoded
 
     def load_frozen_observation_snapshot(self, content_hash: str) -> FrozenScoreObservationSnapshot:
         """Load and validate a frozen observation snapshot by its declared identity.
@@ -564,6 +632,52 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         """
         self.frozen_observation_check(content_hash, *other_hashes)()
 
+    def read_verified_observation_axes(self, content_hash: str) -> FrozenScoreObservationSnapshot:
+        """Read the axes with the current packed-body checks of a full observation read."""
+        snapshot = self.load_frozen_observation_snapshot(content_hash)
+        read = (
+            self._frozen_observation_part
+            if len(snapshot.array_files) > 1
+            else self._frozen_observation_block
+        )
+        self._verify_observation_blocks(snapshot, read, apply_rebases=True)
+        return snapshot
+
+    def _verify_observation_blocks(
+        self,
+        snapshot: FrozenScoreObservationSnapshot,
+        read: Callable[[str], dict[str, npt.NDArray[Any]]],
+        *,
+        apply_rebases: bool = False,
+    ) -> None:
+        sessions = snapshot.formation_sessions
+        start = 0
+        for block in snapshot.array_files:
+            part = read(block)
+            close = part.get("close")
+            if close is None or close.ndim == 0 or start + len(close) > len(sessions):
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_observation_columns_invalid"
+                )
+            end = start + len(close)
+            if any(values.ndim == 0 or len(values) != len(close) for values in part.values()):
+                raise AlphaCurrentArtifactReadbackError(
+                    "alpha_research.frozen_observation_columns_invalid"
+                )
+            self._frozen_observation_values(snapshot, part, formation_sessions=sessions[start:end])
+            if apply_rebases and snapshot.rebases:
+                # The full observation reader applies these splits. Prove they can be
+                # applied to the validated block before returning the renewal's axes.
+                rebased(
+                    part, snapshot.ordered_listing_ids, snapshot.rebases, prefix="", offset=start
+                )
+            del part, close
+            start = end
+        if start != len(sessions):
+            raise AlphaCurrentArtifactReadbackError(
+                "alpha_research.frozen_observation_columns_invalid"
+            )
+
     def frozen_observation_check(self, content_hash: str, *other_hashes: str) -> Callable[[], None]:
         """Acquire the snapshot descriptors before handing their array checks to a worker.
         Retain snapshot proofs across cohorts and share packed reads within a cohort.
@@ -590,35 +704,6 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 )
                 return dict(kept)
 
-            def verify(snapshot: FrozenScoreObservationSnapshot) -> None:
-                joined = len(snapshot.array_files) > 1
-                if not joined:
-                    self._frozen_observation_values(
-                        snapshot, read(snapshot.array_files[0], joined=False)
-                    )
-                    return
-                # The admission needs each part's proof and axes. Its reader joins
-                # the values later if it actually needs the full observation history.
-                sessions = snapshot.formation_sessions
-                start = 0
-                for block in snapshot.array_files:
-                    part = read(block, joined=True)
-                    close = part.get("close")
-                    if close is None or close.ndim == 0 or start + len(close) > len(sessions):
-                        raise AlphaCurrentArtifactReadbackError(
-                            "alpha_research.frozen_observation_columns_invalid"
-                        )
-                    end = start + len(close)
-                    self._frozen_observation_values(
-                        snapshot, part, formation_sessions=sessions[start:end]
-                    )
-                    del part, close
-                    start = end
-                if start != len(sessions):
-                    raise AlphaCurrentArtifactReadbackError(
-                        "alpha_research.frozen_observation_columns_invalid"
-                    )
-
             with verified_array_read_scope(), verified_source_observations():
                 for snapshot, identity in snapshots:
                     verified_source_value(
@@ -627,7 +712,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                             self._packed_source_path("frozen-observation-arrays", block)
                             for block in dict.fromkeys(snapshot.array_files)
                         ),
-                        partial(verify, snapshot),
+                        partial(
+                            self._verify_observation_blocks,
+                            snapshot,
+                            partial(read, joined=len(snapshot.array_files) > 1),
+                        ),
                         nbytes=0,
                     )
 
@@ -638,24 +727,170 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return arrays
 
     def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
-        """A block a join copies out at once: its proved payload, decoded once in its request and
-        held there only, outside the process array cache, which would otherwise hold a second
-        copy of the joined values. The block's content hash names the bytes the array door proved
-        or trusted, so every join and check in the request reads one decode. Its arrays are backed
-        by immutable bytes, as the cached decode's are."""
+        """Join a block using the exact physical version verified by the array door.
+
+        Retain decoded values in the existing request scope only. A replaced or unsettled
+        file is examined through the door before its values can be joined.
+        """
+        category = "frozen-observation-arrays"
+        path = self._packed_source_path(category, content_hash)
+        observed = file_proof_version(path)
+        key = _observation_part_key(self.root, content_hash)
+        if observed[1] is None:
+            # The door must prove these bytes again. Their content identity still names
+            # the request's decode once the proof has passed.
+            payload = self._frozen_payload(category, content_hash)
+            kept: _Decoded = verified_request_value(
+                key,
+                partial(self._decoded_observation_part, content_hash, payload),
+                nbytes=_decoded_bytes,
+                _request_only=True,
+            )
+            return dict(kept)
+
+        def decode() -> _Decoded:
+            payload = self._frozen_payload(category, content_hash)
+            if file_proof_version(path) != observed:
+                raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+            return self._decoded_observation_part(content_hash, payload)
+
         kept = verified_request_value(
-            ("alpha-observation-part", str(self.root), content_hash),
-            partial(self._decoded_observation_part, content_hash),
-            nbytes=lambda values: sum(array.nbytes for _, array in values),
+            (*key, str(path), observed[1]),
+            decode,
+            nbytes=_decoded_bytes,
             _request_only=True,
         )
+        if file_proof_version(path) != observed:
+            raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
         return dict(kept)
 
+    def frozen_prefix_unchanged(
+        self, content_hash: str, previous_hash: str, *, refuse: bool = True
+    ) -> bool:
+        """Whether one snapshot's observations keep another's unchanged as their prefix, decided
+        by block identity: blocks start every FROZEN_BLOCK_SESSIONS sessions from the first, so a
+        block the two share by content hash holds the same values; only a block they do not
+        share is decoded and compared. Every block of both is still read once through the
+        request, which proves its stored body as the full loads did: a missing or changed body
+        is refused here. False when blocks cannot decide (a rebase, a single-file snapshot), and
+        when ``refuse`` is off and the prefix differs: the caller then loads the observations.
+
+        Raises:
+            PanelFeatureBoundaryError: With ``refuse``, the prefix changed
+                (`frozen_input_prefix_changed`), as
+                `FrozenPriceVolumeInputs.require_unchanged_prefix` refuses it.
+        """
+        current = self.load_frozen_observation_snapshot(content_hash)
+        previous = self.load_frozen_observation_snapshot(previous_hash)
+        if (
+            current.rebases
+            or previous.rebases
+            or current.kept_blocks
+            or previous.kept_blocks
+            or current.array_blocks is None
+            or previous.array_blocks is None
+        ):
+            return False
+        size = len(previous.formation_sessions)
+
+        def changed() -> bool:
+            if refuse:
+                raise PanelFeatureBoundaryError("alpha_research.frozen_input_prefix_changed")
+            return False
+
+        if (
+            current.formation_sessions[:size] != previous.formation_sessions
+            or current.ordered_listing_ids != previous.ordered_listing_ids
+            or current.ordered_formula_ids != previous.ordered_formula_ids
+            or current.reference_eligibility_recorded != previous.reference_eligibility_recorded
+            or current.nominal_population_recorded != previous.nominal_population_recorded
+            or len(current.array_files) < len(previous.array_files)
+            or _snapshot_sectors(current, size) != _snapshot_sectors(previous, size)
+        ):
+            return changed()
+        for block, other in zip(previous.array_files, current.array_files, strict=False):
+            if block == other:
+                self._frozen_observation_part(block)  # its stored body, proved once
+                continue
+            before, after = (
+                self._frozen_observation_part(block),
+                self._frozen_observation_part(other),
+            )
+            if before.keys() != after.keys():
+                return changed()
+            for name, values in before.items():
+                held = after[name]
+                if (
+                    held.dtype != values.dtype
+                    or held.shape[1:] != values.shape[1:]
+                    or len(held) < len(values)
+                    or not np.array_equal(
+                        held[: len(values)], values, equal_nan=values.dtype.kind == "f"
+                    )
+                ):
+                    return changed()
+        for block in current.array_files[len(previous.array_files) :]:
+            self._frozen_observation_part(block)  # the new suffix's bodies, proved as before
+        return True
+
+    def _extended(
+        self, source: FrozenPriceVolumeInputs, predecessor: str | None
+    ) -> FrozenScoreObservationSnapshot | None:
+        """The predecessor whose blocks this source can link: kept as packed blocks on the
+        door, with no rebase, and with this source's calendar extending its own."""
+        if predecessor is None or not self._packed_is_door("frozen-observation-arrays"):
+            return None
+        found = self.load_frozen_observation_snapshot(predecessor)
+        size = len(found.formation_sessions)
+        if (
+            found.rebases
+            or found.kept_blocks
+            or found.array_blocks is None
+            or source.formation_sessions[:size] != found.formation_sessions
+            or source.ordered_listing_ids != found.ordered_listing_ids
+        ):
+            return None
+        return found
+
+    def _linked_prefix_block(
+        self,
+        predecessor: FrozenScoreObservationSnapshot | None,
+        index: int,
+        payload: Mapping[str, npt.NDArray[Any]],
+    ) -> str | None:
+        """The predecessor's block at this index when this payload holds exactly its values,
+        linked by its identity with nothing encoded; None when it differs or cannot be linked.
+        The predecessor's body is read, and so proved, in this request before it is linked."""
+        if predecessor is None or index >= len(predecessor.array_files):
+            return None
+        block = predecessor.array_files[index]
+        held = self._frozen_observation_part(block)
+        if held.keys() != payload.keys() or any(
+            held[name].dtype != values.dtype
+            or held[name].shape != values.shape
+            or not np.array_equal(
+                np.ascontiguousarray(held[name]).view(np.uint8),
+                np.ascontiguousarray(values).view(np.uint8),
+            )
+            for name, values in payload.items()
+        ):
+            return None
+        category = "current/frozen-observation-arrays"
+        history.keep_alpha_part(
+            block,
+            category,
+            lambda: stable_npz_bytes(dict(payload)),
+            capacity=self._packed_capacity,
+            durable=False,
+        )
+        return block
+
     def _decoded_observation_part(
-        self, content_hash: str
+        self, content_hash: str, payload: bytes | memoryview
     ) -> tuple[tuple[str, npt.NDArray[Any]], ...]:
         """One decode of a block's proved payload; the Work Census counts each (CALL_INPUTS)."""
-        return immutable_npz_arrays(self._frozen_payload("frozen-observation-arrays", content_hash))
+        decoded: _Decoded = immutable_npz_arrays(payload)
+        return decoded
 
     @staticmethod
     def _frozen_blocks(
@@ -853,6 +1088,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     ) -> tuple[HeterogeneousVintageFeatureSurface, ...]:
         arrays = verified_npz_arrays(
             payload,
+            decode=immutable_npz_arrays,
             identity=(
                 "alpha-current",
                 str(self.root),
@@ -995,18 +1231,26 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             candidate_id: Candidate identity owning these formation scores.
 
         Returns:
-            Chunk reference after persisted Parquet URI/metadata/content verification.
+            Chunk reference after persisted URI, metadata and content verification.
 
         Raises:
             ValueError: Column inventory or row-key order/uniqueness violates publication.
             AlphaCurrentArtifactReadbackError: Persisted chunk readback differs from its
                 declaration.
         """
-        if tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS or table.num_rows < 1:
+        if (
+            tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS
+            or table.num_rows < 1
+            or table.schema.metadata
+        ):
             raise ValueError("Alpha current candidate score chunk schema is invalid")
-        rows = table.to_pylist()
-        keys = tuple((row["formation_session"], row["listing_id"]) for row in rows)
-        if keys != tuple(sorted(keys)) or len(keys) != len(set(keys)):
+        keys = table.select(["formation_session", "listing_id"])
+        order = [(column, "ascending") for column in keys.column_names]
+        if (
+            any(column.null_count for column in keys.columns)
+            or not keys.equals(keys.sort_by(order))
+            or keys.group_by(keys.column_names).aggregate([]).num_rows != keys.num_rows
+        ):
             raise ValueError("Alpha current candidate score rows are not canonical")
         identity = {
             "request_hash": request_hash,
@@ -1018,8 +1262,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             "formation_session": formation_session,
             "ordered_listing_ids_hash": canonical_hash(ordered_listing_ids),
         }
-        content_hash = canonical_hash(
-            {"identity": identity, "schema": str(table.schema), "rows": rows}
+        content_hash = canonical_hash_with_rows(
+            {"identity": identity, "schema": str(table.schema)}, key="rows", table=table
         )
         category = "current-candidate-score-chunks"
         uri = self.uri(f"current/{category}", content_hash)
@@ -1038,14 +1282,20 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
             metadata_hash=metadata_hash,
         )
         metadata = {
-            b"alphalattice.snapshot_kind": b"AlphaCurrentCandidateScoreChunk",
+            b"alphalattice.snapshot_kind": ALPHA_CANDIDATE_SNAPSHOT_KIND,
             b"alphalattice.content_hash": content_hash.encode(),
             b"alphalattice.metadata_hash": metadata_hash.encode(),
         }
-        history.keep_alpha_part(
+        layout = "current/" + category
+        keep_alpha_publication_chunk(
+            ALPHA_CANDIDATE_SCORE,
             content_hash,
-            "current/" + category,
-            history.parquet_body(table.replace_schema_metadata(metadata)),
+            table.replace_schema_metadata(metadata),
+            identity=reference.model_dump(
+                mode="json", exclude={"content_hash", "metadata_hash", "uri", "row_count"}
+            ),
+            legacy_path=self._path(layout, content_hash, "parquet"),
+            legacy_layout=layout,
         )
         self.resolve_current_candidate_score_chunk(reference)
         return reference
@@ -1054,7 +1304,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self,
         value: AlphaCurrentCandidateScoreChunkRef,
     ) -> pa.Table:
-        """Resolve and verify the exact candidate current-score Parquet content.
+        """Resolve and verify the exact candidate current-score content.
 
         Args:
             value: Declared chunk reference with lineage, URI, content/metadata identities and row
@@ -1071,22 +1321,22 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         expected_uri = self.uri(f"current/{category}", value.content_hash)
         if value.uri != expected_uri:
             raise AlphaCurrentArtifactReadbackError("Alpha current candidate score URI changed")
-        source = pa.BufferReader(
-            self._score_body(
-                value.content_hash, "current/" + category, "Alpha current candidate score"
-            )
+        table = self._read_current_score_rows(
+            ALPHA_CANDIDATE_SCORE,
+            value.content_hash,
+            "current/" + category,
+            "Alpha current candidate score",
         )
-        parquet = pq.ParquetFile(source)
-        metadata = parquet.schema_arrow.metadata or {}
+        metadata = table.schema.metadata or {}
         if (
-            metadata.get(b"alphalattice.snapshot_kind") != b"AlphaCurrentCandidateScoreChunk"
+            metadata.get(b"alphalattice.snapshot_kind") != ALPHA_CANDIDATE_SNAPSHOT_KIND
             or metadata.get(b"alphalattice.content_hash") != value.content_hash.encode()
             or metadata.get(b"alphalattice.metadata_hash") != value.metadata_hash.encode()
         ):
             raise AlphaCurrentArtifactReadbackError(
                 "Alpha current candidate score metadata changed"
             )
-        table = parquet.read().replace_schema_metadata(None)
+        table = table.replace_schema_metadata(None)
         identity = {
             "request_hash": value.request_hash,
             "foundation_hash": value.foundation_hash,
@@ -1100,8 +1350,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         if (
             tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS
             or table.num_rows != value.row_count
-            or canonical_hash(
-                {"identity": identity, "schema": str(table.schema), "rows": table.to_pylist()}
+            or canonical_hash_with_rows(
+                {"identity": identity, "schema": str(table.schema)}, key="rows", table=table
             )
             != value.content_hash
         ):
@@ -1123,7 +1373,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return str(self._publish("current-candidate-scores", value, "child_hash"))
 
     def load_current_candidate_score(self, value: str) -> AlphaCurrentCandidateScoreChild:
-        """Load a candidate score child and verify its declared Parquet chunk.
+        """Load a candidate score child and verify its declared score chunk.
 
         Args:
             value: Exact candidate score-child identity.
@@ -1148,8 +1398,28 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         self.resolve_current_candidate_score_chunk(result.chunk)
         return result
 
+    def _read_current_score_rows(
+        self, kind: str, content_hash: str, layout: str, description: str
+    ) -> pa.Table:
+        try:
+            return cast(
+                pa.Table,
+                read_alpha_publication_chunk(
+                    kind,
+                    content_hash,
+                    legacy_layout=layout,
+                    legacy_path=lambda: self._path(layout, content_hash, "parquet"),
+                ),
+            )
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"{description} is missing") from error
+        except DataError as error:
+            if error.failure.code in {"data_layer.part_missing", "data_layer.surface_missing"}:
+                raise FileNotFoundError(f"{description} is missing") from error
+            raise AlphaCurrentArtifactReadbackError(f"{description} content changed") from error
+
     def resolve_current_score_chunk(self, value: CurrentFormationScoreChunkRef) -> pa.Table:
-        """Resolve and verify the exact selected current-score Parquet content.
+        """Resolve and verify the exact selected current-score content.
 
         Args:
             value: Declared chunk reference with lineage, URI, content/metadata identities and row
@@ -1165,23 +1435,23 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         expected_uri = self.uri("current/current-score-chunks", value.content_hash)
         if value.uri != expected_uri:
             raise AlphaCurrentArtifactReadbackError("current Alpha score URI is invalid")
-        source = pa.BufferReader(
-            self._score_body(
-                value.content_hash, "current/current-score-chunks", "current Alpha score"
-            )
+        table = self._read_current_score_rows(
+            ALPHA_SELECTED_SCORE,
+            value.content_hash,
+            "current/current-score-chunks",
+            "current Alpha score",
         )
-        parquet = pq.ParquetFile(source)
-        metadata = parquet.schema_arrow.metadata or {}
+        metadata = table.schema.metadata or {}
         if (
             metadata.get(b"alphalattice.content_hash") != value.content_hash.encode()
             or metadata.get(b"alphalattice.metadata_hash") != value.metadata_hash.encode()
         ):
             raise AlphaCurrentArtifactReadbackError("current Alpha score metadata changed")
-        table = parquet.read().replace_schema_metadata(None)
+        table = table.replace_schema_metadata(None)
         if (
             tuple(table.schema.names) != self._CURRENT_SCORE_COLUMNS
             or table.num_rows != value.row_count
-            or canonical_hash(
+            or canonical_hash_with_rows(
                 {
                     "identity": {
                         "request_hash": value.request_hash,
@@ -1195,8 +1465,9 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                         "ordered_listing_ids_hash": value.ordered_listing_ids_hash,
                     },
                     "schema": str(table.schema),
-                    "rows": table.to_pylist(),
-                }
+                },
+                key="rows",
+                table=table,
             )
             != value.content_hash
         ):
@@ -1204,7 +1475,7 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         return table
 
     def load_current_score(self, value: str) -> CurrentFormationScoreSnapshot:
-        """Load the selected formation score and verify its declared Parquet chunk.
+        """Load the selected formation score and verify its declared chunk.
 
         Args:
             value: Exact selected score-snapshot identity.

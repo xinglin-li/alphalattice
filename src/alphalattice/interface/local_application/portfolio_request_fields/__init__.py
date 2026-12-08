@@ -26,6 +26,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "history_cursor": "data",
     "history_entry_id": "research",
     "history_kind": "research",
+    "page_size": "goals",
+    "page_token": "goals",
     "experience_hypothesis": "research",
     "experience_method": "research",
     "experience_workspace": "research",
@@ -161,6 +163,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "agent_session": "goals",
     "wait_seconds": "task",
     "status_section": "task",
+    "awaited_request": "task",
     "after": "workspace",
     "limit": "workspace",
     "watch": "workspace",
@@ -181,6 +184,11 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "person_confirmation": "data",
     "capability": "workspace",
     "params": "workspace",
+    "road": "workspace",
+    "road_inputs": "workspace",
+    "road_id": "workspace",
+    "road_decision": "workspace",
+    "road_checkpoint": "workspace",
 }
 
 

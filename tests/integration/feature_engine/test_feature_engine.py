@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -13,17 +14,26 @@ import duckdb
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.dataset as ds
-import pyarrow.parquet as pq
 import pytest
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
+from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.task_control.child import ChildCalls, ChildRefused, warm_child_workers
+from alphalattice.control.task_control.child import (
+    ChildCalls,
+    ChildRefused,
+    ChildStopDeadline,
+    warm_child_workers,
+)
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.reader_threads import connect_duckdb
+from alphalattice.foundation.data_layer.panel_storage import (
+    open_panel_manifest_part,
+    panel_reachability,
+)
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import (
     FeatureCatalogLayer,
@@ -106,6 +116,9 @@ from tests.feature_engine.panel_workspace import (
     panel_workspace,
     seed_feature_input_fixture,
 )
+from tests.feature_engine.panel_workspace import (
+    panel_machine as panel_machine,
+)
 from tests.workspace_maintenance.audit_workspace import audit_one
 
 CASE_ROOT = Path(__file__).resolve().parents[3] / "tests/feature_engine"
@@ -143,7 +156,9 @@ def test_current_feature_storage_preserves_exact_catalog_axis() -> None:
     )
 
 
-def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(tmp_path) -> None:
+def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
+    tmp_path, panel_machine, request
+) -> None:
     """Control: Build after added column computes it and carries every held value."""
 
     from alphalattice.foundation.feature_engine.contracts import FeatureInvalidation
@@ -177,18 +192,30 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         FeatureClosureGenesisService,
     )
 
-    manifest = fixture_manifest()
-    as_of = SESSIONS[300]
+    manifest = fixture_manifest(listing_count=5)
+    # Keep the sector sample, the year boundary, and the full raw lookback.
+    history_start, as_of = SESSIONS[260], SESSIONS[276]
     held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
-    _outcome, manifest_one = build_and_publish(
-        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
-    )
+    retained = ExitStack()
+    request.addfinalizer(retained.close)
+    retained.enter_context(held.market_data.database.hold())
+    # These builds call the feature owner directly. Open the digest scope a Host task supplies.
+    with stage_digests():
+        _outcome, manifest_one = build_and_publish(
+            held,
+            manifest,
+            spy=fixture_digest("a"),
+            history_start=history_start,
+            as_of=as_of,
+            observed_at=NOW,
+            refresh_sector=True,
+        )
     shipped = FeatureCatalog.load()
     listings = tuple(item.listing_id for item in manifest.listings)
     before = held.feature_state.feature_rows(
         listing_ids=listings,
         catalog_hash=shipped.binding.catalog_hash,
-        start=SESSIONS[0],
+        start=history_start,
         end=as_of,
         include_lineage=False,
     ).to_pylist()
@@ -233,23 +260,25 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         ),
         catalog=extended,
     )
-    _outcome, manifest_two = build_and_publish(
-        replace(held, feature_state=feature_state, service=service, publisher=publisher),
-        manifest,
-        spy=fixture_digest("a"),
-        as_of=as_of,
-        observed_at=NOW + timedelta(hours=1),
-        invalidations=(
-            FeatureInvalidation("catalog_binding_change", earliest_session=SESSIONS[0]),
-        ),
-        refresh_sector=False,
-    )
+    with stage_digests():
+        _outcome, manifest_two = build_and_publish(
+            replace(held, feature_state=feature_state, service=service, publisher=publisher),
+            manifest,
+            spy=fixture_digest("a"),
+            history_start=history_start,
+            as_of=as_of,
+            observed_at=NOW + timedelta(hours=1),
+            invalidations=(
+                FeatureInvalidation("catalog_binding_change", earliest_session=history_start),
+            ),
+            refresh_sector=False,
+        )
     after = {
         (row["listing_id"], row["session_date"]): row
         for row in feature_state.feature_rows(
             listing_ids=listings,
             catalog_hash=extended.binding.catalog_hash,
-            start=SESSIONS[0],
+            start=history_start,
             end=as_of,
             include_lineage=False,
         ).to_pylist()
@@ -269,13 +298,14 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
             manifest, listing_id=listing_id, through=as_of
         )
         frame = pd.DataFrame(frame).assign(listing_id=listing_id)
-        expected = registry.compute(frame, spec).to_numpy(dtype=float)
+        panel_sessions = frame["session_date"] >= history_start
+        expected = registry.compute(frame, spec).to_numpy(dtype=float)[panel_sessions.to_numpy()]
         stored = np.array(
             [
                 np.nan
                 if after[(listing_id, day)]["formula_reversal_5"] is None
                 else after[(listing_id, day)]["formula_reversal_5"]
-                for day in frame["session_date"]
+                for day in frame.loc[panel_sessions, "session_date"]
             ],
             dtype=float,
         )
@@ -285,8 +315,7 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     # catalog, keeps the binding of the build that measured it.
     binding_one = str(manifest_one["panel_binding_hash"])
     binding_two = str(manifest_two["panel_binding_hash"])
-    connection = duckdb.connect(str(held.market_data.path), read_only=True)
-    try:
+    with held.market_data.database.read_transaction() as connection:
         stamped = {
             (str(factor_id), str(binding)): int(count)
             for factor_id, binding, count in connection.execute(
@@ -295,8 +324,6 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
                 [extended.binding.catalog_hash],
             ).fetchall()
         }
-    finally:
-        connection.close()
     assert {binding for (factor_id, binding) in stamped if factor_id in shipped.factor_ids} == {
         binding_one
     }
@@ -336,10 +363,13 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
     ]
 
 
+@pytest.mark.proves("feature_engine.a_first_use_loads_its_base_part_once")
 def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
-    tmp_path, monkeypatch
+    tmp_path, panel_machine, monkeypatch, request
 ) -> None:
-    """Control: Interrupted first load is discarded and its column built again."""
+    """Control: first use loads its empty base part once, a first load that writes no row leaves
+    its genesis head clean, and an activation's interrupted first load is discarded and its
+    column built again."""
 
     from alphalattice.foundation.feature_engine.inputs.closure_source import (
         FeatureClosureSourceRepository,
@@ -351,16 +381,30 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
         FeatureClosureGenesisService,
     )
 
-    manifest = fixture_manifest()
-    as_of = SESSIONS[300]
+    manifest = fixture_manifest(listing_count=5)
+    as_of = SESSIONS[281]
     held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
-    build_and_publish(
-        held, manifest, spy=fixture_digest("a"), as_of=as_of, observed_at=NOW, refresh_sector=True
-    )
+    retained = ExitStack()
+    request.addfinalizer(retained.close)
+    retained.enter_context(held.market_data.database.hold())
+    with stage_digests():
+        build_and_publish(
+            held,
+            manifest,
+            spy=fixture_digest("a"),
+            as_of=as_of,
+            observed_at=NOW,
+            refresh_sector=True,
+        )
     shipped = FeatureCatalog.load()
     extended, layer, column, _spec = extended_formula_layer(shipped)
     column_hash = column.binding.catalog_hash
     source = FeatureClosureSourceRepository(held.market_data.database.path)
+    base = held.ledger.require_head(shipped.binding.catalog_hash)
+    assert base.transition_cursor == 1  # one transition from genesis, to its stored rows' digest
+    assert base.feature_row_hash_digest == source.feature_row_hash_digest(
+        catalog_hash=shipped.binding.catalog_hash
+    )
     FeatureClosureGenesisService(
         panel_state=held.panel_state, source=source, ledger=held.ledger
     ).open_genesis(manifest=manifest, catalog=column)
@@ -373,6 +417,13 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
     persistence = FeatureLayerClosures(
         store=feature_state, source=source, ledger=held.ledger, layer=layer
     )
+    with feature_state.feature_build_connection() as connection:  # a load that writes no row
+        begun = persistence.begin_first_loads(
+            (column_hash,), idempotency_key="empty", observed_at=NOW, connection=connection
+        )
+        persistence.complete_first_loads(begun, connection=connection)
+    assert begun == (column_hash,) and held.ledger.require_head(column_hash) == genesis
+    assert held.ledger.pending_first_load(column_hash) is None
     service = FeatureFoundationService(
         market_data=held.market_data,
         feature_state=feature_state,
@@ -1099,7 +1150,9 @@ def test_amihud_averages_the_sessions_with_volume_and_a_zero_volume_bar_never_bl
     assert math.isfinite(published(302, "amihud_252"))
 
 
-def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_path: Path) -> None:
+def test_missing_daily_market_observation_keeps_the_other_members_usable(
+    tmp_path: Path, panel_machine
+) -> None:
     """Control: Missing daily market observation keeps other members usable."""
 
     from alphalattice.foundation.feature_engine.panels.rematerialization import (
@@ -1150,13 +1203,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     # A bar missing at the end of a listing's span is not a gap inside it: the Panel records no
     # market observation, and its identity is what it was before the record existed.
     assert "market_observation" not in partial["safe_summary"]
-    table = pq.read_table(
-        workspace.resolver.resolve_feature_panel_chunk_ref(
-            uri=partial["chunks"][-1]["uri"],
-            content_hash=partial["chunks"][-1]["chunk_hash"],
-            metadata_hash=partial["chunks"][-1]["metadata_hash"],
-        )
-    ).to_pandas()
+    table = open_panel_manifest_part(workspace.resolver, partial["chunks"][-1]).rows().to_pandas()
     selected = table.loc[table["session_date"] == today]
     assert len(selected) == 50
     factor = "mom_126_21"
@@ -1229,13 +1276,7 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
     )
     assert complete["safe_summary"]["membership"] == partial["safe_summary"]["membership"]
     chunk = complete["chunks"][-1]
-    restored = pq.read_table(
-        workspace.resolver.resolve_feature_panel_chunk_ref(
-            uri=chunk["uri"],
-            content_hash=chunk["chunk_hash"],
-            metadata_hash=chunk["metadata_hash"],
-        )
-    ).to_pandas()
+    restored = open_panel_manifest_part(workspace.resolver, chunk).rows().to_pandas()
     assert restored.loc[restored["session_date"] == today, factor].notna().sum() == 50
     reproduced = ArtifactOnlyPanelRematerializer(
         resolver=workspace.resolver,
@@ -1312,20 +1353,16 @@ def test_missing_daily_market_observation_keeps_the_other_members_usable(tmp_pat
 
 
 def _chunk_row_hashes(resolver: ArtifactResolver, entry: dict[str, object]) -> list[str]:
-    path = resolver.resolve_feature_panel_chunk_ref(
-        uri=str(entry["uri"]),
-        content_hash=str(entry["chunk_hash"]),
-        metadata_hash=str(entry["metadata_hash"]),
-    )
-    return pq.read_table(path, columns=["row_hash"]).column("row_hash").to_pylist()
+    rows = open_panel_manifest_part(resolver, entry).rows(["row_hash"])
+    return rows.column("row_hash").to_pylist()
 
 
 def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_retention(
-    tmp_path, monkeypatch
+    tmp_path, panel_machine, monkeypatch
 ) -> None:
     """Daily append reuses closed years and keeps provenance recovery and retention."""
 
-    from alphalattice.foundation.data_layer.panel_storage import PanelChunkFile
+    from alphalattice.foundation.data_layer.panel_storage import PanelCatalogChunk
     from alphalattice.foundation.feature_engine.panels.reader import (
         FeaturePanelReader,
         FeaturePanelReadRequest,
@@ -1370,20 +1407,20 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         latest_session=day_two,
         observed_at=NOW + timedelta(days=1),
     )
-    whole_reads: list[Path] = []
+    whole_reads: list[str] = []
     factor_columns = set(manifest_one["safe_summary"]["factor_catalog_summary"])
-    read = PanelChunkFile.rows
+    read = PanelCatalogChunk.rows
 
-    def counted_rows(part: PanelChunkFile, columns: list[str] | None = None) -> pa.Table:
+    def counted_rows(part: PanelCatalogChunk, columns: list[str] | None = None) -> pa.Table:
         if (
             columns
             and columns[:2] == ["session_date", "listing_id"]
             and set(columns[2:]) == factor_columns
         ):
-            whole_reads.append(part.path)
+            whole_reads.append(part.binding.artifact_id)
         return read(part, columns)
 
-    monkeypatch.setattr(PanelChunkFile, "rows", counted_rows)
+    monkeypatch.setattr(PanelCatalogChunk, "rows", counted_rows)
     second, manifest_two = build_and_publish(
         workspace,
         manifest,
@@ -1475,7 +1512,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     manifest_two_uri = workspace.resolver.feature_panel_manifest_uri(
         str(manifest_two["snapshot_hash"])
     )
-    qualified = FeaturePanelReader(workspace.resolver)._qualified_chunk_paths(
+    qualified = FeaturePanelReader(workspace.resolver)._qualified_parts(
         manifest_two,
         FeaturePanelReadRequest(
             manifest_ref=manifest_two_uri,
@@ -1485,7 +1522,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         ),
     )
     assert len(qualified) == len(years)
-    identity = ds.dataset(qualified, format="parquet").to_table(columns=["session_date"])
+    identity = pa.concat_tables([part.rows(["session_date"]) for part in qualified])
     assert identity.num_rows == len(SESSIONS) * len(manifest.listings)
     assert sorted(set(identity.column("session_date").to_pylist())) == list(SESSIONS)
 
@@ -1535,9 +1572,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     assert receipt.retired_generations == ()
     # Reachability counts the shared partitions once; day one's own current-year
     # chunk is the only file the day-two root does not reach.
-    reachability = workspace.resolver.feature_panel_reachability(
-        root_manifest_uris=[manifest_two_uri]
-    )
+    reachability = panel_reachability(workspace.resolver, root_manifest_uris=[manifest_two_uri])
     assert reachability.unreferenced == (
         workspace.resolver.feature_panel_chunk_uri(
             str(by_year_one[_span(manifest_two["chunks"][-1])]["chunk_hash"])
@@ -1677,12 +1712,7 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
     outcome = service.build(request, observed_at=NOW, refresh_sector=False)
     assert preloads == [injected_registry]
     assert outcome.status is FeatureBuildStatus.BLOCKED
-    assert outcome.failure_code == "feature.materialization_failed"
-    failure = outcome.coverage_summary["materialization_failure"]
-    frames = failure.pop("traceback", ())
-    assert frames and frames[-1].endswith(" in fail_materialization")
-    assert all("/" not in frame and "\\" not in frame for frame in frames)
-    assert failure == {
+    expected = {
         "stage": "base_feature_materialization",
         "exception_type": "ValueError",
         "listing_id": manifest.listings[0].listing_id,
@@ -1690,6 +1720,32 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
         "last_target_session": SESSIONS[-1].isoformat(),
         "detail": "fixture materialization detail",
     }
+
+    def recorded(outcome):
+        """The failure record without its frames, and the stop deadline it names apart, if any."""
+        assert outcome.failure_code == "feature.materialization_failed"
+        failure = dict(outcome.coverage_summary["materialization_failure"])
+        frames = failure.pop("traceback", ())
+        assert frames and frames[-1].endswith(" in fail_materialization")
+        assert all("/" not in frame and "\\" not in frame for frame in frames)
+        return failure, failure.pop("cleanup", None)
+
+    # Under load the close of the other listings' calls can outlast its settlement deadline and
+    # raise ChildStopDeadline from the listing's failure (OBSERVATION-0b71ec7bf98d19fb): the
+    # record still names the listing's failure, and the stop deadline apart, never in its place.
+    failure, cleanup = recorded(outcome)
+    assert failure == expected
+    assert cleanup is None or cleanup.startswith("task_control.child_stop_deadline:")
+    closed = ChildCalls.close
+
+    def slow_close(calls):
+        closed(calls)
+        raise ChildStopDeadline(())
+
+    with monkeypatch.context() as slow:
+        slow.setattr(ChildCalls, "close", slow_close)
+        failure, cleanup = recorded(service.build(request, observed_at=NOW, refresh_sector=False))
+    assert failure == expected and cleanup.startswith("task_control.child_stop_deadline:")
 
     # A closure file the ledger could not place on disk within its retry
     # bound (the typed conflict the shared replace raises) is named as the
@@ -1709,44 +1765,25 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
     assert failure["detail"] == "replacement of pending.json is blocked by an open handle"
 
 
-def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatch) -> None:
-    """A build writes the same bytes whatever its workers."""
+def test_a_build_writes_the_same_bytes_whatever_its_workers(
+    tmp_path, monkeypatch, panel_machine
+) -> None:
+    """The public builds preserve worker parity and read only the changed source on reuse."""
 
     written: dict[int, tuple[str, ...]] = {}
     for workers in (1, 3):
         manifest = fixture_manifest()
-        provider = FixtureProvider(tuple(item.symbol for item in manifest.listings))
-        market_data = MarketDataRepository(tmp_path / f"workers-{workers}" / "workspace")
-        feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
-        panel_state = PanelStateRepository(market_data.database, market_data=market_data)
-        spy_revision = seed_feature_input_fixture(market_data, feature_state, manifest, provider)
-        resolver = ArtifactResolver(tmp_path / f"workers-{workers}" / "artifacts")
-        gate = WorkspaceMutationGate()
-        ledger, feature_persistence = open_closure(
-            market_data=market_data,
-            panel_state=panel_state,
-            feature_state=feature_state,
-            resolver=resolver,
-            manifest=manifest,
+        spy_revision = fixture_digest("feature fixture SPY revision")
+        workspace = panel_workspace(
+            tmp_path / f"workers-{workers}", manifest, end=SESSIONS[-1], spy=spy_revision
         )
+        market_data, feature_state = workspace.market_data, workspace.feature_state
+        ledger, provider = workspace.ledger, workspace.provider
         updates: list[WorkProgressUpdate] = []
-        service = FeatureFoundationService(
-            market_data=market_data,
-            feature_state=feature_state,
-            panel_state=panel_state,
-            manifest=manifest,
-            provider=provider,
-            mutation_gate=gate,
-            panel_artifacts=PanelArtifactCompositionOwner(resolver),
-            feature_persistence=feature_persistence,
-            sector_activation=SectorRevisionMapActivationCoordinator(
-                store=feature_state, mutation_gate=gate, ledger=ledger
-            ),
-            progress_sink=updates.append,
-            session_authority_resolver=fixture_session_authority,
-            feature_workers=workers,
-            prepare_in_host=workers == 3,
-        )
+        service = workspace.service
+        service.progress_sink = updates.append
+        service.feature_workers = workers
+        service.prepare_in_host = workers == 3
         request = FeatureBuildRequest.create(
             manifest_revision=manifest.revision_sha256,
             catalog=service.catalog.binding,
@@ -1755,22 +1792,62 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
             as_of_session=SESSIONS[-1],
         )
         reads = {"sets": 0, "fallbacks": 0}
+        source_batches: list[set[str]] = []
+        receipt_listings: set[str] = set()
+        corrected = manifest.listings[0]
+        raw = provider.fetch_daily(
+            (corrected.symbol,), start=request.as_of_session, end=request.as_of_session
+        )[corrected.symbol][0]
+
+        def record_bar(
+            volume,
+            name,
+            *,
+            market_data=market_data,
+            manifest=manifest,
+            provider_name=provider.name,
+            symbol=corrected.symbol,
+            bar=raw,
+        ):
+            market_data.apply_validated_batch(
+                manifest,
+                sanitize_payload(
+                    manifest,
+                    provider_name,
+                    {symbol: ({**bar, "volume": volume},)},
+                    (symbol,),
+                ),
+                ingestion_id=name,
+                observed_at=NOW + timedelta(minutes=1 if name == "corrected" else 0),
+            )
+
         listed = {item.listing_id for item in manifest.listings}
         set_read, single_read = (
             feature_state.feature_source_inputs_by_listing,
             feature_state.feature_source_inputs,
         )
 
-        def counted_set(*args, read=set_read, counts=reads, **kwargs):
+        def counted_set(*args, read=set_read, counts=reads, batches=source_batches, **kwargs):
             counts["sets"] += 1
+            batches.append(set(args[0]))
             return read(*args, **kwargs)
 
         def counted_single(*args, read=single_read, counts=reads, scope=listed, **kwargs):
             counts["fallbacks"] += kwargs["listing_id"] in scope
             return read(*args, **kwargs)
 
+        def counted_receipts(
+            *,
+            read=feature_state.materialization_source_windows,
+            listings=receipt_listings,
+            **kwargs,
+        ):
+            listings.add(kwargs["listing_id"])
+            return read(**kwargs)
+
         monkeypatch.setattr(feature_state, "feature_source_inputs_by_listing", counted_set)
         monkeypatch.setattr(feature_state, "feature_source_inputs", counted_single)
+        monkeypatch.setattr(feature_state, "materialization_source_windows", counted_receipts)
         # The 15 candidates fit the source check, but this fixture has more than two years
         # of history. The Feature owner must start the held workers before materialization.
         warmed = []
@@ -1778,72 +1855,204 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
         stop_workers = feature_service.stop_task_workers
         seal_years = feature_state.seal_closed_feature_years
         lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=3))
-        with (
-            use_resource_lease(lease),
-            warm_child_workers(workers, modules=()) as start,
-            monkeypatch.context() as patch,
-        ):
+        with market_data.database.hold(), market_data.writing():
+            record_bar(raw["volume"], "before-first-pass")
+            with (
+                use_resource_lease(lease),
+                warm_child_workers(workers, modules=()) as start,
+                monkeypatch.context() as patch,
+            ):
 
-            def start_fallback(updates=updates, start=start, warmed=warmed):
-                assert not updates
-                start()
-                warmed.append(True)
+                def start_fallback(updates=updates, start=start, warmed=warmed):
+                    assert not updates
+                    start()
+                    warmed.append(True)
 
-            def stop_before_seal(stop=stop_workers, stopped=stopped):
-                stop()
-                stopped.append(True)
+                def stop_before_seal(stop=stop_workers, stopped=stopped):
+                    stop()
+                    stopped.append(True)
 
-            def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
-                assert stopped == [True]
-                return seal(*args, **kwargs)
+                def seal_after_join(*args, seal=seal_years, stopped=stopped, **kwargs):
+                    assert stopped == [True]
+                    return seal(*args, **kwargs)
 
-            patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
-            if workers > 1:
-                from alphalattice.control.task_control.child import ChildCalls
+                patch.setattr(feature_service, "warm_task_workers", start_fallback, raising=False)
+                if workers > 1:
+                    from alphalattice.control.task_control.child import ChildCalls
 
-                first_listing_progress = []
-                make = ChildCalls.make
+                    first_listing_progress = []
+                    make = ChildCalls.make
 
-                def count_start(
-                    calls,
-                    arguments,
-                    *,
-                    shared=None,
-                    recorded=first_listing_progress,
-                    updates=updates,
-                    make=make,
-                ):
-                    recorded.append(
-                        any(
-                            update.stage_id == "base_feature_materialization"
-                            and update.completed_units == 1
-                            for update in updates
+                    def count_start(
+                        calls,
+                        arguments,
+                        *,
+                        shared=None,
+                        recorded=first_listing_progress,
+                        updates=updates,
+                        make=make,
+                    ):
+                        recorded.append(
+                            any(
+                                update.stage_id == "base_feature_materialization"
+                                and update.completed_units == 1
+                                for update in updates
+                            )
                         )
-                    )
-                    return make(calls, arguments, shared=shared)
+                        return make(calls, arguments, shared=shared)
 
-                patch.setattr(ChildCalls, "make", count_start)
-            patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
-            patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
-            service.build(request, observed_at=NOW, refresh_sector=False)
-            if workers > 1:
-                assert first_listing_progress[: workers + 1] == [False] * (workers + 1)
-        assert warmed == ([True] if workers == 3 else [])
-        budget = math.ceil(len(listed) / 25)
-        assert reads == {"sets": budget, "fallbacks": 0}, (
-            f"COUNT STOP op=healthy_build_reads observed={reads} budget={budget}/0 "
-            f"fixture=15-listings/workers-{workers} wayon=reduce-work"
+                    patch.setattr(ChildCalls, "make", count_start)
+                patch.setattr(feature_service, "stop_task_workers", stop_before_seal)
+                patch.setattr(feature_state, "seal_closed_feature_years", seal_after_join)
+                first = service.build(request, observed_at=NOW, compose_panel=False)
+                assert first.status is FeatureBuildStatus.DEFERRED, first
+                assert first.failure_code == "feature.sector_reference_required"
+                if workers > 1:
+                    assert first_listing_progress[: workers + 1] == [False] * (workers + 1)
+            assert warmed == ([True] if workers == 3 else [])
+            budget = math.ceil(len(listed) / 25)
+            assert reads == {"sets": budget, "fallbacks": 0}, (
+                f"COUNT STOP op=healthy_build_reads observed={reads} budget={budget}/0 "
+                f"fixture=15-listings/workers-{workers} wayon=reduce-work"
+            )
+            (finished,) = (
+                update
+                for update in updates
+                if update.stage_id == "base_feature_materialization"
+                and update.status == "SUCCEEDED"
+            )
+            assert finished.counters["workers"] == workers
+            head = ledger.current_head(service.catalog.binding.catalog_hash)
+            assert head is not None
+            with market_data.database.read_transaction() as connection:
+                tables = tuple(
+                    json.dumps(
+                        connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
+                        default=str,
+                    )
+                    for table in (
+                        "feature_daily_current",
+                        "feature_input_cutoff_set",
+                        "feature_materialization_receipt",
+                        "feature_daily_revision",
+                        "feature_ineligibility_run",
+                    )
+                )
+            written[workers] = (head.head_hash, head.feature_row_hash_digest, *tables)
+            if workers == 1:
+                source_batches.clear()
+                receipt_listings.clear()
+                record_bar(raw["volume"] * 2, "corrected")
+
+                def stop_after_base(update):
+                    if (
+                        update.stage_id == "base_feature_materialization"
+                        and update.status == "SUCCEEDED"
+                    ):
+                        raise HostStopping("corrected Feature sources read")
+
+                service.progress_sink = stop_after_base
+                with pytest.raises(HostStopping, match="corrected Feature sources read"):
+                    service.build(request, observed_at=NOW + timedelta(minutes=1))
+                assert source_batches == [{corrected.listing_id}]
+                assert receipt_listings == {corrected.listing_id}
+
+    assert written[1] == written[3]
+
+
+def _second_manifest(candidate, change: str):
+    """The manifest a second pass reads, after `change` between the passes."""
+    from alphalattice.foundation.market_data_ops.sources.manifest import (
+        build_quality_filtered_research_manifest,
+    )
+
+    if change == "qualified":
+        eligible = tuple(item.listing_id for item in candidate.listings[1:])
+        return build_quality_filtered_research_manifest(candidate, eligible_listing_ids=eligible)
+    if change == "a-listing-renamed":
+        listings = tuple(
+            replace(item, symbol=item.symbol + "X") if index == 3 else item
+            for index, item in enumerate(candidate.listings)
         )
-        (finished,) = (
-            update
-            for update in updates
-            if update.stage_id == "base_feature_materialization" and update.status == "SUCCEEDED"
+        return replace(candidate, listings=listings, revision_sha256=fixture_digest(change))
+    if change == "a-profile-field":
+        profile = replace(candidate.profile, currency="EUR")
+        return replace(candidate, profile=profile, revision_sha256=fixture_digest(change))
+    return candidate
+
+
+_EVERY_LISTING = [{f"listing-{index:02d}" for index in range(15)}]
+
+
+@pytest.mark.proves("feature_engine.a_carried_second_pass_reads_only_what_moved")
+@pytest.mark.parametrize(
+    ("change", "read_again"),
+    [
+        pytest.param("qualified", [], id="qualified"),
+        pytest.param("a-listing-renamed", [{"listing-03"}], id="a-listing-renamed"),
+        pytest.param("a-profile-field", _EVERY_LISTING, id="a-profile-field"),
+        pytest.param("a-universe-write", [], id="a-universe-write"),
+    ],
+)
+def test_a_carried_second_pass_writes_what_a_cold_pass_writes(
+    tmp_path, monkeypatch, panel_machine, change, read_again
+) -> None:
+    """A carried second pass reads again only what a change moved and writes a cold pass's rows."""
+    from alphalattice.foundation.market_data_ops.storage.duckdb import record_scope
+
+    spy_revision = fixture_digest("feature fixture SPY revision")
+    written: dict[bool, tuple[object, ...]] = {}
+    read: dict[bool, list[set[str]]] = {True: [], False: []}
+    for carried in (True, False):
+        candidate = fixture_manifest()
+        second = _second_manifest(candidate, change)
+        workspace = panel_workspace(
+            tmp_path / f"carried-{carried}", candidate, end=SESSIONS[-1], spy=spy_revision
         )
-        assert finished.counters["workers"] == workers
-        head = ledger.current_head(service.catalog.binding.catalog_hash)
-        assert head is not None
-        with duckdb.connect(str(market_data.path), read_only=True) as connection:
-            tables = tuple(
+        service, market_data = workspace.service, workspace.market_data
+        connection = market_data._connect()
+        try:  # as a journaled write records it; the fixture seeds its bars unjournaled
+            connection.execute("UPDATE market_profile SET input_revision = 'journaled'")
+        finally:
+            connection.close()
+        set_read = workspace.feature_state.feature_source_inputs_by_listing
+
+        def counted(*args, read_set=set_read, batches=read[carried], **kwargs):
+            batches.append(set(args[0]))
+            return read_set(*args, **kwargs)
+
+        def request(manifest, service=service):
+            return FeatureBuildRequest.create(
+                manifest_revision=manifest.revision_sha256,
+                catalog=service.catalog.binding,
+                spy_revision=spy_revision,
+                history_start=SESSIONS[0],
+                as_of_session=SESSIONS[-1],
+            )
+
+        with market_data.database.hold(), market_data.writing():
+            first = service.build(request(candidate), observed_at=NOW, compose_panel=False)
+            assert first.status is FeatureBuildStatus.DEFERRED, first
+            assert service._written_base is not None  # the first pass left its carry
+            service.manifest = second
+            if change == "a-universe-write":
+                connection = market_data._connect()
+                try:
+                    record_scope(connection, "universe", candidate.profile.market_profile_id, NOW)
+                finally:
+                    connection.close()
+            if not carried:
+                service._written_base = None
+            monkeypatch.setattr(
+                workspace.feature_state, "feature_source_inputs_by_listing", counted
+            )
+            outcome = service.build(request(second), observed_at=NOW + timedelta(minutes=1))
+            monkeypatch.undo()
+        # Both passes materialize their base rows, stopping only at the Sector reference after.
+        assert outcome.status is FeatureBuildStatus.DEFERRED, outcome
+        assert outcome.failure_code == "feature.sector_reference_required", outcome
+        with market_data.database.read_transaction() as connection:
+            written[carried] = tuple(
                 json.dumps(
                     connection.execute(f"SELECT * FROM {table} ORDER BY ALL").fetchall(),
                     default=str,
@@ -1853,46 +2062,48 @@ def test_a_build_writes_the_same_bytes_whatever_its_workers(tmp_path, monkeypatc
                     "feature_input_cutoff_set",
                     "feature_materialization_receipt",
                     "feature_daily_revision",
-                    "feature_ineligibility_run",
                 )
             )
-        written[workers] = (head.head_hash, head.feature_row_hash_digest, *tables)
-    assert written[1] == written[3]
+    assert read[True] == read_again
+    assert read[False] == [
+        {item.listing_id for item in _second_manifest(fixture_manifest(), change).listings}
+    ]
+    assert written[True] == written[False]
 
 
-def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
+def test_a_panel_is_the_same_whatever_its_workers(tmp_path, panel_machine) -> None:
     """Control: Panel is same whatever its workers."""
 
-    manifest = fixture_manifest(listing_count=30)
-    as_of = SESSIONS[400]
+    manifest = fixture_manifest(listing_count=15)
+    history_start, as_of = SESSIONS[245], SESSIONS[281]
     written: dict[int, tuple[object, ...]] = {}
     for workers in (1, 3):
         workspace = panel_workspace(
             tmp_path / f"workers-{workers}", manifest, end=as_of, spy=fixture_digest("a")
         )
         workspace.provider.sectors = {
-            item.symbol: f"Sector-{index // 10}" for index, item in enumerate(manifest.listings)
+            item.symbol: f"Sector-{index // 5}" for index, item in enumerate(manifest.listings)
         }
         workspace.provider.sectors["SPY"] = "Reference"
         workspace.service.feature_workers = workers
-        outcome, published = build_and_publish(
-            workspace,
-            manifest,
-            spy=fixture_digest("a"),
-            as_of=as_of,
-            observed_at=NOW,
-            refresh_sector=True,
-        )
+        with stage_digests():
+            outcome, published = build_and_publish(
+                workspace,
+                manifest,
+                spy=fixture_digest("a"),
+                history_start=history_start,
+                as_of=as_of,
+                observed_at=NOW,
+                refresh_sector=True,
+            )
         chunks = published["chunks"]
         assert isinstance(chunks, list) and chunks
-        chunk_bytes = tuple(
-            workspace.resolver.resolve_feature_panel_chunk_ref(
-                uri=str(item["uri"]),
-                content_hash=str(item["chunk_hash"]),
-                metadata_hash=str(item["metadata_hash"]),
-            ).read_bytes()
-            for item in chunks
+        chunk_digests = tuple(
+            open_panel_manifest_part(workspace.resolver, item).raw_digest for item in chunks
         )
+        semantic_chunks = [
+            {key: value for key, value in item.items() if key != "storage"} for item in chunks
+        ]
         connection = duckdb.connect(str(workspace.market_data.path), read_only=True)
         try:
             availability = connection.execute(
@@ -1903,8 +2114,8 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path) -> None:
         written[workers] = (
             outcome.receipt_hash,
             published["panel_content_hash"],
-            json.dumps(chunks, sort_keys=True, default=str),
-            chunk_bytes,
+            json.dumps(semantic_chunks, sort_keys=True, default=str),
+            chunk_digests,
             json.dumps(availability, default=str),
         )
     assert written[1] == written[3]
@@ -1998,6 +2209,7 @@ def test_panel_fails_closed_at_97_point_5_percent_coverage() -> None:
 
 def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
     tmp_path: Path,
+    panel_machine,
 ) -> None:
     """A stale panel is judged by feature alone and its projection follows."""
 
@@ -2046,7 +2258,9 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
     assert lifecycle() == (("SUPERSEDED", "not_current_active_panel"),) * 2
 
 
-def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(tmp_path) -> None:
+def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(
+    tmp_path, panel_machine
+) -> None:
     """Control: Activation holds base and retires rows outside its layer."""
 
     from alphalattice.foundation.feature_engine.contracts import FeatureInvalidation
@@ -2070,7 +2284,7 @@ def test_an_activation_holds_the_base_and_retires_rows_outside_its_layer(tmp_pat
         FeatureClosureGenesisService,
     )
 
-    manifest = fixture_manifest()
+    manifest = fixture_manifest(listing_count=5)
     as_of = SESSIONS[300]
     held = panel_workspace(tmp_path / "held", manifest, end=as_of, spy=fixture_digest("a"))
     build_and_publish(

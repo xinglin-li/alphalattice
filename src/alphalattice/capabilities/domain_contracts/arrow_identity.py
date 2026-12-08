@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable, Mapping, Sequence
-from itertools import accumulate
+from itertools import accumulate, pairwise
 from json.encoder import encode_basestring_ascii
 from typing import Literal
 
@@ -51,6 +51,7 @@ from alphalattice.kernel.identity import (
     identity_blake3,
     integrity_blake3,
     tagged_blake3,
+    tagged_identity_blake3_values,
 )
 
 _PLAIN_ASCII = r"^[\x20\x21\x23-\x5b\x5d-\x7e]*$"
@@ -216,15 +217,20 @@ def utf8_value_hashes(column: pa.Array | pa.ChunkedArray) -> list[str | None]:
             continue
         validity, positions, body = chunk.buffers()
         assert positions is not None
-        offsets = memoryview(positions).cast(offset_type)
+        first, last = chunk.offset, chunk.offset + len(chunk)
+        bounds = memoryview(positions).cast(offset_type)[first : last + 1].tolist()
         data = memoryview(body if body is not None else b"")
-        mask = memoryview(validity).cast("B") if validity is not None else None
-        digests.extend(
-            tagged_blake3(identity_blake3(data[offsets[i] : offsets[i + 1]]))
-            if mask is None or mask[i >> 3] & (1 << (i & 7))
-            else None
-            for i in range(chunk.offset, chunk.offset + len(chunk))
+        if validity is None or chunk.null_count == 0:
+            digests.extend(tagged_identity_blake3_values(data[a:b] for a, b in pairwise(bounds)))
+            continue
+        mask = memoryview(validity).cast("B")
+        kept = [bool(mask[i >> 3] & (1 << (i & 7))) for i in range(first, last)]
+        hashed = iter(
+            tagged_identity_blake3_values(
+                data[bounds[i] : bounds[i + 1]] for i, valid in enumerate(kept) if valid
+            )
         )
+        digests.extend(next(hashed) if valid else None for valid in kept)
     return digests
 
 
@@ -294,12 +300,31 @@ def _row_lists_json(table: pa.Table) -> bytes | None:
     return b"[" + _joined(rows) + b"]"
 
 
-def canonical_utf8_row_list_wire(table: pa.Table) -> bytes:
+def canonical_utf8_row_list_wire(table: pa.Table, *, ensure_ascii: bool = False) -> bytes:
     """A canonical UTF-8 JSON list of positional rows from supported Arrow columns."""
-    rows = _row_lists(table, ensure_ascii=False)
+    rows = _row_lists(table, ensure_ascii=ensure_ascii)
     if rows is None:
         raise ValueError("arrow_identity.column_has_no_utf8_row_encoder")
     return b"[" + _joined(rows, encoding="utf-8") + b"]"
+
+
+def canonical_utf8_row_list_wires(table: pa.Table, counts: Sequence[int]) -> list[bytes]:
+    """`canonical_utf8_row_list_wire` of each consecutive group of ``counts`` rows, from one
+    encoding pass over the whole table."""
+    rows = _row_lists(table, ensure_ascii=False)
+    if rows is None:
+        raise ValueError("arrow_identity.column_has_no_utf8_row_encoder")
+    offsets = pa.array(np.concatenate(([0], np.cumsum(counts, dtype=np.int64))), pa.int32())
+    joined = pc.binary_join(pa.ListArray.from_arrays(offsets, rows), ",")
+    _, ends, data = joined.buffers()
+    bounds: npt.NDArray[np.int32] = np.frombuffer(ends, np.int32)[
+        joined.offset : joined.offset + len(joined) + 1
+    ]
+    text = data.to_pybytes() if data is not None else b""
+    return [
+        b"[" + text[start:end] + b"]"
+        for start, end in zip(bounds[:-1].tolist(), bounds[1:].tolist(), strict=True)
+    ]
 
 
 def _document(payload: Mapping[str, object], key: str, encoded: bytes) -> bytes:
@@ -379,7 +404,7 @@ def canonical_row_hashes(table: pa.Table) -> list[str]:
     rows = _row_objects(table)
     if rows is None:
         return [canonical_hash(row) for row in table.to_pylist()]
-    return [tagged_blake3(identity_blake3(text.encode("ascii"))) for text in rows.to_pylist()]
+    return tagged_identity_blake3_values(text.encode("ascii") for text in rows.to_pylist())
 
 
 def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int]) -> pa.Array:

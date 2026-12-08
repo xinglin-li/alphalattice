@@ -2,6 +2,12 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "workbench.risk.return_preparation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Risk return preparation", "zh-CN": "风险收益率准备" }
+    },
     "alpha_research.negative_holm_confirmed": {
       "owner": "alphalattice.investment.alpha_research",
       "kind": "MESSAGE",
@@ -20,6 +26,8 @@
       "arguments": [],
       "words": { "en": "Positive in direction · not confirmed under Holm", "zh-CN": "方向为正 · 未经 Holm 确认" }
     },
+    "first_use.analyst_reads_ask": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Your first use ends with a review of its positions, whose SEC filings Evidence Analysts read. May at most three Analyst subagents read them in parallel, each its share, sooner and with more usage at once? Your answer stands for this workspace's later reviews.","zh-CN":"首次使用最后会审核持仓，由证据分析师阅读相关 SEC 文件。可以让最多三个分析师子代理并行阅读、各读分到的那几份吗（更快，但同时消耗更多用量）？你的答复也适用于本工作区之后的审核。"}},
+    "first_use.ask_now_delegated": {"owner":"alphalattice.interface.local_application","kind":"MESSAGE","arguments":[],"words":{"en":"Unless this workspace's Evidence is set up already, the review of the date's positions acquires recent SEC filings within the default budget under the first use's delegation, and downloads the retrieval model at the size its setup states; the agent also installs the locked retrieval packages under this consent without another question. The Host starts that review itself once the book is activated, reading the book while the date's update runs and the date's positions once they publish, so it asks nothing more: say so in one line now. Then ask the person once, in these words, and carry on without waiting for the answer. On their yes, run each command after the question once, their words verbatim in place of `<their words>`; the delegation never answers it:","zh-CN":"除非此工作区的证据已经设置好，否则对该日期持仓的复核会在首次使用的委托下按默认额度获取近期的 SEC 文件，并按设置所述的大小下载检索模型；智能体还会在此次同意范围内安装已锁定的检索依赖包，无需再次询问。组合一经激活，Host 就会自行开始这次复核：在该日期更新运行期间先审阅组合，持仓发布后再审阅该日期的持仓，因此不会再询问任何问题：现在用一句话告知用户。随后按以下原话询问用户一次，并继续执行，不必等待回答。用户同意后，将问题之后的每条命令各运行一次，用用户原话逐字替换 `<their words>`；委托本身不回答这个问题："}},
     "factor_research.unknown_factor_choice": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"A declared factor is missing from this input's inventory. Read the study controls and choose from the factors they list.","zh-CN":"此输入的清单中没有声明的一项因子。请查看研究控件，从列出的因子中选择。"}},
     "factor_research.long_horizon_next": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Continue this Factor declaration as a new draft.","zh-CN":"基于此因子声明继续创建新草稿。"}},
     "factor_research.prediction_horizon_label": {"owner":"alphalattice.control.product_host","kind":"MESSAGE","arguments":[],"words":{"en":"Prediction horizon (sessions)","zh-CN":"预测周期（交易时段数）"}},
@@ -89,6 +97,71 @@
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Serve this research workspace before retrying the plugin command.", "zh-CN": "请先启动这个研究工作区，再重试插件命令。"}
     },
+    "road.answers_need_correction": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "An owner asked for corrections to answers the road filed; `checkpoint.corrections` names each folder. Have each named specialist correct its own answer and send it again: the road holds here and goes on once they are in.", "zh-CN": "有负责方要求更正路线已提交的答复；`checkpoint.corrections` 列出了每个文件夹。请让每位被点名的专员更正自己的答复并重新发送：路线在此等待，收齐后继续。"}
+    },
+    "road.input_used": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road's walk has already taken this input, so it keeps the value it took; `checkpoint` names where it went, or the road's next checkpoint does once its walk answers.", "zh-CN": "该路线的行进已取用了这个输入，因此保留已取用的值；`checkpoint` 写明了它的去向，若行进尚未答复，则由路线的下一个检查点写明。"}
+    },
+    "road.subject_not_activated": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The first use's review reads only the book the strategy's activation names, and only that strategy's update; this road names another. Read the strategy's controls for its activation.", "zh-CN": "首次使用的审核只读取该策略激活时所指的组合，以及该策略自己的更新；这条路线指向了别的。请读取该策略的控件，查看其激活信息。"}
+    },
+    "road.checkpoint_moved": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road has moved on from the checkpoint this decision names; run the road to read its current one and decide on that.", "zh-CN": "该路线已越过此决定所指的检查点；请运行路线读取当前检查点，再就其作出决定。"}
+    },
+    "road.caller_step_owed": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road is still at the checkpoint this run names, waiting on your own step there; running it again moves nothing. Send the steps its next requests name (each answer that has not reached the road, sent from its folder once its reader wrote it, or the person's relayed answer), or act on the refusal `checkpoint` names, then run the road.", "zh-CN": "路线仍停在本次运行所指的检查点，等待你自己在此的步骤；再次运行不会推进它。请先发送其后续请求列出的步骤（尚未到达路线的每份答复，在其阅读者写好后从其文件夹发送，或转达的本人答复），或处理 `checkpoint` 所写明的拒绝，再运行路线。"}
+    },
+    "road.inputs_invalid": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road does not declare one of these inputs; `road propose` lists the inputs it binds.", "zh-CN": "该路线未声明其中某个输入；`road propose` 会列出它绑定的输入。"}
+    },
+    "road.inputs_required": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road needs an input this request does not give; `road propose` lists the inputs it binds.", "zh-CN": "该路线需要本请求未提供的输入；`road propose` 会列出它绑定的输入。"}
+    },
+    "road.no_answer": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road's steps all ran without an answer to stop at. Run the road again; tell your lead if it repeats.", "zh-CN": "路线的各步骤都已运行，但没有可停下的答复。请再次运行路线；若再次出现，请告知你的负责人。"}
+    },
+    "road.no_checkpoint": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A decision names the checkpoint it answers (`--checkpoint`, its answer's `checkpoint_seq`); without one, run the road with no decision.", "zh-CN": "决定须指明它答复的检查点（`--checkpoint`，即答复中的 `checkpoint_seq`）；没有检查点时，请不带决定运行路线。"}
+    },
+    "road.operation_unknown": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The road family serves ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL only.", "zh-CN": "路线操作族只提供 ROAD_PROPOSE、ROAD_RUN 和 ROAD_CANCEL。"}
+    },
+    "road.road_required": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A road call names the road to approve (`--road` with its `--road-inputs`) or an approved road's id (`--road-id`).", "zh-CN": "路线调用须指明要批准的路线（`--road` 及其 `--road-inputs`），或已批准路线的标识（`--road-id`）。"}
+    },
+    "road.step_stopped": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "A step of the road stopped without a code of its own; its answer is under `checkpoint`. Read it, then run the road again.", "zh-CN": "路线的某个步骤停止了，但没有自己的代码；它的答复在 `checkpoint` 下。请阅读后再次运行路线。"}
+    },
+    "road.unknown": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "No registered road has this name, or no approval in this workspace has this id. `road propose` names a registered road; an approval's answer names its id.", "zh-CN": "没有已登记的路线使用此名称，或本工作区没有此标识的批准。`road propose` 会给出已登记的路线；批准的答复会给出它的标识。"}
+    },
+    "road.version_retired": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "This road was approved on a version this Host no longer registers. Approve the road again: its finished steps are reused.", "zh-CN": "该路线批准时的版本已不再由本主机登记。请重新批准路线：已完成的步骤会被复用。"}
+    },
+    "roads.label.propose": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Propose a road", "zh-CN": "提出路线"}},
+    "roads.label.run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run a road", "zh-CN": "运行路线"}},
+    "roads.label.cancel": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cancel a road", "zh-CN": "取消路线"}},
+    "roads.label.proposed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Road proposed", "zh-CN": "路线已提出"}},
+    "roads.label.cancelled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Road cancelled", "zh-CN": "路线已取消"}},
+    "roads.label.judgement": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Judgement for the agent", "zh-CN": "待代理判断"}},
+    "roads.label.person_decision": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decision for the person", "zh-CN": "待本人决定"}},
+    "roads.label.still_running": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Still running", "zh-CN": "仍在运行"}},
+    "roads.label.ended": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ended", "zh-CN": "已结束"}},
     "plugin_new.exists": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A plugin of this name is already in the workspace's plugins folder: give another name, or edit its files and run `plugin verify <name>`.", "zh-CN": "工作区的插件文件夹中已有同名插件：请换一个名称，或编辑它的文件后运行 `plugin verify <name>`。"}
@@ -328,6 +401,10 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A file of the research input is not where its binding names it, so nothing was planned. Restore the file, or bind the input again (`alphalattice input plan`, which a person confirms), then plan again.", "zh-CN": "研究输入的某个文件不在其绑定所指的位置，因此没有生成计划。请恢复该文件，或重新绑定输入（`alphalattice input plan`，需由人确认），然后重新规划。"}
     },
+    "research_authoring.panel_clock_authority_unverified": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The research input's feature Panel no longer reads as the installed feature definitions derive it, so its observation dates cannot be vouched for and nothing is planned from it; restore the input's files, or bind the input again (`alphalattice input plan`, which a person confirms) and plan from the new binding.", "zh-CN": "研究输入的特征面板已不再与已安装的特征定义推导出的结果一致，因此无法担保其观测日期，也不会据此规划；请恢复输入的文件，或重新绑定输入（`alphalattice input plan`，需由人确认），并从新的绑定规划。"}
+    },
     "research_experiment.source_changed_during_binding": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A source file changed while the Host was binding the research input, so nothing was bound. Make sure no other program writes the workspace's data, then send the same request again.", "zh-CN": "主机绑定研究输入期间某个源文件发生了变化，因此没有完成绑定。请确认没有其他程序在写入工作区数据，然后再次发送同一请求。"}
@@ -351,6 +428,10 @@
     "research_update.stage_missing": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["subject"],
       "words": {"en": "The update has not reached the {subject} stage. Wait for its Task, then read again.", "zh-CN": "更新尚未到达 {subject} 阶段。请等待该任务完成后再读取。"}
+    },
+    "research_update.workspace_transition_required": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The workspace's inputs have an unfinished transition or data decision. The current positions are kept. Send the offered input owner's request yourself, as the agent, without asking the person unless that request names the person; then plan this date again.", "zh-CN": "工作区输入仍有未完成的变更或数据决策。当前仓位保留。由你作为智能体直接发送所提供的输入所有者请求，无需询问用户，除非该请求注明由用户处理；之后重新规划该日期。"}
     },
     "retrieval_environment.locked_setup_disclosure": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
@@ -451,14 +532,14 @@
       "scope": {"en": "This workspace's reviews that hand out no more Analyst bundles than the answered count.", "zh-CN": "本工作区中分发的分析师材料不多于所答复数量的审核。"},
       "way_on": {"en": "Relay the person's words with analyst-reads set.", "zh-CN": "通过 analyst-reads set 逐字转达本人的答复。"},
       "operations": ["ANALYST_READS_SET"],
-      "ask_operations": ["ANALYST_READS"],
+      "ask_operations": ["ANALYST_READS", "GOAL_OPEN"],
       "choices": {
-        "SUBAGENTS": {"en": "Subagents: start one Analyst subagent per bundle, in parallel.", "zh-CN": "子代理：每份材料启动一个分析师子代理，并行阅读。"},
+        "SUBAGENTS": {"en": "Subagents: at most three Analyst subagents read in parallel, each its share of the bundles.", "zh-CN": "子代理：最多三个分析师子代理并行阅读，每个阅读分到的那几份材料。"},
         "IN_SESSION": {"en": "In this session: the lead reads each bundle itself, one after another.", "zh-CN": "本会话：由主会话逐份亲自阅读每份材料。"}
       },
       "words": {
-        "en": "This review hands out several Evidence Analyst bundles. Should each be read by its own subagent, in parallel, sooner and with more usage at once, or should I read them one after another in this session? Your answer stands for later reviews with no more bundles than this one.",
-        "zh-CN": "本次审核分发了多份证据分析师材料。是让每份由各自的子代理并行阅读（更快，但同时消耗更多用量），还是由我在本会话中逐份阅读？你的答复将适用于之后材料数量不多于本次的审核。"
+        "en": "This review hands out several Evidence Analyst bundles. Should at most three subagents read them in parallel, each its share, sooner and with more usage at once, or should I read them one after another in this session? Your answer stands for later reviews with no more bundles than this one.",
+        "zh-CN": "本次审核分发了多份证据分析师材料。是让最多三个子代理并行阅读、各读分到的那几份（更快，但同时消耗更多用量），还是由我在本会话中逐份阅读？你的答复将适用于之后材料数量不多于本次的审核。"
       }
     },
     "goal.delivery.default_slot": {
@@ -933,6 +1014,24 @@
       "owner": "alphalattice.control.data_platform", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The newest fetch disagrees with history this workspace holds for some listings (a restated price or a back-adjusted action), which only a full-history audit of those listings settles; nothing older was fetched. You confirm that audit as the agent, without asking the person: plan this update again, whose plan proposes the audit for those listings alone, confirm it with `data-update confirm <plan-hash>`, then resume the update.", "zh-CN": "最新获取的数据与本工作区对部分标的已持有的历史不一致（价格被重述或公司行动被追溯调整），只有对这些标的进行全历史审计才能解决；未获取更早的数据。该审计由你作为智能体确认，无需询问本人：再次规划此更新，其计划只为这些标的提议该审计；用 `data-update confirm <plan-hash>` 确认后，继续该更新。"}
     },
+    "local_client.codex_thread_not_found": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Codex could not find this thread in the Host's Codex home. Wait in the foreground with `activity wait --task <id>`, or start the Host from the same Codex home as this thread and register again.",
+        "zh-CN": "Codex 在 Host 的 Codex 主目录中找不到这个线程。请用 `activity wait --task <id>` 在前台等待，或从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
+      }
+    },
+    "local_client.codex_unreachable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host could not read the thread with Codex. Wait in the foreground with `activity wait --task <id>`, or start the Host outside the agent sandbox with the same Codex home as this thread and register again.",
+        "zh-CN": "Host 无法用 Codex 读取这个线程。请用 `activity wait --task <id>` 在前台等待，或在智能体沙盒之外，从该线程使用的同一个 Codex 主目录启动 Host 后重新登记。"
+      }
+    },
     "feature.catalog.binding_mismatch": {
       "owner": "alphalattice.foundation.feature_engine",
       "kind": "MESSAGE",
@@ -1288,6 +1387,33 @@
         "zh-CN": "`--wait-seconds` 指定宿主单次读取的等待时间，最多 20 秒。请用提供的 `--wait` 命令继续跟踪此任务。若要将等待上限设为一小时以内，请设置 `--max-wait`。"
       }
     },
+    "goal.page_token_invalid.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Goal page token is invalid. Start the listing with the same selectors and a page size.",
+        "zh-CN": "目标列表的分页令牌无效。请保留原筛选条件，指定每页条数后从第一页重新读取。"
+      }
+    },
+    "goal.page_token_scope_mismatch.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Goal page token belongs to another workspace, selector set or representation. Start a listing in the requested scope.",
+        "zh-CN": "此分页令牌属于其他工作区、筛选条件或结果格式。请按当前请求的范围从第一页重新读取。"
+      }
+    },
+    "goal.page_token_stale.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Goal listing changed after the previous page. Start the listing again with the same selectors.",
+        "zh-CN": "目标列表在读取上一页后已发生变化。请保留原筛选条件，从第一页重新读取。"
+      }
+    },
     "goal.reference_operation_not_admitted.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -1610,6 +1736,15 @@
       "words": {
         "en": "This launch could not own its attached child and left no Host running. Run terminal_command in another terminal.",
         "zh-CN": "本次启动无法持有附属子进程，因此未留下运行中的宿主。请在另一个终端执行 terminal_command。"
+      }
+    },
+    "protocol.problem.title": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Request could not be completed",
+        "zh-CN": "请求未能完成"
       }
     },
     "protocol.error.summary": {

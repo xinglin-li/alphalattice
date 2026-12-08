@@ -1,5 +1,5 @@
 # Research dependencies and results
-Last checked: 2026-11-29 against 0.2.11
+Last checked: 2026-11-29 against 0.2.12
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
@@ -63,7 +63,7 @@ recording. The [command reference](commands.md) also covers
 
 ## Read an installed strategy's book and positions
 
-A date's positions are reviewed on their own publication: the [guide's review path](../../AGENTS.md#review-the-dates-positions) uses `strategy-book review --update` and `review continue` to carry them through Analysts and the CRO. Ask for the whole-support book's review when you want the installed strategy's historical evidence; it replays the complete supported interval.
+A date's positions are reviewed on their own publication: the [guide's review path](../../AGENTS.md#review-the-dates-positions) uses `strategy-book review --update` to start the Host's review road, which carries them through Analysts and the CRO to the published review, answering the agent only at each checkpoint. Ask for the whole-support book's review when you want the installed strategy's historical evidence; it replays the complete supported interval.
 
 An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the [guide](../../AGENTS.md#run-the-first-use-from-the-persons-sentence) explains the delegation and the person's decisions. The person stops it by telling their agent, or on **Portfolio**. Activation binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result. A changed package needs a new whole book and activation.
 

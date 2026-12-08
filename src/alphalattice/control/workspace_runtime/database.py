@@ -22,9 +22,9 @@ writable at its first use, and its reads take guarded handles), kept between its
 writes checkpointed into the file whenever none is open, and let go only where another reader
 needs the file -- another instance's attach, a writer the session did not declare meeting a kept
 read-only instance, a call in another process that declares it opens the file (`hand_off`), a
-read or replacement of its bytes the instance would refuse (the storage port's `outside`) -- or
-when the session ends. Each file's table schemas are read once and kept until a writer changes
-them (`table_columns`).
+read or replacement of its bytes the instance would refuse (the storage port's `outside`), a
+pathname replaced outside the Host, or when the session ends. Its table schemas are kept until
+a writer changes them (`table_columns`).
 """
 
 from __future__ import annotations
@@ -79,22 +79,59 @@ def _connect(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
 _SEAL_RECORD_SUFFIX = ".seal.json"
 """Beside the store, like its WAL: the seal epoch and the file as its last close left it."""
 
-_EPOCHS: dict[Path, tuple[str, bool]] = {}
+type _StoreObject = tuple[int, int]
+type _StoreObservation = tuple[tuple[int, int, int, int, int] | None, ...]
+
+
+class _SealEpoch(NamedTuple):
+    token: str
+    read_only: bool
+    file: _StoreObject | None
+    unsealed_observation: _StoreObservation | None = None
+
+
+_EPOCHS: dict[Path, _SealEpoch] = {}
 """Per file with an open instance: the seal epoch its seals vouch under, and whether the
-instance opened read only (`seal_epoch`)."""
+instance opened read only (`seal_epoch`). On POSIX the epoch follows the opened file object."""
 
 
-def store_fingerprint(path: Path) -> list[list[int] | None]:
-    """The store file's and its WAL's size and mtime, as any program writing them leaves them."""
-    stamps: list[list[int] | None] = []
+def _observe_store(path: Path) -> _StoreObservation:
+    """The file object and change stamps of the store and its WAL."""
+    stamps: list[tuple[int, int, int, int, int] | None] = []
     for item in (path, Path(f"{path}.wal")):
         try:
             stat = item.stat()
         except FileNotFoundError:
             stamps.append(None)
         else:
-            stamps.append([stat.st_size, stat.st_mtime_ns])
-    return stamps
+            stamps.append(
+                (stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino, stat.st_ctime_ns)
+            )
+    return tuple(stamps)
+
+
+def _seal_fingerprint(observation: _StoreObservation) -> list[list[int] | None]:
+    length = 2 if os.name == "nt" else 4
+    return [None if stamp is None else list(stamp[:length]) for stamp in observation]
+
+
+def store_fingerprint(path: Path) -> list[list[int] | None]:
+    """The store and WAL's recorded close format."""
+    return _seal_fingerprint(_observe_store(path))
+
+
+def _fingerprint_object(stamp: list[int] | None) -> _StoreObject | None:
+    if stamp is None or len(stamp) != 4 or not stamp[3]:
+        return None
+    return stamp[2], stamp[3]
+
+
+def _store_object(path: Path) -> _StoreObject | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_dev, stat.st_ino) if stat.st_ino else None
 
 
 def _seal_record(path: Path) -> dict[str, Any]:
@@ -122,15 +159,24 @@ def seal_epoch(path: Path) -> str:
 
     A seal is derived state its own writers keep current in their transactions (the Feature
     year seals). Only an edit none of them made can leave one stale, and while an instance holds
-    the file only this process can write it. So the store's file is fingerprinted, by size and
-    mtime with its WAL, when its last writable instance closes, and the next instance's open
-    compares: a file otherwise than its last close left it -- another program wrote it -- or no
+    the file only this process can write it. The store and WAL are fingerprinted when the last
+    writable instance closes. The next open compares them: a file otherwise than its last
+    close left it -- another program wrote it -- or no
     close recorded at all (a crash) takes a new token, and no seal of an earlier one vouches
     again. A read-only open records nothing; one that finds the file moved holds a token of its
-    own. With no instance open, no seal vouches.
+    own. With no instance open, the epoch is the last close's record while the file is as that
+    close left it, read as an open reads it; otherwise no seal vouches.
     """
-    held = _EPOCHS.get(_book_key(Path(path)))
-    return held[0] if held is not None else secrets.token_hex(16)
+    key = _book_key(Path(path))
+    held = _EPOCHS.get(key)
+    if held is not None:
+        return held.token
+    record = _seal_record(key)
+    epoch = record.get("epoch")
+    fingerprint = record.get("fingerprint")
+    if isinstance(epoch, str) and fingerprint is not None and fingerprint == store_fingerprint(key):
+        return epoch
+    return secrets.token_hex(16)
 
 
 def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
@@ -140,32 +186,39 @@ def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnecti
     and clears the record until this instance's close records it again.
     """
 
-    before = store_fingerprint(path)
+    observed = _observe_store(path)
+    before = _seal_fingerprint(observed)
+    file = _fingerprint_object(before[0])
     with span("read", "duckdb_instance_open"):
         raw = _connect(path, read_only=read_only)
     try:
+        if os.name != "nt" and before[0] is None:
+            file = _store_object(path)  # a newly created store has its identity now
         # Layered Feature views persist across closes. Reattach to an already
         # open instance through _attached_connection, which inherits the function.
         install_blake3_sql(raw)
         record = _seal_record(path)
         epoch = record.get("epoch")
+        unsealed = None
         if not isinstance(epoch, str) or record.get("fingerprint") != before:
             epoch = secrets.token_hex(16)
+            if read_only:
+                unsealed = observed
         if not read_only:
             _write_seal_record(path, epoch=epoch, fingerprint=None)
     except BaseException:
         raw.close()
         raise
-    _EPOCHS[path] = (epoch, read_only)
+    _EPOCHS[path] = _SealEpoch(epoch, read_only, file, unsealed)
     _changed(path)  # the file may have changed since this process last held it
     return raw
 
 
 def _attached_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
-    """One more connection to the instance this owner already tracks, which the engine attaches
-    to it: no instance of the file opens."""
-    with storage.attaching():
-        return _connect(path, read_only=read_only)
+    """Borrow an independent cursor from the instance's owner without opening the file again."""
+    instance = _INSTANCES[path]
+    assert instance.read_only == read_only
+    return instance.cursor()
 
 
 class WorkspaceConnection:
@@ -343,9 +396,9 @@ class WorkspaceConnection:
     def bind_on_use(
         self, binds: Mapping[str, Callable[[], None]], *, before_transaction: bool = True
     ) -> None:
-        """Bind a relation on the first statement that names it. A bind that attaches a store
-        must also be tried before a transaction. A temporary relation that can be created
-        inside the transaction is bound only for statements that use it."""
+        """Bind a relation family on the first statement that uses its unqualified name stem.
+        A bind that attaches a store must also be tried before a transaction. A temporary
+        relation that can be created inside the transaction is bound only when used."""
         if binds:
             self._on_use.update((name, (bind, before_transaction)) for name, bind in binds.items())
         else:
@@ -378,13 +431,21 @@ class WorkspaceConnection:
             ]
             now = any(_BEGINS.search(text) for text in texts)
             if not now:
-                names = [name for name in names if any(name in text for text in texts)]
+                names = [
+                    name
+                    for name in names
+                    if any(_uses_local_relation(name, text) for text in texts)
+                ]
         for name in list(names):
             binding = self._on_use.get(name)
             if binding is None:
                 continue
             bind, before_transaction = binding
-            if now and not before_transaction and not any(name in text for text in texts):
+            if (
+                now
+                and not before_transaction
+                and not any(_uses_local_relation(name, text) for text in texts)
+            ):
                 continue
             # A bind's own statement may run another bind.
             del self._on_use[name]
@@ -528,10 +589,11 @@ class WorkspaceConnection:
             _changed(self._path)
 
     @contextmanager
-    def snapshot(self) -> Iterator[WorkspaceConnection]:
+    def snapshot(self, *, bind_relations: bool = True) -> Iterator[WorkspaceConnection]:
         """Read several statements from one consistent snapshot."""
         self._check_owner()
-        self._bind_used((), {}, now=True)
+        if bind_relations:
+            self._bind_used((), {}, now=True)
         if self._guarded:
             self._arm()
             self._pinned = True
@@ -815,18 +877,13 @@ class WorkspaceConnection:
         try:
             with span("write", "duckdb_instance_close"):
                 try:
-                    if kept is not None and kept.root is None:
-                        # opened while this handle still holds the instance, which it then keeps
-                        kept.root = _attached_connection(self._path, read_only=kept.read_only)
+                    self._raw.complete()
                 finally:
                     try:
-                        self._raw.complete()
+                        self._raw.close()
                     finally:
-                        try:
-                            self._raw.close()
-                        finally:
-                            if self._root is not None:
-                                self._root.close()
+                        if self._root is not None:
+                            self._root.close()
         finally:
             if counted:
                 _closed(self._path, kept)
@@ -877,6 +934,18 @@ class WorkspaceConnection:
 
 _BEGINS = re.compile(r"\b(?:begin|start\s+transaction)\b")
 """A statement text that opens a transaction (`bind_on_use`)."""
+
+
+def _uses_local_relation(name: str, sql: str) -> bool:
+    """Only an unqualified identifier with this stem can use the lazy relation family."""
+    if name not in sql:
+        return False
+    identifier = re.escape(name) + r"\w*"
+    for mention in re.finditer(rf'(?<![\w"])(?:"{identifier}"|{identifier})(?![\w"])', sql):
+        if not sql[: mention.start()].rstrip().endswith("."):
+            return True
+    return False
+
 
 _SQL_DOORS = frozenset({"execute", "executemany", "sql", "query", "from_query"})
 """The engine's methods that take SQL: text or a statement object, positionally or as ``query=``."""
@@ -1008,8 +1077,7 @@ batch under its handle's interruption."""
 
 @dataclass
 class _Instance:
-    """The connections alive on the process's instance of one file, and the owner's own root
-    connection while the file is held (`hold_workspace_database`)."""
+    """The owner's root cursor and independent callers on one live DuckDB file."""
 
     read_only: bool
     handles: set[WorkspaceConnection] = field(default_factory=set)
@@ -1026,6 +1094,16 @@ class _Instance:
     market_selection: object = None
     """The published market selection held by the instance's in-memory copy
     (`hold_market_selection`)."""
+
+    def cursor(self) -> duckdb.DuckDBPyConnection:
+        """Borrow from the root under the instance book's lock."""
+        assert self.root is not None
+        raw = self.root.cursor()
+        try:
+            return configure_duckdb(raw)
+        except BaseException:
+            raw.close()
+            raise
 
     def held_by(self, thread: int) -> bool:
         return any(handle._owner == thread for handle in self.handles)
@@ -1197,7 +1275,7 @@ def _let_go(path: Path, *, unheld_only: bool = False) -> None:
     is waited for first, since it may yet keep its instance idle."""
     with _STATE:
         _STATE.wait_for(lambda: not _CLOSING.get(path))
-        if unheld_only and _HOLDS.get(path):
+        if unheld_only and (_HOLDS.get(path) or _WRITES.get(path)):
             return
         idle = _IDLE.pop(path, None)
         if idle is None or idle.root is None:
@@ -1277,12 +1355,17 @@ def _counted_down(path: Path) -> None:
             del _CLOSING[path]
             if path not in _INSTANCES and path not in _IDLE:
                 # The file as this owner's last writable close leaves it (`seal_epoch`).
-                epoch, read_only = _EPOCHS.pop(path, ("", True))
-                if not read_only:
+                epoch = _EPOCHS.pop(path, None)
+                if epoch is not None and not epoch.read_only:
                     # The open cleared the record, so a close that can't write it reads as a crash
                     # (`seal_epoch`): seals are re-derived, and the Task that closed goes on.
                     with suppress(WorkspaceConflictError):
-                        _write_seal_record(path, epoch=epoch, fingerprint=store_fingerprint(path))
+                        fingerprint = store_fingerprint(path)
+                        if os.name == "nt" or (
+                            epoch.file is not None
+                            and _fingerprint_object(fingerprint[0]) == epoch.file
+                        ):
+                            _write_seal_record(path, epoch=epoch.token, fingerprint=fingerprint)
         _STATE.notify_all()
 
 
@@ -1331,16 +1414,22 @@ def _acquire(
                     continue
                 idle = _IDLE.get(path)
                 if instance is None and idle is not None:
+                    if os.name != "nt" and (
+                        (epoch := _EPOCHS.get(path)) is None
+                        or epoch.file is None
+                        or _store_object(path) != epoch.file
+                    ):
+                        _let_go(path)
+                        continue
                     if idle.read_only and not read_only:  # a writer: the file reopens writable
                         _let_go(path)
                         continue
                     if unit and read_only and not idle.read_only and not _WRITABLE_SHARES_READS:
                         _let_go(path)  # a read unit: its byte proofs need the file shared
                         continue
+                    raw = idle.cursor()
                     del _IDLE[path]
                     _INSTANCES[path] = idle
-                    # the instance takes the threads applied now, as a fresh open would
-                    raw = configure_duckdb(cast(duckdb.DuckDBPyConnection, idle.root).cursor())
                     connection = _register(
                         idle, raw, path, guarded=read_only and not idle.read_only
                     )
@@ -1350,10 +1439,18 @@ def _acquire(
                         wait(_HELD)
                         continue
                     opened_read_only = read_only and not _writes_early(path)
-                    raw = _open(path, read_only=opened_read_only, wait=wait, fresh=True)
-                    if raw is None:
+                    root = _open(path, read_only=opened_read_only, wait=wait, fresh=True)
+                    if root is None:
                         continue
-                    instance = _Instance(read_only=opened_read_only)
+                    try:
+                        raw = root.cursor()
+                    except BaseException:
+                        try:
+                            root.close()
+                        finally:
+                            _EPOCHS.pop(path, None)
+                        raise
+                    instance = _Instance(read_only=opened_read_only, root=root)
                     _INSTANCES[path] = instance
                     connection = _register(
                         instance, raw, path, guarded=read_only and not opened_read_only
@@ -1640,7 +1737,8 @@ def _outside(paths: tuple[os.PathLike[str], ...], replacing: bool) -> Callable[[
             if instance is not None:
                 read_only = instance.read_only
             elif _CLOSING.get(key):
-                read_only = _EPOCHS.get(key, ("", False))[1]
+                epoch = _EPOCHS.get(key)
+                read_only = epoch is not None and epoch.read_only
             else:
                 continue
             if not (replacing or (os.name == "nt" and not read_only)):
@@ -1702,12 +1800,12 @@ def keep_workspace_databases(writes: Iterable[Path] = ()) -> Callable[[], None]:
 
 
 def release_idle_workspace_databases() -> None:
-    """Release instances left idle by the Host's Tasks while preserving explicit unit holds."""
+    """Release Task readers while keeping files declared writable by the Host session."""
     _let_go_every_file(unheld_only=True)
 
 
 def _let_go_every_file(*, unheld_only: bool = False) -> None:
-    """Close idle instances, including held ones only during storage teardown."""
+    """Close idle instances, including Host and unit holds only at storage teardown."""
     with _STATE:
         idle = [path for path in _IDLE if not unheld_only or not _HOLDS.get(path)]
     for path in idle:
@@ -1970,6 +2068,27 @@ class WorkspaceDatabase:
         """The epoch whose seals this store's contents vouch for (`seal_epoch`)."""
         return seal_epoch(self.path)
 
+    def committed_revision_epoch(self) -> str | None:
+        """The store version for a reader carrying its own whole proof and a writer revision.
+
+        A read-only open without a matching close does not vouch for old seals. It can identify
+        the same observed store and WAL across opens, provided their file objects and stamps
+        still match while the reader holds the store. An untracked or changed file needs a
+        fresh input observation.
+        """
+        path = _book_key(self.path)
+        held = _EPOCHS.get(path)
+        if held is None:
+            return None
+        observed = held.unsealed_observation
+        if observed is None:
+            return held.token
+        if observed[0] is None or any(stamp is not None and not stamp[3] for stamp in observed):
+            return None
+        if _observe_store(path) != observed:
+            return None
+        return f"observed:{observed}"
+
     def latest_stored_time(self) -> datetime | None:
         """The latest stored time the workspace's latest-row reads order by, over the tables this
         store holds, read from its committed rows; None for a store with none, and for a file no
@@ -2017,11 +2136,13 @@ class WorkspaceDatabase:
             connection.close()
 
     @contextmanager
-    def read_transaction(self) -> Iterator[duckdb.DuckDBPyConnection]:
+    def read_transaction(
+        self, *, bind_relations: bool = True
+    ) -> Iterator[duckdb.DuckDBPyConnection]:
         """One read-only connection whose statements all see one consistent snapshot."""
         connection = self.connect(read_only=True)
         try:
-            with cast(WorkspaceConnection, connection).snapshot():
+            with cast(WorkspaceConnection, connection).snapshot(bind_relations=bind_relations):
                 yield connection
         finally:
             connection.close()

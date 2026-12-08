@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
+import pyarrow.compute as pc
 
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -164,7 +165,7 @@ class UniverseWorkspaceReader(WorkspaceRepository):
             )
             if manifest_row is None:
                 raise ValueError("workspace manifest does not exist")
-            listing_rows = connection.execute(
+            listings = connection.sql(
                 """
                 SELECT l.listing_id, l.display_symbol, l.mic, l.issuer_external_id,
                        (
@@ -177,25 +178,27 @@ class UniverseWorkspaceReader(WorkspaceRepository):
                 WHERE uml.manifest_id = ?
                 ORDER BY l.display_symbol
                 """,
-                [str(manifest_row[10]), manifest_id],
-            ).fetchall()
+                params=[str(manifest_row[10]), manifest_id],
+            ).to_arrow_table()
         finally:
             if connection is not self._through:
                 connection.close()
-        if not listing_rows or any(row[4] is None for row in listing_rows):
+        if not listings.num_rows or listings["provider_symbol"].null_count:
             raise ValueError("workspace manifest membership or provider mapping is incomplete")
         # Its revision names its members, but the table keeps neither the candidate manifest an
         # acquisition revision binds nor a fixed copy of the profile (a later manifest of the
         # profile updates it), so the read proves the members it assembled against the digest
         # sealed at registration, or, on a manifest written before it, against the member count
         # it stored (EV2).
-        members = [str(row[0]) for row in listing_rows]
         sealed_members, sealed_count = manifest_row[20], manifest_row[21]
-        proved = (
-            _membership_digest(members) == sealed_members
-            if sealed_members is not None
-            else len(members) == sealed_count
-        )
+        if sealed_members is None:
+            proved = listings.num_rows == sealed_count
+        else:
+            members = pc.unique(listings["listing_id"])
+            members = pc.take(members, pc.array_sort_indices(members))
+            proved = (
+                _canonical_hash(members.to_numpy(zero_copy_only=False).tolist()) == sealed_members
+            )
         if not proved:
             raise ValueError("market_data_ops.universe_manifest_membership_changed")
         profile = self._profile_from_row(manifest_row)
@@ -204,13 +207,20 @@ class UniverseWorkspaceReader(WorkspaceRepository):
             profile=profile,
             listings=tuple(
                 ManifestListing(
-                    listing_id=str(row[0]),
-                    symbol=str(row[1]),
-                    mic=str(row[2]),
-                    provider_symbol=str(row[4]),
-                    issuer_external_id=str(row[3]) if row[3] is not None else None,
+                    listing_id=listing_id,
+                    symbol=symbol,
+                    mic=mic,
+                    provider_symbol=provider_symbol,
+                    issuer_external_id=issuer_external_id,
                 )
-                for row in listing_rows
+                for listing_id, symbol, mic, issuer_external_id, provider_symbol in zip(
+                    listings["listing_id"].to_numpy(zero_copy_only=False),
+                    listings["display_symbol"].to_numpy(zero_copy_only=False),
+                    listings["mic"].to_numpy(zero_copy_only=False),
+                    listings["issuer_external_id"].to_numpy(zero_copy_only=False),
+                    listings["provider_symbol"].to_numpy(zero_copy_only=False),
+                    strict=True,
+                )
             ),
             revision_sha256=str(manifest_row[2]),
             universe_membership_basis=str(manifest_row[3]),

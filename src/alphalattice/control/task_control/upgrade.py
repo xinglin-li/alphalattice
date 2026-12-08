@@ -10,7 +10,6 @@ the log its process holds, through the same import.
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager
@@ -21,6 +20,7 @@ from typing import Any, Protocol
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import data_root, held, holding
@@ -291,7 +291,7 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
                 )
     finally:
         store.close()
-    os.replace(filling, target)
+    replace_with_retry(filling, target)
     return len(rows["workspace_task"])
 
 
@@ -305,7 +305,7 @@ def _freeze_requests(requests: Path, texts: list[str]) -> None:
         path = requests / f"{blake3_filename(name)}.json"
         partial = path.with_name(path.name + ".carrying")
         partial.write_bytes(text.encode("utf-8"))
-        os.replace(partial, path)
+        replace_with_retry(partial, path)
         record_sealed(path, name)
 
 
@@ -336,7 +336,7 @@ def _carry_telemetry(workspace: Path, copy: Path, root: Path | None) -> None:
         body = "".join(text + "\n" for text in texts) if target.suffix == ".jsonl" else texts[-1]
         partial = target.with_name(target.name + ".carrying")
         partial.write_text(body, encoding="utf-8")
-        os.replace(partial, target)
+        replace_with_retry(partial, target)
 
 
 _Rows = dict[str, list[dict[str, Any]]]
@@ -448,10 +448,10 @@ def set_aside(runtime: Path, paths: Iterable[Path]) -> None:
         chosen = record.with_name(f"{record.name}.tmp")
         where = retired.relative_to(runtime).as_posix()
         chosen.write_text(json.dumps({"directory": where}), "utf-8")
-        os.replace(chosen, record)
+        replace_with_retry(chosen, record)
     for path in paths:
         if path.exists():
-            os.replace(path, retired / path.name)
+            replace_with_retry(path, retired / path.name)
     record.unlink()
 
 
@@ -843,7 +843,7 @@ def _set_aside(paths: tuple[Path, ...]) -> None:
         if target.exists():
             target = target.parent / generation / path.name
         target.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(path, target)
+        replace_with_retry(path, target)
 
 
 def heartbeat_family(path: Path) -> Family:

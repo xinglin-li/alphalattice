@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Final
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.capabilities.knowledge.hybrid_contracts import (
     BGE_MODEL_ARTIFACT_SHA256,
@@ -284,6 +285,10 @@ class ModelStoreError(ValueError):
     """The store refused: the code names what is missing or wrong."""
 
 
+class PackNeedsInstall(ModelStoreError):
+    """The recipe needs an absent or staged pack and has no integrity refusal."""
+
+
 def writable_store(store: Path) -> Path:
     """The model store, made and shown to take a file before anything is staged in it.
 
@@ -369,7 +374,7 @@ def remember_store(store: Path) -> None:
         ) as handle:
             staged = Path(handle.name)
             json.dump({"store": str(store.resolve())}, handle)
-        os.replace(staged, pointer)
+        replace_with_retry(staged, pointer)
     except OSError as error:
         if staged is not None:
             try:
@@ -452,7 +457,9 @@ def verify_directory(
             path = root / name
             handle = opened_files.enter_context(path.open("rb"))
             seal = blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
-            reusable, stamp = seal_read(path, seal, handle) if installed else (False, None)
+            reusable, stamp, _racy = (
+                seal_read(path, seal, handle) if installed else (False, None, False)
+            )
             stamps[path] = (
                 stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
             )
@@ -652,7 +659,7 @@ def hub_fetcher(
                             "installing again continues it"
                         ) from error
                     pause(min(30.0, 2.0**attempt))
-        os.replace(partial, destination)
+        replace_with_retry(partial, destination)
         return destination
 
     return fetch
@@ -738,6 +745,19 @@ def recipe_pack_statuses(store: Path, recipe: str) -> tuple[PackStatus, PackStat
     return pack_status(store, encoder), pack_status(store, reranker)
 
 
+def _pack_not_installed(status: PackStatus) -> str:
+    return f"model_store.pack_not_installed:{status.pack.pack_id}:{status.status}"
+
+
+def packs_needing_install(statuses: tuple[PackStatus, PackStatus]) -> tuple[PackStatus, ...]:
+    """Return resumable packs after checking both statuses for an integrity refusal."""
+    pending = tuple(status for status in statuses if status.status != PACK_INSTALLED)
+    for status in pending:
+        if status.status not in (PACK_ABSENT, PACK_STAGED):
+            raise ModelStoreError(_pack_not_installed(status))
+    return pending
+
+
 def bind_recipe(store: Path, recipe: str, root: Path) -> Path:
     """Link verified local encoder/reranker packs into the recipe binding root.
 
@@ -756,11 +776,8 @@ def bind_recipe(store: Path, recipe: str, root: Path) -> Path:
         ModelStoreError: The recipe is unsupported or a required local pack fails verification.
     """
     encoder, reranker = recipe_pack_statuses(store, recipe)
-    for status in (encoder, reranker):
-        if status.status != PACK_INSTALLED:
-            raise ModelStoreError(
-                f"model_store.pack_not_installed:{status.pack.pack_id}:{status.status}"
-            )
+    if pending := packs_needing_install((encoder, reranker)):
+        raise PackNeedsInstall(_pack_not_installed(pending[0]))
     root.mkdir(parents=True, exist_ok=True)
     _link_directory(root / "encoder", encoder.directory)
     _link_directory(root / "reranker", reranker.directory)
@@ -860,9 +877,9 @@ def relink_retained_copy(
     if retired.exists():
         if not root.exists():
             if not staging.exists():
-                os.replace(retired, root)
+                replace_with_retry(retired, root)
                 return 0
-            os.replace(staging, root)
+            replace_with_retry(staging, root)
         released = _tree_bytes(retired)
         shutil.rmtree(retired)
         return released
@@ -886,12 +903,12 @@ def relink_retained_copy(
                 raise ModelStoreError(f"model_store.retained_copy_differs:{status.pack.pack_id}")
     bind_retained_recipe(store, staging, packs=(encoder.pack, reranker.pack))
     try:
-        os.replace(root, retired)
+        replace_with_retry(root, retired)
     except OSError as error:
         _unlink_links(staging)
         shutil.rmtree(staging)
         raise ModelStoreError("model_store.retained_copy_in_use") from error
-    os.replace(staging, root)
+    replace_with_retry(staging, root)
     released = _tree_bytes(retired)
     shutil.rmtree(retired)
     return released

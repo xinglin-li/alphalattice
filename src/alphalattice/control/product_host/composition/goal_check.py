@@ -16,7 +16,10 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.publication.goals import GoalRefusal
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
-from alphalattice.interface.local_application.failure_codes import located_failure, within
+from alphalattice.interface.local_application.failure_codes import (
+    bind_request_failure,
+    located_failure,
+)
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
     Goal,
@@ -334,7 +337,8 @@ def reference_request(document: dict[str, Any]) -> PortfolioResearchOperationReq
         read = validate_request_document(document)
         request: PortfolioResearchOperationRequest = read.to_operation_request()
     except ValidationError as error:
-        raise within(error, "request") from error
+        bind_request_failure(error, document, wrapper="request")
+        raise
     return request
 
 
@@ -377,6 +381,20 @@ def goal_refusal(
             ).model_dump(mode="json", exclude_none=True, exclude_defaults=True)
             offers["retry"] = retry
         answer["next_requests"] = offers
+    elif code in {
+        "goal.page_token_invalid",
+        "goal.page_token_scope_mismatch",
+        "goal.page_token_stale",
+    }:
+        restart: dict[str, object] = {
+            "operation": "GOAL_LIST",
+            "page_size": request.page_size or 25,
+        }
+        if request.agent_session is not None:
+            restart["agent_session"] = request.agent_session
+        if request.task_id is not None:
+            restart["task_id"] = str(request.task_id)
+        answer["next_requests"] = {"restart": restart}
     elif code == "goal.reference_operation_not_admitted":
         answer["next_requests"] = {"schema": {"operation": "GOAL_SCHEMA"}}
     elif code == "goal.conclusion_requires_evidence" and isinstance(error, GoalRefusal):

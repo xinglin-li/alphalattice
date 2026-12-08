@@ -13,7 +13,7 @@ from uuid import UUID
 from .port import DoorRefusal
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from sqlite3 import Connection
 
 DECISIONS_DATABASE: Final = Path("runtime/decisions.sqlite3")
@@ -75,33 +75,54 @@ class Decisions:
         key: str | None = None,
     ) -> Decision:
         """Queue the exact question for a person, or give the immediate named refusal."""
+        return self.ask_all(kind, [(operation, request, key)], attended=attended)[0]
+
+    def ask_all(
+        self,
+        kind: DecisionKind,
+        asked: Sequence[tuple[str, Mapping[str, object], str | None]],
+        *,
+        attended: bool,
+    ) -> list[Decision]:
+        """Queue one request's questions, each `(operation, request, key)`, in one write, or give
+        the immediate named refusal; each answers as `ask` would."""
         if not attended:
             raise DoorRefusal(
                 "door.paid_run_approval_required"
                 if kind == "paid_run"
                 else "door.person_unavailable",
-                operation,
+                asked[0][0],
             )
+        with self._writing(asked[0][0]) as connection:
+            return [self._ask_row(connection, kind, *one) for one in asked]
+
+    def _ask_row(
+        self,
+        connection: Connection,
+        kind: DecisionKind,
+        operation: str,
+        request: Mapping[str, object],
+        key: str | None,
+    ) -> Decision:
         decision = Decision(self._mint(), kind, operation)
-        with self._writing(operation) as connection:
-            row = connection.execute(
-                "INSERT INTO decision (id, kind, operation, request, external_key) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(external_key) DO UPDATE "
-                "SET id = CASE WHEN decision.consumed = 1 THEN excluded.id ELSE decision.id END, "
-                "operation = CASE WHEN decision.consumed = 1 THEN excluded.operation "
-                "ELSE decision.operation END, "
-                "request = CASE WHEN decision.consumed = 1 OR decision.answer IS NULL "
-                "THEN excluded.request ELSE decision.request END, "
-                "answer = CASE WHEN decision.consumed = 1 THEN NULL ELSE decision.answer END, "
-                "consumed = 0 RETURNING id, operation",
-                (
-                    str(decision.id),
-                    kind,
-                    operation,
-                    json.dumps(dict(request), sort_keys=True),
-                    key if kind == "question" else None,
-                ),
-            ).fetchone()
+        row = connection.execute(
+            "INSERT INTO decision (id, kind, operation, request, external_key) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(external_key) DO UPDATE "
+            "SET id = CASE WHEN decision.consumed = 1 THEN excluded.id ELSE decision.id END, "
+            "operation = CASE WHEN decision.consumed = 1 THEN excluded.operation "
+            "ELSE decision.operation END, "
+            "request = CASE WHEN decision.consumed = 1 OR decision.answer IS NULL "
+            "THEN excluded.request ELSE decision.request END, "
+            "answer = CASE WHEN decision.consumed = 1 THEN NULL ELSE decision.answer END, "
+            "consumed = 0 RETURNING id, operation",
+            (
+                str(decision.id),
+                kind,
+                operation,
+                json.dumps(dict(request), sort_keys=True),
+                key if kind == "question" else None,
+            ),
+        ).fetchone()
         assert row is not None
         return Decision(UUID(row[0]), kind, str(row[1]))
 
@@ -347,25 +368,56 @@ class Decisions:
         request: dict[str, Any] | None = None if row is None else json.loads(row[0])
         return request
 
+    def question_by_id(
+        self, question_id: str, operation: str, *, settled: bool
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Read the exact queued road question in the requested state."""
+        from sqlite3 import Error, connect  # lazy: most workspaces never read a road question
+
+        if not self._has_database(operation):
+            return None
+        try:
+            with closing(
+                connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                row = connection.execute(
+                    "SELECT external_key, request FROM decision WHERE id = ? AND kind = "
+                    "'question' AND operation = ? AND consumed = ? "
+                    "AND (answer IS NOT NULL) = ?",
+                    (question_id, operation, settled, settled),
+                ).fetchone()
+        except (Error, OSError) as error:
+            raise DoorRefusal("door.decisions_unavailable", operation) from error
+        return None if row is None else (row[0], json.loads(row[1]))
+
     def settle_question(
-        self, key: str, operation: str, answer: str, *, asked: str | None = None
+        self,
+        key: str,
+        operation: str,
+        answer: str,
+        *,
+        asked: str | None = None,
+        choice: str | None = None,
     ) -> None:
         """Complete the question a checked confirmation answered in its own session."""
         if not self.path.is_file():
             return
         with self._writing(operation) as connection:
             connection.execute(
-                "UPDATE decision SET answer = ?, consumed = 1 "
+                "UPDATE decision SET answer = ?, consumed = 1, request = CASE WHEN ? IS NULL "
+                "THEN request ELSE json_set(request, '$.choice', ?) END "
                 "WHERE kind = 'question' AND external_key = ? AND answer IS NULL "
                 "AND (? IS NULL OR ? IN (json_extract(request, '$.words'), "
                 "json_extract(request, '$.words_zh')))",
-                (answer, key, asked, asked),
+                (answer, choice, choice, key, asked, asked),
             )
 
 
-def question_key(code: str, goal: str, session: str) -> str:
+def question_key(code: str, goal: str, session: str, *, road: str | None = None) -> str:
     """One pending catalog question for a particular goal and session."""
-    return json.dumps(("question", code, goal, session), separators=(",", ":"))
+    return json.dumps(
+        ("question", code, goal, session, *((road,) if road else ())), separators=(",", ":")
+    )
 
 
 def _plugin_request_words(name: str, request: Mapping[str, Any]) -> str:

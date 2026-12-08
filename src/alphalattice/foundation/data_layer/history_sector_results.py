@@ -3,21 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
-from alphalattice.foundation.data_layer.root import (
-    data_root,
-    schema_text,
-    statements,
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_read_stamp,
+    verified_body,
+    verified_file_digest,
 )
-from alphalattice.kernel import storage
-
-if TYPE_CHECKING:
-    from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.foundation.data_layer.history_runtime import (
     _hold_existing_result,
     _once,
@@ -26,6 +23,71 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _result_writer,
     catalog_session,
 )
+from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
+from alphalattice.foundation.data_layer.root import data_root, schema_text, statements
+from alphalattice.kernel import storage
+from alphalattice.kernel.identity import blake3_filename
+
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+    from alphalattice.foundation.data_layer.store import StorePort
+
+
+def _sector_context_paths(root: Path, manifest_hash: str) -> tuple[Path, Path]:
+    name = blake3_filename(manifest_hash)
+    return root / "surfaces" / f"{name}.parquet", root / "manifests" / f"{name}.json"
+
+
+def encode_sector_context_payload(table: pa.Table) -> bytes:
+    """Write the exact Parquet form named by a Sector context manifest."""
+    import pyarrow as pa  # lazy: optional data extra
+    import pyarrow.parquet as pq  # lazy: only while encoding the compatibility payload
+
+    sink = pa.BufferOutputStream()
+    pq.write_table(table, sink, compression="zstd", use_dictionary=False)
+    return cast(bytes, sink.getvalue().to_pybytes())
+
+
+def read_sector_context_metadata(root: Path, manifest_hash: str) -> bytes:
+    """Read the existing sealed metadata for a Sector context."""
+    _, meta = _sector_context_paths(root, manifest_hash)
+    return meta.read_bytes()
+
+
+def read_sector_context_payload(
+    root: Path, manifest_hash: str, *, payload_digest: str
+) -> pa.Table | None:
+    """Read the Sector context table through the verified file handle."""
+    import pyarrow.parquet as pq  # lazy: only while reading the compatibility payload
+
+    data, _ = _sector_context_paths(root, manifest_hash)
+    with data.open("rb") as handle:
+        stamp = file_read_stamp(handle)
+        if verified_file_digest(data, handle=handle) != payload_digest:
+            return None
+        table = pq.read_table(handle).combine_chunks()
+        return table if file_read_stamp(handle) == stamp else None
+
+
+def publish_sector_context(
+    root: Path, manifest_hash: str, *, payload_digest: str, payload: bytes, metadata: bytes
+) -> Literal["payload_invalid", "identity_reused"] | None:
+    """Place a Sector context body before its sealed metadata, allowing exact replay."""
+    if verified_body(payload, payload_digest, form="raw") is None:
+        return "payload_invalid"
+    data, meta = _sector_context_paths(root, manifest_hash)
+    for path, content in ((data, payload), (meta, metadata)):
+        if path.is_file() and path.read_bytes() != content:
+            return "identity_reused"
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            staged.write_bytes(content)
+            replace_with_retry(staged, path)
+            staged.unlink(missing_ok=True)
+    return None
+
 
 _SECTOR_RESULT_FIELDS: Final = {
     "series": ("sector_development_series", "name, session_date, value", "name, session_date"),

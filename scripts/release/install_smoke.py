@@ -1,11 +1,11 @@
 r"""Prepare release-wheel sidecars and prove the public install commands without an agent turn.
 
-For the 0.2.11 release, extract the sidecars from the cut wheel with this command.
+For the 0.2.12 release, extract the sidecars from the cut wheel with this command.
 
     uv run --locked python -m scripts.release.install_smoke \
         --wheel <release-wheel> --assets-only --out <asset-directory>
 
-Attach `alphalattice-0.2.11-py3-none-any.whl`, `alphalattice-runtime-requirements.txt`
+Attach `alphalattice-0.2.12-py3-none-any.whl`, `alphalattice-runtime-requirements.txt`
 and `alphalattice-runtime-overrides.txt` to the GitHub release. Take all three
 files from the same cut wheel.
 """
@@ -35,6 +35,7 @@ from scripts.release import wheel_smoke
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.interface.local_application.thin_cli import AGENT_SESSION_VARIABLES
+from alphalattice.kernel.config import maintainer_entry
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = "alphalattice/_runtime/config/release/"
@@ -524,6 +525,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
     }
 
 
+@maintainer_entry
 def main() -> None:
     """Run the selected release preparation or install check."""
     parser = argparse.ArgumentParser(description=__doc__)

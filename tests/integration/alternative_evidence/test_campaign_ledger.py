@@ -7,7 +7,10 @@ record it cannot trust. Backed by `httpx.MockTransport` -- no network.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -18,6 +21,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.environment import OFFLINE_SWITCH
 from alphalattice.control.workspace_runtime.network_access import set_network_access
+from alphalattice.evidence.alternative_evidence.sources import campaign
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     SEC_USER_AGENT_VARIABLE,
     admit_official_source,
@@ -42,6 +46,14 @@ DECLARATION = SecCampaignDeclaration(
     maximum_total_response_bytes=1_500,
     maximum_body_resources=2,
     maximum_document_bytes=600,
+)
+
+MANY_LINES = SecCampaignDeclaration(
+    campaign_id="qa-campaign",
+    maximum_total_attempts=40,
+    maximum_total_response_bytes=40_000,
+    maximum_body_resources=20,
+    maximum_document_bytes=1_000,
 )
 
 
@@ -394,8 +406,11 @@ def test_the_admission_opens_a_named_campaign_once_and_resumes_it_with_its_remai
     assert not campaign_ledger_path(workspace, "qa-denied").exists()
 
 
-def test_one_ledger_has_one_owner_and_a_stale_holder_cannot_append(tmp_path: Path) -> None:
-    """One ledger has one owner and a stale holder cannot append."""
+@pytest.mark.proves("alternative_evidence.a_campaign_ledger_has_one_writer_at_a_time")
+def test_one_ledger_has_one_owner_and_a_stale_holder_cannot_append(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One ledger has one owner across processes, threads, teardown and acquisitions."""
 
     path = tmp_path / "qa-campaign.jsonl"
     served: list[str] = []
@@ -438,6 +453,143 @@ def test_one_ledger_has_one_owner_and_a_stale_holder_cannot_append(tmp_path: Pat
         assert second.remaining_bytes == 500, "nothing was reserved on a stale view"
     finally:
         second.close()
+
+    # Two writers in one process: one turn, so the second appends on the first's line.
+    path = tmp_path / "writers.jsonl"
+    meet = threading.Barrier(2)
+    hashed = campaign.sec_campaign_line_hash
+    waited: set[str] = set()
+
+    def line_hash(previous: str, content: dict[str, object]) -> str:
+        # Each writer's first line waits for the other with its previous in hand: without one
+        # turn both then write on the same tail; with it the barrier times out alone.
+        name = threading.current_thread().name
+        if name.startswith("writer") and name not in waited:
+            waited.add(name)
+            with contextlib.suppress(threading.BrokenBarrierError):
+                meet.wait(timeout=0.3)
+        return hashed(previous, content)
+
+    monkeypatch.setattr(campaign, "sec_campaign_line_hash", line_hash)
+    ledger = SecCampaignLedger.open(path, declaration=MANY_LINES)
+    failures: list[BaseException] = []
+
+    def spend() -> None:
+        try:
+            for _ in range(3):
+                sequence = ledger.reserve(
+                    url=f"{ARCHIVE}/a.htm", resource="metadata", maximum_bytes=100
+                )
+                ledger.settle(sequence, actual_bytes=10, outcome="complete")
+        except BaseException as error:  # the test reads it below
+            failures.append(error)
+
+    writers = [threading.Thread(target=spend, name=f"writer-{n}") for n in (1, 2)]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join()
+    ledger.close()
+    reopened = SecCampaignLedger.open(path, declaration=MANY_LINES)  # verifies the chain whole
+    reopened.close()
+    assert failures == []
+    reserves = [line["sequence"] for line in _lines(path) if line["kind"] == "RESERVE"]
+    assert reserves == list(range(1, 7))
+    assert reopened.attempts_consumed == 6 and reopened.unsettled == 0
+
+    # A source torn down while an acquisition spends waits for its turn: the OS lock and the
+    # holder's transport stay owned until the turn ends, so no second holder opens mid-append.
+    holder = SecCampaignLedger.open(path, declaration=MANY_LINES)
+    released = threading.Event()
+    teardown = threading.Thread(
+        target=lambda: (holder.released_after(lambda: None), released.set())
+    )
+    with holder.holding():
+        sequence = holder.reserve(url=f"{ARCHIVE}/a.htm", resource="metadata", maximum_bytes=100)
+        teardown.start()
+        assert not released.wait(timeout=0.3)
+        with pytest.raises(ValueError, match="sec_campaign_ledger_held"):
+            SecCampaignLedger.open(path, declaration=MANY_LINES)
+        holder.settle(sequence, actual_bytes=10, outcome="complete")
+    teardown.join()
+    assert released.is_set() and not holder.held
+    SecCampaignLedger.open(path, declaration=MANY_LINES).close()  # the next holder, chain whole
+
+    # Two acquisitions through one admitted source take turns; the waiter reuses the bodies.
+    from types import SimpleNamespace
+
+    from alphalattice.evidence.alternative_evidence.runtime.task_adapter import in_campaign_turn
+    from tests.alternative_evidence_desk.incremental_acquisition_support import (
+        _acquire,
+        _request,
+    )
+    from tests.alternative_evidence_desk.incremental_acquisition_support import (
+        _transport as _scenario,
+    )
+    from tests.alternative_evidence_desk.planted_corpus import _runtime
+    from tests.alternative_evidence_desk.sec_scenario_transport import NOW
+
+    scenario = _scenario(msft=True)
+    spent = SecCampaignDeclaration(
+        campaign_id="qa-campaign",
+        maximum_total_attempts=100,
+        maximum_total_response_bytes=1_000_000_000,
+        maximum_body_resources=50,
+        maximum_document_bytes=10_000_000,
+    )
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        answer = scenario.get(str(request.url), maximum_bytes=spent.maximum_document_bytes)
+        headers = {"content-type": answer.content_type}
+        return httpx.Response(answer.status_code, headers=headers, content=answer.content)
+
+    path = tmp_path / "acquisitions.jsonl"
+    ledger = SecCampaignLedger.open(path, declaration=spent)
+    runtime = _runtime(tmp_path / "evidence")
+    adapter = SimpleNamespace(resources=SimpleNamespace(campaign=ledger))  # as the Task's
+    start, snapshots, failures = threading.Barrier(2), [], []
+    try:
+        with (
+            override(Change("test-sec-mock-transport", {OFFLINE_SWITCH: "0"})),
+            HttpxSecOfficialTransport(
+                user_agent=USER_AGENT,
+                maximum_attempts=1,
+                transport=httpx.MockTransport(serve),
+                monotonic=lambda: 0.0,
+                sleeper=lambda _seconds: None,
+                ledger=ledger,
+            ) as transport,
+        ):
+
+            @in_campaign_turn
+            def acquire(_adapter: object, request: object) -> object:
+                return _acquire(runtime, transport, request)
+
+            def run(request: object) -> None:
+                start.wait(timeout=5)
+                try:
+                    snapshots.append(acquire(adapter, request)[1])
+                except BaseException as error:  # the test reads it below
+                    failures.append(error)
+
+            requests = (_request(("AAPL",)), _request(("AAPL", "MSFT"), as_of=NOW))
+            threads = [  # each in this context, which holds the offline override
+                threading.Thread(target=contextvars.copy_context().run, args=(run, value))
+                for value in requests
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+    finally:
+        runtime.close()
+        ledger.close()
+    reopened = SecCampaignLedger.open(path, declaration=spent)  # verifies the chain whole
+    reopened.close()
+    assert failures == []
+    assert [value.status.value for value in snapshots] == ["COMPLETE", "COMPLETE"]
+    bodies = [line["url"] for line in _lines(path) if line.get("resource") == "body"]
+    assert len(bodies) == len(set(bodies)) == 5  # the waiter read the settled bodies, not again
 
 
 def test_a_campaign_id_is_one_safe_path_component_or_nothing_is_created(

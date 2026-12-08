@@ -75,6 +75,11 @@ from alphalattice.foundation.data_layer.backup import verify_data_root
 from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
 from alphalattice.foundation.data_layer.history_runtime import start_log_reader
+from alphalattice.foundation.data_layer.history_surfaces import (
+    ALPHA_CANDIDATE_SCORE,
+    ALPHA_SECTOR_EMA,
+    ALPHA_SELECTED_SCORE,
+)
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
@@ -105,11 +110,14 @@ _DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
 _TASK_READER_POLICY = Lock()
 
 
-def _admit_kept_workers() -> KeptWorkerAdmission | None:
+def _admit_kept_workers(minimum: int = 2) -> KeptWorkerAdmission | None:
     if current_resource_lease() is None:
         return None
-    width = worker_width(worker_processes(cpu_width()))
-    return KeptWorkerAdmission(width, child_calls) if width > 1 else None
+    capacity = worker_processes(cpu_width(), inline_if_full=minimum == 1)
+    if capacity == 0:
+        return None
+    width = worker_width(capacity)
+    return KeptWorkerAdmission(width, child_calls) if width >= minimum else None
 
 
 def install_task_worker_admission() -> None:
@@ -281,6 +289,23 @@ def carried_result_checks() -> dict[str, CarriedCheck]:
 
         session_marks.carried_chunk_check(workspace, digest, profile, table)
 
+    def current_alpha_score(_workspace: Path, digest: str, profile: Any, table: Any) -> None:
+        from ....capabilities.domain_contracts import arrow_identity  # lazy: carried Alpha scores
+
+        content = arrow_identity.canonical_hash_with_rows(
+            {"identity": profile["identity"], "schema": str(table.schema.remove_metadata())},
+            key="rows",
+            table=table,
+        )
+        if content != digest:
+            raise ValueError("current Alpha score content changed")
+
+    def sector_ema(_workspace: Path, digest: str, _profile: Any, table: Any) -> None:
+        from ....investment.sector_research.models import legacy_excess_ema  # lazy: carried EMA
+
+        if legacy_excess_ema.sector_ema_table_content_hash(table) != digest:
+            raise ValueError("alpha_research.sector_ema_surface_readback_mismatch")
+
     return {
         "execution_outcome": execution_outcome,
         "risk_return": risk_return,
@@ -290,6 +315,9 @@ def carried_result_checks() -> dict[str, CarriedCheck]:
         "portfolio_benchmark": portfolio_benchmark,
         "portfolio_execution_series": portfolio_execution_series,
         "portfolio_report_holding": portfolio_report_holding,
+        ALPHA_CANDIDATE_SCORE: current_alpha_score,
+        ALPHA_SELECTED_SCORE: current_alpha_score,
+        ALPHA_SECTOR_EMA: sector_ema,
     }
 
 
@@ -597,7 +625,11 @@ class WorkspaceApplicationSession:
 
     @contextmanager
     def reads(
-        self, *, timeout_seconds: float | None = None, task_log: bool = True
+        self,
+        *,
+        timeout_seconds: float | None = None,
+        task_log: bool = True,
+        proves_market_bytes: bool = True,
     ) -> Iterator[bool]:
         """One read boundary for a projection that joins several read operations.
 
@@ -614,6 +646,8 @@ class WorkspaceApplicationSession:
         market store retained read-only when it exists (an unprepared
         workspace has none yet). A data-only projection sets `task_log=False`
         so a long history read leaves the operational heartbeat writer free.
+        A projection that reads through DuckDB alone can use the Host's
+        guarded cursor without releasing its writable instance.
         A write inside is refused by the owners'
         own rules, never upgraded; a writer that arrives afterward waits for
         the boundary. A writer already holding the gate is different: with
@@ -636,7 +670,11 @@ class WorkspaceApplicationSession:
                 holds.enter_context(self.task_control_registry.read_scope())
             market = self.workspace / WORKSPACE_MARKET_DATA_DATABASE_FILENAME
             if market.is_file():
-                holds.enter_context(retain_workspace_database(market, read_only=True))
+                holds.enter_context(
+                    retain_workspace_database(
+                        market, read_only=True, proves_bytes=proves_market_bytes
+                    )
+                )
             yield True
 
     def _record_native_abort(self) -> None:

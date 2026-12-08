@@ -12,7 +12,6 @@ import ctypes
 import json
 import os
 import queue
-import signal
 import subprocess
 import sys
 from contextlib import contextmanager, suppress
@@ -172,6 +171,79 @@ def child_import_paths(module_dir: Path | None = None) -> list[str]:
     return paths
 
 
+def _is_tracker(process: psutil.Process) -> bool:
+    with suppress(psutil.Error):
+        return "multiprocessing.resource_tracker" in " ".join(process.cmdline())
+    return False
+
+
+def _kill_but_trackers(processes: list[psutil.Process]) -> list[psutil.Process]:
+    """SIGKILL each process except multiprocessing's resource trackers, and return those.
+
+    A spawn-context lock is a named POSIX semaphore whose name only its tracker unlinks, once
+    every process holding the tracker's pipe has died. A forced death kills the product's
+    processes, not Python's: a tracker killed with them leaks every name until the machine
+    restarts, and a long-lived node runs out (1207-T1-8: mac1 at 56 of 10,000 after 24 days,
+    Errno 28 on any new lock)."""
+    trackers = []
+    for process in processes:
+        if _is_tracker(process):
+            trackers.append(process)
+            continue
+        with suppress(psutil.NoSuchProcess, psutil.AccessDenied):  # a zombie: already dead
+            process.kill()
+    return trackers
+
+
+def _trackers_done(trackers: list[psutil.Process]) -> None:
+    """Wait for the spared trackers to unlink their names and exit; kill one that cannot."""
+    _, alive = psutil.wait_procs(trackers, timeout=30)
+    for tracker in alive:  # a holder outside the killed set keeps its pipe open
+        with suppress(psutil.NoSuchProcess):
+            tracker.kill()
+
+
+def _record_semaphores(path: str) -> None:
+    """In the child: note each named semaphore its spawn-context locks register with the
+    tracker, so the parent can prove the death left none behind (Windows names none)."""
+    from multiprocessing import resource_tracker
+
+    register = resource_tracker.register
+
+    def recorded(name: str, rtype: str) -> None:
+        if rtype == "semaphore":
+            with open(path, "a", encoding="utf-8") as names:
+                names.write(name + "\n")
+        register(name, rtype)
+
+    resource_tracker.register = recorded
+
+
+def _leaked(path: Path) -> list[str]:
+    """The recorded names still present after the death, each unlinked as it is found."""
+    if not path.is_file():
+        return []
+    import _multiprocessing
+
+    leaked = []
+    for name in dict.fromkeys(path.read_text(encoding="utf-8").split()):
+        with suppress(FileNotFoundError):
+            _multiprocessing.sem_unlink(name)
+            leaked.append(name)
+    path.unlink()
+    return leaked
+
+
+def _group(leader: int) -> list[psutil.Process]:
+    """Every process in the POSIX group `leader` leads, reparented orphans included."""
+    members = []
+    for process in psutil.process_iter():
+        with suppress(psutil.Error, OSError):
+            if os.getpgid(process.pid) == leader:
+                members.append(process)
+    return members
+
+
 def crash(process: subprocess.Popen[Any]) -> None:
     """End a Host as a crash ends it, with every worker it started, and return once the data root
     it held can be opened again."""
@@ -200,7 +272,10 @@ def forced_process(
     under test; the parent verifies the reporting PID is a descendant of the
     process it started, yields that message, and afterwards terminates only that
     owned process tree. POSIX children start in their own session so teardown can
-    stop their process group even when tree enumeration is unavailable.
+    stop their process group even when tree enumeration is unavailable. The kill
+    spares multiprocessing's resource trackers, which unlink the named semaphores
+    the dead processes held; every name the child registered must be gone after
+    the death, or the run leaves the machine fewer semaphores than it found.
 
     ``boundary_timeout_seconds`` is a hang budget, not a performance bound: the
     wait returns the moment the boundary line arrives, and a child that exits
@@ -212,8 +287,11 @@ def forced_process(
     heavier phase still raises it explicitly.
     """
     paths = child_import_paths(module_dir)
+    named = workspace.parent / f".{workspace.name}-semaphores-{os.getpid()}-{id(workspace):x}"
     command = (
-        f"import sys; sys.path[:0] = {paths!r}; from {module} import _crash_child; "
+        f"import sys; sys.path[:0] = {paths!r}; "
+        "from tests.portfolio_strategy_lab.process_death import _record_semaphores; "
+        f"_record_semaphores(sys.argv[3]); from {module} import _crash_child; "
         "_crash_child(sys.argv[1], sys.argv[2])"
     )
     env = dict(os.environ, ALPHALATTICE_NETWORK_DISABLED="1")
@@ -227,7 +305,7 @@ def forced_process(
         timeout=boundary_timeout_seconds + 120, stop_scope="tree"
     ) as session:
         child = session.start(
-            [sys.executable, "-u", "-c", command, str(workspace), phase],
+            [sys.executable, "-u", "-c", command, str(workspace), phase, str(named)],
             cwd=workspace.parent,
             env=env,
             stdin=subprocess.DEVNULL,
@@ -251,14 +329,14 @@ def forced_process(
 
         reader = Thread(target=read, daemon=True)
         reader.start()
+        trackers: list[psutil.Process] = []
         try:
             observed = messages.get(timeout=boundary_timeout_seconds)
             if observed is None:
                 # Keep the POSIX leader unreaped until its group has been stopped:
                 # its reserved PID prevents an unrelated group reusing that identity.
                 if os.name != "nt":
-                    with suppress(ProcessLookupError):
-                        os.killpg(child.pid, signal.SIGKILL)
+                    trackers = _kill_but_trackers(_group(child.pid))
                 # stdout EOF can precede the Windows venv launcher's exit by a few
                 # milliseconds. Reap the owned handle before trying to kill its PID.
                 with suppress(subprocess.TimeoutExpired):
@@ -280,9 +358,9 @@ def forced_process(
                 if child.poll() is None:
                     _terminate_windows_owned_tree(child)
             elif child.returncode is None:  # the unreaped leader still reserves its group ID
-                with suppress(ProcessLookupError):
-                    os.killpg(child.pid, signal.SIGKILL)
+                trackers += _kill_but_trackers(_group(child.pid))
             child.wait(timeout=30)
+            _trackers_done(trackers)
             reader.join(timeout=5)
             assert not reader.is_alive()
             assert child.stdout is not None
@@ -291,6 +369,8 @@ def forced_process(
             released(Path(env[history.DATA_ROOT_ENV]))
             if apart:
                 with_its_tasks(workspace)
+            leaked = _leaked(named)  # unlinked here either way: the machine is left as found
+    assert not leaked, f"process_death.semaphores_leaked: {leaked} outlived the killed child"
 
 
 __all__ = ["child_import_paths", "crash", "forced_process"]

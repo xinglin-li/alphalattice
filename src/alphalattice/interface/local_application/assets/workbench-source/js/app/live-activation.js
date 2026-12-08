@@ -122,7 +122,7 @@ const LiveActivation = (() => {
       : mine ? t('This book can run its strategy forward: activation binds its models and opening state from it, and fits nothing.')
       : next.activate ? t('A newer run of this strategy\'s book is the one that activates.')
       : a.detail ? t(a.detail) : t('Needs a run over its whole support before activation.');
-    const refused = S.refused ? refusal({code: S.refused.code, reason: S.refused.detail ? t(S.refused.detail) : explainCode(S.refused.code)}, 'warning', {word: t('Not done')}) : '';
+    const refused = S.refused ? refusal({code: S.refused.code, reason: S.refused.detail ? t(S.refused.detail) : explainCode(S.refused.code), error_info: S.refused.error_info, next_action: S.refused.next_action}, 'warning', {word: t('Not done'), next: prerequisiteWays(S.refused.next_requests) || undefined}) : ''; // the owner's offered requests, else its next action's route
     const busy = S.busy ? 'The request is being sent' : '';
     const ways = html`${mine ? typedBtn(t('Activate'), 'activation-confirm', 'activate', 'button compact', busy) : ''}${next.deactivate ? typedBtn(t('Stop'), 'activation-confirm', 'deactivate', 'button compact', busy) : ''}`;
     return panel(html`${t('Activation')} ${stateLine(tone, {word: t(word), next: ''})}`, t('Activation binds the saved strategy; its daily research update continues it. Research, not trading advice.'), html`${refused}${mine ? html`<p>${t('Tell your agent: activate {strategy}',{strategy:codeWords(S.pkg)})}</p>` : ''}${line ? html`<p>${line}</p>` : ''}${a.review_standing ? kv([[t('Review'),reviewOf(a.review_standing)]]) : ''}${facts}${activationTiming(a)}`, ways, 'data-activation');
@@ -146,7 +146,8 @@ const LiveActivation = (() => {
     try {
       const b = await Data.post(p.path, p.payload);
       if (b.status === 'ACTIVATED') bound(b);
-    } catch (e) { S.refused = {code: e.body?.failure_code || e.body?.refused || String(e.message).split(':')[0], detail: e.body?.detail || ''}; }
+    } catch (e) { S.refused = {code: e.body?.failure_code || e.body?.refused || String(e.message).split(':')[0], detail: e.body?.detail || '',
+      error_info: e.body?.error_info, next_action: e.body?.next_action, next_requests: e.body?.next_requests}; } // the owner's safe metadata and its next lawful actions
     finally { S.busy = false; render(); void ensure(Data.subject(), true); void Settings.rereadUpdate(); }
   }
   /* What the activation bound, as its answer says: the next decision session, the horizon, each component's models

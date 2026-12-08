@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pyarrow.parquet as pq
-
+from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_part
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureInvalidation,
     PanelCrossSectionRange,
@@ -40,6 +39,9 @@ from tests.feature_engine.panel_workspace import (
     new_session_invalidations,
     panel_workspace,
 )
+from tests.feature_engine.panel_workspace import (
+    panel_machine as panel_machine,
+)
 
 PROFILE = "fixture-feature-market"
 
@@ -47,12 +49,7 @@ PROFILE = "fixture-feature-market"
 def _rows_by_session(resolver, manifest_payload, listing_id: str) -> set[str]:
     sessions: set[str] = set()
     for chunk in manifest_payload["chunks"]:
-        path = resolver.resolve_feature_panel_chunk_ref(
-            uri=str(chunk["uri"]),
-            content_hash=str(chunk["chunk_hash"]),
-            metadata_hash=str(chunk["metadata_hash"]),
-        )
-        table = pq.read_table(path, columns=["session_date", "listing_id"])
+        table = open_panel_manifest_part(resolver, chunk).rows(["session_date", "listing_id"])
         for session, listing in zip(
             table.column("session_date").to_pylist(),
             table.column("listing_id").to_pylist(),
@@ -80,6 +77,7 @@ def _event(sequence: int, listing_id: str, kind: str, effective, manifest_revisi
 
 def test_members_join_and_leave_from_their_effective_session_and_the_rest_is_reused(
     tmp_path,
+    panel_machine,
 ) -> None:
     """Members join and leave from their effective session and the rest is reused."""
 

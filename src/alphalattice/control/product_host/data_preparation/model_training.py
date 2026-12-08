@@ -312,8 +312,9 @@ class ModelTrainingInputApplication:
         bundle = read_factor_bundle(self.session.workspace, binding.binding_hash)
         _, artifacts = factor_input_paths(self.session.workspace, binding.binding_hash)
         resolver = ArtifactResolver(artifacts)
+        # The plan counts the admitted axis; its Task verifies the row values it reads.
         listing_count = len(
-            FeaturePanelReader(resolver).listing_ids(
+            FeaturePanelReader(resolver).listing_axis(
                 resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
             )
         )

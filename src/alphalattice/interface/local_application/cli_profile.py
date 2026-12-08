@@ -98,6 +98,7 @@ LOCAL_COMMANDS = (
         fields=(
             ("--package", "strategy_package_id"),
             ("--dir", "bundle_root"),
+            ("--cro-dir", "cro_root"),
             ("--update", "update_task_id"),
             ("--as-of", "evidence_as_of"),
             ("--preparation", "preparation_binding_hash"),

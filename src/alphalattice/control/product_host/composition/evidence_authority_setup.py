@@ -477,14 +477,19 @@ class EvidenceInstall:
 
     def _continue_blocked(self, argv: Sequence[str], successor: UUID) -> None:
         """The same install sent again continues each blocked one (a BLOCKED Task does not
-        resume), so the stop reads as resolved once its successor succeeds (`task_attention`)."""
+        resume), so the stop reads as resolved once its successor succeeds (`task_attention`).
+        One already continued is left to its successor's chain: each stop is linked once."""
         registry = self.session.task_control_registry
         request = {"operation": "EVIDENCE_INSTALL", "evidence_setup": shlex.join(argv)}
+        continued = {
+            link.source_task_id for link in registry.recovery_links() if link.successor_task_id
+        }
         for blocked in registry.tasks():  # a control act reads complete authority
             if (
                 blocked.task_kind != EVIDENCE_INSTALL_TASK_KIND
                 or blocked.lifecycle is not TaskLifecycle.BLOCKED
                 or blocked.input.payload.get("arguments") != list(argv)
+                or blocked.task_id in continued
             ):
                 continue
             for linked in (None, successor):  # its preview, then the confirmed successor
@@ -537,6 +542,7 @@ class EvidenceInstall:
                     self.session.task_control_registry.task(task.task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED
                 ),
+                packs=True,
             )
             held[stage] = (
                 {key: answer.get(key) for key in ("authority_hash", "package_id", "installed")}
@@ -753,7 +759,7 @@ class _Setup:
         return semantic_relative, str(capability.logical_hash)
 
     def sources(
-        self, capability_hash: str, cancelled: Callable[[], bool] | None = None
+        self, capability_hash: str | None, cancelled: Callable[[], bool] | None = None
     ) -> tuple[Path, str, dict[str, object]] | dict[str, object]:
         """The source set to package, acquired under consent or a recorded import's.
 
@@ -1067,17 +1073,41 @@ def _step(
     stage: str,
     held: dict[str, Any],
     cancelled: Callable[[], bool] = lambda: False,
+    *,
+    packs: bool = False,
 ) -> dict[str, Any]:
     """One stage of the setup over the outputs of the stages before it.
 
     A preflight answers in place of the acquisition or the index (its `status`); the
-    publication is the answer.
+    publication is the answer. A SEC source preflight can report readiness with a filled
+    runtime and absent or staged packs. Only the install Task fetches the packs (`packs`).
     """
     rebind = bool(getattr(setup.arguments, "rebind_installed", False))
     if stage == "environment":
         return {"recipe": setup.recipe}
     if stage == "model":
-        relative, capability = setup.capability()
+        try:
+            relative, capability = setup.capability()
+        except (RuntimeError, model_store.PackNeedsInstall) as error:
+            arguments = setup.arguments
+            if (
+                isinstance(error, model_store.PackNeedsInstall)
+                and arguments.acquire_sec
+                and arguments.preflight
+            ):
+                return {"capability_hash": None}
+            if not packs:
+                raise
+            fetched = install_missing_packs(
+                _model_store(arguments),
+                network_consent=bool(getattr(arguments, "network_consent", False)),
+                workspace=setup.workspace,
+                now=setup.clock(),
+                cancelled=cancelled,
+            )
+            if not fetched:
+                raise
+            relative, capability = setup.capability()
         return {"semantic_relative": relative, "capability_hash": capability}
     model = held["model"]
     if stage == "acquisition":
@@ -1206,6 +1236,46 @@ def _installed_recipe(workspace: Path) -> str | None:
     return None if installed is None else installed.retrieval_recipe
 
 
+def install_missing_packs(
+    store: Path,
+    *,
+    network_consent: bool,
+    workspace: Path,
+    now: datetime,
+    cancelled: Callable[[], bool],
+) -> bool:
+    """The recipe's retrieval packs not yet verified, fetched into `store` under the install's own
+    network authority: its consent and the workspace's network at `now`, both read as its model
+    stage runs, so a recovery reads them again. A cancel stops the remaining fetches, keeping
+    what verified. Whether any was fetched: without consent, or with none missing, nothing is.
+    """
+    if not network_consent:
+        return False
+    missing = model_store.packs_needing_install(
+        model_store.recipe_pack_statuses(store, model_store.RETRIEVAL_STORE)
+    )
+    if not missing:
+        return False
+    if not network_access(workspace, now=now).allowed:
+        raise ValueError("evidence_review.workspace_network_not_allowed")
+    from .retrieval_pack_setup import outside_checkout_and_workspaces  # lazy: a pack download
+
+    outside_checkout_and_workspaces(store)
+    for status in missing:
+        try:
+            model_store.install_pack(
+                store, status.pack, model_store.hub_fetcher(), cancelled=cancelled
+            )
+        except model_store.ModelStoreError:
+            if cancelled():
+                raise AlternativeEvidenceTaskCancelled(
+                    "alternative_evidence.current_task_cancelled"
+                ) from None
+            raise
+    model_store.remember_store(store)
+    return True
+
+
 def _model_store(arguments: argparse.Namespace) -> Path:
     """The model store the setup reads packs from: `--model-store`, else the application's."""
     return (
@@ -1228,16 +1298,13 @@ def _semantic_root(arguments: argparse.Namespace, *, workspace: Path, recipe: st
     if recipe == RECIPE_MINILM_CPU and arguments.semantic_model is not None:
         return Path(arguments.semantic_model).resolve()
     name = model_store.RETRIEVAL_STORE
-    try:
-        return Path(
-            model_store.bind_recipe(
-                _model_store(arguments),
-                name,
-                workspace / "evidence-cro-authority" / f"semantic-model-{name}",
-            )
+    return Path(
+        model_store.bind_recipe(
+            _model_store(arguments),
+            name,
+            workspace / "evidence-cro-authority" / f"semantic-model-{name}",
         )
-    except model_store.ModelStoreError as error:
-        raise ValueError(str(error)) from error
+    )
 
 
 def _rebind_installed(

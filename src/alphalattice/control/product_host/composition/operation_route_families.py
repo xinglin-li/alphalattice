@@ -251,6 +251,7 @@ _ROUTES = (
         "route",
     ),
     FamilyRoute(("PLUGIN_INVOKE", "PLUGIN_LIST"), "plugin_operations", "route"),
+    FamilyRoute(("ROAD_CANCEL", "ROAD_PROPOSE", "ROAD_RUN"), "roads", "route"),
     FamilyRoute(
         (
             "COMMITTEE_DAILY_SET",

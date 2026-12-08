@@ -1,0 +1,97 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:616579b7c01e61c1c3bdd0894f33c3466cfece1bc950ddf5b674911108f971f2",
+   "successor": "blake3:0d717145c411f4c0658c3d752d49869512ed2c1b6af36c9b07ef7d0495ded52f",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e2fc80330574a033c15736204e78ff61259d6cbb622393cbf1ad4432f5a5871a",
+   "successor": "blake3:c9e9a9e6bf19c5d9f58370024fe7bfd7acbe3f8f5e47357683874f3419b2c413",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a9e85603b49b1c9cf08fc68797ebbcac700c2258c0efff3863558e0ccc8f1a36",
+   "successor": "blake3:31bf08b6ece9a8d85bdc1a9022e7686cbeb84b2e6402a9625f83fcf71b000698",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:d10bc78d535a700fcef11425657619923af5feb29efd120fca88fa6a52c13a85",
+   "successor": "blake3:ac5f133e0bbd029ea21cc31050710f4caec1c0dbecf6fa2a4c4ce1573b6305bc",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:0dd3d81b4bdff0ec2a2716cb25248622389a962661c3d193742f7c6150a80b5e",
+   "successor": "blake3:542dde65bf87538e5b11c6a7a6f12a11e87c24e785d875fca82e458716ac7287",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:b12d13488324d3196d8301230127fbba8bfd3515e0b4e881b26eed8a9054d6c4",
+   "successor": "blake3:20a05825dd8dc0b69f579029543bcd852b029385af29d12a9d26b082ce6ff9cb",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d459b7fa6cd7eb2823080fadc98685abdfc10016e6dbe5ae6a74b9abfc9666f7",
+   "successor": "blake3:35105a83cf41fa7f2e7cdb56c4f05f47da426f199ba85b38d372de64a6f53b7a",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a847e7aff192bb6db2b8468a6691d23350145f241894d905120fae6924b7f42c",
+   "successor": "blake3:69151653cac87dadd57933408ab513b03e68d53f14d33786c880acab66e6af7a",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1641bade1c4af593176b0a418bd5e1c644ab4b384f10fc99b3b47b183eb67df7",
+   "successor": "blake3:1adacfc529c6d9712e411ca075a52334e1ac06df876673871e12c16a5d1e7d1d",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1641bade1c4af593176b0a418bd5e1c644ab4b384f10fc99b3b47b183eb67df7",
+   "successor": "blake3:1adacfc529c6d9712e411ca075a52334e1ac06df876673871e12c16a5d1e7d1d",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:11e9145d490055dcc5bf47659a8a5b50ae1466bc72306c1834668a0a924e3f91",
+   "successor": "blake3:c22b9c0ed27b974ab8f44cc65022ea643cc8ca4bb3099820f5917db0e5c91132",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:a996973e2fc1bacd297395adff8774f0eaafbefb3113c0ffdefa085c071cbfd8",
+   "successor": "blake3:8c77e6aa0756489f47d464dac8bbc4061e575d157289df9d08b8fc879905d409",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:233e2e782c2b9827e2ed6534b3af2540d92552672593a49fb43efed853b7195a",
+   "successor": "blake3:ed8cafb237c6fb65ada99b1befb8505117219515e2ace0f2e4e0471ff1578bdb",
+   "change": "Alpha development files are read and written through sealed Data",
+   "reason": "Alpha development artifacts are written sealed and read back through the data layer's trust door instead of per-workspace files; results are unchanged and the development replay reads every record equal"
+  }
+ ]
+}

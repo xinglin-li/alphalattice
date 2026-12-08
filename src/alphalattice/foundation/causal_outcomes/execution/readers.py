@@ -12,7 +12,6 @@ from typing import Protocol, Self, cast
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -32,17 +31,16 @@ from .artifacts import (
     DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
     DEVELOPMENT_ONLY_MARKER_CATEGORY,
     METHOD_BINDING_CATEGORY,
-    _canonical_local_qa_table,
     _ExecutionOutcomeArtifactStore,
     chunk_identity,
     rows_intact,
 )
 from .compile import (
     ExecutionOpens,
+    ListingExecutionSchedule,
     _action_dividends,
     _schema,
     derive_causal_execution_row,
-    derive_listing_execution_rows,
     derive_observed_execution_rows,
 )
 from .contracts import (
@@ -515,7 +513,7 @@ def _local_qa_snapshot_rows(
         else:
             table = completed
     if artifact_store is not None:
-        table = _canonical_local_qa_table(table)
+        table = history.canonical_local_qa_table(table, _schema())
         artifact_store.publish_local_qa_preparation(
             table=table,
             increment=increment,
@@ -642,8 +640,9 @@ def read_local_qa_execution_rows(
     )
     start = axis[max(0, axis.index(sessions[0]) - 20)]
     bars: dict[tuple[date, str], CapturedMarketBar] = {}
-    rows: list[dict[str, object]] = []
+    rows: list[pa.Table] = []
     windows = ExecutionDividendWindows(recipe=method, ordered_sessions=axis, points=points)
+    schedule = ListingExecutionSchedule(points)
     bars_by_listing = store.raw_bar_tables(dict.fromkeys(listing_ids, start), through=through)
     actions_by_listing = store.actions_by_listing(listing_ids)
     for listing in listing_ids:
@@ -652,17 +651,17 @@ def read_local_qa_execution_rows(
         dividends = _action_dividends(actions_by_listing[listing], through=through)
         for bar in _captured_market_bars(table):
             bars[bar.session_date, listing] = bar
-        rows.extend(
-            derive_listing_execution_rows(
+        rows.append(
+            schedule.derive(
                 listing_id=listing,
                 symbol=listing,
-                points=points,
                 windows=windows,
                 bars=observations,
                 dividends=dividends,
             )
         )
-    return pa.Table.from_pylist(rows, schema=_schema()), bars, axis
+    table = pa.concat_tables(rows).combine_chunks() if rows else _schema().empty_table()
+    return table, bars, axis
 
 
 def _rows_for_sessions(
@@ -1564,13 +1563,9 @@ def execution_outcome_upgrade_family() -> Family:
                     if held.num_rows != chunk.row_count:  # else outcome_missing refused it
                         raise ValueError("causal_outcomes.upgrade_chunk_invalid")
                     continue  # the catalog holds its rows: nothing to upgrade
-                table = (
-                    pq.read_table(store.resolve_chunk(chunk))
-                    .combine_chunks()
-                    .sort_by([("formation_session", "ascending"), ("listing_id", "ascending")])
+                table = store.read_legacy_chunk(
+                    chunk, count_error="causal_outcomes.upgrade_chunk_invalid"
                 )
-                if table.num_rows != chunk.row_count:
-                    raise ValueError("causal_outcomes.upgrade_chunk_invalid")
                 yield chunk.content_hash, table
 
     def step(runner: UpgradeRunner) -> None:

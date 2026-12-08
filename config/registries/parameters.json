@@ -1,9 +1,24 @@
 {
 "entries": {
+"src/alphalattice/foundation/data_layer/risk_history.py::_COVARIANCE_ORDER_CACHE_ENTRIES::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "Retain coordinate permutations for at most eight exact ordered Risk axes."
+},
+"src/alphalattice/foundation/data_layer/risk_history.py::_COVARIANCE_ORDER_CACHE_BYTES::8388608": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound retained Risk coordinate permutations and their keys to eight MiB in each process."
+},
 "src/alphalattice/capabilities/domain_contracts/bounded_memo.py::_CANONICAL_CONTENT_STAGE_BYTES::16777216": {
 "class": "LIMIT",
 "count": 1,
 "description": "Limit retained canonical wires and digests to sixteen MiB per request or Task stage."
+},
+"src/alphalattice/capabilities/domain_contracts/bounded_memo.py::STAGE_WIRE_BYTES::2097152": {
+"class": "LIMIT",
+"count": 1,
+"description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/evaluation/walk_forward.py::stop::21": {
 "class": "LIMIT",
@@ -45,20 +60,10 @@
 "count": 1,
 "description": "Cap a batch of stored Feature cells or sector revisions."
 },
-"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_BAR_READ_ROWS::4096": {
+"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::RECORD_BATCH_ROWS::4096": {
 "class": "LIMIT",
 "count": 1,
 "description": "Limit each DuckDB read block to 4096 decoded raw-bar or evidence rows while preserving listing order."
-},
-"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_STAGE_ENTRIES::64": {
-"class": "LIMIT",
-"count": 1,
-"description": "Admit original raw-evidence wires only while the stage digest holder has room below 64 entries."
-},
-"src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_RAW_EVIDENCE_WIRE_BYTES::32768": {
-"class": "LIMIT",
-"count": 1,
-"description": "Limit each retained canonical raw-evidence wire to 32768 bytes and stream larger wires into BLAKE3."
 },
 "src/alphalattice/foundation/feature_engine/panels/closure_artifacts.py::_KEY_HASH_BATCH_ROWS::65536": {
 "class": "LIMIT",
@@ -239,9 +244,10 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/investment/alpha_research/publication/workspace_history.py::retention::2": {
+"src/alphalattice/foundation/data_layer/arrays.py::read_observation_columns::2": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "An observation part records exactly its session and listing axes."
 },
 "src/alphalattice/capabilities/alpha_modeling/adapters/hist_gradient_boosting.py::__post_init__::0.03": {
 "class": "METHOD",
@@ -3084,13 +3090,9 @@
 "class": "METHOD",
 "count": 2
 },
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::200": {
-"class": "METHOD",
-"count": 2
-},
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::21": {
 "class": "METHOD",
-"count": 19
+"count": 18
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::231": {
 "class": "METHOD",
@@ -3117,18 +3119,6 @@
 "count": 11
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_feature_series::64": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_residual_momentum::21": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_residual_momentum::231": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::_residual_momentum::252": {
 "class": "METHOD",
 "count": 1
 },
@@ -3248,6 +3238,11 @@
 "class": "METHOD",
 "count": 2
 },
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::mean_200::200": {
+"class": "METHOD",
+"count": 1,
+"description": "Use the installed 200-session close mean for both price trend ratios."
+},
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::mean_20::20": {
 "class": "METHOD",
 "count": 1
@@ -3259,6 +3254,21 @@
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::minus_di::14": {
 "class": "LIMIT",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::momentum_window::21": {
+"class": "METHOD",
+"count": 1,
+"description": "End the residual momentum fit 21 sessions before the observation."
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::momentum_window::231": {
+"class": "METHOD",
+"count": 1,
+"description": "Sum the terminal 231 residuals in the fitted residual momentum window."
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::momentum_window::252": {
+"class": "METHOD",
+"count": 1,
+"description": "Reuse the installed 252-session fit for residual momentum."
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::n::21": {
 "class": "METHOD",
@@ -3283,6 +3293,11 @@
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::residual_std::2": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/producers/base_materializer.py::rs_mean::21": {
+"class": "METHOD",
+"count": 1,
+"description": "Use the installed 21-session Rogers-Satchell mean in both volatility formulas."
 },
 "src/alphalattice/foundation/feature_engine/producers/base_materializer.py::season_12::12": {
 "class": "METHOD",
@@ -4416,6 +4431,11 @@
 "src/alphalattice/foundation/feature_engine/producers/reference_data.py::retry_budget::2": {
 "class": "LIMIT",
 "count": 2
+},
+"src/alphalattice/foundation/feature_engine/publication/persistence.py::_ADMITTED_CELLS::939456": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Hold a Feature build's writes until they reach a year of sessions over eight listings of the 466-name axis before the count bound publishes them."
 },
 "src/alphalattice/foundation/feature_engine/publication/persistence.py::_ADMITTED_COLUMN_WRITES::64": {
 "class": "EXECUTION",
@@ -11656,12 +11676,12 @@
 "count": 1,
 "description": "Only exponents above minus ten can need a zero added to the exponent's spelling."
 },
-"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::utf8_value_hashes::3": {
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::kept::3": {
 "class": "METHOD",
 "count": 1,
 "description": "Shift right by three to find the byte containing a slot in the Arrow validity bitmap."
 },
-"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::utf8_value_hashes::7": {
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::kept::7": {
 "class": "METHOD",
 "count": 1,
 "description": "Mask the low three bits to find the slot's bit within its Arrow validity byte."
@@ -12756,6 +12776,21 @@
 "count": 1,
 "description": "The divisor that sets where a word break is searched for, from half the cell limit up to the full limit."
 },
+"src/alphalattice/foundation/data_layer/arrays.py::_NPY_HEADERS::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The recorded NPY format version 2 uses a 32-bit header length; the array decoder reads that header directly."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::_locks::32": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the array decode owner to thirty-two locks shared by readers of the same content identity."
+},
+"src/alphalattice/foundation/data_layer/arrays.py::capacity::32": {
+"class": "LIMIT",
+"count": 1,
+"description": "Cap retained decoded Arrow buffers at one thirty-second of the Host memory budget, leaving the rest available to Tasks."
+},
 "src/alphalattice/foundation/data_layer/arrays.py::THREADED::17": {
 "class": "EXECUTION",
 "count": 1,
@@ -13111,6 +13146,16 @@
 "count": 2,
 "description": "The default number of chunks a search returns, the best by similarity, unless a caller names a limit."
 },
+"src/alphalattice/foundation/data_layer/panel_catalog.py::from_payload::7": {
+"class": "METHOD",
+"count": 1,
+"description": "A sealed Panel descriptor uses the Data log's canonical UUID version 7 artifact identity."
+},
+"src/alphalattice/foundation/data_layer/panel_storage.py::batch_size::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "The default ordered Panel projection yields at most 65536 rows in one Arrow batch."
+},
 "src/alphalattice/foundation/data_layer/panel_catalog.py::_HASH_BATCH_ROWS::4096": {
 "class": "LIMIT",
 "count": 1,
@@ -13396,6 +13441,11 @@
 "count": 1,
 "description": "The most threads a lake statement fans out to, past which extra threads cost more than they gain."
 },
+"src/alphalattice/foundation/data_layer/root.py::OWED_EVENTS_VERSION::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The admission commit info version from which its owed events are read as a list, one per admission."
+},
 "src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::17": {
 "class": "METHOD",
 "count": 1,
@@ -13485,11 +13535,6 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The exclusive upper input size in bytes for the larger merge tier."
-},
-"src/alphalattice/foundation/data_layer/store.py::OWED_EVENTS_VERSION::2": {
-"class": "METHOD",
-"count": 1,
-"description": "The admission commit info version from which its owed events are read as a list, one per admission."
 },
 "src/alphalattice/foundation/data_layer/store.py::REWRITE_BYTES_PER_PASS::33554432": {
 "class": "LIMIT",

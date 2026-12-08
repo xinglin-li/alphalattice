@@ -12,7 +12,7 @@
 # product needs all of them; a narrower environment is a deliberate choice.
 [project]
 name = "alphalattice"
-version = "0.2.11"
+version = "0.2.12"
 description = "A local quantitative research workstation for Claude Code and Codex."
 authors = [{ name = "Xinglin Li", email = "xinglin789@outlook.com" }]
 readme = "README.md"
@@ -47,12 +47,15 @@ dependencies = [
     "xxhash>=4,<5",
     # Already locked; the Host checks a plugin's staged output against its declared schema.
     "jsonschema>=4.25,<5",
+    "anyio>=4.5,<5",
+    "mcp>=1.30.0,<2",
     # Already locked with jsonschema; an empty registry keeps a schema's references local.
     "referencing>=0.37,<1",
 ]
 
 [project.scripts]
 alphalattice = "alphalattice.control.product_host.composition.entry:main"
+alphalattice-mcp = "alphalattice.control.product_host.composition.mcp_entry:main"
 
 [project.entry-points."alphalattice.capabilities"]
 "factor.session_dollar_volume" = "alphalattice.control.product_host.plugins.session_dollar_volume:run"

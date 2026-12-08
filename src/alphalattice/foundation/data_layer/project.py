@@ -927,10 +927,23 @@ def _reviewed(con: Con, e: Row, a: Attrs, text: str | None) -> None:
         != lineage(con, "event_type", "review")
     ):
         raise _refuse("review_trials_need_a_review_task", "only a review task's note names trials")
-    for trial in trials:
-        _of_workspace(con, "trial", trial, home)
-        ended = "SELECT 1 FROM trial WHERE trial_id = ? AND ended_seq IS NOT NULL"
-        if con.execute(ended, (trial,)).fetchone() is None:
+    trials = list(trials)
+    if trials:
+        bad = con.execute(
+            "WITH checked AS ("
+            " SELECT CAST(j.key AS INTEGER) AS position, t.ended_seq,"
+            " s.trial_id IS NOT NULL AND s.workspace_id IS NOT ? AS wrong_workspace"
+            " FROM json_each(?) j LEFT JOIN trial t ON t.trial_id = j.value"
+            " LEFT JOIN trial_scope s ON s.trial_id = t.trial_id)"
+            " SELECT wrong_workspace FROM checked WHERE wrong_workspace OR ended_seq IS NULL"
+            " ORDER BY position LIMIT 1",
+            (home, _json(trials)),
+        ).fetchone()
+        if bad is not None:
+            if bad[0]:
+                raise _refuse(
+                    "review_workspace_disagrees", "a review names a trial of its workspace"
+                )
             raise _refuse(
                 "review_trial_unknown", "a review names trials of the log that have ended"
             )

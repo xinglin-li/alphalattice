@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:3ade0de91c00c944b49ba7b196174ae10ace71eb2f14c315c9caf339030740b4",
+   "successor": "blake3:ee3f2da0d9b2660f3722e1281967708e33bf23cec2afee20043ccc694131aaa0",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:4f7825f8c853c580fc55d256a676afe8967ae4299f20c9f4f18ed270a3680547",
+   "successor": "blake3:d7c472844b38ae2080f482f18967c46b626e49ea9fa3dc54e7a38a08e2bffd1b",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:4a2e83ac50cb1d118ac6009dcc557f077a390bd8579c397abd6d0e3f16bcd9e6",
+   "successor": "blake3:8471c679feb9d1d2e627c23d95c89331c6e8281c6b4b26549565d9764283c0b3",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:ca357d76589826384e251fa8d73d7f9f2004364523bf3bdabeb1c0c192591d65",
+   "successor": "blake3:d422867d7866316f4e01f0180a9582b1abc389dd2689139f949b4782806c31cd",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:a0ce577ddd69c6ff2b520190766fd0efafdf76ca3c4b8be6469699c461dd68bd",
+   "successor": "blake3:ba001763fd0ea5fcd0f874a4d4dd808ac2c386992c7585c96244dd99378c0478",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:612aab5af1fc1f94a4a70f36fca9d1af1820f8e15ab53c97eaca46c1b6e451d4",
+   "successor": "blake3:e899a81909b17f6701d7d1650b62cb181d4fb842b5b87803144e8af8c284216f",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0bbd96eb9f0167bba800703c0073f2cc2feb5490fb233ab81f6b821039324adf",
+   "successor": "blake3:b3d46f44431337c8b88e7c853a3871bd7de38f702c56384b6f9ac032d895a1ce",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:32039949bcf939510842d3caec495b203e56cdb1147aa734709ba14c62f8f26b",
+   "successor": "blake3:590956292ce5df1fd5390b69ee4b496960bd67c03a9e5e8fa6f2eae883ff9d24",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:89b6ceb9af9380397c8746445a9fa3cd71a64a912543ef960d9f58656b614d25",
+   "successor": "blake3:176b0286c15cf73b45a554a915a53a78fcd32e39d25f9663dd96497c770e547d",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:89b6ceb9af9380397c8746445a9fa3cd71a64a912543ef960d9f58656b614d25",
+   "successor": "blake3:176b0286c15cf73b45a554a915a53a78fcd32e39d25f9663dd96497c770e547d",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:00c4d83800ec3037eca93bdd147b65049e280534f21256eedaaff1ae8d3491de",
+   "successor": "blake3:b89a33c52f5c16ef2c2209d407f4f2138b0d94cb5a1c47d37781fd443ee1e3c5",
+   "change": "A Daily renewal decodes only the observations it adds",
+   "reason": "A renewal proves an extended prefix by the frozen blocks it shares with its predecessor under either source policy, the publisher links the blocks a source repeats, and one Task proves each block once on its first read; every value and refusal is unchanged."
+  }
+ ]
+}

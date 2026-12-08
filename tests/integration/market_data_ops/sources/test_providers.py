@@ -132,32 +132,56 @@ def test_a_dividend_the_provider_already_shows_is_kept_through_each_daily(tmp_pa
 
 @pytest.mark.proves("market_data_ops.provider_actions_reach_the_store_through_the_wire")
 @pytest.mark.parametrize(
-    ("case", "ex", "amount"),
+    ("case", "ex", "amount", "waits"),
     [
-        ("dividend-new", date(2026, 7, 30), 0.26),
-        ("dividend-late", date(2026, 7, 28), 0.26),
-        ("dividend-corrected", date(2026, 7, 21), 0.31),
-        ("special-dividend", date(2026, 7, 30), 28.0),
+        ("dividend-new", date(2026, 7, 30), 0.26, False),
+        ("special-dividend", date(2026, 7, 30), 28.0, False),
+        ("late-volume", None, None, False),
+        ("dividend-late", date(2026, 7, 28), 0.26, True),
+        ("dividend-corrected", date(2026, 7, 21), 0.31, True),
+        ("late-close", None, None, True),
     ],
-    ids=("new", "late", "corrected", "special"),
+    ids=("new", "special", "late-volume", "late", "corrected", "late-close"),
 )
-def test_a_dividend_that_moves_stored_history_waits_for_approval_then_restates(
-    tmp_path, request, case, ex, amount
+def test_only_a_restatement_of_stored_history_waits_for_approval(
+    tmp_path, request, case, ex, amount, waits
 ):
-    """A new, late or corrected dividend asks the person to approve a full-history audit; once
-    approved, the daily stores the provider's amount and its restated adjusted closes."""
+    """A new dividend or a late volume print is stored by the next daily with no fetch or
+    approval; a late or corrected dividend, or a restated close, waits for its full audit."""
     replay, workspace = _replayed(case, tmp_path, request)
     if case == "special-dividend":
         assert amount > _closes(workspace)[replay.days[0]] / 10
     first, approved = replay.days[1:]
-    assert workspace.daily(first).failure_code == APPROVAL
-    state = workspace.daily(approved, approved=True)
+    asked = len(replay.requests)
+    if waits:
+        assert workspace.daily(first).failure_code == APPROVAL
+        state = workspace.daily(approved, approved=True)
+    else:
+        state = workspace.daily(first)
+        approved = first
+        # The rolling refresh alone: no chart request reached back to the first stored session.
+        reached = [
+            datetime.fromtimestamp(int(query["period1"]), UTC).date()
+            for _host, path, query in replay.requests[asked:]
+            if "/chart/" in path and "period1" in query
+        ]
+        assert reached and min(reached) > replay.sessions[0]
     assert (state.state, state.failure_code) == ("UPDATED", None)
-    assert (ex, "CASH_DIVIDEND", amount, None) in _actions(workspace)
     sent = replay.history("AAPL", approved)
-    before = max(item for item in sent if item < ex)
     stored = _adjusted(workspace, approved)
+    if amount is None:  # a late print: the stored bar is the provider's revised one
+        bars = workspace.market.raw_bar_tables({LISTING: None})[LISTING].to_pylist()
+        held = {row["session_date"]: row for row in bars}[replay.days[0]]
+        assert (held["close"], held["volume"]) == pytest.approx(
+            (sent[replay.days[0]]["close"], sent[replay.days[0]]["volume"]), rel=1e-12
+        )
+        return
+    assert (ex, "CASH_DIVIDEND", amount, None) in _actions(workspace)
+    before = max(item for item in sent if item < ex)
     assert stored[before] == pytest.approx(sent[before]["adjclose"], rel=1e-12)
+    if not waits:  # the whole stored series is rescaled, its first session too
+        earliest = min(stored)
+        assert stored[earliest] == pytest.approx(sent[earliest]["adjclose"], rel=1e-9)
 
 
 @pytest.mark.proves("market_data_ops.provider_actions_reach_the_store_through_the_wire")

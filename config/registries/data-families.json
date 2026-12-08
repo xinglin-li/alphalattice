@@ -1292,7 +1292,7 @@
       "summary": "Alpha qualification programs, candidate registries, qualification evidence and candidate sets",
       "class": "sealed-result",
       "tier": 4,
-      "home": "log trial, selection and artifact",
+      "home": "log trial, selection and artifact, with Sector EMA bodies in results.alpha_sector_ema",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -1315,7 +1315,7 @@
       "summary": "shared Alpha numerical children, registered-model decisions, refit state, formation scores, receipts and markers",
       "class": "sealed-result",
       "tier": 4,
-      "home": "catalog results.alpha_score and log artifact",
+      "home": "catalog results.alpha_score, results.alpha_current_score and log artifact",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -1326,7 +1326,7 @@
       ],
       "writers": [
         "data_layer.history_runtime:_carry",
-        "workspace_runtime.content_store:npz_bytes"
+        "data_layer.arrays:npz_bytes"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -1367,7 +1367,7 @@
       "writers": [
         "alpha_research.experiments.development_artifacts:AlphaDevelopmentArtifactStore",
         "data_layer.history_alpha_arrays:_collect_alpha_part",
-        "data_layer.history_alpha_arrays:parquet_body",
+        "data_layer.history_alpha_results:stage_development_rows",
         "product_host.research_authoring.factor_handoff:execute_alpha_in_child"
       ],
       "readers": [
@@ -1957,7 +1957,7 @@
       "summary": "sector context manifests and surfaces",
       "class": "derived",
       "tier": 4,
-      "home": "catalog world.sector and derived cache rows",
+      "home": "workspace Sector context payload and sealed metadata derived from catalog world.sector",
       "location": "workspace-artifacts",
       "bytes": null,
       "covers": [
@@ -1967,7 +1967,7 @@
         "sector_research.inputs.SectorContextStore"
       ],
       "writers": [
-        "sector_research.inputs.storage:SectorContextStore"
+        "data_layer.history_sector_results:publish_sector_context"
       ],
       "readers": [
         "product_host.research_authoring.panel_methodology_context",
@@ -1989,7 +1989,7 @@
       ],
       "writers": [
         "causal_outcomes.execution.artifacts:_ExecutionOutcomeArtifactStore",
-        "data_layer.history_carried_results:_carry_results",
+        "data_layer.history_carried_results:_write_carried_result",
         "causal_outcomes.execution.publication:CausalExecutionOutcomePublisher",
         "causal_outcomes.execution.readers:CausalExecutionOutcomePolicyHoldoutReader"
       ],
@@ -2091,8 +2091,9 @@
       "writers": [
         "feature_engine.catalog.research_values:ResearchFormulaValues",
         "feature_engine.panels.development_overlay:DevelopmentFeatureOverlayService",
+        "data_layer.arrays:parquet_bytes",
         "feature_engine.panels.development_overlay:_write_manifest",
-        "feature_engine.panels.development_overlay:_write_parquet",
+        "data_layer.arrays:write_parquet_file",
         "product_host.research_authoring.feature_materialization:materialize_feature_columns",
         "product_host.research_authoring.feature_preprocessing:prepare_feature_overlay"
       ],
@@ -2198,7 +2199,7 @@
         "portfolio_inputs.tradability.publication:CurrentTradabilityDataService",
         "portfolio_inputs.tradability.surface:HistoricalTradabilityBuilder",
         "portfolio_inputs.tradability.surface:TradabilityArtifactStore",
-        "portfolio_inputs.tradability.surface:_chunk_identity"
+        "data_layer.history_surfaces:legacy_surface_payload_digest"
       ],
       "readers": [
         "portfolio_inputs.tradability.readback",
@@ -2603,7 +2604,7 @@
       "readers": []
     },
     "risk-returns": {
-      "summary": "Risk return chunks (catalog rows; Parquet in a 0.2.10 workspace) and their manifest",
+      "summary": "Risk return chunks (catalog rows; Parquet in a 0.2.10 workspace), their manifest and the strategy return input binding",
       "class": "derived",
       "tier": 4,
       "home": "catalog results.risk_return and log artifact",
@@ -2613,9 +2614,11 @@
         "artifacts:data-operations/risk-returns"
       ],
       "authority_owners": [
-        "risk_research.surfaces.RiskReturnArtifactStore"
+        "risk_research.surfaces.RiskReturnArtifactStore",
+        "risk_research.surfaces.RiskArtifactStore"
       ],
       "writers": [
+        "risk_research.experiments.return_preparation:RiskReturnPreparation",
         "risk_research.surfaces.returns:RiskReturnArtifactStore"
       ],
       "readers": [
@@ -2630,6 +2633,7 @@
         "product_host.research_authoring.risk_handoff",
         "risk_research.experiments.development",
         "risk_research.experiments.execution",
+        "risk_research.experiments.return_preparation",
         "risk_research.experiments.window"
       ]
     },
@@ -2648,12 +2652,15 @@
         "data_layer.StorePort"
       ],
       "writers": [
-        "data_layer.panel_catalog:_array_digest",
+        "data_layer.history_carried_results:_write_carried_result",
+        "data_layer.history_carried_results:import_carried_panel_parts",
+        "data_layer.panel_catalog:_write_seal_batch",
         "data_layer.panel_storage:encode_panel_closure",
         "data_layer.panel_storage:place_feature_input_file",
         "data_layer.panel_storage:place_panel_closure_file",
         "data_layer.panel_storage:publish_feature_input_file",
-        "data_layer.panel_storage:publish_panel_manifest_file"
+        "data_layer.panel_storage:publish_panel_manifest_file",
+        "data_layer.panel_storage:replayed_panel_body"
       ],
       "readers": [
         "data_layer.panel_storage",
@@ -2681,9 +2688,7 @@
         "workspace_runtime.ArtifactResolver"
       ],
       "writers": [
-        "data_layer.panel_storage:publish_panel_chunk_file",
-        "feature_engine.panels.artifacts:PanelArtifactCompositionOwner",
-        "feature_engine.panels.rematerialization:ArtifactOnlyPanelRematerializer"
+        "feature_engine.panels.artifacts:PanelArtifactCompositionOwner"
       ],
       "readers": [
         "alpha_research.experiments.canonical_development",
@@ -2769,6 +2774,7 @@
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
+        "product_host.research_authoring.factor_inputs:_stage_panel_document",
         "product_host.research_authoring.input_revisions:ResearchInputRevisions"
       ],
       "readers": [
@@ -3477,7 +3483,7 @@
         "data_layer.backup:verify_data_root",
         "product_host.composition.application_session:verify_upgrade_backups",
         "data_layer.backup:_head",
-        "data_layer.backup:_catalog_paths",
+        "data_layer.root:catalog_paths",
         "data_layer.backup:_owners",
         "data_layer.backup:_file_digest"
       ]
@@ -3629,20 +3635,22 @@
       "readers": []
     },
     "local-client": {
-      "summary": "the local application client's answer bundles and chained writes",
+      "summary": "local client answer bundles, chained writes and session-scoped MCP result snapshots",
       "class": "cache-scratch",
       "tier": 4,
-      "retire": "operation-scoped scratch; the Host verifies and moves staged files before registration and recovery collects orphans, so nothing reads it after the operation",
+      "retire": "the Host verifies and moves staged files before registration, and recovery collects orphans. The MCP session keeps eight result snapshots in its temporary directory and releases them on eviction or exit",
       "location": "host-home",
       "bytes": null,
       "writers": [
         "local_application.client:_Chain",
         "local_application.client:_write_bundle",
-        "local_application.client:_write_new"
+        "local_application.client:_write_new",
+        "local_application.mcp_stdio:_Resources"
       ],
       "readers": [
         "local_application.answers",
         "local_application.cli",
+        "local_application.mcp_stdio",
         "local_application.native_setup",
         "local_application.read_views",
         "product_host.composition.local_web_connection",
@@ -3895,7 +3903,7 @@
       "summary": "the 0.2.8 data root's databases: the event log with its definition registry, the search index, and the Host's lock",
       "class": "event-log",
       "tier": 1,
-      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
+      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
       "location": "machine-data-root",
       "bytes": null,
       "writers": [
@@ -3917,10 +3925,12 @@
         "data_layer.experiences:_keep",
         "data_layer.arrays:_place",
         "data_layer.arrays:_write_staged",
-        "data_layer.arrays:Described",
+        "data_layer.arrays:_encode_table",
         "data_layer.inputs:_keep",
+        "data_layer.inputs:_move_private_input",
         "data_layer.inputs:keep_binding",
-        "data_layer.inputs:view"
+        "data_layer.inputs:view",
+        "product_host.composition.local_web_connection:publish_client_connection"
       ],
       "readers": [
         "data_layer.backup:backup_data_root",
@@ -3932,7 +3942,8 @@
   "helpers": {
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
-    "domain_contracts.persistence:replace_durably": "the shared durable atomic replacement; each caller is a family's writer",
+    "files:replace_with_retry": "the kernel's one file replacement, retried past a reader's brief hold; each caller is a family's writer",
+    "files:replace_durably": "the kernel's durable file replacement; each caller is a family's writer",
     "identity.file_facts:SealingOutput": "the shared sealing write: a writer's new private file, hashed as each byte is written; each caller is a family's writer",
     "identity.file_facts:seal_bytes": "the shared sealing write of bytes in hand into a new private file; each caller is a family's writer",
     "identity.file_facts:seal_file": "the shared seal of a private file its publisher staged: hashed and synced off one open; each caller is a family's writer",
@@ -3942,14 +3953,16 @@
   "not_persisting": {
     "data_layer.backup:verify_data_root": "opens the source log with mode=ro to bind the verified backup to its saved history prefix; it reads seals and objects and never writes a store",
     "data_layer.backup:_consistent": "opens the copied log and attaches the copied catalog with mode=ro to verify snapshot references; SQLite refuses writes",
-    "data_layer.backup:_catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",
-    "data_layer.backup:catalog_table_files": "reads the catalog with mode=ro to attribute retained data files; SQLite refuses writes",
+    "data_layer.root:catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",
+    "data_layer.root:catalog_table_files": "reads the catalog with mode=ro to attribute retained data files; SQLite refuses writes",
+    "data_layer.root:_catalog_archive_sources": "reads active admitted parts and file references in one mode=ro catalog transaction",
     "data_layer.backup:_owners": "reads copied SQLite owners with mode=ro and a DuckDB in-memory connection with a READ_ONLY catalog attach; no owner is written",
     "data_layer.backup:_head": "opens the copied log with mode=ro to verify the entire saved hash chain; SQLite refuses writes",
-    "causal_outcomes.execution.artifacts:_local_qa_ipc": "serializes a table to an in-memory buffer (pa.BufferOutputStream)",
+    "data_layer.history_execution_outcomes:local_qa_ipc": "serializes a table to an in-memory buffer to preserve the Local QA identity",
+    "data_layer.history_execution_outcomes:local_qa_part_bytes": "encodes a Local QA Parquet part in memory; the artifact store places the part",
     "domain_contracts.arrow_identity:_ipc_table_buffer": "serializes a table to an in-memory buffer to preserve the existing Arrow IPC identities",
     "feature_engine.panels.closure_artifacts:sealed_before_content_hash": "serializes a table to an in-memory buffer to hash it",
-    "sector_research.inputs.surface:_payload": "serializes a table to an in-memory buffer; the caller's store publishes the bytes",
+    "data_layer.history_sector_results:encode_sector_context_payload": "serializes the Sector context to an in-memory buffer; its publication owner places the bytes",
     "task_control.upgrade:_stored_heartbeats": "opens the old heartbeat SQLite file with mode=ro for equality verification before retiring it",
     "product_host.composition.research_update_automation:ResearchUpdateAutomation": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",
     "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore": "reopens a committed record by its kind and key through CommittedIndex.open; the committed index's own writes are the content-store family's",

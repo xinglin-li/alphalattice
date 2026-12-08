@@ -7,7 +7,8 @@ import importlib.util
 import json
 import os
 import sys
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel import storage
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
+from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, override
 from alphalattice.kernel.config import current as process_config
 
 
@@ -277,6 +278,17 @@ def _bind_workspace_data_root(workspace: Path, *, require_matching_override: boo
         declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(chosen)}), native=True)
 
 
+@contextmanager
+def workspace_read_binding(workspace: Path) -> Iterator[None]:
+    """Carry a workspace's root into one read and its Host launch without relocating it."""
+    recorded = recorded_data_root(workspace)
+    root, relocate = resolve_workspace_data_root(recorded, require_matching_override=False)
+    if relocate:
+        raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    with override(Change("workspace-data-root", {DATA_ROOT_ENV: str(root)})):
+        yield
+
+
 def _run(argv: list[str] | None) -> int:
     line = sys.argv[1:] if argv is None else argv
     try:
@@ -377,7 +389,7 @@ def _run(argv: list[str] | None) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.11",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.2.12",
                         ]
                     ),
                     "interpreter": sys.executable

@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.interface.local_application.activity import OperationSpan, refusal_code
+from alphalattice.interface.local_application.cli_contract import error_projection
 
 # The client waits 120 seconds; leave 30 seconds for the response and other work.
 SUBMISSION_WAIT_SECONDS = 90.0
@@ -73,4 +74,9 @@ def finish_observation(
     if observer is not None and refusal is not None:
         self._observe(lambda: observer.refused(request.operation, refusal, caller=caller))
     CURRENT_OPERATION.reset(scope)
+    # At this return boundary typed_failures has already scrubbed the Task codes.
+    if request.operation == "STATUS":
+        body.update(error_projection(body))
+    elif request.operation == "TASK_RECOVERY" and isinstance(status := body.get("status"), dict):
+        status.update(error_projection(status))
     return body

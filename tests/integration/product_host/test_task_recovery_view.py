@@ -408,6 +408,7 @@ def test_a_confirmed_cancel_is_refused_at_task_control_when_the_task_moved_meanw
         )
         assert refused["status"] == "REFUSED"
         assert refused["failure_code"] == "local_application.confirmation_stale"
+        assert refused["error_info"]["reason"] == "local_application.confirmation_stale"
         assert refused["refused_at"] == "TASK_CONTROL"
         assert raced == [version_a]
         after = _view(live, task_id)
@@ -423,6 +424,7 @@ def test_a_confirmed_cancel_is_refused_at_task_control_when_the_task_moved_meanw
             payload={"task_id": task_id, "expected_task_hash": version_b},
         )
         assert cancelled["cancel_requested"] is True
+        assert cancelled.get("status") != "REFUSED" and "error_info" not in cancelled
         final = _view(live, task_id)
         assert final["lifecycle"] == "CANCELLED" and final["cancellation"] == "ACKNOWLEDGED"
         assert final["stop"]["code"] == "TASK_CANCELLED_AFTER_WRITER_STOPPED"
@@ -526,7 +528,10 @@ def test_a_queued_task_cancelled_before_execution_reads_cancelled_while_its_comm
     waited = json.loads(capsys.readouterr().out)["data"]
     assert code == 2 and waited["lifecycle"] == "CANCELLED"
     cancelled = _json(live, "/api/cancel", method="POST", payload={"task_id": task_id})
-    for answer in (waited, _json(live, f"/api/status?task_id={task_id}"), cancelled):
+    status = _json(live, f"/api/status?task_id={task_id}")
+    for read in (status, final):
+        assert read.get("status") != "REFUSED" and "error_info" not in read
+    for answer in (waited, status, cancelled):
         assert (
             answer["lifecycle"] == "CANCELLED"
             and answer.get("next_action") == "REPORT_THE_STOP"
@@ -626,6 +631,7 @@ def test_a_stage_the_memory_check_blocked_is_offered_and_takes_its_recovery(
 
     from alphalattice.control.product_host.composition import resource_estimates
     from alphalattice.interface.local_application.cli_contract import refusal_words
+    from alphalattice.interface.local_application.failure_codes import FAILURE_DETAIL_WITHHELD
 
     short = [True]
     monkeypatch.setattr(
@@ -645,6 +651,33 @@ def test_a_stage_the_memory_check_blocked_is_offered_and_takes_its_recovery(
     }
     view = _view(live, task_id)
     assert view["lifecycle"] == "BLOCKED" and view["verified_stage_count"] == 0
+    # Check the scrubbed Task reply before the outer refusal formatter fills in metadata.
+    task_status = live.operations._execute_observed(
+        PortfolioResearchOperationRequest(operation="STATUS", task_id=UUID(task_id))
+    )
+    for read in (task_status, view["status"]):
+        assert read.get("status") != "REFUSED"
+        assert read.get("error_info", {}).get("reason") == resource_estimates.MEMORY_INSUFFICIENT
+        assert read["error_info"]["category"] == "RESOURCE_EXHAUSTED"
+
+    # Both reads use the dispatcher mask on a Task projection. A stored diagnostic can
+    # have a registered code prefix, but only the scrubbed code belongs in error_info.
+    diagnostic = f"{resource_estimates.MEMORY_INSUFFICIENT}: synthetic/private-stage-detail"
+    masked = live.dispatcher.masked
+    with monkeypatch.context() as projection:
+        projection.setattr(
+            live.dispatcher,
+            "masked",
+            lambda value: masked(value).model_copy(update={"latest_failure_code": diagnostic}),
+        )
+        recovery = _view(live, task_id)
+        stopped = _json(live, f"/api/status?task_id={task_id}")
+        assert recovery["lifecycle"] == stopped["lifecycle"] == "BLOCKED"
+        for read in (recovery["status"], stopped):
+            assert read["latest_failure_code"] == FAILURE_DETAIL_WITHHELD
+            assert read.get("error_info", {}).get("reason") == FAILURE_DETAIL_WITHHELD
+            assert "private-stage-detail" not in json.dumps(read["error_info"])
+
     recover = _actions(view)["RECOVER"]
     assert recover["available"] and "memory check runs again" in recover["reason"]
     assert view["next_requests"]["recover"] == {
@@ -1007,11 +1040,15 @@ def test_the_view_refuses_an_unknown_task_and_a_missing_query_typed(
         assert status == 400 and b"handler_failed" not in body
         status, _, body = _request(live, route + "?task_id=not-a-uuid")
         assert status == 400
-        assert json.loads(body)["failure_code"] == "local_web.task_id_invalid"
+        invalid_id = json.loads(body)
+        assert invalid_id["failure_code"] == "local_web.task_id_invalid"
+        assert invalid_id.get("error_info", {}).get("reason") == "local_web.task_id_invalid"
         status, _, body = _request(live, route + "?task_id=" + unknown)
         answer = json.loads(body)
         assert status == 404
         assert answer["failure_code"] == "task_control.task_not_found"
+        assert answer.get("error_info", {}).get("reason") == "task_control.task_not_found"
+        assert answer["error_info"]["category"] == "NOT_FOUND"
         assert answer["next_action"] == "DISCOVER_TASK_IN_CURRENT_WORKSPACE"
         assert answer["next_requests"] == {
             "tasks": {"operation": "TASKS"},

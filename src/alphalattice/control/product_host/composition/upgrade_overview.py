@@ -37,6 +37,7 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.source_identity import source_role_acquisition
 from alphalattice.control.product_host.composition.plain_refusals import (
     kind_words,
@@ -204,7 +205,7 @@ def acknowledge_upgrade(
         handle.flush()
         os.fsync(handle.fileno())
     try:
-        os.replace(temporary, target)
+        replace_with_retry(temporary, target)
     finally:
         if temporary.exists():
             temporary.unlink()

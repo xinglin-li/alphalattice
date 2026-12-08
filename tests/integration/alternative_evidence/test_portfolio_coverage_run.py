@@ -1329,11 +1329,11 @@ def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_un
     workspace, report = book
     authority = coverage_authority(workspace, report)
     first = start_coverage_service(workspace, authority, tmp_path)
-    # The interruption is placed by the order the units run in: one at a time,
-    # on a CPU budget of one core.
-    _one_core(first)
-    preview, task_id = _interrupted_preparation(first, monkeypatch, killed_stage)
-    try:
+    try:  # every step on a started Host stops it, so a failure leaves no Host holding files
+        # The interruption is placed by the order the units run in: one at a time,
+        # on a CPU budget of one core.
+        _one_core(first)
+        preview, task_id = _interrupted_preparation(first, monkeypatch, killed_stage)
         passes_before_restart = _embedding_passes(first)
         # The fourth unit's retrieval is built before its last stage, never before the others.
         assert passes_before_restart == (4 if killed_stage == "select_evidence_spans" else 3)
@@ -1351,8 +1351,8 @@ def test_an_interrupted_run_resumes_after_restart_without_repeating_completed_un
         tmp_path,
         clock=lambda: _NOW + restarted_after,
     )
-    _one_core(second)
     try:
+        _one_core(second)
         if restarted_after:
             _starts_fresh(second, task_id)
         else:

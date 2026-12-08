@@ -19,6 +19,7 @@ from typing import Any
 
 from alphalattice.capabilities.alpha_modeling.catalog import AlphaModelCatalog
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.protocols.research_authoring.contracts import (
     AuthoringError,
     DeskExecutionResult,
@@ -396,7 +397,7 @@ def _import_study(output: Path, current: AlphaCurrentArtifactStore) -> None:
             os.link(path, staged)
         except OSError:
             shutil.copyfile(path, staged)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
 
 
 __all__ = ["AlphaFamilyQualification", "verify_qualification"]

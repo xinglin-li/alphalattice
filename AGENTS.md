@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-11-29 against 0.2.11
+Last checked: 2026-11-29 against 0.2.12
 
 **Before any answer in every session:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -234,8 +234,10 @@ before a second first use (`local_client.first_use_completed`), names the worksp
 and offers `research-update plan`. Only retry with `--new-research` when the person
 asks for separate research in one line.
 
-Start it in the workspace you serve, with the person's exact sentence and the date it names
-for the positions (today's when it names none), as you read it:
+Start first use in the background with the exact sentence and date (today if omitted).
+On Claude Code, use Bash `run_in_background: true` for launch, continuations and waits.
+On Codex, add `--notify codex-queue` if no goal is active. With a goal, start with a short
+shell yield and keep the session for the result.
 
 ```powershell
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
@@ -264,25 +266,25 @@ date, from `first_use.date`: the positions are entered on its `entry_session`,
 decided at the `formation_session` close, and a date that is not a session says
 so. Asked during the US session for the next session's positions, the usual case,
 `information_available` is false: give the person `reading` in one line (ready after
-about 18:00 ET, and their own time where it differs; preparing now, it finishes
-itself). Everything before the update runs now; the Host holds the update and runs
-it once at that time (`held_until` on the activation's answer), and your goal wait
+about 18:00 ET, in their time too; it finishes itself). Everything before the update runs now; the Host holds the update and runs
+it once then (`held_until` on the activation's answer), and your goal wait
 wakes when it ends. They correct the date with one note. `first_use.road` is the whole first use, one
 command per step, each answer names its next action, and `first_use.setup` names
 anything this session's setup still lacks, with its way on. Follow `ask_now`'s
-returned words: disclose its delegated steps in one line, then ask the person its one
-question in its words; ask nothing else. On their yes, run each command it offers once,
+returned words: disclose its delegated steps in one line, then ask the person its
+questions in its words; ask nothing else. On each yes, run each command it offers once,
 their words verbatim in place of `<their words>`: a `network set` under the delegation
-never answers that question. On every step whose answer carries `network_use`, read its
-`words` aloud to the person in one line, as returned. Under a relayed yes, its `yes` (and
+never answers that question. On each step whose answer carries `network_use`, read its
+`words` to the person in one line, as returned. Under a relayed yes, its `yes` (and
 `network show`'s `set_by`) names the person's words, the question, when and what it covers:
-the daily yes stands until they say stop, so name it when asked, and ask again only if they
-want to change it.
+the daily yes stands until they say stop; name it when asked, and ask again only to
+change it.
 
 The road: data, the strategy's models and Risk, its whole-support book (the
-numerical check), activation with the date's update in the same act, then Evidence
-and the CRO on that date's published positions, the committee and its report.
-The historical book's own review runs only when someone asks for it. A stop names
+numerical check), activation with the date's update in the same act, then Evidence:
+Analysts read the activated book early, the date's changed holdings once published,
+then the CRO and committee on the date's book, and its report. The historical
+book's own review runs only when someone asks for it. A stop names
 its way on: decide each data issue with its offered `confirm`, or take the refused
 step under the delegation, then run the same command again. The network setting and the offline switch matter only
 when an answer refuses for them. Never restart the Host or serve a second one for
@@ -294,8 +296,8 @@ Optional trace and metric export is the person's separate choice. Do not set an
 The workspace network control and offline switch still apply.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
-On Codex, a wake registration that answers `local_client.codex_unreachable` means no wake
-will come: wait inside the turn with `alphalattice activity wait --task <task-id>`.
+On Codex, if registration is refused, run `alphalattice activity wait --task <task-id>`
+in the foreground or start the Host from the thread's Codex home.
 
 While the goal is open, for 24 hours from opening, it delegates to you: opening
 the preparation's network, confirming the preparation and its resumes, deciding
@@ -310,8 +312,8 @@ network on; their yes is theirs until they say stop (relay `network set --enable
 false`, which also stops SEC acquisition).
 
 `strategy build` runs the research strategy's required whole-support Alpha and
-Risk studies and installs it, reusing completed studies, and offers each installed
-package's book run.
+Risk studies and installs it, reusing completed studies, and offers one package's
+book run; `other_packages` names the rest.
 For the model lifecycle, follow [leading research](.agents/skills/alphalattice-research/references/research-lead.md).
 
 ## Choose the path by intent
@@ -345,33 +347,34 @@ window or bounds to save time.
 
 ```powershell
 alphalattice strategy-book review --package <package> --dir "<workspace>/output/<session>/analysts" --update <task>
-alphalattice review continue --dir "<workspace>/output/<session>/analysts" --cro-dir "<workspace>/output/<session>/cro"
-alphalattice review continue --dir "<workspace>/output/<session>/<cro-folder>"
+alphalattice road run --road-id <road> --road-checkpoint <n>
 ```
 
-Start with a new or empty Analyst directory. Use `review continue` for an
-existing collection. Unrelated files stay untouched.
-`<cro-folder>` is the CRO's folder the reply names (`cro_bundle.bundle_directory`): `cro`,
-or `cro/retry-N` when `cro` holds an earlier attempt's bundle.
-The first reads that update's published positions, bound by their publication,
-prepares their Evidence and writes every Analyst bundle. Follow the offered reading
-choice and relay the person's exact answer before starting Analysts. If the person
-already answered and the relay is pending, run `review continue` on the Analyst directory
-to recover that collection's exact question and relay command. With a subagent
-choice, start one Evidence Analyst per bundle using the role-selection rule above.
-Where no Evidence is installed it stops with the install offered ready (`install`),
-its issuers named by the Host's rule: send it as it stands, once, then run the same command
-again; the review acquires the rest. An install whose issuers all filed nothing offers the next
-eight as `install`. Where none is offered, the answer says why and the way on.
-Without `--update` it reviews the strategy's whole-support book instead, when someone asks for that.
-Each Analyst, and then the CRO, submits its own answer with its bundle's key and takes the Host's corrections itself; once
-they return their receipts, the second reads their accepted answers and writes any
-outstanding Analyst bundles. Once each prepared unit has an accepted answer, it writes
-the CRO's bundle. The third command publishes the review. Each stops at the first answer
-that needs another step; follow its `next_action`. Wait for each as the first use
-says. Once the date's review is published, `research-update show` offers its
-committee. So does your continue on an earlier bundle when it is refused as stale or
-ambiguous because you prepared again; a passing refusal keeps its own way.
+Start with a new or empty Analyst directory. The first command starts the Host's review
+road: it reads the update's published positions, bound by their publication, prepares their
+Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
+each command answers at the next one:
+
+- `JUDGEMENT`: start one Evidence Analyst per share in `checkpoint.analyst_shares` (role
+  rule above), all in one message; each submits its folders in turn and takes the Host's
+  corrections. Say one progress line (`reviewing 9 bundles (3/9)`). Each answer reaches the
+  road once accepted. Then send `run` (the second command): it answers with the CRO's bundle
+  (`checkpoint.cro_bundle`), or `road.caller_step_owed` naming each `answer_<n>` still to
+  send. Start the CRO the same way: its run answers `ENDED` once the review is published.
+- `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay
+  the person's exact answer by `next_requests.relay`, then send `run`.
+- `REFUSED`: follow `failure_code` and `detail`. Without installed Evidence it offers the
+  install ready (`install`): send it as it stands, once, then run the first command
+  again. An install whose issuers all filed nothing offers the next eight. Owed
+  corrections are in `checkpoint.corrections`: send them back, then the run request.
+- `ENDED`: the published review. Follow `checkpoint.next_action`.
+
+On Claude Code run each command in the background and act on its completion notice; on
+Codex add `--notify codex-queue` and run the line the Host queues at the next checkpoint.
+Never read the road's Tasks or wait on activity between checkpoints.
+`review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
+Without `--update` it reviews the whole-support book, when someone asks for that.
+Once the date's review is published, `research-update show` offers its committee.
 
 ## Convene the committee
 

@@ -1,6 +1,6 @@
 """Inference values keep the full causal row's admissions and exact economics."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import product
 from struct import pack
 from types import SimpleNamespace
@@ -205,7 +205,9 @@ def test_dividend_windows_keep_the_scalar_boundaries_and_sum_bits(off_axis_day):
         CausalExecutionSchedulePoint(
             sequence=sequence,
             formation_session=date(2026, 1, formation),
-            formation_close_at=datetime(2026, 1, formation, 21, tzinfo=UTC),
+            formation_close_at=datetime(
+                2026, 1, formation, 16, microsecond=42, tzinfo=timezone(timedelta(hours=-5))
+            ),
             entry_session=date(2026, 1, entry),
             entry_open_at=datetime(2026, 1, entry, 14, 30, tzinfo=UTC),
             holding_end_session=date(2026, 1, holding),
@@ -225,9 +227,27 @@ def test_dividend_windows_keep_the_scalar_boundaries_and_sum_bits(off_axis_day):
     recipe = build_five_session_recipe()
     window = ExecutionDividendWindows(recipe=recipe, ordered_sessions=sessions, points=points)
     actual = window.read(dividends)
+    entry_days = np.asarray([point.entry_session for point in points], dtype="datetime64[D]")
+    exact_volume = (1 << 53) + 1
+    bars = SimpleNamespace(
+        row_offsets=lambda days: np.where(np.isin(days, entry_days), 0, -1),
+        columns=lambda rows: execution.ExecutionOpenColumns.from_rows(
+            np.array([100.0]), np.array([exact_volume], dtype=np.int64), rows
+        ),
+        evidence_volumes=lambda _rows, gathered: pa.array(gathered.volume, mask=~gathered.present),
+        volume_at=lambda row: exact_volume if row >= 0 else None,
+    )
+    schedule = execution.ListingExecutionSchedule(points)
+    arguments = {
+        "listing_id": "listing-a",
+        "symbol": "A",
+        "windows": window,
+        "bars": bars,
+        "dividends": dividends,
+    }
     if off_axis_day == 10:
         with pytest.raises(ExecutionOutcomeMethodError, match="DIVIDEND_EVENT_OFF_AXIS"):
-            actual.require_complete()
+            schedule.derive(**arguments)
         assert actual.values.size == 0
         return
 
@@ -239,6 +259,11 @@ def test_dividend_windows_keep_the_scalar_boundaries_and_sum_bits(off_axis_day):
             recipe=recipe, dividends=dividends, ordered_sessions=sessions, point=point
         )
         assert pack("!d", value) == pack("!d", scalar) == pack("!d", expected)
+    arrow = schedule.derive(**arguments)
+    scalar_rows = list(execution.derive_listing_execution_rows(points=points, **arguments))
+    assert arrow.to_pylist() == scalar_rows
+    assert arrow["holding_end_open_split_adjusted"].null_count == len(points)
+    assert arrow["simple_return"].null_count == len(points)
 
 
 @pytest.mark.parametrize("dividend", [-1.0, float("nan"), float("inf")])

@@ -48,7 +48,8 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from email.message import Message
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -76,11 +77,15 @@ from alphalattice.interface.local_application.cli_contract import (
     WORKSPACE_HEADER,
     RequestProvenance,
     command_table,
+    error_projection,
     refusal_words,
+    refused,
     request_provenance,
     with_binding_notice,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import (
+    bound_failure_details,
     owner_failure_code,
     public_failure,
 )
@@ -335,6 +340,9 @@ class LocalWebApplication:
     )
     request_scope: Callable[[], AbstractContextManager[None]] = field(
         default=nullcontext, repr=False
+    )
+    wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
+        default=None, repr=False
     )
     withheld: Callable[[], dict[str, object]] | None = field(default=None, repr=False)
     """While set, every path with no route or asset is refused with this refusal, not as
@@ -692,7 +700,19 @@ class LocalWebApplication:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
         notice = BINDING_NOTICE.set(None)
+        wake_fields: dict[str, object] = {}
         try:
+            who = admitted.provenance
+            if (
+                self.wake_delivery is not None
+                and who is not None
+                and who.vendor == "codex"
+                and who.session is not None
+                and route.path != CALL_PATH
+                and not route.otlp
+                and (delivery := self.wake_delivery(who.session)) is not None
+            ):
+                wake_fields["wake_delivery"] = delivery
             action = partial(route.handler, admitted.query, payload)
             operation = payload.get("operation")
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
@@ -710,6 +730,7 @@ class LocalWebApplication:
                 HTTPStatus.BAD_REQUEST,
                 public_failure(error, "local_application.request_refused"),
                 next_action=error.next_action,
+                fields=wake_fields,
             )
         except Exception as error:
             # Refusal identity belongs to the owner, not to ValueError's inheritance.
@@ -719,11 +740,14 @@ class LocalWebApplication:
                     HTTPStatus.BAD_REQUEST,
                     code,
                     door=error if isinstance(error, DoorRefusal) else None,
+                    fields=wake_fields,
                 )
             if isinstance(error, (ValueError, KeyError)):
+                code = public_failure(error, "local_application.request_refused")
                 return self._refuse(
                     HTTPStatus.BAD_REQUEST,
-                    public_failure(error, "local_application.request_refused"),
+                    code,
+                    fields={**bound_failure_details(error, code), **wake_fields},
                 )
             # Anything else still has to become a response. An unhandled
             # exception here closes the socket, and a dropped connection tells a
@@ -732,6 +756,7 @@ class LocalWebApplication:
             return self._refuse(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 public_failure(error, "local_web.handler_failed"),
+                fields=wake_fields,
             )
         finally:
             REQUEST_PROVENANCE.reset(scope)
@@ -740,6 +765,15 @@ class LocalWebApplication:
         self.served += 1
         if isinstance(answer, LocalWebResponse):
             return answer
+        if wake_fields and isinstance(answer, dict):
+            answer = {**answer, **wake_fields}
+        if (
+            isinstance(answer, dict)
+            and "error_info" not in answer
+            and refused(answer)
+            and (projection := error_projection(answer))
+        ):
+            answer = answer | projection
         if isinstance(answer, dict) and isinstance(answer.get("yaml"), str):
             # An exported declaration must read back as it was written. Until W12 moves
             # each exporter onto `dump_declaration`, the answer is rewritten here, once.
@@ -761,8 +795,9 @@ class LocalWebApplication:
         *,
         next_action: str | None = None,
         door: DoorRefusal | None = None,
+        fields: Mapping[str, object] | None = None,
     ) -> LocalWebResponse:
-        body = refusal_fields(reason)
+        body = {**refusal_fields(reason), **(fields or {})}
         if door is not None:
             body["operation"] = door.operation
             if door.module is not None:
@@ -786,11 +821,115 @@ class LocalWebApplication:
                 "--no-browser",
                 "--detach",
             ]
+        if "error_info" not in body:
+            body.update(error_projection(body))
         return LocalWebResponse(
             status,
             json.dumps(body).encode("utf-8"),
             "application/json; charset=utf-8",
         )
+
+
+_PROBLEM_JSON: Final = "application/problem+json"
+_PROBLEM_STATUS: Final = {
+    "INVALID_ARGUMENT": HTTPStatus.BAD_REQUEST,
+    "FAILED_PRECONDITION": HTTPStatus.BAD_REQUEST,
+    "NOT_FOUND": HTTPStatus.NOT_FOUND,
+    "PERMISSION_DENIED": HTTPStatus.FORBIDDEN,
+    "ALREADY_EXISTS": HTTPStatus.CONFLICT,
+    "ABORTED": HTTPStatus.CONFLICT,
+    "CANCELLED": HTTPStatus.CONFLICT,
+    "RESOURCE_EXHAUSTED": HTTPStatus.TOO_MANY_REQUESTS,
+    "INTERNAL": HTTPStatus.INTERNAL_SERVER_ERROR,
+    "UNAVAILABLE": HTTPStatus.SERVICE_UNAVAILABLE,
+    "DEADLINE_EXCEEDED": HTTPStatus.GATEWAY_TIMEOUT,
+}
+
+
+def _accept_ranges(header: str) -> Iterator[str]:
+    """Split on commas outside quoted parameters, keeping their escape characters."""
+    start = 0
+    quoted = escaped = False
+    for index, character in enumerate(header):
+        if escaped:
+            escaped = False
+        elif quoted and character == "\\":
+            escaped = True
+        elif character == '"':
+            quoted = not quoted
+        elif character == "," and not quoted:
+            yield header[start:index]
+            start = index + 1
+    if not quoted:
+        yield header[start:]
+
+
+def _accepts_problem(accept: list[str]) -> bool:
+    """Require an explicit match for the parameterless problem media type."""
+    candidates = (
+        media_range
+        for header in accept
+        if _PROBLEM_JSON in header.lower()
+        for media_range in _accept_ranges(header)
+    )
+    for media_range in candidates:
+        if media_range.partition(";")[0].strip().lower() != _PROBLEM_JSON:
+            continue
+        header = Message()
+        header["Content-Type"] = media_range
+        parameters = (header.get_params() or [])[1:]
+        if any(name not in ("", "q") for name, _ in parameters):
+            continue
+        quality = header.get_param("q", "1")
+        if (
+            isinstance(quality, str)
+            and re.fullmatch(r"(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)", quality)
+            and float(quality) > 0
+        ):
+            return True
+    return False
+
+
+def _problem_response(response: LocalWebResponse) -> LocalWebResponse:
+    """Write a negotiated refusal from the same catalog and answer the legacy client sees."""
+    if (
+        response.content_type.partition(";")[0] != "application/json"
+        or HTTPStatus.OK < response.status < HTTPStatus.BAD_REQUEST
+    ):
+        return response
+    try:
+        answer = json.loads(response.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return response
+    if not isinstance(answer, dict) or not refused(answer):
+        return response
+    for candidate in (answer, answer.get("data")):
+        # A settled Task read may carry its owner's refusal code as a lifecycle fact.
+        if isinstance(candidate, dict) and candidate.keys() >= {
+            "task_id",
+            "task_kind",
+            "lifecycle",
+            "verified_stage_count",
+        }:
+            return response
+    error = answer.get("error_info") or error_projection(answer).get("error_info")
+    if not error or (mapped := _PROBLEM_STATUS.get(error["category"])) is None:
+        return response
+    status = mapped if response.status == HTTPStatus.OK else response.status
+    reason = error["reason"].partition(":")[0]
+    detail = str(worded(error["message_id"])).format(reason=reason)
+    problem = {
+        "type": f"urn:alphalattice:problem:{error['category']}",
+        "title": worded("protocol.problem.title"),
+        "status": int(status),
+        "detail": detail,
+        "category": error["category"],
+        "reason": reason,
+        "field_violations": error["field_violations"],
+        **{field: answer[field] for field in ("next_action", "next_requests") if field in answer},
+        "legacy_answer": answer,
+    }
+    return replace(response, status=status, body=answer_bytes(problem), content_type=_PROBLEM_JSON)
 
 
 def report_policy(page: str) -> str:
@@ -866,6 +1005,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _respond(self, response: LocalWebResponse, *, set_session: bool) -> None:
         self.close_connection |= cast(_Server, self.server).stopping.is_set()
+        if _accepts_problem(self.headers.get_all("Accept", [])):
+            response = _problem_response(response)
         try:
             self.send_response(response.status)
             self.send_header("Content-Type", response.content_type)

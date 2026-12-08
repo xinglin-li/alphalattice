@@ -4885,6 +4885,16 @@
       "folds_in": [],
       "note": "The package exports the port declaration. Its implementation is supplied by the owning module."
     },
+    "kernel files port": {
+      "description": "File replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
+      "covers": "atomic and durable file replacement and directory sync",
+      "owner": "alphalattice.kernel.files",
+      "defined_by": [
+        "alphalattice.kernel.files"
+      ],
+      "folds_in": [],
+      "note": "Capabilities and above reach it through domain_contracts.persistence, which answers its refusal as the workspace conflict."
+    },
     "kernel layout port": {
       "description": "Data-root and workspace path layout through the kernel layout port.",
       "covers": "the kernel-facing protocol for data-root and workspace path layout",

@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.interface.local_application.client import (
     LocalResearchClientError,
     LocalResearchConnection,
@@ -31,6 +32,9 @@ def publish_client_connection(
 
     Raises:
         OSError: Temporary write, fsync or atomic replacement fails; temporary cleanup is attempted.
+            A stopped Host's reader holding the record past every retry raises
+            ``ReplaceBlockedConflict`` (``catalog.replace_blocked``), an OSError; the record is
+            unchanged.
     """
     path = connection.path(Path(connection.workspace))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,7 +56,7 @@ def publish_client_connection(
                 started_at=utc_now().isoformat(),
                 memory=spawn.held_memory(),
             )
-        temporary.replace(path)
+        replace_with_retry(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 

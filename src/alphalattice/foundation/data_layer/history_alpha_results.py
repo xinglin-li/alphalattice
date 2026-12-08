@@ -5,9 +5,14 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_file_digest,
+    write_sealed_file,
+)
 from alphalattice.foundation.data_layer.history_runtime import (
     _once,
     _open,
@@ -325,6 +330,31 @@ def write_alpha_development_chunks(
                 port.commit(staged)
 
 
+def stage_development_rows(path: Path, rows: Any) -> str:
+    """Write a worker's catalog rows to its owned scratch `path` as one Arrow IPC file, sealed as
+    it is written, and return the seal the Host's admission proves (`admit_development_rows`)."""
+    import pyarrow as pa  # lazy: the data extra is optional
+
+    def write(out: Any) -> None:
+        with pa.ipc.new_file(out, rows.schema) as writer:
+            writer.write_table(rows)
+
+    return cast(str, write_sealed_file(path, write))
+
+
+def admit_development_rows(path: Path, seal: str) -> Any | None:
+    """A worker's staged catalog rows, read once from the open file the trust door proves against
+    `seal`; None when the body changed after it was staged."""
+    import pyarrow as pa  # lazy: the data extra is optional
+
+    kept: list[bytes] = []
+    with path.open("rb") as handle:
+        if verified_file_digest(path, handle=handle, kept=kept) != seal:
+            return None
+        body = b"".join(kept) if kept else (handle.seek(0), handle.read())[1]
+    return pa.ipc.open_file(pa.py_buffer(body)).read_all()
+
+
 def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:
     """Read one projected breakdown for the supplied sealed chunks."""
     import pyarrow as pa  # lazy: the data extra is optional
@@ -353,6 +383,7 @@ def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:
         ids = sorted(str(profile[1]) for profile in profiles.values())
         params = [ids[0], ids[-1], ids, *(lane_ids[name] for name in _ALPHA_LANES)]
         rows = cursor.sql(_ALPHA_BREAKDOWN, params=params).to_arrow_table()
+    valid = pa.scalar(True)
     result = {}
     for digest, (_, artifact, _, raw_shape, expected) in profiles.items():
         shape = json.loads(raw_shape)
@@ -362,9 +393,9 @@ def read_alpha_development_chunks(digests: Iterable[str]) -> dict[str, Any]:
         lanes = 4 if "score" in schema.names else 3 if has_returns else 1
         if (
             selected.num_rows != expected
-            or not pc.all(selected["v1"]).as_py()
-            or not pc.all(pc.equal(selected["n_lanes"], 1 + has_returns)).as_py()
-            or not pc.all(pc.equal(selected["lanes"], lanes)).as_py()
+            or not pc.all(selected["v1"]).equals(valid)
+            or not pc.all(pc.equal(selected["n_lanes"], 1 + has_returns)).equals(valid)
+            or not pc.all(pc.equal(selected["lanes"], lanes)).equals(valid)
         ):
             raise ValueError(f"alpha_research.development_breakdown_count_changed: {digest}")
         result[digest] = (

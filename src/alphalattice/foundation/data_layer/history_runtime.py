@@ -57,7 +57,7 @@ from alphalattice.foundation.data_layer.log import (
     envelope,
     read_committed_log,
     release_committed_log,
-    set_committed_log_root,
+    set_host_log,
     uuid7,
 )
 from alphalattice.foundation.data_layer.reading import (
@@ -72,6 +72,7 @@ from alphalattice.foundation.data_layer.root import (
     data_root,
     make_body_directory,
     publish_body,
+    require_catalog_attachment,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
@@ -79,7 +80,7 @@ from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
 from alphalattice.kernel.execution import execution_port, interruptible
-from alphalattice.kernel.identity import seal_bytes
+from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
@@ -208,7 +209,7 @@ def held(root: Path | None = None) -> HostLog:
         if log is not None:
             return log
         try:
-            create_data_root(where)
+            create_data_root(where, before_log_writer=True)
             await_workers(where)
             log = HostLog.open(where)
         except DataError as error:
@@ -224,7 +225,7 @@ def held(root: Path | None = None) -> HostLog:
                 f"the log at {where} did not open ({error}); restore it from its last backup",
                 code="data_layer.log_unavailable",
             ) from error
-        set_committed_log_root(where)
+        set_host_log(log)
         with _lock:
             _open.update(log=log, root=where)
         return log
@@ -279,9 +280,12 @@ def store() -> StorePort | None:
             if port is not None or not recording() or _open.get("reading") is None:
                 return port
             root = Path(_open["root"])
+            wal_held = "catalog_wal" in _open
         from alphalattice.foundation.data_layer.store import StorePort  # lazy: the data extra
 
-        port = StorePort.open(root, log, owner=host_duckdb(root), owner_lifetime=True)
+        port = StorePort.open(
+            root, log, owner=host_duckdb(root), owner_lifetime=True, wal_held=wal_held
+        )
         with _lock:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
@@ -296,23 +300,25 @@ def catalog_root() -> Path:
 
 
 @contextmanager
-def catalog_session(root: Path | None = None) -> Iterator[Any | None]:
-    """A cursor on the Host catalog or another root's read-only catalog."""
-    active = catalog_root()
-    where = active if root is None else root.resolve()
-    port = store() if where == active else None
-    if port is not None:
-        cursor = storage.cursor(port.lake)
-    else:
-        with _catalog_lock:
-            surface = _catalog_surface(where)
-            cursor = None if surface is None else surface.cursor()
+def catalog_session(
+    root: Path | None = None, *, verify_attachment: bool = False
+) -> Iterator[Any | None]:
+    """A catalog cursor. A verified Panel read also takes its attachment and metadata owner."""
+    where = catalog_root() if root is None else root.resolve()
+    cursor, identity, port = _held_cursor(where)
     if cursor is None:
-        yield None
+        yield (None, None, None) if verify_attachment else None
         return
     try:
+        if verify_attachment:
+            require_catalog_attachment(where, identity)
         with interruptible(cursor.interrupt):
-            yield cursor
+            if verify_attachment:
+                yield cursor, identity, None if port is None else port.panel_catalog_reader
+            else:
+                yield cursor
+        if verify_attachment:
+            require_catalog_attachment(where, identity)
     finally:
         cursor.close()
 
@@ -321,20 +327,48 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
     """The process's one current catalog outside a Host, opened under the catalog lock."""
     surface = _catalog_surfaces.get(root)
     if surface is None and (root / "machine" / "catalog.sqlite").is_file():
+        identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         connection = reading_session(root, log=False, owner_lifetime=True)
         if connection is not None:
             for previous in _catalog_surfaces.values():
                 previous.close()
             _catalog_surfaces.clear()
-            surface = _catalog_surfaces[root] = CatalogReader(connection)
+            surface = _catalog_surfaces[root] = CatalogReader(connection, catalog_identity=identity)
     return surface
 
 
+def _held_cursor(where: Path) -> tuple[Any | None, tuple[object, ...] | None, StorePort | None]:
+    """A cursor on the catalog this process holds at `where`: the Host's lake, else this process's
+    catalog surface, opened here when none is. With it, the catalog file's identity, taken once
+    at the holding's opening, and the Host's StorePort when the Host holds it."""
+    port = store() if where == catalog_root() else None
+    if port is not None:
+        return storage.cursor(port.lake), port.catalog_identity, port
+    with _catalog_lock:
+        surface = _catalog_surface(where)
+        if surface is None:
+            return None, None, None
+        return surface.cursor(), surface.catalog_identity, None
+
+
 @contextmanager
-def catalog_projection(
-    stage: str, query: str, parameters: Sequence[Any], *, root: Path | None = None
-) -> Iterator[Any | None]:
-    """Read one shaped result on the held catalog. Materialize it inside this context."""
+def held_catalog(root: Path) -> Iterator[tuple[Any, tuple[object, ...] | None] | None]:
+    """The catalog this process holds at `root`, as `catalog_session` reads it: a cursor on it and
+    the catalog file's identity, taken once at the holding's opening; None when there is none.
+    A proof that binds the catalog reads its identity and its metadata on this one holding, never
+    beside it on a second SQLite library."""
+    cursor, identity, _ = _held_cursor(root.resolve())
+    if cursor is None:
+        yield None
+        return
+    try:
+        with interruptible(cursor.interrupt):
+            yield cursor, identity
+    finally:
+        cursor.close()
+
+
+def _catalog_reader(root: Path | None) -> CatalogReader | None:
     with _catalog_lock:
         host_root = _open.get("root") if recording() else None
         where = (root or host_root or data_root()).resolve()
@@ -345,13 +379,42 @@ def catalog_projection(
                 surface = _open["catalog_reader"] = CatalogReader(
                     storage.cursor(port.lake, owner_lifetime=True)
                 )
-        else:
-            surface = _catalog_surface(where)
+            return surface
+        return _catalog_surface(where)
+
+
+@contextmanager
+def stream_catalog(query: str, parameters: Sequence[Any], *, root: Path) -> Iterator[Any | None]:
+    """Stream a shaped query without opening the Data writer."""
+    surface = _catalog_reader(root)
+    if surface is None:
+        yield None
+        return
+    with surface.stream(query, parameters) as result:
+        yield result
+
+
+@contextmanager
+def catalog_projection(
+    stage: str, query: str, parameters: Sequence[Any], *, root: Path | None = None
+) -> Iterator[Any | None]:
+    """Read one shaped result on the held catalog. Materialize it inside this context."""
+    surface = _catalog_reader(root)
     if surface is None:
         yield None
     else:
         with surface.projection(stage, query, parameters) as result:
             yield result
+
+
+def workspace_folder_key(workspace: Path) -> str:
+    """Use the ordinary workspace spelling for log identity, including Windows extended paths."""
+    folder = str(workspace.resolve())
+    if folder.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + folder[8:]
+    if folder.startswith("\\\\?\\"):
+        return folder[4:]
+    return folder
 
 
 def workspace_on_log(
@@ -363,7 +426,7 @@ def workspace_on_log(
     belongs to that workspace alone from then on. Without an id, the folder's workspace is the
     one the log knows by that folder, or a new one.
     """
-    log, where = held(root), str(folder.resolve())
+    log, where = held(root), workspace_folder_key(folder)
     with log.unit() as con:
         if workspace_id is None:
             known = con.execute(
@@ -623,7 +686,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                 )
             )
             _open.clear()
-        set_committed_log_root(None)
+        set_host_log(None)
         failure: BaseException | None = None
         try:
             yield folder
@@ -646,7 +709,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                             close_failure = error
                         else:
                             close_failure.add_note(f"Restoring the data root setting: {error}")
-                set_committed_log_root(aside.get("root"))
+                set_host_log(aside.get("log"))
             try:
                 with _catalog_lock:
                     surface = _catalog_surfaces.pop(folder.resolve(), None)
@@ -703,6 +766,7 @@ def _close_history() -> None:
                 catalog_reader = _open.pop("catalog_reader", None)
             reading = _open.pop("reading", None)
             duckdb = _open.pop("duckdb", None)
+            catalog_wal = _open.pop("catalog_wal", None)
             _open.pop("log", None)
             _open.pop("workspace", None)
             _open.pop("portfolio_catalog_workspaces", None)
@@ -711,7 +775,7 @@ def _close_history() -> None:
             logger = _open.pop("logger", None)
             _open.pop("exporter", None)
             _open.pop("facts", None)
-        set_committed_log_root(None)
+        set_host_log(None)
 
     def close_reading() -> None:
         with _read_lock:
@@ -726,6 +790,7 @@ def _close_history() -> None:
         catalog_reader.close if catalog_reader is not None else None,
         port.close if port is not None else None,
         duckdb.close if duckdb is not None else None,
+        catalog_wal.close if catalog_wal is not None else None,
         recall.close,
         close_reading,
         log.close if log is not None else None,
@@ -824,7 +889,7 @@ def kept_file_workspace(folder: Path) -> str | None:
     with _array_reader() as (_root, read):
         rows = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-            (str(folder.resolve()),),
+            (workspace_folder_key(folder),),
         )
     return str(rows[0][0]) if len(rows) == 1 else None
 

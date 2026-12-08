@@ -1828,6 +1828,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "DATA_UPDATE_READBACK",
         "COMMITTEE_READ",
         "PLUGIN_LIST",
+        "ROAD_PROPOSE",
         "EVIDENCE_CRO",
         "EVIDENCE_CRO_EXPORT",
         "EVIDENCE_DOCUMENTS",
@@ -2524,7 +2525,9 @@ def command(
     A request that leaves a choice (`choices`) is a template: each such field is written
     ``--candidate <candidate_id>``, unquoted, so no shell runs it as it stands; a
     choice inside an object writes the object's flag so, with what the owner filled and the
-    fields to give.
+    fields to give. A person's confirmation is written as the CLI relays it: their words to
+    give after ``--person-said``, the question as asked, its code and id; the CLI binds the
+    decision hash.
 
     Args:
         request: The next request the owner offered.
@@ -2564,17 +2567,19 @@ def command(
         # A value the parser would read as an option is joined to its flag.
         parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
     parts += last
+    chosen = quoting or shell()
     tail = "".join(
         f" <{name}>" if name == shown else f" {flag(name)} <{name}>"
         for name in left
         if "." not in name
     ) + "".join(
-        f" {flag(key)} <{key}: {_json(request[key])} with "
+        _relayed(request[key], chosen)
+        if key == "person_confirmation"
+        else f" {flag(key)} <{key}: {_json(request[key])} with "
         + ", ".join(name.split(".", 1)[1] for name in left if name.startswith(key + "."))
         + ">"
         for key in sorted(inside)
     )
-    chosen = quoting or shell()
     if chosen == "powershell" and not left and any('"' in str(p) for p in parts[len(prefix) :]):
         # PowerShell 5.1 strips argument quotes. Pipe ASCII JSON with a BOM-free encoding
         # scoped to this invocation, leaving the caller's $OutputEncoding unchanged.
@@ -2585,6 +2590,25 @@ def command(
             f"{_powershell(piped)} | {join([*prefix, 'request', '--file', '-'], chosen)}; }}"
         )
     return join(parts, chosen) + tail
+
+
+def _relayed(confirmation: object, quoting: str) -> str:
+    """A person's confirmation left to give, as the CLI flags relay it: their words, then the
+    question as asked, its code and id when the owner named them."""
+    given = confirmation if isinstance(confirmation, dict) else {}
+    named = [
+        part
+        for key, option in (
+            ("question", "--asked"),
+            ("question_code", "--question-code"),
+            ("question_id", "--question-id"),
+        )
+        if isinstance(value := given.get(key), str)
+        for part in (option, value)
+    ]
+    return " --person-said <person_confirmation: their words>" + (
+        f" {join(named, quoting)}" if named else ""
+    )
 
 
 def output_retry(

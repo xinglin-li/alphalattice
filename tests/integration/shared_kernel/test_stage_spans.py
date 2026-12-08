@@ -23,7 +23,7 @@ from alphalattice.capabilities.domain_contracts.spans import (
     spanned,
 )
 from alphalattice.control.task_control.child import child_calls, run_in_child
-from alphalattice.control.task_control.contracts import TaskEvidence, TaskLifecycle
+from alphalattice.control.task_control.contracts import ResearchPlan, TaskEvidence, TaskLifecycle
 from alphalattice.control.task_control.registry import (
     DuckDbTaskControlRegistry,
     resolve_task_control_database,
@@ -39,6 +39,7 @@ from alphalattice.control.task_control.timing import (
     task_timing,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.storage.capacity import StorageCapStore
 from alphalattice.kernel.resources import (
     ResourceAmounts,
     ResourceLease,
@@ -46,7 +47,12 @@ from alphalattice.kernel.resources import (
     task_resource_lifetime,
     use_resource_lease,
 )
-from tests.workspace_task_runner.task_control_support import compatibility, digest, task_contract
+from tests.workspace_task_runner.task_control_support import (
+    compatibility,
+    digest,
+    task_contract,
+    work_item,
+)
 
 HERE = __name__  # this module, wherever it lives
 
@@ -370,11 +376,11 @@ def test_a_stage_gate_refusal_blocks_the_stage_before_its_work(tmp_path: Path) -
     assert executed == []
 
 
+@pytest.mark.parametrize("width", [1, 2], ids=["serial", "concurrent"])
 def test_each_stage_on_the_runners_thread_measures_storage_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
-    """requirement: the runner opens the Host's storage scope around each stage
-    it runs alone, so a stage's admissions share one walk and the next stage walks again."""
+    """Serial stages walk separately. Concurrent siblings share an invocation's measure."""
     from alphalattice.control.product_host.storage import inventory
 
     now = datetime(2026, 10, 8, 14, tzinfo=UTC)
@@ -382,10 +388,24 @@ def test_each_stage_on_the_runners_thread_measures_storage_once(
         resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
     )
     envelope, goal, plan = task_contract(salt="storage-scope")
+    if width > 1:
+        plan = ResearchPlan.create(
+            goal_hash=goal.goal_hash,
+            workflow_definition_hash=plan.workflow_definition_hash,
+            verifier_catalog_hash=plan.verifier_catalog_hash,
+            work_items=(
+                plan.work_items[0],
+                work_item("publish_result", required=("screening_report",)),
+            ),
+        )
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
     workspace = tmp_path / "workspace"
     (workspace / "artifacts").mkdir(parents=True)
     (workspace / "artifacts/panel.bin").write_bytes(b"p" * 100)
+    database = workspace / "market-data.duckdb"
+    database.write_bytes(b"d" * 20)
+    StorageCapStore(workspace).write(180, chosen_by="HUMAN", chosen_at=now)
+    meet = threading.Barrier(width, timeout=10)
     walks: list[Path] = []
     walk = inventory.managed_file_inventory
     monkeypatch.setattr(
@@ -393,9 +413,23 @@ def test_each_stage_on_the_runners_thread_measures_storage_once(
     )
 
     class Admitting(_SpannedAdapter):
+        def concurrent_work_items(self, _task):
+            return width
+
         def execute_stage(self, *, task, execution, work_item):  # type: ignore[no-untyped-def]
-            for _ in range(3):
-                inventory.require_storage_capacity(workspace, additional_bytes=10)
+            if width == 1:
+                for _ in range(3):
+                    inventory.require_storage_capacity(workspace, additional_bytes=10)
+            else:
+                meet.wait()
+                inventory.require_storage_capacity(workspace, additional_bytes=20)
+                (workspace / "artifacts" / work_item.stage_id).write_bytes(b"s" * 20)
+                if work_item.stage_id == "resolve_inputs":
+                    database.write_bytes(b"d" * 21)
+                meet.wait()
+                with pytest.raises(inventory.StorageInventoryError) as refusal:
+                    inventory.require_storage_capacity(workspace, additional_bytes=20)
+                assert refusal.value.failure_code == "storage.managed_capacity_exceeded"
             return super().execute_stage(task=task, execution=execution, work_item=work_item)
 
     runtime = tmp_path / "runtime" / "task-runtime.sqlite"
@@ -406,6 +440,7 @@ def test_each_stage_on_the_runners_thread_measures_storage_once(
         runtime_path=str(runtime),
         clock=lambda: now + timedelta(seconds=1),
         heartbeat_seconds=0.01,
+        width=width,
         stage_scope=inventory.storage_capacity_scope,
     )
     try:
@@ -413,4 +448,4 @@ def test_each_stage_on_the_runners_thread_measures_storage_once(
     finally:
         runner.close()
     assert registry.task(task.task_id).lifecycle is TaskLifecycle.SUCCEEDED
-    assert len(walks) == 2  # one walk for each of the two stages, not one per admission
+    assert len(walks) == (2 if width == 1 else 1)

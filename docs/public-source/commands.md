@@ -15,10 +15,10 @@ Reads one page of the activity feed, with the state of any watched Tasks.
 
 ### activity notify
 
-Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision or is deferred; returns at once, the wake held in the Task's journal across turns and restarts.
+Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision, is deferred or first offers the awaited request; returns at once, the wake held in the Task's journal across turns and restarts.
 
 - Required `--task`, `--read`, `--thread`.
-- Optional `--wake-codex-path`.
+- Optional `--until-offered`, `--wake-codex-path`.
 
 ### activity recent
 
@@ -76,7 +76,7 @@ Exports a goal's verified record, with the book deliveries it names, as JSON, YA
 
 Lists goals newest first, a page at a time, or those of one agent session.
 
-- Optional `--session-id`, `--cursor`, `--limit`, `--task`.
+- Optional `--session-id`, `--cursor`, `--limit`, `--page-size`, `--page-token`, `--task`.
 
 ### goal narrative
 
@@ -161,6 +161,25 @@ Shows what stopped a Task, what stays verified and what recovery its owner permi
 
 - Required `<task>`.
 
+### road cancel
+
+Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.
+
+- Required `<road-id>`.
+
+### road propose
+
+Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved; given a bundle folder, the road whose briefs named it and the answers that road still awaits.
+
+- Required `<road>`.
+- Optional `--dir`, `--road-inputs`.
+
+### road run
+
+Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), past the one --road-checkpoint names when no decision is sent, or STILL_RUNNING at --max-wait.
+
+- Optional `--road`, `--road-checkpoint`, `--road-decision`, `--road-id`, `--road-inputs`, `--wait-seconds`, `--thread`.
+
 ### session usage
 
 Reads the bound conversations' numerical native telemetry from the catalog; nothing else runs, and reading off reads nothing.
@@ -185,7 +204,7 @@ Lists the workspace's Tasks with their states, or one agent session's, a page at
 Shows one Task's state, stages, timing and incident; may wait for it to move on.
 
 - Required `<task>`.
-- Optional `--section`, `--wait-seconds`.
+- Optional `--until-offered`, `--section`, `--wait-seconds`.
 
 ### workspace show
 
@@ -567,7 +586,7 @@ Lists the Risk reports linked to a Portfolio book, each with its export request.
 Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.
 
 - Required `<task>`.
-- Optional `--person-said`.
+- Optional `--dir`, `--person-said`.
 
 ### strategy controls
 
@@ -947,9 +966,9 @@ Grants automation the right to confirm one option for a preparation blocked on d
 
 ### issue list
 
-Lists data issues with their evidence, options, decisions and grants, a page at a time.
+Lists data issues with evidence, options, decisions and grants by page or exact case.
 
-- Optional `--cursor`, `--limit`.
+- Optional `--case`, `--cursor`, `--limit`.
 
 ### issue preview
 

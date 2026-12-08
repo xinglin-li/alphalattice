@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:2c722f93a5521c589d350d1e095e1cc85c8cb7473b901f9c394a6b7dbeb6e8b4",
+   "successor": "blake3:d7047f6fa51cbf186ac40fc1600807534633d6278388bcaf612cf06de07ecdf7",
+   "change": "Prepare Risk returns by default and estimate covariance on request",
+   "reason": "A default book prepares only the sealed Risk returns it reads, and a covariance offer for a selected book now ends at that book's last required formation. Positions and exits are equal on the sealed tape, and the canonical replay reads all equal. The three roles move only by source, through recorded successors. A Claude review passed it."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:77184f1e74472ba426a8e7ca164915d3280dfbf602a7b2c592f818f0dc7cfd25",
+   "successor": "blake3:bc6b74b4de3fad9ae4ca52bc3562733b8cb34db21f7786ade38a84eeb51be642",
+   "change": "Prepare Risk returns by default and estimate covariance on request",
+   "reason": "A default book prepares only the sealed Risk returns it reads, and a covariance offer for a selected book now ends at that book's last required formation. Positions and exits are equal on the sealed tape, and the canonical replay reads all equal. The three roles move only by source, through recorded successors. A Claude review passed it."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:24c5716d55af475cf59c2102867be497e02a032d87391a4c645a2d10b4295810",
+   "successor": "blake3:3ee3ffa48199d5a2990352407d7a6053446b1d852117c21400a6c84e3d8ae68f",
+   "change": "Prepare Risk returns by default and estimate covariance on request",
+   "reason": "A default book prepares only the sealed Risk returns it reads, and a covariance offer for a selected book now ends at that book's last required formation. Positions and exits are equal on the sealed tape, and the canonical replay reads all equal. The three roles move only by source, through recorded successors. A Claude review passed it."
+  }
+ ]
+}

@@ -48,6 +48,16 @@ from tests._support.identity_fixtures import fixture_digest
 COMPONENT = INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.component("G6_R0_FAST_REBOUND")
 
 
+def _rule(**changes):
+    """The component's lifecycle over a 50-session window and one seed, with `changes`."""
+    values = AlphaModelLifecycleRecipe.from_component(COMPONENT).model_dump(
+        exclude={"content_hash"}
+    )
+    return AlphaModelLifecycleRecipe.create(
+        **{**values, "training_window_sessions": 50, "seeds": (1729,), **changes}
+    )
+
+
 @pytest.mark.parametrize("interval", (1, 3, 12))
 def test_declared_periods_resolve_training_without_changing_the_executor(interval, monkeypatch):
     frozen = AlphaModelLifecycleRecipe.from_component(COMPONENT)
@@ -140,16 +150,7 @@ def retained_lifecycle_admission(tmp_path):
     )
     assert old.content_hash != current.content_hash
     assert old.array_file_hash == current.array_file_hash
-    rule = AlphaModelLifecycleRecipe.create(
-        **{
-            **AlphaModelLifecycleRecipe.from_component(COMPONENT).model_dump(
-                exclude={"content_hash"}
-            ),
-            "training_window_sessions": 50,
-            "vintage_weights": (1,),
-            "seeds": (1729,),
-        }
-    )
+    rule = _rule(vintage_weights=(1,))
     prepared = tuple(
         prepare_alpha_refit(
             store,
@@ -556,16 +557,7 @@ def test_maturity_and_budget_refuse_before_fit(tmp_path: Path, monkeypatch, temp
                 targets=targets,
                 eligible=np.ones(targets.shape, dtype=np.bool_),
             )
-    rule = AlphaModelLifecycleRecipe.create(
-        **{
-            **AlphaModelLifecycleRecipe.from_component(COMPONENT).model_dump(
-                exclude={"content_hash"}
-            ),
-            "month_interval": 1,
-            "training_window_sessions": 50,
-            "seeds": (1729,),
-        }
-    )
+    rule = _rule(month_interval=1)
     plan = resolve_alpha_refit_plan(
         lifecycle=rule,
         vintage="2025-07",
@@ -960,6 +952,348 @@ def test_component_target_maturity_does_not_consume_unobserved_exits(method, hor
         )
 
 
+def _first(source, count):
+    """The source's first `count` sessions, as the day before would have published them."""
+    cut = slice(0, count)
+    return replace(
+        source,
+        formation_sessions=source.formation_sessions[cut],
+        **{
+            name: getattr(source, name)[cut]
+            for name in (
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "market_context_values",
+                "sector_trend_values",
+            )
+        },
+    )
+
+
+def _calls(monkeypatch, name):
+    """Each call of the store's archive reader or writer `name`, by its payload's size."""
+    from alphalattice.investment.alpha_research.publication import artifacts
+
+    calls = []
+    original = getattr(artifacts, name)
+    monkeypatch.setattr(
+        artifacts, name, lambda payload: calls.append(len(payload)) or original(payload)
+    )
+    return calls
+
+
+@pytest.mark.proves("alpha_research.successor_prefix_proved_by_shared_blocks")
+def test_a_successor_proves_its_prefix_by_shared_blocks_and_decodes_only_the_rest(
+    tmp_path, monkeypatch
+):
+    """requirement: a successor's prefix is proved by its blocks, each read once and only unshared
+    ones compared, refusing a changed value or body; a publisher given the predecessor links its
+    repeated blocks and encodes only the rest into the same snapshot."""
+    from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.kernel.identity import file_facts
+
+    monkeypatch.setattr(file_facts, "RACY_SECONDS", 0)
+    store = AlphaCurrentArtifactStore(tmp_path)
+    full = _source(220)
+
+    def published(source, predecessor=None):
+        return store.publish_frozen_observations(
+            source, disposition="SYNTHETIC_INPUT_QA", predecessor=predecessor
+        )
+
+    def changed(source, row):
+        close = source.close.copy()
+        close[row, 0] += 1
+        return replace(source, close=close)
+
+    partial = published(_first(full, 200))  # its last block holds 11 of 21 sessions
+    whole = published(_first(full, 210))  # ten whole blocks
+    successor = published(changed(_first(full, 201), 200))
+    appended = published(_first(full, 211))
+    corrected = [published(changed(_first(full, 201), row)) for row in (5, 195)]
+    decoded = _calls(monkeypatch, "immutable_npz_arrays")
+    with verified_array_read_scope():
+        assert store.frozen_prefix_unchanged(appended.snapshot_hash, whole.snapshot_hash)
+        assert len(decoded) == len(appended.array_files)  # ten shared and the new one, once each
+        assert store.frozen_prefix_unchanged(appended.snapshot_hash, whole.snapshot_hash)
+        assert len(decoded) == len(appended.array_files)
+    del decoded[:]
+    with verified_array_read_scope():
+        assert store.frozen_prefix_unchanged(successor.snapshot_hash, partial.snapshot_hash)
+        assert len(decoded) == len(set(successor.array_files) | set(partial.array_files))
+    for snapshot in corrected:  # a shared block, then the predecessor's partial last block
+        with pytest.raises(ValueError, match="frozen_input_prefix_changed"):
+            store.frozen_prefix_unchanged(snapshot.snapshot_hash, partial.snapshot_hash)
+        assert not store.frozen_prefix_unchanged(
+            snapshot.snapshot_hash, partial.snapshot_hash, refuse=False
+        )
+    layout = "current/frozen-observation-arrays"
+    target = history.alpha_part_body_path(whole.array_files[3], layout)
+    original = target.read_bytes()
+    try:
+        target.write_bytes(history.alpha_part_body_path(whole.array_files[4], layout).read_bytes())
+        with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+            store.frozen_prefix_unchanged(appended.snapshot_hash, whole.snapshot_hash)
+    finally:
+        target.write_bytes(original)
+    encoded = _calls(monkeypatch, "stable_npz_bytes")
+    with verified_array_read_scope():
+        linked = published(_first(full, 211), predecessor=whole.snapshot_hash)
+    assert linked.snapshot_hash == appended.snapshot_hash and len(encoded) == 1
+    del encoded[:]
+    with verified_array_read_scope():
+        revised = published(changed(_first(full, 211), 5), predecessor=whole.snapshot_hash)
+    assert len(encoded) == 2  # the revised first block and the new one
+    assert revised.array_files[1:10] == whole.array_files[1:10]
+    del encoded[:]
+    assert published(changed(_first(full, 211), 5)).snapshot_hash == revised.snapshot_hash
+    assert len(encoded) == len(revised.array_files)
+
+
+@pytest.mark.proves("alpha_research.task_holds_each_observation_block_once")
+def test_a_task_holds_each_published_block_and_a_changed_part_is_refused_after_it(
+    tmp_path, monkeypatch
+):
+    """requirement: a Task run as one request proves each frozen block on its first read, its own
+    publications included, and decodes it no more there, its source checks included; a part
+    changed inside the Task, or kept unread with no Alpha part, is refused on its next read."""
+    from alphalattice.control.workspace_runtime.content_store import (
+        verified_array_read_scope,
+        verify_source_checks,
+    )
+    from alphalattice.foundation.data_layer import arrays, history
+    from alphalattice.investment.alpha_research.experiments import development_artifacts
+    from alphalattice.investment.alpha_research.publication import artifacts
+    from alphalattice.kernel.identity import file_facts
+
+    monkeypatch.setattr(file_facts, "RACY_SECONDS", 0)
+    store = AlphaCurrentArtifactStore(tmp_path)
+    source = _source(100)
+    decoded = _calls(monkeypatch, "immutable_npz_arrays")
+    layout = "current/frozen-observation-arrays"
+    packed_proofs = []
+
+    def counted_seal(original):
+        def count(payload, *args, **kwargs):
+            if memoryview(payload)[:4] == b"PK\x03\x04":
+                packed_proofs.append(len(payload))
+            return original(payload, *args, **kwargs)
+
+        return count
+
+    counted_description = counted_seal(arrays.describe_packed)
+    with verified_array_read_scope():
+        with monkeypatch.context() as patch:
+            patch.setattr(arrays, "describe_packed", counted_description)
+            for owner in (artifacts, development_artifacts):
+                if integrity_blake3 := getattr(owner, "integrity_blake3", None):
+                    patch.setattr(owner, "integrity_blake3", counted_seal(integrity_blake3))
+            snapshot = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+        assert len(packed_proofs) == len(snapshot.array_files)
+        held = store.load_frozen_observations(snapshot.snapshot_hash)
+        assert len(decoded) == len(snapshot.array_files)  # each body proved where first read
+        del decoded[:]
+        store.verify_frozen_observations(snapshot.snapshot_hash)
+        verify_source_checks([lambda: store.load_frozen_observations(snapshot.snapshot_hash)])
+        assert decoded == []
+        with monkeypatch.context() as patch:
+            patch.setattr(arrays, "describe_packed", counted_description)
+            packed_proofs.clear()
+            frozen, projected = store.freeze_workspace_observations(source)
+            assert frozen.array_files == snapshot.array_files
+            assert packed_proofs == []
+            assert np.array_equal(projected.close, held.close)
+        target = history.alpha_part_body_path(snapshot.array_files[0], layout)
+        original = target.read_bytes()
+        try:
+            target.write_bytes(
+                history.alpha_part_body_path(snapshot.array_files[1], layout).read_bytes()
+            )
+            with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+                store.load_frozen_observations(snapshot.snapshot_hash)
+        except BaseException:
+            target.write_bytes(original)
+            raise
+    try:
+        with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+            store.load_frozen_observations(snapshot.snapshot_hash)
+        with verified_array_read_scope():  # the door links the changed body: it is proved
+            store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+            with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+                store.load_frozen_observations(snapshot.snapshot_hash)
+    finally:
+        target.write_bytes(original)
+    cold = store.load_frozen_observations(snapshot.snapshot_hash)
+    assert decoded  # read cold from the written bytes this time
+    for name in ("open", "high", "low", "close", "volume", "market_context_values"):
+        kept, read = getattr(held, name), getattr(cold, name)  # byte-equal to the decode
+        assert kept.dtype == read.dtype and kept.shape == read.shape
+        assert kept.tobytes() == read.tobytes()
+    from alphalattice.investment.alpha_research.publication import artifacts
+
+    orphan = _source(40)  # its first block's body is kept, with no Alpha part, then changed
+    columns = ("open", "high", "low", "close", "volume", "market_context_values")
+    payload = {name: getattr(orphan, name)[:21] for name in (*columns, "sector_trend_values")}
+    packed = bytearray(artifacts.stable_npz_bytes(payload))
+    body = history.array_body_path(history.keep_array(packed=bytes(packed)))
+    packed[-200] ^= 1
+    body.write_bytes(bytes(packed))
+    with verified_array_read_scope():
+        published = store.publish_frozen_observations(orphan, disposition="SYNTHETIC_INPUT_QA")
+        assert history.alpha_part_body_path(published.array_files[0], layout) == body
+        with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+            store.load_frozen_observations(published.snapshot_hash)
+
+
+@pytest.mark.proves("alpha_research.renewal_reads_no_whole_history_when_blocks_decide")
+@pytest.mark.parametrize("policy", ["APPEND_ONLY", "REVISED_INPUTS_NEW_VINTAGES_ONLY"])
+def test_a_renewal_by_one_session_loads_no_whole_history_under_either_policy(
+    tmp_path, monkeypatch, policy
+):
+    """Require a renewal to prove appended or revised observations without joining the histories
+    when the append blocks or the revision policy only require their verified axes."""
+    from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.investment.alpha_research.scores.model_renewal import (
+        renew_lifecycle_admission,
+    )
+
+    store = AlphaCurrentArtifactStore(tmp_path)
+    grown = _source(381)
+    days = grown.formation_sessions
+
+    def observations(source, support=None):
+        snapshot = store.publish_frozen_observations(source, disposition="SYNTHETIC_INPUT_QA")
+        targets = np.log(source.close / source.open)
+        return publish_training_observations(
+            store,
+            observation_hash=snapshot.snapshot_hash,
+            target_method_id=COMPONENT.target_recipe,
+            target_authority_hash=fixture_digest("lifecycle target authority"),
+            label_available_sessions=tuple(day + timedelta(days=1) for day in days)[
+                : len(source.formation_sessions)
+            ],
+            targets=targets,
+            eligible=np.ones(targets.shape, dtype=np.bool_),
+            **({"training_support_hash": support} if support else {}),
+        )
+
+    old = observations(_first(grown, 380))
+    rule = _rule(vintage_weights=(1,))
+    plan = resolve_alpha_refit_plan(
+        lifecycle=rule,
+        vintage="2025-07",
+        sessions=days[:380],
+        component_recipe_hash=COMPONENT.recipe_hash,
+        source_binding_hash=old.content_hash,
+        ordered_listing_ids=grown.ordered_listing_ids,
+        ordered_feature_ids=COMPONENT.ordered_feature_ids,
+    )
+    base = AlphaModelLifecycleAdmission.create(
+        component=COMPONENT,
+        lifecycle=rule,
+        observations_hash=old.content_hash,
+        prepared=(prepare_alpha_refit(store, plan=plan, observations=old, component=COMPONENT),),
+        initial_children=(),
+        formation_start=date(2025, 7, 1),
+        formation_end=date(2025, 7, 1),
+        maximum_fit_attempts=0,
+        environment_hash=fixture_digest("lifecycle environment"),
+        fit_vintages=("2025-07", "2025-10"),
+        training_factor_ids=("fixture",),
+        renewal_through=date(2025, 12, 1),
+    )
+    support = fixture_digest("renewed training support")
+    extended = observations(grown, support)
+    loads = []
+    load = store.load_frozen_observation
+
+    def counted(content_hash, **kwargs):
+        loads.append(content_hash)
+        return load(content_hash, **kwargs)
+
+    monkeypatch.setattr(store, "load_frozen_observation", counted)
+    with verified_array_read_scope():
+        renewed = renew_lifecycle_admission(
+            store,
+            previous=base,
+            observations=extended,
+            through=date(2025, 7, 2),
+            source_policy=policy,
+        )
+    assert loads == [] and renewed.prepared == base.prepared
+    if policy == "APPEND_ONLY":
+        return
+    revised_close = grown.close.copy()
+    revised_close[100] *= 1.01
+    revised = observations(replace(grown, close=revised_close), support)
+    del loads[:]
+    with verified_array_read_scope():
+        again = renew_lifecycle_admission(
+            store,
+            previous=base,
+            observations=revised,
+            through=date(2025, 7, 2),
+            source_policy=policy,
+        )
+    assert loads == []
+    assert again.prepared == base.prepared
+
+    current = store.load_frozen_observation_snapshot(revised.observation_hash)
+    predecessor = store.load_frozen_observation_snapshot(old.observation_hash)
+    changed_index = next(
+        i
+        for i, (before, after) in enumerate(
+            zip(predecessor.array_files, current.array_files, strict=False)
+        )
+        if before != after
+    )
+    for snapshot in (predecessor, current):
+        block = history.alpha_part_body_path(
+            snapshot.array_files[changed_index], "current/frozen-observation-arrays"
+        )
+        original = block.read_bytes()
+        try:
+            block.write_bytes(b"changed block")
+            with (
+                verified_array_read_scope(),
+                pytest.raises(ValueError, match="frozen_input_content_invalid"),
+            ):
+                renew_lifecycle_admission(
+                    store,
+                    previous=base,
+                    observations=revised,
+                    through=date(2025, 7, 2),
+                    source_policy=policy,
+                )
+        finally:
+            block.write_bytes(original)
+
+    reordered = observations(
+        replace(
+            grown,
+            ordered_listing_ids=grown.ordered_listing_ids[::-1],
+            **{
+                name: getattr(grown, name)[:, ::-1]
+                for name in ("open", "high", "low", "close", "volume")
+            },
+        ),
+        support,
+    )
+    with pytest.raises(ValueError, match="training_source_renewal_binding_invalid"):
+        renew_lifecycle_admission(
+            store,
+            previous=base,
+            observations=reordered,
+            through=date(2025, 7, 2),
+            source_policy=policy,
+        )
+
+
 def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_path, monkeypatch):
     from alphalattice.investment.alpha_research.scores.model_renewal import (
         AlphaModelLifecycleAdmission,
@@ -982,16 +1316,7 @@ def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_p
         eligible=np.ones(targets.shape, dtype=np.bool_),
     )
     old = publish_training_observations(store, **args)
-    rule = AlphaModelLifecycleRecipe.create(
-        **{
-            **AlphaModelLifecycleRecipe.from_component(COMPONENT).model_dump(
-                exclude={"content_hash"}
-            ),
-            "training_window_sessions": 50,
-            "vintage_weights": (1,),
-            "seeds": (1729,),
-        }
-    )
+    rule = _rule(vintage_weights=(1,))
     plan = resolve_alpha_refit_plan(
         lifecycle=rule,
         vintage="2025-07",

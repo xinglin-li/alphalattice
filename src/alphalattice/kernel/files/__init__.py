@@ -1,0 +1,145 @@
+"""Replacing a file by name: the one owner every product replace goes through.
+
+A reader holding a file for an instant (a page polling it, a scanner opening a fresh file, a
+stopped Host's last read) makes a replace fail on Windows with a sharing violation. Each replace
+here retries that refusal over a short table of delays, and one that outlasts them is
+`ReplaceBlocked`, naming the whole target; the target is untouched when a replace fails.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from .port import FilesPort
+
+__all__ = [
+    "DURABLE_REPLACE_DELAYS",
+    "QUICK_REPLACE_DELAYS",
+    "FilesPort",
+    "ReplaceBlocked",
+    "fsync_directory",
+    "pause",
+    "replace_durably",
+    "replace_with_retry",
+    "retry_held",
+]
+
+QUICK_REPLACE_DELAYS: tuple[float, ...] = (0.01, 0.025, 0.05, 0.1)
+"""Catalog swaps: a reader holds the file for an instant, or the swap is refused."""
+
+DURABLE_REPLACE_DELAYS: tuple[float, ...] = (0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.3)
+"""Publications read by pages and scanners: about one second before refusal."""
+
+
+class ReplaceBlocked(PermissionError):
+    """A replace another program's open handle refused past every retry.
+
+    A `PermissionError`, as the refused replace itself was, carrying the refusal's code and the
+    whole target path; its cause is the last OS error.
+    """
+
+    code = "catalog.replace_blocked"
+
+    def __init__(self, target: Path) -> None:
+        """Name the target whose replacement is blocked."""
+        super().__init__(f"replacement of {target} is blocked by an open handle")
+        self.target = target
+
+
+def pause(seconds: float) -> None:
+    """Wait ``seconds`` between a refused replace and its retry."""
+    time.sleep(seconds)
+
+
+def fsync_directory(path: Path) -> None:
+    """Flush directory metadata on POSIX; Windows has no equivalent here."""
+    if os.name == "nt":
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def retry_held(
+    act: Callable[[], object],
+    target: Path,
+    *,
+    delays: Sequence[float] = QUICK_REPLACE_DELAYS,
+    held: Callable[[Exception], bool] = lambda error: isinstance(error, PermissionError),
+    settled: Callable[[], bool] | None = None,
+) -> None:
+    """Run ``act``, which replaces ``target``, retrying while another program's handle refuses it.
+
+    ``held`` says which failure is that refusal. The act is run again after each delay in
+    ``delays``, and a refusal that outlasts them is raised as `ReplaceBlocked`, the OS error its
+    cause. ``settled``, asked after each refusal, says another writer already put the same
+    target in place, which ends the retry with nothing left to do. Any other failure is raised
+    as it is.
+    """
+    for attempt, delay in enumerate((*delays, 0.0)):
+        try:
+            act()
+            return
+        except Exception as exc:
+            if not held(exc):
+                raise
+            if settled is not None and settled():
+                return
+            if attempt == len(delays):
+                raise ReplaceBlocked(target) from exc
+            pause(delay)
+
+
+def replace_with_retry(
+    source: Path | str,
+    target: Path | str,
+    *,
+    delays: Sequence[float] = QUICK_REPLACE_DELAYS,
+    settled: Callable[[], bool] | None = None,
+) -> None:
+    """Replace ``target`` with ``source`` atomically, retrying a sharing violation.
+
+    A refused ``os.replace`` (``PermissionError`` on Windows) is retried by `retry_held` after
+    each delay in ``delays``, ending early once ``settled`` says another writer placed the
+    target; a refusal that outlasts them is `ReplaceBlocked`. Any other failure is raised as it
+    is. When the replace does not succeed the target is untouched.
+    """
+    retry_held(lambda: os.replace(source, target), Path(target), delays=delays, settled=settled)
+
+
+def replace_durably(source: Path, target: Path) -> None:
+    """Sync a staged file and publish its name before returning."""
+    with source.open("r+b") as handle:
+        os.fsync(handle.fileno())
+    if os.name != "nt":
+        replace_with_retry(source, target)
+        fsync_directory(target.parent)
+        return
+
+    from ctypes import WinDLL, WinError, wintypes  # lazy: the Windows branch alone binds Win32
+
+    move_file = WinDLL("kernel32", use_last_error=True).MoveFileExW
+    move_file.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+    move_file.restype = wintypes.BOOL
+
+    def windows_path(path: Path) -> str:
+        value = str(path.absolute())
+        if value.startswith("\\\\?\\"):
+            return value
+        if value.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + value[2:]
+        return "\\\\?\\" + value
+
+    def replace() -> None:
+        replace_existing, write_through = 0x1, 0x8
+        if not move_file(
+            windows_path(source), windows_path(target), replace_existing | write_through
+        ):
+            raise WinError()
+
+    retry_held(replace, target)

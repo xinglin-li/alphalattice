@@ -29,7 +29,9 @@ from alphalattice.foundation.factor_research.experiments.verification import (
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import trial_history
+from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
 from alphalattice.protocols.research_authoring.contracts import (
+    AuthoringError,
     DeskEvidenceVerifier,
     DeskExperimentCompiler,
     DeskExperimentExecutor,
@@ -219,6 +221,14 @@ def installed_desk_verifiers(
         )
 
         verifiers.append(RiskEvidenceVerifier())
+    if RISK_RETURN_PREPARATION_KIND in selected:
+        from ....investment.risk_research.experiments.return_preparation import (  # lazy: Risk
+            RiskReturnPreparationVerifier,
+        )
+
+        if outcome_artifact_root is None:
+            raise AuthoringError("research_authoring.evidence_verifier_not_installed")
+        verifiers.append(RiskReturnPreparationVerifier(outcome_artifact_root))
     if "alpha.model-development" in selected:
         from alphalattice.investment.alpha_research.experiments.verification import (
             AlphaEvidenceVerifier,

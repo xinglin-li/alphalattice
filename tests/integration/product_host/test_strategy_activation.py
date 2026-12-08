@@ -32,6 +32,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
 from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.interface.local_application.cli import main
+from alphalattice.interface.local_application.cli_contract import error_projection
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     PortfolioResearchRequestDocument,
@@ -218,10 +219,10 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
             method="POST",
             payload={"automation_enabled": True, "automation_package_ids": [PACKAGE]},
         )
-        assert (status, json.loads(body)) == (
-            400,
-            {"refused": "research_update.automation_package_not_installed"},
-        )
+        # The refusal reads through the registered projection the HTTP seam answers with, so a
+        # field the projection later registers moves both sides together (1205-T1-6).
+        refused = {"refused": "research_update.automation_package_not_installed"}
+        assert (status, json.loads(body)) == (400, {**refused, **error_projection(refused)})
         recovery = operations.execute(
             PortfolioResearchOperationRequest(
                 **explain("research_update.automation_package_not_installed")["next_requests"][
@@ -272,8 +273,18 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
                         completed_budget(ledger)
             return plan
 
+        from alphalattice.investment.alpha_research.publication.artifacts import (
+            AlphaCurrentArtifactStore,
+        )
+
+        def decoded_all(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("activation decoded every observation value to bind its grant")
+
         with monkeypatch.context() as counted:
             counted.setattr(operations.research_updates, "plan", counted_plan)
+            # Activation proves each observation part once, in its admission's check; the grant
+            # binds the ids the observations' snapshot names.
+            counted.setattr(AlphaCurrentArtifactStore, "load_frozen_observations", decoded_all)
             activated = _json(
                 live,
                 "/api/strategy/activate",
@@ -416,9 +427,13 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
 
         with ThreadPoolExecutor(max_workers=1) as reader, monkeypatch.context() as probe:
             metadata = reader.submit(current_thread).result(timeout=30)
+            # A sealed update's full readback is answered by its owner or, once verified, by the
+            # Host's held copy (`readbacks.book`), which every read of it enters; the caller's
+            # read meets the gate there even when its owner is never called again.
             for owner, method in (
                 (operations.activations, "read_review"),
                 (operations.research_updates, "readback"),
+                (operations.readbacks, "book"),
             ):
                 probe.setattr(owner, method, guard(getattr(owner, method)))
             daily = reader.submit(read_metadata)
@@ -607,17 +622,38 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
                 f"{live.dispatcher.failure(task_id)}"
             )
 
-        (risk,) = [
+        studies = operations.experiments.listing()["experiments"]
+        assert all(row["kind"] != "risk.covariance-development" for row in studies)
+        (returns,) = [
             row
-            for row in operations.experiments.listing()["experiments"]
+            for row in studies
             if row["lifecycle"] == "SUCCEEDED"
             and row["research_lane"] == "PROMOTION"
-            and row["kind"] == "risk.covariance-development"
+            and row["kind"] == "risk.return-surface"
         ]
+        return_result = request({"operation": "EXPERIMENT_READBACK", "task_id": returns["task_id"]})
+        assert return_result["status"] == "EXPERIMENT_PUBLISHED", return_result
+        assert return_result["execution_numerical_call_count"] == 0
         authority = {
-            "research_input_id": risk["input_id"],
-            "input_binding_hash": risk["input_binding_hash"],
+            "research_input_id": returns["input_id"],
+            "input_binding_hash": returns["input_binding_hash"],
         }
+        strategy_controls = request({"operation": "RESEARCH_STRATEGY_CONTROLS"})
+        default_plan = request(strategy_controls["next_requests"]["plan"])
+        assert default_plan["status"] == "PLANNED", default_plan
+        assert default_plan["declaration"]["risk_task_id"] == returns["task_id"]
+        (default_preparation,) = [
+            task
+            for task in live.session.task_control_registry.tasks()
+            if task.task_kind == "research_strategy_preparation"
+            and task.lifecycle.value == "SUCCEEDED"
+        ]
+        default_inputs = request(
+            {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": str(default_preparation.task_id)}
+        )
+        installed = request(default_inputs["next_requests"]["install_non_default"])
+        assert installed["status"] == "REUSED_EXACT", installed
+        assert installed["first_use_strategy_package_id"] == "BALANCED_G2_G6_EQUAL_CAPITAL"
         factor_controls = request({"operation": "EXPERIMENT_CONTROLS", **authority})
         assert factor_controls["status"] == "READY", factor_controls
         factor_document = factor_controls["template"]
@@ -688,7 +724,6 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
         )
         assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
         draft["document"]["portfolio"].update(
-            risk_task_id=risk["task_id"],
             policy={
                 "family": "TOP_K_SCORE_RISK_COST",
                 "top_k": 20,
@@ -699,22 +734,69 @@ def test_a_selected_portfolio_book_runs_in_daily_and_refuses_missing_risk(
             unavailable_return_policy="quarantine_listings",
         )
         selection = draft["next_requests"]["plan_selected_book"]
-        plan = request(selection)
-        if plan.get("failure_code") == "research_strategy.portfolio_lifecycle_parent_required":
-            (offer,) = plan["next_requests"].values()
+        missing = request(selection)
+        if missing["failure_code"] == "research_strategy.portfolio_lifecycle_parent_required":
+            (offer,) = missing["next_requests"].values()
             training = request(offer)
             if offer["operation"] == "MODEL_TRAINING_INPUT_PLAN":
                 prepared = run_and_read(
                     training["next_requests"]["prepare"], "MODEL_TRAINING_INPUT_READBACK"
                 )
-                training = request(prepared["next_requests"][f"controls:{plan['component_id']}"])
+                training = request(prepared["next_requests"][f"controls:{missing['component_id']}"])
             assert training["status"] == "DRAFT_READY", training
             study = request(
                 {**training["plan_request"], "experiment_document": training["document"]}
             )
             assert study["status"] == "PLANNED", study
             run_and_read(study["next_requests"]["run"], "EXPERIMENT_READBACK")
-            plan = request(selection)
+            missing = request(selection)
+        assert missing["failure_code"] == "portfolio_research.risk_study_required", missing
+        portfolio = selection["experiment_document"]["portfolio_book"]
+        portfolio["risk_task_id"] = returns["task_id"]
+        wrong_parent = request(selection)
+        assert wrong_parent["failure_code"] == (
+            f"research_strategy.portfolio_risk_authority_retired:{returns['task_id']}"
+        )
+        risk_controls = request(missing["next_requests"]["risk"])
+        assert risk_controls["method"] == "risk.covariance-development"
+        risk_document = risk_controls["template"]
+        (window,) = missing["risk_windows"]
+        sessions = risk_document["experiment"]["sessions"]
+        assert sessions["start"] == (window["formation_history"]["start"] or window["start"])
+        assert sessions["end"] == window["end"]
+        risk_plan = request(
+            {"operation": "EXPERIMENT_PLAN", **authority, "experiment_document": risk_document}
+        )
+        assert risk_plan["status"] == "PLANNED", risk_plan
+        risk = run_and_read(risk_plan["next_requests"]["run"], "EXPERIMENT_READBACK")
+        assert risk["execution_numerical_call_count"] > 0
+        matched_returns = return_result
+        if returns["sessions"] != sessions:
+            # Compare both study kinds over the book's exact window.
+            return_controls = request(
+                {
+                    "operation": "EXPERIMENT_CONTROLS",
+                    **authority,
+                    "experiment_kind": "risk.return-surface",
+                }
+            )
+            return_document = return_controls["template"]
+            return_document["experiment"]["sessions"] = sessions
+            return_plan = request(
+                {
+                    "operation": "EXPERIMENT_PLAN",
+                    **authority,
+                    "experiment_document": return_document,
+                }
+            )
+            assert return_plan["status"] == "PLANNED", return_plan
+            matched_returns = run_and_read(
+                return_plan["next_requests"]["run"], "EXPERIMENT_READBACK"
+            )
+        assert matched_returns["execution_numerical_call_count"] == 0
+        assert risk["risk_input"] == matched_returns["risk_input"]
+        portfolio["risk_task_id"] = risk["task_id"]
+        plan = request(selection)
         assert plan["status"] == "PLANNED", plan
         prepared = run_and_read(plan["next_requests"]["prepare"], "RESEARCH_STRATEGY_READBACK")
         install = request(prepared["next_requests"]["install_non_default"])

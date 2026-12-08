@@ -401,16 +401,22 @@ SKILL_COMMANDS: tuple[RoleCommand, ...] = (
     ),
     RoleCommand(
         f'strategy-book review --package <package> --dir "{SESSION}/analysts"',
-        "Runs or reuses the whole-support book, prepares its Evidence, writes the Analyst bundles.",
+        "Starts the Host's review road: it runs or reuses the book, prepares its Evidence and "
+        "writes the Analyst bundles, and answers at the first checkpoint.",
         ("--dir",),
     ),
     RoleCommand(
-        f'review continue --dir "{SESSION}/analysts" --cro-dir "{SESSION}/cro"',
-        "Submits and follows the answers in the folder. It writes any outstanding Analyst "
-        "bundles and offers the CRO only after every prepared unit has an answer. After the CRO "
-        "it offers a dated review's committee (its report once closed) and, with --package, "
-        "the activation offer.",
-        ("--cro-dir",),
+        "road run --road-id <road> --road-checkpoint <n>",
+        "The answer's run request: once the answers the checkpoint names are in, it answers "
+        "at the next checkpoint, the CRO's brief and then the published review; before then, "
+        "`road.caller_step_owed` with the steps still owed.",
+        ("--road-checkpoint",),
+    ),
+    RoleCommand(
+        f'review continue --dir "{SESSION}/analysts"',
+        "Sends the answers sub-agents wrote in the folder but did not submit, then runs the "
+        "road on to its next checkpoint.",
+        ("--dir",),
     ),
     RoleCommand(
         "committee open --update <task>",

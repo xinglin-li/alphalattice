@@ -6,21 +6,28 @@ from types import SimpleNamespace
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    PanelChunkFile,
+    open_panel_manifest_part,
+)
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
-from alphalattice.foundation.feature_engine.panels.logical_contracts import PanelLogicalRevision
+from alphalattice.foundation.feature_engine.panels.logical_contracts import (
+    PanelLogicalRevision,
+    PanelPhysicalMaterializationManifest,
+)
 from alphalattice.foundation.feature_engine.panels.logical_identity import (
     PanelLogicalArtifactStore,
     PanelLogicalIdentityPublisher,
     logical_session_digest,
 )
+from tests._support.surfaces_0210 import keep_legacy_panel_part
 
 
 @pytest.mark.proves("feature_engine.logical_identity_moves_only_with_content")
@@ -48,7 +55,6 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
         logical_semantic_index,
     )
 
-    records: list[tuple[Path, str]] = []
     logical_hashes: dict[str, list[str]] = {
         "PanelLogicalContentManifest": [],
         "PanelLogicalRevision": [],
@@ -65,11 +71,7 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
     monkeypatch.setattr(logical_contracts, "canonical_hash", counted)
     monkeypatch.setattr(logical_semantic_index, "canonical_hash", counted)
     with stage_digests():
-        first_marker = publisher.publish_snapshot(
-            first,
-            published_at=_now(),
-            on_chunk_digest=lambda path, digest: records.append((path, digest)),
-        )
+        first_marker = publisher.publish_snapshot(first, published_at=_now())
         assert publisher.verify_snapshot(first_marker.legacy_snapshot_hash) == first_marker
     first_hashes = {kind: hashes.copy() for kind, hashes in logical_hashes.items()}
     assert all(len(hashes) == 1 for hashes in first_hashes.values())
@@ -80,16 +82,14 @@ def test_physical_encoding_and_provenance_do_not_change_logical_identity(
         second_marker = publisher.publish_snapshot(second, published_at=_now())
     assert logical_hashes == first_hashes
     manifest = resolver.load_feature_panel_manifest(first)
-    chunks = {
-        resolver.resolve_feature_panel_chunk_ref(
-            uri=chunk["uri"],
-            content_hash=chunk["chunk_hash"],
-            metadata_hash=chunk["metadata_hash"],
-        )
-        for chunk in manifest["chunks"]
-    }
-    assert len(records) == len(chunks)
-    assert dict(records) == {path: verified_file_digest(path) for path in chunks}
+    materialization = store.load_model(
+        "physical-materializations",
+        first_marker.physical_materialization_hash,
+        PanelPhysicalMaterializationManifest,
+    )
+    assert [part.raw_digest for part in materialization.physical_chunks] == [
+        open_panel_manifest_part(resolver, chunk).raw_digest for chunk in manifest["chunks"]
+    ]
     assert first_marker.logical_panel_hash == second_marker.logical_panel_hash
     assert first_marker.physical_materialization_hash != second_marker.physical_materialization_hash
     assert first_marker.retention_disposition == "PHYSICAL_RETENTION_REQUIRED"
@@ -257,10 +257,13 @@ def test_current_pointer_compare_and_swap_is_fail_closed(tmp_path: Path) -> None
 def test_an_unchanged_chunk_is_taken_as_published(tmp_path: Path, monkeypatch) -> None:
     """A chunk the current publication holds gives its year as published, equal to a build."""
     reads: list[object] = []
-    read_table = pq.read_table
-    monkeypatch.setattr(
-        pq, "read_table", lambda *a, **k: reads.append(k.get("columns")) or read_table(*a, **k)
-    )
+    read_rows = PanelChunkFile.rows
+
+    def counted_rows(part, columns=None):
+        reads.append(columns)
+        return read_rows(part, columns)
+
+    monkeypatch.setattr(PanelChunkFile, "rows", counted_rows)
     markers = []
     kept = {"suffix": "kept", "values": (1.0, 2.0, 3.0, 4.0), "valid": (True,) * 4}
     for mode in ("cold", "warm", "copied"):
@@ -328,12 +331,11 @@ def _publish_fixture(
     }
     if include_legacy_extra_factor:
         columns["legacy_factor"] = pa.array((4.0, 3.0, 2.0, 1.0), type=pa.float64())
-    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
-
     table = pa.Table.from_pydict(columns)
     resolver = PanelArtifactResolver(resolver.root)
     chunk_hash = canonical_hash(["chunk", suffix])
-    descriptor = resolver.publish_feature_panel_chunk(
+    descriptor = keep_legacy_panel_part(
+        resolver,
         table=table,
         content_hash=chunk_hash,
         metadata={

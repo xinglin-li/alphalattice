@@ -1,5 +1,19 @@
 {
 "entries": {
+"road.road_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Name the road to approve with its inputs, or an approved road's id."},
+"road.unknown": {"owner": "product_host", "category": "NOT_FOUND", "classification_note": "Name a registered road (road propose) or an approval's id in this workspace."},
+"road.inputs_invalid": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give only the inputs the road declares; road propose lists them."},
+"road.inputs_required": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "Give every input the road requires; road propose lists them."},
+"road.no_checkpoint": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A decision names the checkpoint it answers; run the road without a decision otherwise."},
+"road.answers_need_correction": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Have each named specialist correct its own answer and send it again; the road files the answers sent again."},
+"road.input_used": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road's walk already took this input; it keeps that value, and its next checkpoint names it."},
+"road.subject_not_activated": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A first use's review reads the book its strategy's activation names and that strategy's update only."},
+"road.checkpoint_moved": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Run the road to read its current checkpoint, then decide on that one."},
+"road.caller_step_owed": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The road waits on the caller's own step at the checkpoint it names; send the owed steps, then run it."},
+"road.version_retired": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Approve the road again on the registered version; its finished steps are reused."},
+"road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
+"road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},
+"road.operation_unknown": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "The roads family serves ROAD_PROPOSE, ROAD_RUN and ROAD_CANCEL alone."},
 "feature_panel.chunk_commitment_conflict": {"owner":"alphalattice.foundation.data_layer","category":"FAILED_PRECONDITION","classification_note":"The existing immutable Panel part and the requested descriptor carry different facts. Restore the sealed part or publish changed content under its own identity."},
 "factor_research.authoring_prediction_horizon_not_installed": {"owner":"factor_research","category":"INVALID_ARGUMENT","classification_note":"Choose an integer session horizon offered by study controls."},
 "factor_research.horizon_outcome_source_required": {"owner":"factor_research","category":"FAILED_PRECONDITION","classification_note":"The Host needs the admitted input and its mutation gate to seal longer-horizon outcomes."},
@@ -138,6 +152,7 @@
 "data_layer.surface_collected": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A collected surface chunk body cannot be read or kept as present."},
 "data_layer.surface_incomplete": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "The recorded surface chunk's catalog body is incomplete, or its digest names more than one artifact."},
 "data_layer.surface_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The surface chunk's artifact is recorded but its rows are not in the catalog; restore the data root from its backup."},
+"data_layer.scan_released": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A body's scan is read only while its read holds the mapping; scan the body again inside a new read."},
 "data_layer.sector_result_missing": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "The requested Sector result has no present catalog body."},
 "data_layer.sector_result_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "A Sector result's identity, descriptor or body does not match its recorded profile."},
 "data_layer.array_invalid": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "An array is one or more columns of one shape."},
@@ -171,7 +186,7 @@
 "market_data_ops.content_hash_scratch_unowned": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "A market index was hashed with no owned scratch for its spill; run the read inside a Task or the workspace's scratch owner, and report the code."},
 "market_data_ops.catalog_version_count_moved": {"owner": "market_data_ops", "category": "INTERNAL", "classification_note": "The catalog versions a publication returned did not each match one of the workspace rows it published, so the workspace selection was not recorded; report the code."},
 "feature_panel.derived_reads_unserved": {"owner": "alphalattice.control.workspace_runtime", "category": "FAILED_PRECONDITION", "classification_note": "A derived Panel read with no data layer registered to read the data root; import the data layer, or unset ALPHALATTICE_PANEL_READS."},
-"feature_panel.chunk_unserved": {"owner": "alphalattice.control.workspace_runtime", "category": "NOT_FOUND", "classification_note": "A derived Panel read found neither the chunk's kept body nor its stored chunk to refill it from; rebuild the Panel, or restore the workspace from its last backup."},
+"feature_panel.chunk_unserved": {"owner": "alphalattice.foundation.data_layer", "category": "NOT_FOUND", "classification_note": "A Panel read cannot find the exact held part or its input binding. Restore the named body or input binding from a verified backup."},
 "feature_panel.panel_reads_unknown": {"owner": "alphalattice.control.workspace_runtime", "category": "INVALID_ARGUMENT", "classification_note": "ALPHALATTICE_PANEL_READS names neither stored nor derived."},
 "data_layer.derived_files_need_host": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "Only the Host keeps a derived partition held as a file in the data root; open the workspace in the Host."},
 "data_layer.extension_unavailable": {"owner": "alphalattice.foundation.data_layer", "category": "FAILED_PRECONDITION", "classification_note": "An installed extension cannot load; restore the engine-matched locked data dependencies before creating the catalog."},
@@ -9378,7 +9393,31 @@
 "owner": "goal",
 "category": "INVALID_ARGUMENT"
 },
+"goal.document_invalid": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
 "goal.id_is_the_hosts": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_size_outside_1_50": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_token_invalid": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_token_scope_mismatch": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT"
+},
+"goal.page_token_stale": {
+"owner": "goal",
+"category": "ABORTED"
+},
+"goal.pagination_modes_conflict": {
 "owner": "goal",
 "category": "INVALID_ARGUMENT"
 },
@@ -9546,6 +9585,10 @@
 "category": "INVALID_ARGUMENT"
 },
 "local_client.codex_queue_unavailable": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION"
+},
+"local_client.codex_thread_not_found": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
 },
@@ -17389,6 +17432,14 @@
 "risk_research.return_read_incomplete": {
 "owner": "risk_research",
 "category": "FAILED_PRECONDITION"
+},
+"risk_research.return_preparation_evidence_invalid": {
+"owner": "risk_research",
+"category": "FAILED_PRECONDITION"
+},
+"risk_research.return_preparation_parameters_invalid": {
+"owner": "risk_research",
+"category": "INVALID_ARGUMENT"
 },
 "risk_research.return_scope_outside_request": {
 "owner": "risk_research",

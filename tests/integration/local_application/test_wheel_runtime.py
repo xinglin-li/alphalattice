@@ -359,6 +359,11 @@ def _resident(
     monkeypatch.setattr(thin_cli.http.client, "HTTPConnection", loopback.connection)
     monkeypatch.setattr(thin_cli.subprocess, "run", serve_detached)
     monkeypatch.setattr(thin_cli, "host_build", lambda: _TEST_BUILD)
+    # The patched build is this process's own: a build proof an earlier test's command cached in
+    # the process is not read here, and none made under the patch outlives the case.
+    for cached in (thin_cli._build, thin_cli._process_stamp):
+        cached.cache_clear()
+        request.addfinalizer(cached.cache_clear)
     invalid_setting = case.startswith("invalid-setting-")
     if invalid_setting:
         monkeypatch.setenv("ALPHALATTICE_HOST_RESIDENT", "true")
@@ -1003,9 +1008,7 @@ def _build_identity(changed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_the_console_entry_and_runtime_exceptions_are_explicit(
     case, monkeypatch, tmp_path, request, capsys
 ) -> None:
-    """requirement: one console entry and backend, named development exceptions; one Host per data
-    root, which a command none answers starts and an agent session reaches as the full CLI would;
-    the install smoke's repo-link leg passes wherever product tests run, keeping no output."""
+    """Check installed entries, build settings, Host reuse and the repo-link install smoke."""
     if case in RESIDENT:
         _resident(tmp_path, monkeypatch, case, capsys, request)
         return
@@ -1049,7 +1052,7 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
 import json
 import sys
 before = set(sys.modules)
-from alphalattice.control.product_host.composition import entry
+from alphalattice.control.product_host.composition import entry, mcp_entry
 
 names = {name.split(".", 1)[0] for name in set(sys.modules) - before}
 print(json.dumps({
@@ -1090,7 +1093,8 @@ print(json.dumps({
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["tool"]["uv"]["package"] is True
     assert project["project"]["scripts"] == {
-        "alphalattice": "alphalattice.control.product_host.composition.entry:main"
+        "alphalattice": "alphalattice.control.product_host.composition.entry:main",
+        "alphalattice-mcp": "alphalattice.control.product_host.composition.mcp_entry:main",
     }
     assert project["build-system"] == {
         "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"],

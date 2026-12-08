@@ -1,0 +1,132 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:60b4c124af7d450accc511ba27e533ca2562d9c37d6c54bb0a581dd8d45207e1",
+   "successor": "blake3:7f6140aadf6a12c77c628b743fa030f96323657493f1d304fe92467c57a78ddf",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:dc30da843a62695e435e4f3a69908ede3c1a91acf1696022dd039406a0fe1de3",
+   "successor": "blake3:2a22a583975abc858062f42c27359b6517488df6c5581bf43a6ca230ffd889a8",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:5d919f8683432c0ef3564432ee0e2b410502fcb2abce2fdac73123411b96eae4",
+   "successor": "blake3:f972bf90386a9280c7875fa2ddb6482004ae8bf24c93d06bed6119c3791b106e",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e703409d2f724432586d51deab60396969a8445d48c56edad12b3b780710a4c9",
+   "successor": "blake3:0dd179fb9ee41fa9ae7ed9feddcf5b9f6be2a3c4a446c0d0b8c055d040ba20d4",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:282dae832cc912471ab0f6716c73a0f1f4af9ccfdff8438829f5ae12130d0637",
+   "successor": "blake3:267bed8287b56ed6e08bb6e9e4a95ba5fc663a9fd8652b2a1cbbf03e5fe02357",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:c0f14b97c355436bb2fc84d81ce23e0d1d9b944d10d8205eb59ebb81845ea210",
+   "successor": "blake3:637c8cdc08cc908c524a218132d0f192426f189d1d6605631f6ac3065441884f",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:7f1af103fc7380d5e2216c59373a570d3095647ba78f974053fb99255dc8030f",
+   "successor": "blake3:5aa5c2f920e804af56c8691d8b9a26f623a48a70f330c3a5f81cbf0df3081922",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:e5dffeb3d006aec9656632d5d80fe021589560101ace3a39a534c218ab1173e4",
+   "successor": "blake3:e4fed8cf8c745713b2d10f0fdbecc6d96c77f21eb06306f2f1361be58ced5010",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:2677247d89a23b5114915cfef4162e02704c0421eb915c72cb234eebd711af44",
+   "successor": "blake3:c22ba35065f783c7cce5ab1e1725d288fb26878d0c3614f370686ce7ee38e07e",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:16e826faac1b024173efe1ae66b77c3b0ef53c971ad1564e48ba965f8a825629",
+   "successor": "blake3:1af692e7da824c8246ca68774286a66e9cfc3fe4f2031769d93e337bfe33e2c1",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:81468fcd9c3f3207981672dda75ecedfe320e34e681c1f6a01c609bbc67d3e74",
+   "successor": "blake3:99a74bc745f928eb8c5aee27feb47eaeddcc849f2774bc323b009b6b2d35b449",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:0bf984fcaaad37789c4e983b248d4a87d21d8f9d3b0a6215a9eb2af0b994de28",
+   "successor": "blake3:f9b347ca9a1d59a6598e4faa8b087ff0d862a2e7e98c25e3db02fac829172252",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:8128528cf9a58bbd15e4d0103e4035b22bdd6f36be1bf6f5f4c41a6d8a89c3c1",
+   "successor": "blake3:887cd95381781da22eda5dca44d2ef525457c82480f529af8ea8ba76f427d326",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:8128528cf9a58bbd15e4d0103e4035b22bdd6f36be1bf6f5f4c41a6d8a89c3c1",
+   "successor": "blake3:887cd95381781da22eda5dca44d2ef525457c82480f529af8ea8ba76f427d326",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:e2be9e2aa2e48bfe9cbd2a1b3c8ca709a3412540e6bd7599765d179371524b3f",
+   "successor": "blake3:ea899b794481e0195288cab44580ad9f8279228578297ce059daa491582705ab",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:58be9050dc967b4af090801244c85f1f10aec0f19041ebca2aa23bb02316db30",
+   "successor": "blake3:76e44e25a2ccb2413490a586d7b66d1ef9daf859d7e6bcdde8ab2b47fcf00d29",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:0c855644544e66e961301e206ffe44981543e864cd8707a9120afbc22d5b6ecb",
+   "successor": "blake3:e1e981ae982bafd1ff2731b0bc3c751bc5abf0422d8238dbba6584fd9d9de49b",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:c6d6ea6a794e7b1f55015b016bd98f6619d00049e8da4d6550441000e1510b89",
+   "successor": "blake3:7798fecf6cb0652a240a252c3bc8639c4a2da110ca5f7131378cda5be82fec0b",
+   "change": "Build strategy inputs directly from columns",
+   "reason": "Strategy preparation builds its inputs from columns instead of rows, cutting the strategy build by about 52 seconds at 518 listings; results are unchanged and the development replay reads all 47,372 records equal"
+  }
+ ]
+}

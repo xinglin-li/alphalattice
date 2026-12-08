@@ -1,0 +1,223 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:ee3f2da0d9b2660f3722e1281967708e33bf23cec2afee20043ccc694131aaa0",
+   "successor": "blake3:8f713044c0e4ee0da7699793ca2a22d27b69c593b9083940d2aa88936f3f7ba4",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:473f673158dce918df2431c7804d691dca57dd58b764161647a7ea558d70ed27",
+   "successor": "blake3:ef8659be7ab97886c4495501e0799748e7cd24026847c1a62009044d143a96c1",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.ABSOLUTE_STATE",
+   "predecessor": "blake3:c86db890de8d96a5ac780259e1a3e9e27e7af8023c5f0b0e4491d0417f26902a",
+   "successor": "blake3:f7dbe0b7e77ee80f9d70b845f9442f1d468e811423ee4db4189b3165a9d36c66",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.DOWNSIDE_TAIL",
+   "predecessor": "blake3:25a0de341ba7de83a6587a23445896da42e24e706a7cf5d4e764775f8e25e44d",
+   "successor": "blake3:d347d46ca18df45b3597ba857c7200bdef20e9a98ad4538a3d88bef6cc288b3e",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.FACTOR_FORMULA",
+   "predecessor": "blake3:7d7e87c49bd258fb6e07431529b25c9e7d1becf35a6b96ecbc6f0f14665ab373",
+   "successor": "blake3:c574aa7019f5d431f4cbb1afd2d1c94c6d4001b3eba3d970b9c38e08dbc3ec45",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.OPEN_INTRADAY",
+   "predecessor": "blake3:e16d5b391596574cc8a33f4fca3e81325cece66e33d5802b3dad350f6458721a",
+   "successor": "blake3:2512b580ee915dee6bb7244c1e17eca00cc75c13f494f2007efe4ee3bcf53ff7",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.RESIDUAL_REVERSAL",
+   "predecessor": "blake3:1fcedb2f8ac6e124a8d82622a67031e17a5e6549e8e264870de8ea5dd8f8b128",
+   "successor": "blake3:664fd4f17b63d7f351f7dc76584602d4cdcc0864cdfb1353351910681495b9b8",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.SECTOR_LEADER_LAG",
+   "predecessor": "blake3:685a78ceac8f94e19f14164e110dd5eb7327eae0d91fc985bc9612fc49334f99",
+   "successor": "blake3:872051a016cf657188c5c68835289a5893e20dfba69b06e69e08da952cb72b8b",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_LIQUIDITY",
+   "predecessor": "blake3:c05dd87857d6deacb780238bd0e562644b2666714faeffbe5178c7a631e4dc72",
+   "successor": "blake3:eae5f88ab5b0d3a4c3f0bf8e041b4123142920d34a0ebe750c570e9f84b85383",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.SESSION_OBSERVATION",
+   "predecessor": "blake3:7e1a648a41a60017d52313965b72f226acbc4d9fd657afb20fb6808b32cc95e6",
+   "successor": "blake3:ec67ee8920e4f9d3b9f74ea63eb3df52f9349c4ce8c153502769d4381cd52a13",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.STATE_INTERACTION",
+   "predecessor": "blake3:a37873eb6a0ea6f8ab111e7e388dab12ad6d501ac697665e14c5dde4e69a7ce7",
+   "successor": "blake3:907ed6c192eb714490f87deb895865f2bed95f7c8cbe7b447cf7e81c641794cf",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "feature_engine.factor_value.controls",
+   "predecessor": "blake3:01eee097e672b554bf2a3ea164dcac51c35b70ea369078db7da8bfc4a438787c",
+   "successor": "blake3:e3d599038140727a7a30a2a8a9fa1ff8990f28259d72fd10fca2062b8dda64a1",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3a3e75b49ae6179811e500e7bee993ba7ea6abac4b9eaf8ae2f994fbc377350a",
+   "successor": "blake3:1e7b6a9488f9b1553984e650c868e84d50298581e03cd7ff3c63f000f578207d",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:118ea0de93a61ec5839870e47b3550c21cd43663a863d92fe5f2c3c9e2ed2f5f",
+   "successor": "blake3:9eb8f0e80d3bb8ef3e51e46b6b69d6476e5189fb40f3675ee360679f7023c6c4",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:45b855b2c4186fe84990b0a0dee66177db701ff69b01ef995a94eadbe97ba3ae",
+   "successor": "blake3:3175098de89be75f60f99447eedaf8f9ea450d5d1878045f4c640c546466608a",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d422867d7866316f4e01f0180a9582b1abc389dd2689139f949b4782806c31cd",
+   "successor": "blake3:4de8b37433465145f705581471a73001c96447393d0e4374c25795f19e441292",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:f009322132dc1ee01123e49adc0b21b410343ccafe848693939c77143b951817",
+   "successor": "blake3:7455985b421c9efcf54a16b82a02f3d25345952c6ed712331413bd5ca51131bd",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:2c4049b4802d805495ad0148d04f01a3a65ed85e62960042616d902a636e037e",
+   "successor": "blake3:3169bb588e39872ff42de4fdca7d9beaa519bd1cbb9d95fca4928309b00fe7d0",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:eebe0e0a83fd2f21b96c2345c87602fa3ea20d06471bed6af23061ecf93db2a7",
+   "successor": "blake3:65a2805cc207eda335b35fe4c3f2d378d2edfb24c00ca6e7962b1cbcfb3dc4b5",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:d98fffa9ca34ad269efbff1fcd9bed50b1c8d705fcbf4179124e54f016006056",
+   "successor": "blake3:03270895575421cca1be4621ed27b62af2d696f4d73f000bfbcb2bb130557120",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:858fda0b613b37427bc30bc2fe0028c962212faa26f9c50c4efbbce4ae9c95e5",
+   "successor": "blake3:a43c3f04f73a6c3ef42b45fee1d57f893a881cc840cd59e9978ac963da6d2f21",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:40c3694273c21c5869611a3aae173cd1aeddc7e07fcec081d77e0cfc65bb0789",
+   "successor": "blake3:e5d08961a8a369251395e22cd6985446c44925eed39a344eebc0e80750ce326a",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:3a6e513415d518281c7081d253bb05d1fc3f4a8d21f848be4bf1d5fc0a65d538",
+   "successor": "blake3:c5739524f2aa1029365c767045b4df48d4866bd8327c4ec2593bd84466c131d8",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:a234562876728a461b53179ee40d7d063b1d67acea2d4153d359d00bcd15e07a",
+   "successor": "blake3:97133dd63f3a70e27aea966653301904bfb4b0c84cc8b702f6b720ed73dbacf3",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:fa6d67b29bb7930546ff7116f45ff42a9e698a8d952f168ac6928bc938c36c58",
+   "successor": "blake3:d932ba73a93313605cb29b5d13aefbb131b4fa3180fa903925ee98fb15506ba5",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:fa6d67b29bb7930546ff7116f45ff42a9e698a8d952f168ac6928bc938c36c58",
+   "successor": "blake3:d932ba73a93313605cb29b5d13aefbb131b4fa3180fa903925ee98fb15506ba5",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:b89a33c52f5c16ef2c2209d407f4f2138b0d94cb5a1c47d37781fd443ee1e3c5",
+   "successor": "blake3:fb5ce28c3a390c99761ec9101f510ccf564d18aab6b38914242eee5f67fddcef",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:e45f57bba98caf269c23d7052264c110067dcb9758226087fcb5782db5c0ab55",
+   "successor": "blake3:d10c77ad78120ffb474385f9dda2b3b6efd65ae95cf695535a62888a2a8e1e41",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:5bbbf0e0d7d422e6608f78ea82cc9a4db7b914a54788663eba8a194fcc639c4d",
+   "successor": "blake3:3631df3d0abba69fa16c3e1f16b8f70c794850b49a266392817e7eab16afb96b",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:6507211462406652fb438bed82b623183265133dba085dcf115fa3babb36bb38",
+   "successor": "blake3:c945474a806497fa44b009b207547c7c3ea385a5ecf97607cddba9251379d0bc",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:08c38cac154b18132c62c55548dd430aa7b0172f7531983562647db9286d9622",
+   "successor": "blake3:a63fd36b2a9beec2c5c0aa8363e1c84eb273450a3bf51ed0e1bebaaf186d0f34",
+   "change": "Keep Feature results columnar through preparation and research.",
+   "reason": "The single-lookup replay matches 47,373 development records and 6,526 ordered Feature rows. The successor record starts from the identities already installed by the mapped Data-body merge."
+  }
+ ]
+}

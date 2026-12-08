@@ -24,7 +24,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioBenchmarkComparison,
@@ -1177,7 +1177,9 @@ class PortfolioLedgerStore(ObservationStore):
         Returns:
             Packed-column content identity.
         """
-        return self.content.publish_columns(category=f"lanes/{category}", columns={"value": values})
+        return self.content.publish_columns(
+            category=f"lanes/{category}", columns={"value": values}, array_port=arrays
+        )
 
     def load_lane(self, *, category: str, content_hash: str) -> bytes | memoryview:
         """Reopen exact packed numerical lane bytes.
@@ -1190,7 +1192,7 @@ class PortfolioLedgerStore(ObservationStore):
             Verified packed bytes; this method does not reinterpret the dtype.
         """
         return self.content.load_packed_bytes(
-            category=f"lanes/{category}", content_hash=content_hash
+            category=f"lanes/{category}", content_hash=content_hash, array_port=arrays
         )
 
     def load_opening_reference(self, ledger: PortfolioExecutionLedger) -> npt.NDArray[np.float64]:
@@ -1287,7 +1289,8 @@ class PortfolioLedgerStore(ObservationStore):
         for field in _EXECUTION_SERIES:
             mask = pc.equal(fields, field)
             indexes = pc.filter(ordinals, mask)
-            if pc.count_distinct(indexes).as_py() != len(indexes):
+            distinct = pc.count_distinct(indexes)
+            if not distinct.equals(pa.scalar(len(indexes), type=distinct.type)):
                 raise PortfolioLedgerStoreError("portfolio_application.execution_series_invalid")
             mapping = pc.index_in(pa.array(range(len(sessions))), value_set=indexes)
             values = pc.take(pc.filter(rows["value"], mask), mapping)

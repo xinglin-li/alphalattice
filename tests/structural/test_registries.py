@@ -545,6 +545,31 @@ def test_staged_registry_census_refuses_new_unregistered_items(
         stale["by_file"].pop(module)
         write(baseline, stale)
         commit("Older context omits a registered module's cached facts")
+        lagging = owner.census_check(tmp_path, baseline=str(tmp_path / baseline), moves={})
+        assert [line for line in lagging if line.startswith("Sync ")] == lagging != []
+        assert not owner.census_check(  # the hook: the stage regenerates the baseline
+            tmp_path, baseline=str(tmp_path / baseline), moves={}, at_hook=True
+        )
+        policy = tmp_path / "config/package-architecture.json"
+        kept, read = policy.read_bytes(), []
+        with (
+            monkeypatch.context() as spied
+        ):  # a policy change: the stage reads every module's imports
+            real = owner.import_contract_violations
+            spied.setattr(
+                owner,
+                "import_contract_violations",
+                lambda sources, **kw: read.append(set(sources)) or real(sources, **kw),
+            )
+            policy.write_bytes(kept + b"\n")
+            git("add", "config/package-architecture.json")
+            owner.census_check(tmp_path, baseline=str(tmp_path / baseline), moves={})
+            owner.census_check(tmp_path, baseline=str(tmp_path / baseline), moves={}, at_hook=True)
+        assert read[0] and not read[1], (
+            "the hook reads only changed modules, and names the rest owed"
+        )
+        policy.write_bytes(kept)
+        git("add", "config/package-architecture.json")
         context_base = git("rev-parse", "HEAD")
         (tmp_path / baseline).write_bytes(projected)
         commit("Branch carries the registered module's cached facts")

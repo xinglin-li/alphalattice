@@ -71,6 +71,9 @@ def test_each_wait_rule_refuses_its_case_and_passes_its_repair(rule):
     if rule == "while-true":  # the one way to wait holds the loop and sleep no one else may write
         owner = "while True:\n    time.sleep(period)\n"
         assert waits.findings(waits.PRIMITIVE, owner) == []
+    if rule == "sleep-outside-wait":  # the kernel's pause sleeps below the wait owner, and only
+        kernel = refused + "while True:\n    x()\n"
+        assert [f.rule for f in waits.findings(waits.KERNEL_PAUSE, kernel)] == ["while-true"]
 
 
 @pytest.mark.proves("architecture.wait_baseline_only_falls")
@@ -379,13 +382,59 @@ ROW_CASES = {  # a source and each crossing and conversion in it; a single-recor
     "single-records-are-credited": (
         "row = con.execute(q).fetchone()\nfirst = cursor.fetchmany(1)\nvalue = scalar.as_py()\n"
         "head = {n: c[0].as_py() for n, c in zip(names, columns, strict=True)}\n"
+        "tail = {n: c[-1].as_py() for n, c in zip(names, columns, strict=True)}\n"
         "for item in cursor.fetchone():\n    use(item)\n"
         "row = storage.first(con.execute(q))\n"
         "for item in storage.first(con.execute(q)):\n    use(item)\n",  # an iterable runs once
         [],
     ),
+    "bounded-select-control-versus-cursor-walk": (
+        "for table in tables:\n"
+        '    storage.first(con.execute(f"SELECT 1 FROM {table} LIMIT 1"))\n'
+        "for key in keys:\n"
+        '    con.execute("SELECT name FROM bodies WHERE id = ? LIMIT 1", [key]).fetchone()\n'
+        "for key in keys:\n"
+        '    con.execute("SELECT name FROM bodies -- LIMIT 1").fetchone()\n'
+        "for row in incoming.fetchall():\n"
+        '    con.execute("SELECT 1 LIMIT 1").fetchone()\n'
+        "while pending:\n"
+        '    storage.first(con.execute("SELECT 1 LIMIT 1"))\n',
+        [
+            (6, f"{C}[fetchone-in-loop]"),
+            (7, f"{X}[fetchall]"),
+            (8, f"{C}[fetchone-in-loop]"),
+            (10, f"{C}[fetchone-in-loop]"),
+        ],
+    ),
+    "scalar-sql-check-versus-grouped-or-returning-rows": (
+        "for table in tables:\n"
+        '    storage.first(con.execute(f"SELECT count(*) FROM {table}"))\n'
+        '    storage.first(con.execute(f"SELECT count(*) FROM {table} GROUP BY name"))\n'
+        '    storage.first(con.execute("SELECT (SELECT COUNT(*) FROM heads), '
+        '(SELECT COUNT(*) FROM tails)"))\n'
+        '    storage.first(con.execute("SELECT EXISTS (SELECT 1 FROM heads) '
+        'OR EXISTS (SELECT 1 FROM tails)"))\n'
+        '    storage.first(con.execute("SELECT EXISTS (SELECT 1 FROM heads) FROM tails"))\n'
+        '    storage.first(con.execute("INSERT INTO copied SELECT * FROM heads"))\n'
+        '    storage.first(con.execute("INSERT INTO copied SELECT * FROM heads RETURNING *"))\n'
+        '    storage.first(con.execute("INSERT INTO copied SELECT * FROM heads RETURNING(id)"))\n'
+        '    storage.first(con.execute("SELECT EXISTS (SELECT 1 FROM heads), unnest(items)"))\n'
+        '    storage.first(con.execute("SELECT (unnest([1, 2])), (unnest([3, 4]))"))\n',
+        [
+            (3, f"{C}[fetchone-in-loop]"),
+            (6, f"{C}[fetchone-in-loop]"),
+            (8, f"{C}[fetchone-in-loop]"),
+            (9, f"{C}[fetchone-in-loop]"),
+            (10, f"{C}[fetchone-in-loop]"),
+            (11, f"{C}[fetchone-in-loop]"),
+        ],
+    ),
     "a-page-of-rows": ("page = cursor.fetchmany(500)\n", [(1, f"{C}[fetchmany]")]),
     "an-as_py-per-value": ("values = [v.as_py() for v in column]\n", [(1, f"{C}[as_py-in-loop]")]),
+    "an-as_py-at-a-variable-index": (
+        "values = [column[-index].as_py() for index in indices]\n",
+        [(1, f"{C}[as_py-in-loop]")],
+    ),
     "a-frame-walked": (
         "for _, r in frame.iterrows():\n    use(r)\nfor r in frame.itertuples():\n    use(r)\n",
         [(1, f"{C}[iterrows]"), (3, f"{C}[itertuples]")],
@@ -427,6 +476,6 @@ def test_a_row_wise_form_is_counted_by_name_and_a_single_record_is_credited(text
     """Each call or form that turns columnar data into rows is one finding by name; a single-record
     read, an Arrow fetch, a refusal and a loop over no table are none (a file with more than its
     baseline is refused: the commit test above)."""
-    path = "src/alphalattice/a.py"
+    path = "src/alphalattice/foundation/data_layer/sample.py"
     rows = row_crossings.findings(path, text) + row_crossings.conversions(path, text)
     assert sorted((f.line, f.rule) for f in rows) == found

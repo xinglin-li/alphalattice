@@ -448,13 +448,34 @@ def test_bundle_pool_alias_is_verified_as_one_object_and_still_refuses_tamper(
             outcomes=((digest, digest),),
         )
     import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from alphalattice.foundation.data_layer import history
 
     rows = pa.table({"listing": ["one", "two"], "return": [None, 0.1]})
-    read_old = lambda _path: rows
+    stored = tmp_path / chunk
+    stored.parent.mkdir(parents=True)
+
+    def seal(chunk_hash: str) -> None:
+        """The old chunk file as a release before the outcome catalog wrote it."""
+        sealed = {
+            b"alphalattice.snapshot_kind": b"CausalExecutionOutcomeChunk",
+            b"alphalattice.chunk_hash": chunk_hash.encode(),
+        }
+        pq.write_table(rows.replace_schema_metadata(sealed), stored)
+
+    def read_old(name: str) -> object:
+        return history.read_legacy_execution_outcome(tmp_path / name, digest)
+
     read_new = lambda _artifact: rows
+    seal(digest)
     assert old.binding_hash != new.binding_hash
     assert not compatible_factor_inputs(old, new)  # No row proof is no compatibility.
     assert compatible_factor_inputs(old, new, read_legacy=read_old, read_catalog=read_new)
+    seal(fixture_digest("f"))  # a file that seals another chunk proves nothing
+    assert read_old(chunk) is None
+    assert not compatible_factor_inputs(old, new, read_legacy=read_old, read_catalog=read_new)
+    seal(digest)
     assert not compatible_factor_inputs(old, changed, read_legacy=read_old, read_catalog=read_new)
     assert not compatible_factor_inputs(new, different_artifact)
 
@@ -1426,21 +1447,33 @@ def test_no_link_fallback_checks_capacity_before_copy(tmp_path: Path, monkeypatc
 def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
     """Four Panel generations (`c` current, `b` before the last data update) and a chunk no
     generation published (`e`); returns each chunk's workspace path by its letter."""
+    import pyarrow as pa
+
     from alphalattice.control.data_platform.maintenance.registry import (
         DuckDbWorkspaceMaintenanceRegistry,
     )
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
     from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+    from tests._support.surfaces_0210 import keep_legacy_panel_part
 
     panel_root = root / "artifacts/feature-panel"
     (panel_root / "manifests").mkdir(parents=True)
-    (panel_root / "chunks").mkdir()
     digests = {name: "blake3:" + name * 64 for name in "abcde"}
     filenames = {name: blake3_filename(digest) for name, digest in digests.items()}
+    parts = {}
+    resolver = PanelArtifactResolver(root / "artifacts")
     for name in "abcd":
         (panel_root / "manifests" / f"{filenames[name]}.json").write_text("{}")
-    for name, filename in filenames.items():
-        (panel_root / "chunks" / f"{filename}.parquet").write_bytes(name.encode())
+        part = keep_legacy_panel_part(
+            resolver, table=pa.table({"fixture": [name]}), content_hash=digests[name], metadata={}
+        )
+        parts[resolver.feature_panel_manifest_uri(digests[name])] = {
+            "chunk_hash": part.content_hash,
+            "uri": part.uri,
+            "metadata_hash": part.metadata_hash,
+        }
+    (panel_root / "chunks" / f"{filenames['e']}.parquet").write_bytes(b"e")
     monkeypatch.setattr(
         PanelStateRepository,
         "feature_panel_snapshot_for_active",
@@ -1463,7 +1496,7 @@ def _panel_generations(root: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         ArtifactResolver,
         "load_feature_panel_manifest",
-        lambda _self, uri: {"chunks": [{"chunk_hash": uri.rsplit("/", 1)[-1]}]},
+        lambda _self, uri: {"chunks": [parts[uri]]},
     )
     return lambda name: f"artifacts/feature-panel/chunks/{filenames[name]}.parquet"
 

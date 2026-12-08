@@ -29,6 +29,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from alphalattice.kernel.files import replace_with_retry
 from devtools.testing.sizes import hang_guard, load_policy, speed_budget, validate_policy
 
 REGISTRY = Path("config/registries/requirements.json")
@@ -145,7 +146,7 @@ def sort(root: Path) -> None:
         )
         if os.name != "nt":
             os.chmod(temporary, path.stat().st_mode)
-        os.replace(temporary, path)
+        replace_with_retry(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 

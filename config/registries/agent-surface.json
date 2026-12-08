@@ -16515,6 +16515,13 @@
         ]
       }
     },
+    "answer:GOAL_LIST.next_page_token": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "string"
+      }
+    },
     "answer:GOAL_LIST.read_request": {
       "required": false,
       "schema": {
@@ -30750,6 +30757,7 @@
     },
     "operation:DATA_ISSUES": {
       "allowed": [
+        "data_issue_case_token",
         "history_cursor",
         "history_limit"
       ],
@@ -31585,6 +31593,8 @@
         "agent_session",
         "history_cursor",
         "history_limit",
+        "page_size",
+        "page_token",
         "task_id"
       ],
       "required": []
@@ -31992,6 +32002,7 @@
     },
     "operation:STATUS": {
       "allowed": [
+        "awaited_request",
         "status_section",
         "task_id",
         "wait_seconds"
@@ -32188,6 +32199,7 @@
     },
     "operation:WAKE_REGISTER": {
       "allowed": [
+        "awaited_request",
         "task_id",
         "wake_codex_path",
         "wake_read",
@@ -32997,6 +33009,12 @@
       "type": null
     },
     "option:analyst-reads set/--question-code": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:analyst-reads set/--question-id": {
       "choices": null,
       "nargs": null,
       "required": false,
@@ -43427,6 +43445,18 @@
       "nargs": null,
       "required": false,
       "type": "Path"
+    },
+    "option:goal list/--page-size": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:goal list/--page-token": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
     },
     "option:goal list/--request-timeout": {
       "choices": null,
@@ -61379,6 +61409,11 @@
     "refusal:goal.identity_mismatch": {},
     "refusal:goal.not_found": {},
     "refusal:goal.operation_not_supported": {},
+    "refusal:goal.page_size_outside_1_50": {},
+    "refusal:goal.page_token_invalid": {},
+    "refusal:goal.page_token_scope_mismatch": {},
+    "refusal:goal.page_token_stale": {},
+    "refusal:goal.pagination_modes_conflict": {},
     "refusal:goal.parent_absent": {},
     "refusal:goal.reference_absent": {},
     "refusal:goal.reference_changed_reattach_explicitly": {},
@@ -61428,6 +61463,7 @@
     "refusal:local_client.bundle_write_refused": {},
     "refusal:local_client.codex_notify_needs_task": {},
     "refusal:local_client.codex_queue_unavailable": {},
+    "refusal:local_client.codex_thread_not_found": {},
     "refusal:local_client.codex_unreachable": {},
     "refusal:local_client.compact_reference_requires_full_response": {},
     "refusal:local_client.connection_lost_task_may_still_run": {},
@@ -64296,6 +64332,21 @@
         "default": null
       }
     },
+    "request:Request.awaited_request": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "const": "strategy_controls",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
     "request:Request.backup_generations_kept": {
       "required": false,
       "schema": {
@@ -65741,6 +65792,36 @@
         "default": null
       }
     },
+    "request:Request.page_size": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.page_token": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
     "request:Request.params": {
       "required": false,
       "schema": {
@@ -66974,6 +67055,21 @@
       "schema": {
         "anyOf": [
           {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request/PersonConfirmation.question_id": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
             "type": "string"
           },
           {

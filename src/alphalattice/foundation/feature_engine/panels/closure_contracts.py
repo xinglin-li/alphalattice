@@ -265,6 +265,7 @@ class ExpectedPanelChunk(_Contract):
     # The sub-year part (a quarter) the chunk holds; absent for a whole-year chunk, so every
     # recipe written before sub-year parts re-derives its recorded hash unchanged.
     part: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
+    storage: dict[str, object] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def span(self) -> tuple[int, int]:

@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-11-29 against 0.2.11
+Last checked: 2026-11-29 against 0.2.12
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -77,6 +77,50 @@ releases the history reader, verified-content cache and Evidence review runtime.
 They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.
 
+## MCP over stdio
+
+Configure your MCP client to launch the installed `alphalattice-mcp` command with
+`--workspace <dir>`, or omit that argument to use the current agent binding.
+For example, in a shell with the installation on its path:
+
+```text
+alphalattice-mcp --workspace /path/to/workspace
+```
+
+The server offers workspace overview, recent activity, Goal reads, and Task
+status. It uses the workspace's existing Host and returns product refusals as
+tool results with the original code and available next steps. A blocked or
+cancelled Task can still be read. The server's stdout carries MCP messages,
+and diagnostics appear on stderr. Closing the client's input ends the stdio
+session and releases any pending Host read connection. Task state stays with
+the Host.
+
+To run Portfolio research through ordinary MCP tools:
+
+1. Call `start_portfolio_run` with a `spec`. Save the returned `task_id` when
+   the Host admits work. An exactly reused result returns its `result_hash`.
+2. Call `wait_task` with that ID and `deadline_seconds`, the time remaining
+   before your client's tool timeout. The tool bounds its wait below that
+   deadline and returns the latest Host status. Clients that send an MCP
+   progress token receive progress as the Host starts and verifies work.
+3. After a timeout or disconnect, use `task_status` with the same ID to read
+   the retained Task. Call `cancel_task` to request cancellation explicitly.
+   If the Host is stopped, use `task_status` to attach before retrying `wait_task`.
+
+Use `list_data_issues` to find a blocked preparation's exact remediation
+choices. `resolve_data_issue` returns `PENDING_APPROVAL` with the person's
+workspace-specific `issue delegate` command when the Host offers that grant.
+Use the blocked preparation's `task_id` to request approval. After the person
+grants it, repeat the same choice with the returned `data_issue_grant_hash`
+as the sole Task selector. The Host verifies the grant and reuses the decision
+receipt on exact retries. Approving a tool in the MCP client grants permission
+to call the tool. The person's data decision goes through AlphaLattice.
+
+Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
+URI with `resources/read` in the workspace that received it. The resource is
+the original saved JSON answer, including its UTF-8 bytes. The stdio session
+keeps its eight newest result resources, which expire when that session ends.
+
 ## Answers and refusals
 
 The envelope carries `operation`, `outcome`, `status`, `data`, `failure_code`,
@@ -107,6 +151,20 @@ output paths are protected, except a saved JSON/YAML refusal without an admitted
 Task: a retry replaces it and prints `output_note`. HTML is a report, not a
 continuation file.
 
+### Local Host HTTP refusals
+
+HTTP clients can send `Accept: application/problem+json` to receive registered
+refusals as [RFC 9457 problems](https://www.rfc-editor.org/rfc/rfc9457.html).
+The problem's numeric `status` matches the HTTP response. Its `category` and
+`reason` name the refusal, and `legacy_answer` contains the complete original
+answer, including its continuation. A refusal that already has an HTTP error
+status keeps that status. Requests without this opt-in, successful Task reads,
+and accepted cancellation requests use the ordinary JSON response.
+
+The Workbench opts in and uses the original refusal's wording and next steps.
+If a mutation is refused because its session is stale, the Workbench renews
+the session and asks you to confirm again before sending it.
+
 ## Saved answers and live continuations
 
 `--output` saves the full owner answer as JSON or YAML in either view. Its fields
@@ -123,6 +181,9 @@ Long workflows announce request steps on stderr; Task waits report changes in
 The compact update readback keeps the positive-position count, five largest
 holdings, dates and current review standing. Raw publications, history, HTML,
 labels and full position rows are named in `omitted_sections` for `--section`.
+A refusal's `error_info` keeps its category, reason and words in either bounded
+view; when its field violations do not all fit, the leading ones show whole and
+`field_violations_left` counts the rest and names their `--section` path.
 
 Read a saved full answer locally, without a workspace, session or Host:
 
@@ -216,9 +277,11 @@ Use the [plugin author guide](plugins.md) to scaffold with `plugin new`, check w
 
 ## How a review's Analysts are read
 
-Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing. Use `review continue` on the directory that already holds the bundles. Its `remaining_bundles` field counts Analyst bundles still offered, including zero when the CRO's turn begins.
+Start `strategy-book review` with a new or empty bundle directory. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.
 
-When a review needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. If a review continues while that choice is pending, `review continue` returns the same question and relay command. Relay an answer already given before continuing. The answer stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the setting.
+`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, briefs the book's Analysts while the update runs or is held; once the date's positions publish, Evidence carries each holding an Analyst read with nothing new filed, so only the changed holdings are briefed again before the CRO judges the date's book. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. `JUDGEMENT` gives briefs for sub-agents (`checkpoint.analyst_bundles`, then `checkpoint.cro_bundle`), which submit their own answers. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`. When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir` names the CRO's bundle folder when the road starts; otherwise it goes beside the `--dir` folder, and the road refuses another folder later (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` on a folder a road wrote sends the answers written there and not yet submitted, then runs the road on; on any other collection it submits and follows the answers itself, and its `remaining_bundles` field counts Analyst bundles still offered.
+
+A first use asks the person's Analyst reading choice at its start, beside its network question, for subagents in every later review (`--bundles 512`), so its review never stops for it. When a review still needs the person's Analyst reading choice, it gives the total bundle size and expected minutes in `ask_now` (code `review.analyst_reads`). In-session reading is offered for up to 300,000 bytes. Above that limit the review offers subagents only. Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), `--question-code review.analyst_reads`, and the person's exact words in `--person-said`. Keep the offered `--question-id` when answering a road's question. Once the relay is accepted, run the offered `road run` command or use `review continue` in the bundle directory. While the choice is pending, the road gives the same question and relay command. The answer also stands for later reviews up to that bundle count when the chosen method is offered. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 
@@ -238,16 +301,21 @@ answer marks delivery as uncertain. Read the offered Task or task list before
 resending work. Agent verbs spend their `--max-wait` allowance on each request,
 including the Activity read for `--notify codex-queue`.
 
-The agent verbs `first-use prepare`, `strategy build`, `strategy-book review` and
-`review continue` follow each Task they start to its end. On Claude Code, run a
-wait or an agent verb in the background (the Bash tool's `run_in_background`)
-and act on its completion notice. On Codex, they accept `--notify codex-queue` to
-return at the first running Task while the Host keeps its notification; a notice
-names the continuation when the Task ends, needs a decision or is deferred, and
-failures to queue it appear in Task activity. Under an active Codex goal, wait inside
-the turn instead: the goal's next turn starts before a queued notice is taken. A
-registration answering `local_client.codex_unreachable` means the Host cannot reach
-Codex (it runs inside the agent's sandbox), so no notice will come: wait inside the turn.
+The agent verbs `first-use prepare` and `strategy build` follow each Task they start to
+its end; `strategy-book review`, `review continue` and `road run` wait for the review road's
+next checkpoint. On Claude Code, run a wait or an agent verb in the background (the Bash
+tool's `run_in_background`) and act on its completion notice. On Codex, they accept
+`--notify codex-queue` to return at once while the Host keeps its notification; a notice
+names the continuation when the Task ends, needs a decision or is deferred, for `strategy
+build` also when its Risk study first offers the Strategy controls, and for the
+review road when it reaches its next checkpoint. The
+Host checks that its Codex home can read the thread before it registers the wake.
+If registration answers `local_client.codex_thread_not_found` or
+`local_client.codex_unreachable`, run `activity wait` in the foreground or start the
+Host from the thread's Codex home and register again. A delivery failure appears in
+Task activity and in `wake_delivery` on the thread's next request, with a Task read.
+Under an active Codex goal, wait inside the turn because the goal's next turn starts
+before a queued notice is taken.
 A `strategy build` continuation carries one `--study` for each study the build
 started. That field belongs to the continuation, never a choice to make. When the
 allowance ends after the build's result, the answer keeps the result and lists the

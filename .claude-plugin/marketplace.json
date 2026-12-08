@@ -10,7 +10,7 @@
     {
       "name": "alphalattice",
       "source": "./",
-      "version": "0.2.11",
+      "version": "0.2.12",
       "description": "AlphaLattice research skill, specialist roles and local Host entry."
     }
   ]

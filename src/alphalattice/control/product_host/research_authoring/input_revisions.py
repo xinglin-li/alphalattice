@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.identity_successors import recorded_origin
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.capabilities.domain_contracts.sealing import seal_model
 from alphalattice.capabilities.domain_contracts.source_identity import source_rule_closure_hash
@@ -521,7 +522,7 @@ class ResearchInputRevisions:
                 os.fsync(stream.fileno())
                 temporary = Path(stream.name)
             target = self.root / f"{blake3_filename(revision.receipt_hash)}.json"
-            os.replace(temporary, target)
+            replace_with_retry(temporary, target)
             record_sealed(target, revision.receipt_hash)
             if self.for_task(revision.task_id) != revision:
                 raise ValueError("research_input.publication_readback_failed")

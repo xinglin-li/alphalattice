@@ -13,14 +13,16 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Final
 
-from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
@@ -42,6 +44,27 @@ from alphalattice.foundation.data_layer.root import (
     sql_path,
     sqlite_read_only_uri,
     sync_body,
+)
+from alphalattice.foundation.data_layer.root import (
+    backup_refusal as _refuse,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_archive_sources as catalog_archive_sources,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_files as catalog_files,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_paths as _catalog_paths,
+)
+from alphalattice.foundation.data_layer.root import (
+    catalog_table_files as catalog_table_files,
+)
+from alphalattice.foundation.data_layer.root import (
+    checked_backup_path as _real,
+)
+from alphalattice.foundation.data_layer.root import (
+    portable_body_handle as _handle,
 )
 from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel import storage
@@ -66,31 +89,6 @@ def _valid_digest(value: Any) -> bool:
 def _file_digest(path: Path) -> str:
     """Stream one immutable file once at this boundary; never load a large body into memory."""
     return FileDigestTrust.fresh_digest(_real(path))
-
-
-def _refuse(code: str, message: str) -> DataError:
-    """A named data-layer refusal, without any copied content in its diagnostic."""
-    return DataError(message, code=f"data_layer.{code}")
-
-
-def _real(path: Path) -> Path:
-    """Refuse a file or directory redirected away from its admitted path."""
-    if path.resolve() != path.absolute():
-        raise _refuse("backup_path_aliased", f"{path} is aliased; use its admitted real path")
-    return path
-
-
-def _handle(value: Any) -> bool:
-    """Whether a portable manifest handle names only admitted data or blob storage."""
-    if not isinstance(value, str) or "\\" in value or ":" in value or "\0" in value:
-        return False
-    parts = PurePosixPath(value).parts
-    return bool(
-        len(parts) > 1
-        and parts[0] in {"data", "blobs"}
-        and ".." not in parts
-        and PurePosixPath(value).as_posix() == value
-    )
 
 
 def read_manifest(generation: Path) -> dict[str, Any]:
@@ -198,6 +196,32 @@ def copy_files(
     return tuple(copied)
 
 
+_SNAPSHOT_APART: Final = """
+import sqlite3, sys
+from contextlib import closing
+source, target = sys.argv[1:]
+with closing(sqlite3.connect(source, uri=True)) as src, closing(sqlite3.connect(target)) as dst:
+    src.backup(dst, pages=128)
+    print(dst.execute("PRAGMA journal_mode = DELETE").fetchone()[0])
+"""
+
+
+def _snapshot_apart(source: Path, target: Path) -> None:
+    """Copy the live catalog from a process of its own. This process may hold it through
+    DuckDB's SQLite: on POSIX a second library's open here truncates the WAL index the engine
+    maps and its close drops the engine's locks, where another process's open respects them."""
+    paths = [sqlite_read_only_uri(_real(source)), str(_real(target))]
+    copied = spawn.run(
+        [sys.executable, "-I", "-c", _SNAPSHOT_APART, *paths],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if copied.returncode or copied.stdout.split() != ["delete"]:
+        raise sqlite3.OperationalError(f"{source}: {copied.stderr.strip()}")
+
+
 def _snapshot(source: Path, target: Path) -> None:
     """Copy one committed SQLite state. A published catalog is one self-contained file."""
     with (
@@ -273,104 +297,6 @@ def _unreadable(error: OSError) -> None:
         "backup_unreadable",
         f"{error.filename} cannot be read; restore access and take a new backup",
     ) from error
-
-
-_FILE_PARTS: Final = "s.path,s.path_is_relative,t.path,t.path_is_relative,f.path,f.path_is_relative"
-_REFERENCED: Final = (
-    " FROM ducklake_{table} f "
-    "LEFT JOIN ducklake_table t ON t.table_id=f.table_id "
-    "AND t.begin_snapshot<=f.begin_snapshot "
-    "AND (t.end_snapshot IS NULL OR t.end_snapshot>f.begin_snapshot) "
-    "LEFT JOIN ducklake_schema s ON s.schema_id=t.schema_id "
-    "AND s.begin_snapshot<=f.begin_snapshot "
-    "AND (s.end_snapshot IS NULL OR s.end_snapshot>f.begin_snapshot)"
-)
-
-
-def _catalog_data_path(con: sqlite3.Connection, catalog: Path) -> PurePosixPath:
-    bases = con.execute(
-        "SELECT value FROM ducklake_metadata WHERE key='data_path' AND scope IS NULL"
-    ).fetchall()
-    if len(bases) != 1 or not isinstance(bases[0][0], str):
-        raise _refuse(
-            "backup_catalog_invalid", f"{catalog} lacks one data path; use an intact backup"
-        )
-    return PurePosixPath(bases[0][0].replace("\\", "/"))
-
-
-def catalog_table_files(catalog: Path) -> dict[str, tuple[str, ...]]:
-    """Name retained data and delete files by table at the snapshot that registered the file."""
-    tables: dict[str, set[str]] = {}
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
-        base = _catalog_data_path(con, catalog)
-        for kind in ("data_file", "delete_file"):
-            rows = con.execute(
-                "SELECT s.schema_name,t.table_name," + _FILE_PARTS + _REFERENCED.format(table=kind)
-            )
-            for schema, table, *parts in rows:
-                found: set[str] = set()
-                if refused := catalog_files((tuple(parts),), base, catalog, found):
-                    raise _refuse(*refused)
-                (path,) = found
-                tables.setdefault(path, set()).add(f"{schema}.{table}")
-    return {path: tuple(sorted(names)) for path, names in sorted(tables.items())}
-
-
-def _catalog_paths(catalog: Path) -> set[str]:
-    """Resolve the copied catalog's paths at each file's creation snapshot, including history.
-
-    A refusal is raised only once the connection and its cursors are closed, so it leaves no
-    open handle on the copied catalog (Windows cannot remove an open file). A file scheduled for
-    deletion outside the data path belongs to the folder the catalog was moved from; it is not
-    one of this root's files and is never followed (``relocate_catalog`` re-roots them)."""
-    found: set[str] = set()
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(catalog)), uri=True)) as con:
-        base = _catalog_data_path(con, catalog)
-        files = "SELECT " + _FILE_PARTS + _REFERENCED
-        refused = catalog_files(
-            con.execute(files.format(table="data_file")), base, catalog, found
-        ) or catalog_files(con.execute(files.format(table="delete_file")), base, catalog, found)
-        scheduled = con.execute(  # the same parts as a file's, each empty one relative
-            "SELECT '',true,'',true,path,path_is_relative"
-            " FROM ducklake_files_scheduled_for_deletion"
-        )
-        refused = refused or catalog_files(scheduled, base, catalog, found, outside=False)
-        del scheduled  # no cursor outlives the connection, so a refusal holds no handle
-    if refused is not None:
-        raise _refuse(*refused)
-    return found
-
-
-def catalog_files(
-    rows: Iterable[tuple[Any, ...]],
-    base: PurePosixPath,
-    catalog: Path,
-    found: set[str],
-    *,
-    outside: bool = True,
-) -> tuple[str, str] | None:
-    """Add each catalog row's file, resolved from its (path, is relative) parts under the data
-    path `base`, to `found` as its backup handle; return the first refusal's code and text
-    instead. A row outside `base` is refused, or passed over when `outside` is False."""
-    for row in rows:
-        if any(value is None for value in row):
-            return (
-                "backup_catalog_invalid",
-                f"{catalog} cannot resolve every referenced file; use an intact backup",
-            )
-        path = base
-        for value, relative in zip(row[::2], row[1::2], strict=True):
-            part = PurePosixPath(value.replace("\\", "/"))
-            path = path / part if relative else part
-        if not path.is_relative_to(base):
-            if outside:
-                return ("backup_path_aliased", f"{catalog} references {path} outside its data root")
-            continue
-        named = "data/" + path.relative_to(base).as_posix()
-        if not _handle(named):
-            return ("backup_manifest_invalid", f"{catalog} references unsafe file {named}")
-        found.add(named)
-    return None
 
 
 def _owners(
@@ -503,7 +429,8 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             make_body_directory(partial / "machine")
             for database in DATABASES:
                 saved = partial / "machine" / database
-                _snapshot(root / "machine" / database, saved)
+                copy = _snapshot_apart if database == "catalog.sqlite" else _snapshot
+                copy(root / "machine" / database, saved)
                 if os.name != "nt":
                     sync_body(saved)
             head = _head(partial / "machine/log.sqlite")

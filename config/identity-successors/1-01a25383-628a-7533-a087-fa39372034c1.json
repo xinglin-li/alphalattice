@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:2fd48dd1926a70b8218a502e4f878c5e6bd1c9d13a4a52b0223ed203c2f632d6",
+   "successor": "blake3:96ea3d35ee3edcfb14fdbfa3ef8f20d107f35f616e1fc5df63ebcf8784d72254",
+   "change": "Reuse verified Feature inputs during First Use",
+   "reason": "The second Feature pass carries the committed publication's verified source windows instead of rereading them; workspace_preparation moves by source fingerprint only; the canonical replay reads all equal over 47,372 records with equal keyed file seals, and a changed listing still forces a reread, so stored results are unchanged (carried across composition on ba4eddfd26e315ddad488e52fec21dd4602e89b4)"
+  }
+ ]
+}

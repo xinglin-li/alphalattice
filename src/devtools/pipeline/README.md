@@ -2,6 +2,8 @@
 
 ## Process policy
 
+- Maintainer commands enter through `maintainer_entry`. Each call fills unset data, backup and cache roots in one temporary folder and passes those roots to its children. Keep explicit roots when a caller owns them.
+- The fast guard checks script and module commands for that entry boundary. Commands that work only on named files or dispatch through an existing owned-run launcher use those paths.
 - Run every static check that judges a change at commit, within the hook's 30-second budget, so its red costs seconds rather than a stage; `COLD_AT_STAGE` names the one left to the stage while its cache is cold (strict mypy). The hook records each passing step under the key of what it read (`REUSED_STEPS`: the tree, what the step compares it with, the target, the public ledger and the interpreter), in the Git common folder; a commit stage takes that verdict instead of running the step again, and runs every step with no such record. A merge commit runs no hook, a clone may have none, and the queue runs the composed commit's hook, so nothing else is skipped. Run the guard's steps side by side, one process each, the slowest first, `GUARD_WORKERS` at once.
 - Keep the impact runner's file-per-process default; batch only through its audited safe list and revoke batching on a process-global framework import.
 - The commit stage always selects new or edited Small and Medium test functions from the Git diff. These functions

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import fnmatch
 import hashlib
+import importlib
 import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -23,7 +26,7 @@ from time import perf_counter
 from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.kernel.config import Change, process_override
+from alphalattice.kernel.config import Change, maintainer_entry, process_override
 
 ROOT = Path(__file__).resolve().parents[1]
 STRICT_MODULES = ROOT / "config" / "mypy-strict-modules.txt"
@@ -32,6 +35,9 @@ COLD_AT_STAGE: dict[str, str] = {"strict-mypy": "1.2 s warm, 27 s cold"}
 one staged change of a test and a source file): a cold one alone would pass the hook's budget.
 The hook runs every other guard step within its 30 seconds (the person, 11-19); a stage runs
 each step the hook did not judge on the same tree and inputs (REUSED_STEPS)."""
+CENSUS_BASELINE = "census/registry-baseline.json"
+"""The registry census's baseline, which the stage's census holds every change to: the hook asks
+its registries step against it too, so each row a change owes is named at its commit."""
 VERDICTS = "alphalattice-guard-verdicts"
 """The hook's passing verdicts, one file per key, in the Git common folder: the card's
 checkouts and its commit stage share it, and no checkout's tree holds it."""
@@ -231,6 +237,50 @@ def runs_at_commit(label: str, *, warm: bool | None = None) -> bool:
     if label not in COLD_AT_STAGE:
         return True
     return mypy_cache_warm() if warm is None else warm
+
+
+RATCHET_INPUTS = ("src/", "scripts/", "config/registries/")
+"""What owes the stage's source ratchets: any file under src/ or scripts/, and a registry edit,
+which holds their admission rows (a public checkout names no private registry by its path)."""
+
+
+def admit(
+    steps: Sequence[tuple[str, Callable[[], object]]], runs: Callable[[str], bool], *, hook: bool
+) -> tuple[list[tuple[str, Callable[[], object]]], list[str]]:
+    """The steps the gate runs and the labels the hook skipped, from one decision per step
+    (``runs``, which reads a cold check's cache once), so the owed notice names what was skipped."""
+    admitted, skipped = [], []
+    for label, check in steps:
+        if not runs(label):
+            skipped.append(label)
+        elif hook or label != "claude-host-materialization":
+            admitted.append((label, check))
+    return admitted, skipped
+
+
+def unchecked_owed(paths: Iterable[str], *, skipped: Iterable[str]) -> list[str]:
+    """What the commit stage judges that the hook did not, each from that check's own selection
+    inputs: each check the hook skipped (``skipped``, its one admission decision), the stage's
+    source ratchets for any file under src/ or scripts/ or a registry edit (RATCHET_INPUTS), its
+    whole structural suite (with the command that asks it now) for a source, script or registry,
+    and its census's read of every module's imports when a package policy changed."""
+    sys.path.insert(0, str(ROOT / "src"))  # the hook's own process, as its steps import devtools
+    try:
+        from devtools.architecture.registries import POLICY_PATHS  # the census's own list
+    finally:
+        sys.path.pop(0)
+
+    paths = set(paths)
+    owed = [
+        f"{label}, skipped here with its cache cold; the stage runs it whole" for label in skipped
+    ]
+    if any(path.startswith(RATCHET_INPUTS) for path in paths):
+        owed.append("the stage's source ratchets on the card's whole change")
+    if any(path.startswith(("src/", "scripts/", "config/")) for path in paths):
+        owed.append("tests/structural, which the stage runs whole: pytest tests/structural -n 4")
+    if changed := sorted(paths & set(POLICY_PATHS)):
+        owed.append(f"the census over every module's imports, since {', '.join(changed)} changed")
+    return owed
 
 
 def commit_scope(*, commit: bool) -> Callable[[str], bool]:
@@ -671,11 +721,127 @@ def _report_identity_closures(*, staged: bool, base_ref: str = "develop") -> Non
     print(f"PLAYPEN_GATE_TIMING identity-closures {perf_counter() - started:.3f}s", flush=True)
 
 
+def _unwrapped_entrypoints(
+    paths: Iterable[Path], *, hooks: frozenset[Path] = frozenset()
+) -> list[Path]:
+    findings = []
+    for path in sorted(paths):
+        source = path.read_text(encoding="utf-8")
+        if "__main__" not in source and path not in hooks:
+            continue
+        body = ast.parse(source, filename=str(path)).body
+        dispatch = [
+            node
+            for node in body
+            if isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'"
+        ]
+        if not dispatch and path not in hooks:
+            continue
+        functions = {node.name: node for node in body if isinstance(node, ast.FunctionDef)}
+        launch = [node for branch in dispatch for node in ast.walk(branch)]
+        targets = {
+            call.func.id
+            for call in launch
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id in functions
+        }
+        wrapped = any(
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Call)
+            and isinstance(call.func.func, ast.Name)
+            and call.func.func.id == "maintainer_entry"
+            for call in launch
+        )
+        imports_owner = any(
+            isinstance(node, ast.ImportFrom)
+            and node.module == "alphalattice.kernel.config"
+            and any(
+                alias.name == "maintainer_entry" and alias.asname is None for alias in node.names
+            )
+            for node in (*body, *launch)
+        )
+        if (
+            not imports_owner
+            or (not targets and not wrapped)
+            or any(
+                not any(
+                    isinstance(decorator, ast.Name) and decorator.id == "maintainer_entry"
+                    for decorator in functions[target].decorator_list
+                )
+                for target in targets
+            )
+        ):
+            findings.append(path)
+    return findings
+
+
+def _maintainer_entries_without_roots(root: Path) -> list[Path]:
+    sys.path.insert(0, str(root / "src"))
+    try:
+        from devtools.pipeline import USER_SCRIPTS
+    finally:
+        sys.path.pop(0)
+    # These reports only read and write their named source and report files. They also run
+    # on a bare interpreter while bootstrapping a checkout.
+    file_only = {"check_ui_parameters.py", "count_ui_laws.py", "test_durations.py"}
+    paths = tuple((root / "scripts").iterdir())
+    release = root / "scripts/release"
+    if release in paths:  # The published checkout can omit the release tools.
+        paths += tuple(release.iterdir())
+    scripts = {
+        path for path in paths if path.suffix == ".py" and path.name not in USER_SCRIPTS | file_only
+    }
+    modules = root / "src/devtools"
+    file_only_modules = {
+        modules / relative
+        for relative in (
+            "architecture/identity_closures.py",
+            "architecture/interface_registry.py",
+            "architecture/neutral_changes.py",
+            "architecture/operation_registry.py",
+            "architecture/registries.py",
+            "architecture/where.py",
+            "testing/telemetry.py",
+        )
+    }
+    # The release gates require a run and give the product children to the native leg's
+    # owned-root launcher.
+    owned_run_modules = {modules / "evaluation/gates.py"}
+
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    commands = {
+        directory / name
+        for directory, _, names in modules.walk(on_error=unreadable)
+        for name in names
+        if name.endswith(".py")
+    }
+    scripts.update(commands - file_only_modules - owned_run_modules)
+    # Use pre-commit's own configuration parser so hook entries have one interpretation.
+    client = importlib.import_module("pre_commit.clientlib")
+    hooks = client.load_config(str(root / ".pre-commit-config.yaml"))
+    hook_paths = frozenset(
+        root / argument
+        for repo in hooks["repos"]
+        for hook in repo["hooks"]
+        for argument in shlex.split(hook.get("entry", ""))
+        if argument.startswith("scripts/") and argument.endswith(".py")
+    )
+    return _unwrapped_entrypoints(scripts | hook_paths, hooks=hook_paths)
+
+
+def _check_maintainer_entries() -> bool:
+    findings = _maintainer_entries_without_roots(ROOT)
+    for path in findings:
+        print(f"{path.relative_to(ROOT)}: wrap the maintainer command with maintainer_entry")
+    return not findings
+
+
 def _imports_of(source: str | None) -> frozenset[tuple[int, str, str]]:
     if source is None:
         return frozenset()
-    import ast
-
     found: set[tuple[int, str, str]] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -798,8 +964,11 @@ def shrink_only_growth(
     ]
 
 
-def _check_registries(*, staged: bool, baseline: str | None = None, update: bool = False) -> bool:
-    """Run the canonical registry guards and the staged census ratchet."""
+def _check_registries(
+    *, staged: bool, baseline: str | None = None, update: bool = False, at_hook: bool = False
+) -> bool:
+    """Run the canonical registry guards and the staged census ratchet; the hook's census
+    (``at_hook``) reads only the changed modules and leaves the baseline's lag to the stage."""
 
     paths = _git_lines(
         "diff", "--cached" if staged else "HEAD", "--name-only", "--diff-filter=ACMR"
@@ -878,7 +1047,12 @@ def _check_registries(*, staged: bool, baseline: str | None = None, update: bool
         found.append(f"test_size.rule: verify deferred structural declarations: {error}")
     if staged:
         found += census_check(
-            ROOT, baseline=baseline, update=update and not found, moves=moves, inputs=inputs
+            ROOT,
+            baseline=baseline,
+            update=update and not found,
+            moves=moves,
+            inputs=inputs,
+            at_hook=at_hook,
         )  # one pairing read; never publish an update from a refused registry stage
     for line in found:
         print(f"REGISTRY {line}", flush=True)
@@ -1038,8 +1212,9 @@ def _check_boundaries(*, staged: bool, base_ref: str = "develop") -> bool:
 
 def _check_import_contracts() -> bool:
     """The package import law (levels, peers and retired owners) by import-linter and Ruff, built
-    from config/package-architecture.json; the built configs and logs stay in the temp folder,
-    which a stage points into its run."""
+    from config/package-architecture.json. The built configs and logs go in a folder of this
+    check's own under its temporary root (a stage's is its run's), removed in its finally: two
+    checks at once never share one, and each violation is printed with its tool's words."""
     sys.path.insert(0, str(ROOT / "src"))
     try:
         from devtools.architecture import import_contracts
@@ -1047,13 +1222,11 @@ def _check_import_contracts() -> bool:
 
         started = perf_counter()
         registry = load_package_architecture_registry(ROOT / "config/package-architecture.json")
-        out = Path(tempfile.mkdtemp(prefix="import-contracts-"))
-        found = import_contracts.check(ROOT, out, registry)
+        with tempfile.TemporaryDirectory(prefix="import-contracts-") as out:
+            found = import_contracts.check(ROOT, Path(out), registry)
     finally:
         sys.path.pop(0)
     print("".join(f"IMPORT-LAW {line}\n" for line in found), end="", flush=True)
-    if found:
-        print(f"IMPORT-LAW evidence: {out}", flush=True)
     print(f"PLAYPEN_GATE_TIMING import-contracts {perf_counter() - started:.3f}s", flush=True)
     return not found
 
@@ -1066,12 +1239,60 @@ def _check_scoped_structural(*, staged: bool, base_ref: str = "develop") -> bool
     diff = ("diff", since, "--name-status", "--no-renames")
     listing = _quiet_run(("git", *diff), cwd=ROOT, capture_output=True, text=True, check=True)
     named = {row.split("\t")[-1] for row in listing.stdout.splitlines()}
-    if not any(path.endswith(".py") for path in named):
+    has_python = any(path.endswith(".py") for path in named)
+    policy_path = "config/registries/test-sizes.json"
+    if not has_python and policy_path not in named:
         return True
     if loose := sorted(_git_lines("diff", "--name-only") & named) if staged else []:
         print(f"STRUCTURAL the scans read the working tree; stage or stash {loose}", flush=True)
         return False
-    policy = json.loads((ROOT / "config/registries/test-sizes.json").read_text("utf-8"))
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.git_inputs import read_blobs
+        from devtools.pipeline.stage import undeclared_tree_readers
+    finally:
+        sys.path.pop(0)
+
+    revision = "" if staged else "HEAD"
+    policy = json.loads(_git_text("show", f"{revision}:{policy_path}"))
+    candidates = set(named)
+    if policy_path in named:
+        before = json.loads(_git_text("show", f"{'HEAD' if staged else since}:{policy_path}"))
+        current = {row["pattern"]: row.get("inputs") for row in policy["reach"]}
+        candidates.update(
+            row["pattern"].partition("::")[0]
+            for row in before["reach"]
+            if row.get("inputs") != current.get(row["pattern"])
+        )
+    tests_to_read = sorted(
+        path
+        for path in candidates
+        if path.startswith("tests/")
+        and not path.startswith("tests/structural/")
+        and path.endswith(".py")
+    )
+    tracked: list[str] = []
+    if tests_to_read:
+        list_files = ("ls-files",) if staged else ("ls-tree", "-r", "--name-only", "HEAD")
+        tracked = _git_text(
+            "-c", "core.quotepath=off", *list_files, "--", *tests_to_read
+        ).splitlines()
+    specs = {f"{revision}:{path}": path for path in tracked}
+    readers = {
+        specs[spec]: text for spec, text in read_blobs(list(specs), ROOT, timeout=60).items()
+    }
+    if len(readers) != len(specs):
+        print("STRUCTURAL cannot read the staged tree readers", flush=True)
+        return False
+    if missing := undeclared_tree_readers(readers, policy):
+        for node in missing:
+            print(
+                f"test_size.reach_undeclared: {node}: declare reach in test-sizes.json",
+                flush=True,
+            )
+        return False
+    if not has_python:
+        return True
     tests = sorted({r["pattern"].split("::")[0] for r in policy["reach"] if r.get("per_file")})
     started = perf_counter()
     with tempfile.TemporaryDirectory() as folder:
@@ -1219,7 +1440,7 @@ def _check_test_shape(
     script = [sys.executable, str(ROOT / "scripts" / "check_test_shape.py")]
     if semgrep_only:
         script.append("--semgrep-only")
-    result = _relay(label, script if staged else [*script, "--base", base_ref])
+    result = _relay(label, [*script, "--since" if staged else "--base", base_ref])
     print(f"PLAYPEN_GATE_TIMING {label} {perf_counter() - started:.3f}s", flush=True)
     return result.returncode == 0
 
@@ -1540,6 +1761,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+@maintainer_entry
 def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environment) -> int:
     """Run the gate; `ensure_environment` enters the workspace .venv (a test passes its own)."""
     ensure_environment()
@@ -1596,6 +1818,9 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
 
     only = args.only is not None  # one step, as a child of the concurrent guard below
     hook = args.hook and args.staged and not only
+    if hook and args.registry_baseline is None and (ROOT / CENSUS_BASELINE).is_file():
+        # its steps' children read it from the environment, as an explicit baseline is read
+        args.registry_baseline = os.environ["ALPHALATTICE_REGISTRY_BASELINE"] = CENSUS_BASELINE
     if hook:  # whole-tree facts (test-budget's holders) kept by blob across this checkout's commits
         common = _quiet_run(
             ("git", "rev-parse", "--path-format=absolute", "--git-common-dir"),
@@ -1633,6 +1858,7 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
     steps: list[tuple[str, Callable[[], object]]] = [
         *([("claude-host-materialization", _check_host_materialization)] if args.fast else []),
         ("tool-versions", _check_tool_versions),
+        ("maintainer-roots", _check_maintainer_entries),
         *(
             [
                 (
@@ -1673,7 +1899,10 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         (
             "registries",
             lambda: _check_registries(
-                staged=args.staged, baseline=args.registry_baseline, update=args.registry_update
+                staged=args.staged,
+                baseline=args.registry_baseline,
+                update=args.registry_update,
+                at_hook=args.hook,  # the hook's steps run as children with --hook --only
             ),
         ),
         ("boundaries", lambda: _check_boundaries(staged=args.staged, base_ref=args.base)),
@@ -1698,11 +1927,7 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         if not chosen:
             parser.error(f"--only names no step of this gate: {args.only}")
         return 1 if static_refusals(chosen) else 0
-    admitted = [
-        (label, check)
-        for label, check in steps
-        if at_commit(label) and (hook or label != "claude-host-materialization")
-    ]
+    admitted, skipped = admit(steps, at_commit, hook=hook)
     keys = (
         step_keys(
             (label for label, _ in admitted if not (stage and label in SNAPSHOT_STEPS.values())),
@@ -1763,6 +1988,16 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(f"PLAYPEN_GATE_UNMEASURED staged-snapshot: {error}", flush=True)
             refused.append("staged-snapshot")
+    if hook and (
+        owed := unchecked_owed(
+            _git_lines("diff", "--cached", "--name-only"),
+            skipped=skipped,  # the admission's own decision, never a second read
+        )
+    ):
+        print(
+            f"PLAYPEN_GATE_OWED unchecked here, judged by the commit stage: {'; '.join(owed)}",
+            flush=True,
+        )
     if refused:
         print(
             f"PLAYPEN_GATE_REFUSED {len(refused)} static check(s): {', '.join(refused)}. "

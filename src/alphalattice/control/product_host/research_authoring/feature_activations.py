@@ -12,13 +12,13 @@ recomputes the daily Panel at the next data update. The review and a person's ac
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
@@ -88,7 +88,7 @@ class FeatureExtensionRegistry(_Contract):
             encoding="utf-8",
             newline="\n",
         )
-        os.replace(staged, path)
+        replace_with_retry(staged, path)
         _keep(workspace, workspace_feature_catalog(workspace))
 
 
@@ -184,7 +184,7 @@ def _keep(workspace: Path, catalog: FeatureCatalog) -> None:
     staged.write_text(
         json.dumps(catalog.to_payload(), sort_keys=True) + "\n", encoding="utf-8", newline="\n"
     )
-    os.replace(staged, path)
+    replace_with_retry(staged, path)
     record_sealed(path, catalog.binding.catalog_hash)
 
 

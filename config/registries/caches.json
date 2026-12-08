@@ -2,6 +2,25 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/foundation/data_layer/risk_history.py::<module>._covariance_orders::risk-covariance-order": {
+      "owner": "alphalattice.foundation.data_layer",
+      "defined_by": [
+        "src/alphalattice/foundation/data_layer/risk_history.py::_covariance_orders"
+      ],
+      "definition_line": 54,
+      "key": "Exact tuple of listing IDs in original matrix order",
+      "dependency_coverage": "The ordinal lower-triangle positions and UTF-8 sort order of the same listing IDs",
+      "invalidation_rule": "A different ordered listing axis misses and a process restart discards the entries",
+      "size_bound": "8 MiB",
+      "bound_scope": "Per process, also limited to eight axes",
+      "eviction": "Least recently used at the byte or entry bound",
+      "safe_to_drop": "Yes. Recompute the packed-coordinate permutation from its original axis.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory _covariance_orders under the Risk writer lock"
+      },
+      "description": "Keeps only coordinate permutations and ranks shared by chunks with the same axis."
+    },
     "src/alphalattice/evidence/live_evidence/online_sources.py::<module>._LAYOUTS::evidence-unit-layouts": {
       "owner": "alphalattice.evidence.live_evidence",
       "defined_by": [
@@ -1024,15 +1043,15 @@
         "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_PROOF_SCOPE"
       ],
       "definition_line": 88,
-      "key": "caller proof identity tuple",
+      "key": "caller proof identity tuple, including the admitted files and native versions of a covariance chunk",
       "dependency_coverage": "Conditional: caller-supplied identity",
       "invalidation_rule": "scope exit",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "scope exit",
+      "size_bound": "4096 identities",
+      "bound_scope": "one verified-array read scope",
+      "eviction": "LRU at capacity; scope exit",
       "safe_to_drop": "Yes: full proof repeated",
       "location": {
-        "scope": "process",
+        "scope": "verified-array read scope",
         "path_expression": "In-memory _VERIFIED_PROOF_SCOPE in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
@@ -1056,7 +1075,7 @@
         "path_expression": "In-memory _VERIFIED_PROOF_CACHE in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches successful exact-identity proofs across requests, answering outside full proof and dropping the least recently used excess."
+      "description": "Keeps completed exact-version proof identities for ordinary reads across requests."
     },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._KEPT::held-workspace-file-fact-maps-kept": {
       "owner": "alphalattice.control.workspace_runtime",
@@ -1097,6 +1116,26 @@
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches values derived from a file's bytes by content and kind; the digest comes from the trust record."
+    },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._RENDERINGS::rendered-views-proved-process": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_RENDERINGS"
+      ],
+      "definition_line": 1185,
+      "key": "rendering kind, the original's BLAKE3, every other render input and the rendered text",
+      "dependency_coverage": "The proved body's digest, the canonical revision, range, ceiling, binding and the exact rendered text",
+      "invalidation_rule": "none; a changed input or text is another key",
+      "size_bound": "4096 entries",
+      "bound_scope": "process entries",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes: the next reopen renders and proves again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _RENDERINGS in its module, instance, or call namespace"
+      },
+      "source_commit": "93ce162f152a116421bde2de73b6f447e190e32c",
+      "description": "Seals each table view page a reader rendered from a proved original, so a reopen in the same process checks it instead of rendering again."
     },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._TRUSTED::held-workspace-file-digests-kept": {
       "owner": "alphalattice.control.workspace_runtime",

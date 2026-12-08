@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
@@ -12,9 +11,10 @@ from typing import TYPE_CHECKING, Any, Literal, Self, cast
 import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
-import pyarrow.parquet as pq
+import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
@@ -24,10 +24,8 @@ from alphalattice.capabilities.quant.factor_contracts import FactorSpec
 from alphalattice.capabilities.quant.sector_history import reclassification_payload, sector_slices
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import staging_directory
-from alphalattice.control.workspace_runtime.verified_facts import (
-    verified_file_digest,
-    write_sealed_file,
-)
+from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.foundation.data_layer import arrays
 from alphalattice.foundation.feature_engine.catalog.research_values import ResearchFormulaValues
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
@@ -226,10 +224,8 @@ def _merge_preprocessing(
 
 
 def _write_parquet(path: Path, rows: pd.DataFrame) -> str:
-    written = write_sealed_file(
-        path, lambda out: rows.to_parquet(out, index=False, compression="zstd")
-    )
-    return cast(str, written)
+    seal = arrays.write_parquet_file(path, pa.Table.from_pandas(rows, preserve_index=False))
+    return cast(str, seal)
 
 
 def _write_manifest(path: Path, manifest: BaseModel) -> None:
@@ -238,7 +234,7 @@ def _write_manifest(path: Path, manifest: BaseModel) -> None:
         json.dumps(manifest.model_dump(mode="json"), sort_keys=True, separators=(",", ":")),
         encoding="utf-8",
     )
-    os.replace(staged, path)
+    replace_with_retry(staged, path)
 
 
 class _Contract(BaseModel):  # type: ignore[misc]
@@ -719,9 +715,10 @@ class DevelopmentFeatureOverlayService:
         transformed = raw.loc[:, join].copy()
         columns = []
         if reusable is not None:
-            retained = pd.read_parquet(
-                root / blake3_filename(reusable.overlay_hash) / reusable.parquet_relative_path
-            )
+            retained = arrays.read_parquet_file(
+                root / blake3_filename(reusable.overlay_hash) / reusable.parquet_relative_path,
+                reusable.parquet_digest,
+            ).to_pandas()
             retained["session_date"] = pd.to_datetime(retained["session_date"]).dt.date
             old_columns = {v.factor_id: v for v in reusable.columns}
             if not retained[join].equals(transformed[join]):
@@ -779,13 +776,9 @@ class DevelopmentFeatureOverlayService:
                         preprocessing_child_identity=child_identity,
                     )
                 )
-        sink = pa.BufferOutputStream()
-        pq.write_table(
-            pa.Table.from_pandas(transformed.loc[:, [*join, *axis]], preserve_index=False),
-            sink,
-            compression="zstd",
+        content = arrays.parquet_bytes(
+            pa.Table.from_pandas(transformed.loc[:, [*join, *axis]], preserve_index=False)
         )
-        content = sink.getvalue().to_pybytes()
         manifest = _overlay_manifest(
             base_panel_snapshot_hash=base_panel_snapshot_hash,
             panel_binding=panel_binding,
@@ -1000,9 +993,10 @@ class DevelopmentFeatureOverlayService:
                         update={"admission_receipt_hash": admitted[column.factor_id].receipt_hash}
                     )
             if reused_columns:
-                reused_values = pd.read_parquet(previous_parquet).loc[
-                    :, ["session_date", "listing_id", *sorted(reused_columns)]
-                ]
+                reused = ["session_date", "listing_id", *sorted(reused_columns)]
+                reused_values = arrays.read_parquet_file(
+                    previous_parquet, columns=reused
+                ).to_pandas()
                 if previous_overlay.raw_parquet_relative_path is not None:
                     previous_raw = (
                         previous_parquet.parent / previous_overlay.raw_parquet_relative_path
@@ -1013,9 +1007,9 @@ class DevelopmentFeatureOverlayService:
                         or verified_file_digest(previous_raw) != previous_overlay.raw_parquet_digest
                     ):
                         raise ValueError("FEATURE_OVERLAY_PREVIOUS_RAW_AUTHORITY_MISMATCH")
-                    reused_raw_values = pd.read_parquet(previous_raw).loc[
-                        :, ["session_date", "listing_id", *sorted(reused_columns)]
-                    ]
+                    reused_raw_values = arrays.read_parquet_file(
+                        previous_raw, columns=reused
+                    ).to_pandas()
                 else:
                     # Old transformed-only overlays remain readable, but they cannot seed
                     # a new methodology whose whole purpose is to reprocess raw formula output.
@@ -1150,7 +1144,7 @@ class DevelopmentFeatureOverlayService:
         if final_directory != directory:
             if final_directory.exists():
                 raise ValueError("FEATURE_OVERLAY_ALREADY_EXISTS")
-            os.replace(directory, final_directory)
+            replace_with_retry(directory, final_directory)
             directory = final_directory
         _write_manifest(directory / "manifest.json", manifest)
         return manifest
@@ -1184,17 +1178,17 @@ def read_raw_development_feature_overlay(
         / blake3_filename(manifest.overlay_hash)
         / manifest.raw_parquet_relative_path
     )
-    if verified_file_digest(path) != manifest.raw_parquet_digest:
-        raise ValueError("FEATURE_OVERLAY_RAW_PARQUET_IDENTITY_INVALID")
-    return manifest, pd.read_parquet(path)
+    try:
+        rows = arrays.read_parquet_file(path, manifest.raw_parquet_digest)
+    except DataError as error:
+        raise ValueError("FEATURE_OVERLAY_RAW_PARQUET_IDENTITY_INVALID") from error
+    return manifest, rows.to_pandas()
 
 
 def load_development_raw_formula_surface(
     *, output_root: Path, surface_hash: str
 ) -> tuple[DevelopmentRawFormulaSurfaceManifest, pd.DataFrame]:
     """Load a raw formula surface after verifying its manifest and bytes."""
-    import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
-
     directory = (
         output_root / DEVELOPMENT_RAW_FORMULA_SURFACE_CATEGORY / blake3_filename(surface_hash)
     )
@@ -1205,19 +1199,19 @@ def load_development_raw_formula_surface(
         marker.read_text(encoding="utf-8")
     )
     path = directory / manifest.parquet_relative_path
-    if (
-        manifest.surface_hash != surface_hash
-        or not path.is_file()
-        or verified_file_digest(path) != manifest.parquet_digest
-    ):
+    if manifest.surface_hash != surface_hash or not path.is_file():
         raise ValueError("FEATURE_RAW_FORMULA_SURFACE_TAMPERED")
-    return cast(DevelopmentRawFormulaSurfaceManifest, manifest), pd.read_parquet(path)
+    try:
+        rows = arrays.read_parquet_file(path, manifest.parquet_digest)
+    except DataError as error:
+        raise ValueError("FEATURE_RAW_FORMULA_SURFACE_TAMPERED") from error
+    return cast(DevelopmentRawFormulaSurfaceManifest, manifest), rows.to_pandas()
 
 
-def load_development_methodology_surface_manifest(
+def load_development_methodology_declaration(
     *, output_root: Path, surface_hash: str
 ) -> DevelopmentMethodologySurfaceManifest:
-    """Load and verify a development methodology surface manifest."""
+    """Read the sealed declaration for callers that prove its bodies when they read their rows."""
     directory = (
         output_root / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY / blake3_filename(surface_hash)
     )
@@ -1227,10 +1221,23 @@ def load_development_methodology_surface_manifest(
     manifest = DevelopmentMethodologySurfaceManifest.model_validate_json(
         path.read_text(encoding="utf-8")
     )
-    if (
-        manifest.surface_hash != surface_hash
-        or verified_file_digest(directory / manifest.transformed_parquet_relative_path)
-        != manifest.transformed_parquet_digest
+    if manifest.surface_hash != surface_hash:
+        raise ValueError("FEATURE_METHODOLOGY_SURFACE_TAMPERED")
+    return cast(DevelopmentMethodologySurfaceManifest, manifest)
+
+
+def load_development_methodology_surface_manifest(
+    *, output_root: Path, surface_hash: str
+) -> DevelopmentMethodologySurfaceManifest:
+    """Load a development methodology manifest and verify its transformed and raw bodies."""
+    manifest = load_development_methodology_declaration(
+        output_root=output_root, surface_hash=surface_hash
+    )
+    directory = (
+        output_root / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY / blake3_filename(surface_hash)
+    )
+    if verified_file_digest(directory / manifest.transformed_parquet_relative_path) != (
+        manifest.transformed_parquet_digest
     ):
         raise ValueError("FEATURE_METHODOLOGY_SURFACE_TAMPERED")
     raw_surface, _rows = load_development_raw_formula_surface(
@@ -1238,7 +1245,33 @@ def load_development_methodology_surface_manifest(
     )
     if raw_surface.formula_authority_hash != manifest.formula_authority_hash:
         raise ValueError("FEATURE_METHODOLOGY_RAW_FORMULA_AUTHORITY_MISMATCH")
-    return cast(DevelopmentMethodologySurfaceManifest, manifest)
+    return manifest
+
+
+def read_development_methodology_rows(
+    *,
+    output_root: Path,
+    manifest: DevelopmentMethodologySurfaceManifest,
+    factor_columns: Sequence[str],
+    exact_sessions: Sequence[date],
+) -> pa.Table:
+    """Project the requested sessions and factors of an exact methodology surface."""
+    path = (
+        output_root
+        / DEVELOPMENT_METHODOLOGY_SURFACE_CATEGORY
+        / blake3_filename(manifest.surface_hash)
+        / manifest.transformed_parquet_relative_path
+    )
+    try:
+        table = arrays.read_sealed_parquet(
+            path,
+            manifest.transformed_parquet_digest,
+            columns=["session_date", "listing_id", *factor_columns],
+        )
+    except DataError as error:
+        raise ValueError("FEATURE_METHODOLOGY_SURFACE_TAMPERED") from error
+    dates = pc.cast(table["session_date"], pa.date32())
+    return table.filter(pc.is_in(dates, value_set=pa.array(exact_sessions, type=pa.date32())))
 
 
 __all__ = [
@@ -1248,8 +1281,10 @@ __all__ = [
     "DevelopmentRawFormulaSurfaceManifest",
     "NoAdmittedCandidatesReceipt",
     "load_development_feature_overlay_manifest",
+    "load_development_methodology_declaration",
     "load_development_methodology_surface_manifest",
     "load_development_raw_formula_surface",
+    "read_development_methodology_rows",
     "read_prepared_feature_overlay_admission",
     "read_raw_development_feature_overlay",
 ]

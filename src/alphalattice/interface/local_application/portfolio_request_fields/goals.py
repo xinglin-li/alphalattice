@@ -100,6 +100,11 @@ class RequestFields(RequestFieldModel):
     """The completion document claiming the goal is met, naming its evidence."""
     change_reason: str | None = None
     """Why the goal changes, kept in its record beside the change."""
+    page_size: int | None = Field(default=None, ge=1, le=50, strict=True)
+    """How many whole Goal rows to read with token pagination (25 when only a token is given).
+    Use token pagination or history_limit/history_cursor on a request."""
+    page_token: str | None = None
+    """The Goal listing's next_page_token, sent with the same workspace and selectors."""
     committee_daily_enabled: bool | None = Field(default=None, strict=True)
     """true: each daily update's review convenes the committee; false: the PM's view."""
     agent_session: str | None = Field(default=None, min_length=1, max_length=200)

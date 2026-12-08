@@ -26,7 +26,10 @@ from alphalattice.capabilities.domain_contracts.source_identity import open_sour
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.local_web_session import runs_beside_others
+from alphalattice.control.product_host.composition.local_web_session import (
+    runs_beside,
+    runs_beside_others,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.queue import (
     read_queue_setting,
@@ -522,7 +525,8 @@ def test_a_command_waiting_its_turn_at_a_close_runs_before_the_workers_stop(
 
 def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> None:
     """requirement: Risk and Factor studies and the Evidence install may run beside others; an
-    Alpha study, a qualification and any other Task run alone."""
+    Alpha study, a qualification and any other Task run alone. The default preparation shares the
+    place of the Risk study whose returns it reads only once that exact writer has proved them."""
 
     def task(kind: str, kept: dict | None = None) -> Any:
         return SimpleNamespace(task_kind=kind, input=SimpleNamespace(payload=kept or {}))
@@ -545,6 +549,40 @@ def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> Non
             ),
         )
     )
+    risk = study("risk.covariance-development")
+    risk.task_id = uuid4()
+    request = {"risk_task_id": str(risk.task_id)}
+    plan = {"request": request}
+    build = task("research_strategy_preparation", {"plan": plan})
+    proved: list[tuple[Any, Any]] = []
+    ready = lambda preparation, writer: proved.append((preparation, writer)) or True
+    assert runs_beside(build, risk, returns_ready=ready)
+    assert runs_beside(risk, build, returns_ready=ready)
+    assert proved == [(build, risk), (build, risk)]  # asked of that exact writer, either order
+    # A queued or recovered preparation waits until its restarted writer proves the returns.
+    assert not runs_beside(build, risk, returns_ready=lambda preparation, writer: False)
+    assert not runs_beside(build, risk)
+    plan["selected_book"] = {"risk_surface_hash": "sizing"}
+    assert not runs_beside(build, risk, returns_ready=ready)
+    del plan["selected_book"]
+    request["risk_task_id"] = str(uuid4())
+    assert not runs_beside(build, risk, returns_ready=ready)
+    # The writer's proof drives the queue, so the preparation held back above starts then.
+    from alphalattice.control.product_host.composition.research_experiments import (
+        ResearchExperimentApplication as Experiments,
+    )
+
+    driven: list[int] = []
+    told: list[object] = []  # the Task's status now offers its Strategy controls: a held wake
+    writer = SimpleNamespace(
+        _risk_returns={},
+        dispatcher=SimpleNamespace(drive_waiting=lambda: driven.append(1)),
+        offered=told.append,
+    )
+    Experiments._risk_returns_ready(writer, risk.task_id, "binding", Path("returns"), "digest")
+    assert driven == [1] and told == [risk.task_id]
+    assert Experiments.risk_returns(writer, risk.task_id, "binding") == (Path("returns"), "digest")
+    assert Experiments.risk_returns(writer, risk.task_id, "another-input") is None
 
 
 _PRELOADED_INSIDE = """import json

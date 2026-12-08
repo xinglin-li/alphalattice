@@ -36,9 +36,15 @@ from alphalattice.interface.local_application.goals import (
     declaration_hash,
 )
 from alphalattice.interface.local_application.operations import GRAMMAR
+from alphalattice.interface.local_application.thin_cli import workspace_connection_key
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from alphalattice.kernel.execution import EVENTS
-from alphalattice.kernel.identity import blake3_filename, read_keyed_file
+from alphalattice.kernel.identity import (
+    blake3_filename,
+    integrity_blake3_canonical,
+    is_blake3,
+    read_keyed_file,
+)
 
 
 class GoalRefusal(ValueError):
@@ -174,6 +180,30 @@ def _goal_item_refusal(goal_id: str, error: BaseException, *, item: str) -> dict
     }
 
 
+_GOAL_LIST_REPRESENTATION = "goal-list-v1"
+
+
+def _goal_page_start(
+    token: str | None, scope: str, revision: str, rows: Sequence[Mapping[str, object]]
+) -> int:
+    if token is None:
+        return 0
+    if not isinstance(token, str) or len(token) > 256 or ":" in token:
+        raise ValueError("goal.page_token_invalid")
+    parts = token.replace("_", ":").split(".")
+    if len(parts) != 4 or not parts[0] or not all(is_blake3(part) for part in parts[1:]):
+        raise ValueError("goal.page_token_invalid")
+    representation, token_scope, token_revision, after = parts
+    if representation != _GOAL_LIST_REPRESENTATION or token_scope != scope:
+        raise ValueError("goal.page_token_scope_mismatch")
+    if token_revision != revision:
+        raise ValueError("goal.page_token_stale")
+    position = next((i for i, row in enumerate(rows, start=1) if row["goal_hash"] == after), None)
+    if position is None or position == len(rows):
+        raise ValueError("goal.page_token_invalid")
+    return position
+
+
 BODIES = "bodies"
 """Each small record body once, by its digest: every event receipt and session binding that
 holds those bytes names it (`ContentAddressedStore.publish_named`)."""
@@ -190,7 +220,8 @@ class GoalStore:
             link=link_body,
         )
         self.workspace_id = workspace_id
-        self.decisions = Decisions(artifact_root.parent / DECISIONS_DATABASE, lambda: UUID(uuid7()))
+        self.workspace = artifact_root.parent
+        self.decisions = Decisions(self.workspace / DECISIONS_DATABASE, lambda: UUID(uuid7()))
         # HTTP handlers share this one store under the existing process writer lease.
         self.lock = RLock()
 
@@ -628,8 +659,81 @@ class GoalStore:
         agent_session: str | None = None,
         task_id: UUID | str | None = None,
         records: dict[str, tuple[dict[str, object], ...]] | None = None,
+        page_size: int | None = None,
+        page_token: str | None = None,
     ) -> dict[str, object]:
         """List scoped Goal metadata and share its verified records within this read."""
+        token_paging = page_size is not None or page_token is not None
+        # Keep the new page's head and attribution read in one view under the Host writer lease.
+        with self.lock if token_paging else nullcontext():
+            rows, sessions, current, refused = self._listing_view(agent_session, task_id, records)
+
+        next_token = None
+        next_cursor = None
+        if token_paging:
+            visible = [
+                {**row, "sessions": sessions[str(row["goal_id"])]}
+                for row in rows
+                if str(row["goal_id"]) in sessions
+            ]
+            refused.sort(key=lambda item: (str(item["goal_id"]), str(item["item"])))
+            scope = integrity_blake3_canonical(
+                (
+                    workspace_connection_key(self.workspace),
+                    agent_session,
+                    str(task_id) if task_id is not None else None,
+                )
+            )
+            revision = integrity_blake3_canonical((visible, current, refused))
+            start = _goal_page_start(page_token, scope, revision, visible)
+            stop = start + (page_size if page_size is not None else limit)
+            page = visible[start:stop]
+            if stop < len(visible):
+                # Encode the digests as token components so the reference ledger does not
+                # mistake the scope and revision for issued Goal references.
+                after = page[-1]["goal_hash"]
+                next_token = f"{_GOAL_LIST_REPRESENTATION}.{scope}.{revision}.{after}".replace(
+                    ":", "_"
+                )
+        else:
+            if cursor:
+                position = next((i for i, r in enumerate(rows) if r["goal_hash"] == cursor), None)
+                if position is None:
+                    raise ValueError("goal.cursor_moved_reload")
+                rows = rows[position + 1 :]
+            page_candidates = rows[:limit]
+            # Legacy cursors walk heads, including a candidate whose attribution is refused.
+            page = [
+                {**row, "sessions": sessions[str(row["goal_id"])]}
+                for row in page_candidates
+                if str(row["goal_id"]) in sessions
+            ]
+            if page_candidates and len(rows) > limit:
+                next_cursor = page_candidates[-1]["goal_hash"]
+        answer: dict[str, object] = {
+            "status": "AVAILABLE",
+            "current_goal": current,
+            "goals": page,
+            "next_cursor": next_cursor,
+            "claim": "METADATA_DISCOVERY_NOT_EVIDENCE_VERIFICATION",
+        }
+        if next_token is not None:
+            answer["next_page_token"] = next_token
+        if refused:
+            answer["refused"] = refused
+        return answer
+
+    def _listing_view(
+        self,
+        agent_session: str | None,
+        task_id: UUID | str | None,
+        records: dict[str, tuple[dict[str, object], ...]] | None,
+    ) -> tuple[
+        list[dict[str, object]],
+        dict[str, list[dict[str, str]]],
+        dict[str, object] | None,
+        list[dict[str, object]],
+    ]:
         rows = []
         refused: list[dict[str, object]] = []
         sessions: dict[str, list[dict[str, str]]] = {}
@@ -677,31 +781,4 @@ class GoalStore:
             rows.append(metadata)
         rows.sort(key=lambda r: (str(r["recorded_at"]), str(r["goal_id"])), reverse=True)
         current = self.current_question(heads, records, sessions, task_id, refused)
-        if cursor:
-            position = next((i for i, r in enumerate(rows) if r["goal_hash"] == cursor), None)
-            if position is None:
-                raise ValueError("goal.cursor_moved_reload")
-            rows = rows[position + 1 :]
-        # Each row's sessions: read for the page alone, from the record that holds them.
-        # A bad attribution refuses only that goal item and does not assert an empty session list.
-        page_candidates = rows[:limit]
-        page = []
-        for row in page_candidates:
-            page_goal_id = str(row["goal_id"])
-            if page_goal_id not in sessions:
-                continue
-            page.append({**row, "sessions": sessions[page_goal_id]})
-        answer: dict[str, object] = {
-            "status": "AVAILABLE",
-            "current_goal": current,
-            "goals": page,
-            "next_cursor": (
-                page_candidates[-1]["goal_hash"]
-                if all((page_candidates, len(rows) > limit))
-                else None
-            ),
-            "claim": "METADATA_DISCOVERY_NOT_EVIDENCE_VERIFICATION",
-        }
-        if refused:
-            answer["refused"] = refused
-        return answer
+        return rows, sessions, current, refused

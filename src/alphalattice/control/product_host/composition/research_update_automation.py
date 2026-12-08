@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from threading import RLock
-from typing import Any, Literal, Protocol, Self, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -46,6 +46,9 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.execution import TIMERS, Timers
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.roads import Roads
 
 
 class ResearchUpdateAutomationSettings(BaseModel):  # type: ignore[misc]
@@ -558,6 +561,9 @@ class _Host(Protocol):
     @property
     def automation(self) -> ResearchUpdateAutomation | None: ...
 
+    @property
+    def roads(self) -> Roads: ...
+
     def execute(self, request: PortfolioResearchOperationRequest) -> dict[str, object]: ...
 
 
@@ -701,7 +707,9 @@ def first_update(
     so neither waits on the other. It is recorded under the first use, whose lead's goal wait sees
     it end, and the Host wakes a Codex lead's session when it does. A named date whose information
     is not yet available is held until it is (`ResearchUpdateAutomation.hold`) and then run once,
-    recorded under the goal while it stays open (`held`); the delegation still ends on time.
+    recorded under the goal while it stays open (`held`); the delegation still ends on time. The
+    first use's review road starts on the activated book first, admitted or held update alike,
+    and is handed the update once it is admitted.
     """
     if held:
         first_use = host.goals.store.head(held)
@@ -722,8 +730,17 @@ def first_update(
         if live is not None
         else None
     )
-    run, dated = None, None
+    run, dated, road, road_refused = None, None, None, None
     try:
+        if live is not None:
+            try:
+                road = (
+                    _goal_road(host, live.goal_id)
+                    if held
+                    else _review_road(host, activated, live.goal_id)
+                )
+            except (ValueError, OSError, KeyError) as error:  # the update stands: said, not lost
+                road_refused = located_failure(error, "road.refused")
         dated = None if named is None else target_sessions(named, host.dispatcher.clock())
         plan = host.execute(
             PortfolioResearchOperationRequest(
@@ -742,6 +759,8 @@ def first_update(
             if plan.get("status") == "PLANNED"
             else None
         )
+        if run is not None and run.get("task_id") and road is not None:
+            road_refused = host.roads.given(road, {"update_task_id": str(run["task_id"])})
     except (ValueError, OSError, KeyError) as error:
         # A date outside the calendar or an owner's refusal leaves the activation standing.
         failure = located_failure(error, "research_update.refused")
@@ -755,12 +774,15 @@ def first_update(
         _wake_codex(host, live.goal_id, str(task))
     offered = dict(cast(dict[str, object], activated.get("next_requests") or {}))
     offered |= update_offers(offered.pop("update", None), named, task)
+    if road is not None:
+        offered["review"] = {"operation": "ROAD_RUN", "road_id": road}
     kept: tuple[str, ...] = ("status", "target_session", "update_plan_hash", "failure_code")
     kept += ("detail", "next_action", "next_requests", "held_until", "reading", "positions_for")
     return {
         "update": {
             "plan": {key: plan[key] for key in kept if key in plan},
             **({"run": run} if run is not None else {}),
+            **({"review_road": road_refused} if road_refused is not None else {}),
         },
         "next_requests": offered,
     }
@@ -784,9 +806,79 @@ def _held_until(
         return plan
     run = partial(first_update, host, activated, provenance, held=live.goal_id)
     host.automation.hold(at, run, live.goal_id)
-    package = str(activated["strategy_package_id"])
-    host.goals.store.attribute(live.goal_id, {"held_update": {"package": package, "at": str(at)}})
+    held = {"package": str(activated["strategy_package_id"]), "at": str(at)}
+    if folder := activated.get("bundle_directory"):
+        held["bundle_directory"] = str(folder)
+    host.goals.store.attribute(live.goal_id, {"held_update": held})
     return {**plan, "held_until": at.isoformat(), "reading": dated.get("reading")}
+
+
+def _goal_road(host: _Host, goal_id: UUID) -> str | None:
+    """The review road the first use's goal already started, which a held update is handed."""
+    entries = host.goals.store.attributed(goal_id)
+    named = [str(e["review_road"]) for e in entries if "review_road" in e]
+    return named[-1] if named else None
+
+
+def _review_road(host: _Host, activated: dict[str, object], goal_id: UUID) -> str | None:
+    """The first use's review road on the activated book, approved by the Host at the activation,
+    before its update is admitted or while it is held, as the goal's requester and under its
+    delegation, so neither the agent nor the person starts it. It prepares in the folder the
+    activation named, else the first use's own. Its first step waits on the Evidence install the
+    Host admitted at the book run's result (`first_use_evidence.install_at_book`), handed over as
+    a late input; the book's Evidence and Analysts then run, and its date step holds until the
+    Host hands it the admitted update (`Roads.given`) and that update's Task ends, so the review
+    reads the date's positions only once their publication is committed. The goal's ledger names
+    the road, which a first-use stop cancels. With the network not allowed (the person's own
+    stop), or no activated book, none is approved: the review stays the agent's to start.
+    """
+    from alphalattice.control.workspace_runtime.network_access import (  # lazy: activation only
+        network_access,
+    )
+    from alphalattice.interface.local_application.client import (  # lazy: activation only
+        first_use_review,
+    )
+
+    from .first_use_evidence import evidence_install_of  # lazy: activation only
+
+    workspace = host.workspace_session.workspace
+    if not network_access(workspace, now=host.dispatcher.clock()).allowed:
+        return None
+    folder = activated.get("bundle_directory")
+    package = str(activated["strategy_package_id"])
+    book = activated.get("book_task_id")
+    if not book:
+        return None
+    document = first_use_review(package, None if folder is None else str(folder), book=str(book))
+    install = evidence_install_of(host.goals.store.attributed(goal_id))
+    # The road is the goal's session's (a held update's own request names none): its person
+    # questions and bundles are that session's, as the agent's own approval would make them.
+    sender = REQUEST_PROVENANCE.get() or RequestProvenance(goal_id=str(goal_id))
+    if sender.session is None and (named := sessions_of(host.goals.store.attributed(goal_id))):
+        sender = replace(sender, vendor=named[0]["vendor"], session=named[0]["session_id"])
+    token = REQUEST_PROVENANCE.set(sender)
+    try:
+        answer = host.roads.run(
+            road=document["road"],
+            given={**document["road_inputs"], **({"evidence_install": install} if install else {})},
+            road_id=None,
+            decision=None,
+            checkpoint=None,
+            wake=None,
+            wait_seconds=_APPROVE_SECONDS,
+            caller="EXTERNAL_AUTOMATION",
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(token)
+    road = answer.get("road_id")
+    if road is None:
+        raise ValueError(str(answer.get("failure_code") or "road.refused"))
+    host.goals.store.attribute(goal_id, {"review_road": str(road)})
+    return str(road)
+
+
+_APPROVE_SECONDS: Final = 0.001
+"""The approval's own wait: the road walks on the wake thread, so the activation never waits."""
 
 
 def _wake_codex(host: _Host, goal_id: UUID, task: str) -> None:
@@ -819,6 +911,8 @@ def resume_held(host: _Host) -> None:
     held = [cast(dict[str, str], e["held_update"]) for e in entries if "held_update" in e]
     if held:
         activated: dict[str, object] = {"strategy_package_id": held[-1]["package"]}
+        if folder := held[-1].get("bundle_directory"):
+            activated["bundle_directory"] = folder
         at = max(datetime.fromisoformat(str(held[-1]["at"])), host.dispatcher.clock())
         run = partial(first_update, host, activated, None, held=first.goal_id)
         host.automation.hold(at, run, first.goal_id)

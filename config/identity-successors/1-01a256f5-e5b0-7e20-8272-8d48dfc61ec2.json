@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:733cb21f945d21a38e9205e0598d6fe4b81d2f6761bce57b65a921f8146f4256",
+   "successor": "blake3:1cb10191cab863b40b5e8ff65b2692c5b8a1db82b738dab2052c90956bf2e32c",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8316fdc3d5a678b78c50048e5135bd59e2480d44ac2a77770472adb93a2f7360",
+   "successor": "blake3:3e7f88d56a943964d601f1f94acc6232dbc6c2db42cad7c2bab1841b33c581e9",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:877ee63c6e32a81308551ef9780b412ca583b3473302b1ddffc9a3a49d8d91d0",
+   "successor": "blake3:c020e82923928357de3fd798159fd69fed8c49702855d0dc6522aa91f61b9e4c",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:2c73ac6eb9528966ac63afcc5e8cd0bc31e78b133a90c9f7c1d7a5962e2b54ca",
+   "successor": "blake3:560c5cee369edcc78cc702799f5aee94b31d64f9243a5b9b825349ae59b76591",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ab592c82277a42d42589320371f0c1c81b62aba58a8676e504fa35c732d37d65",
+   "successor": "blake3:f090de3d6a436a20b90c3827b8e16e073ea41f3d77bfe561d88ba771666522e9",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:621f5be96fd03c6f23b17e21d5019f21d9f135cedc715249fd7e630fdbadb228",
+   "successor": "blake3:6ca97b5a632c1314686598a75a962bdaaf2ce6da279997dac37761c3d848bdeb",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:57ae37e4f357c939d25912f5815c3ddca3cb1fc16e09a42b6c0a716e2fff206a",
+   "successor": "blake3:a4b76188298e78da8d20f2da676758aeb9980de04a87c0f316a7056bcf9a3e22",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:5ce3057377a5c7f71090bd6a0f927aa880e4799e040991598e4bc0462458c3fa",
+   "successor": "blake3:cd5b33efc6c2f9893d6abb3eca94d6fd75761b8f684ec7004b4de663b096df68",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:4a1daeddc5b56edaef4a53401582b7145caa7aec388e9fba00b9d7644af13ff8",
+   "successor": "blake3:138594e3d745fc05655a4b39883e864e6eb3930a936079526c08a23ef318bd14",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:11e6d5b9698f7e571474e2be239fe41df9f958a39fe3bfc73099ca4132105234",
+   "successor": "blake3:0282dba49de3de0b03796abf632d95f77354f56363f95109996a3ddee79dcc54",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:b16198b9f032f27c2c4180207dea1dd0530d72e4042e0defd1bf04e8efc75080",
+   "successor": "blake3:1d1c9af5945fdc2db90b98cdfc96814efe09272d88ce3ac4d5733ff4657c9323",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d7047f6fa51cbf186ac40fc1600807534633d6278388bcaf612cf06de07ecdf7",
+   "successor": "blake3:194917d9b2796e327f8c4a40a085e4efd40e78f73ef2c2bc1c8f13dbd21a02be",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:33080667e105470f7ed02f7bc2db95b5b640891be37e3cf9e0b9ee01b58f08bb",
+   "successor": "blake3:0682e4db7642dea8475b46271da17f703d32ebdd80e4ea8b04f82f2ad2d5b379",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:41cda73d16c13a5bb6951d323f22393bf2ceb01cafba9008a3c69f98f05b04b6",
+   "successor": "blake3:95f35e535e45df0d6fefda8e4554102946b634b260995c5eb67998919e18f1c1",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:893d5c942e26752a29102cac590ba9858096fea8d504b35b4166488b92d44330",
+   "successor": "blake3:f96b32766900c86c2748680a699c94f5392839e91fb9d89362894a5f8ef12d0a",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:9b749afd11cf5c56486f06fbde81a94cae382cf3c83bac937eed65d3bcf14193",
+   "successor": "blake3:c671c57605b88935e80c7e0de2dadcc1fc885ca95ac52411fbe50cb360ad0411",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:9b749afd11cf5c56486f06fbde81a94cae382cf3c83bac937eed65d3bcf14193",
+   "successor": "blake3:c671c57605b88935e80c7e0de2dadcc1fc885ca95ac52411fbe50cb360ad0411",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:204b711e184d9df2d4c1c8a34edff9900b5d59b87c2dd262c0062cd5ec60b4d2",
+   "successor": "blake3:2d8485029dd69f62890d6350958e13d0cb95b6a682abd3d31fdaa3475f5ff914",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:1bd1d40e334d676709261224b1223ba7cba1bddce3aabccdb738dbd4e983729e",
+   "successor": "blake3:e24b79f8ba918c0e3417db8a776f189b2295cce6b4e66c72daca483835181d88",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:bc6b74b4de3fad9ae4ca52bc3562733b8cb34db21f7786ade38a84eeb51be642",
+   "successor": "blake3:0e821ecb632ef95863ea39719dee72ea9936abf94424c771c5062a8fb0723024",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:3ee3ffa48199d5a2990352407d7a6053446b1d852117c21400a6c84e3d8ae68f",
+   "successor": "blake3:6b7e12f33e1ab09f52df29ab15f1dce54ab81d12db6f293930e6c91d799960a2",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:7798fecf6cb0652a240a252c3bc8639c4a2da110ca5f7131378cda5be82fec0b",
+   "successor": "blake3:ae6fdb72ee0eb74a1a72a78c36aa451086fd043cee446d280547dae6f8fcaaa4",
+   "change": "Preparation verifies published inputs in under half the time",
+   "reason": "verify_inputs trusts the writer's own row proof for the same proved bytes within one preparation Task, in memory only; every published input and seal is byte-identical. The 22 roles move by the stage holders' and the digest door's source, through recorded successors."
+  }
+ ]
+}

@@ -8,7 +8,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from alphalattice.kernel.config import maintainer_entry
 
+
+@maintainer_entry
 def main() -> None:
     from alphalattice.capabilities.domain_contracts import project_layout
 

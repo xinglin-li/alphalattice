@@ -36,8 +36,10 @@ PROJECT_ROOT: ContextVar[Path | None] = ContextVar("pytest_project_root", defaul
 # The running test, set by the root conftest: the session seeds it copies read their market data
 # and Parquet in place unless it is marked private_data (it writes them, so it gets a copy).
 RUNNING_TEST: dict[str, object] = {"id": None, "private": False, "factory": None}
-# This process's backup root: one per process, named once at configure. A test's own workspaces'
-# generations go with the passed test, and the root with a clean session (backups_made).
+# This process's roots, one each per process, made once at session start in its basetemp's
+# PROCESS_ROOT. A test's own workspaces' generations go with the passed test (backups_made), and
+# PROCESS_ROOT with a clean session.
+PROCESS_ROOT: Path | None = None
 BACKUP_ROOT: Path | None = None
 DATA_ROOT: Path | None = None
 MODEL_STORE: Path | None = None
@@ -65,6 +67,9 @@ PERSON_RESOLVERS = (  # module, resolver, the variable naming its root, whether 
         "ALPHALATTICE_MODEL_STORE",
         True,  # its pointer file lies under the home folder
     ),
+    # the user's rebuildable cache (source identity's canonical forms), which conftest pins per
+    # session; its default is the person's AlphaLatticeCache (1207-L-12)
+    ("alphalattice.kernel.config.port", "cache_root", "ALPHALATTICE_CACHE_ROOT", False),
 )
 
 
@@ -101,9 +106,11 @@ def model_store_root(named: str, kit: str, make: Any) -> Path:
     return Path(make())
 
 
-def _default_bases(reads_home: bool) -> list[Path]:
-    """The folders a resolver's platform default stands on, as the product chooses them."""
-    key = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
+def _default_bases(reads_home: bool, variable: str = "") -> list[Path]:
+    """The folders a resolver's platform default stands on, as the product chooses them: on POSIX
+    the cache stands on XDG_CACHE_HOME (port.cache_root), every other root on XDG_DATA_HOME."""
+    cache = variable == "ALPHALATTICE_CACHE_ROOT"
+    key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME" if cache else "XDG_DATA_HOME"
     bases = [Path(os.environ[key])] if os.environ.get(key) else [Path.home()]
     return bases + ([Path.home()] if reads_home else [])
 
@@ -118,7 +125,7 @@ def _owned_only(
     def owned(*args: Any, **kwargs: Any) -> Any:
         # judged before the resolver runs, so a person's pointer or folder is never even read
         named = os.environ.get(variable, "").strip()
-        bases = [] if named else _default_bases(reads_home)
+        bases = [] if named else _default_bases(reads_home, variable)
         outside = [base for base in bases if not _owned(base, roots)]
         if not outside and _owned(found := resolve(*args, **kwargs), roots):
             return found
@@ -167,7 +174,7 @@ def require_named_roots(entry: str) -> None:
             f"tests.person_root_unnamed: {entry} would open the person's own root, because "
             f"{', '.join(unset)} {'is' if len(unset) == 1 else 'are'} unset; name a root of "
             "this run's own for each "
-            "(wk.core.workshop_roots(run) gives all three), or run it under pytest"
+            "(wk.core.workshop_roots(run) gives all four), or run it under pytest"
         )
 
 
@@ -255,7 +262,7 @@ def warn_unplaced(config: object, above: Iterable[Path], stream: TextIO) -> None
 
 
 def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
-    """Refuse checkout temp before collection and confine the existing backup root."""
+    """Refuse checkout temp before collection and name the temporary roots a test may resolve."""
     if basetemp is not None:
         roots = {"--basetemp": Path(os.path.abspath(str(basetemp)))}
     else:
@@ -277,34 +284,46 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
                 "contaminate test results. Use --basetemp with an absolute directory outside "
                 "the checkout, or move PYTEST_DEBUG_TEMPROOT / TMPDIR / TEMP / TMP outside it."
             )
-    backup_parent = Path(tempfile.gettempdir()).resolve()
-    if backup_parent.is_relative_to(checkout):
-        backup_parent = (
-            Path(basetemp).resolve().parent if basetemp is not None else temproot.resolve()
-        )
     # Printed commands are quoted for the shell a run started in, and a test replays one by POSIX
     # rules: under PowerShell quoting that loses a path's backslashes, and the file lands at the
     # drive root. The run's own shell must not decide that; a test of another shell sets its own.
     os.environ.setdefault("ALPHALATTICE_SHELL", "posix")
-    global BACKUP_ROOT, DATA_ROOT
-    BACKUP_ROOT = Path(tempfile.mkdtemp(prefix="alphalattice-test-backups-", dir=backup_parent))
+    OWNED_ROOTS[:] = [Path(tempfile.gettempdir())]
+    if basetemp is not None:
+        OWNED_ROOTS.append(Path(os.path.abspath(str(basetemp))).parent)
+
+
+def make_process_roots(basetemp: Path) -> None:
+    """Make this process's roots in `basetemp`, its session's own temporary root, never the
+    user's Temp: they go with a clean session (pytest_sessionfinish), and a failed or killed
+    one's stay where pytest's basetemp retention keeps and later removes them."""
+    global BACKUP_ROOT, DATA_ROOT, MODEL_STORE, PROCESS_ROOT, WORKER_HOME
+    PROCESS_ROOT = Path(tempfile.mkdtemp(prefix="alphalattice-roots-", dir=basetemp))
+
+    def made(prefix: str) -> Path:
+        return Path(tempfile.mkdtemp(prefix=prefix, dir=PROCESS_ROOT))
+
+    BACKUP_ROOT = made("backups-")
     os.environ["ALPHALATTICE_BACKUP_ROOT"] = str(BACKUP_ROOT)
     # The Host's research history: one data root per test process, never the machine's own.
-    DATA_ROOT = Path(tempfile.mkdtemp(prefix="alphalattice-test-data-", dir=backup_parent))
+    DATA_ROOT = made("data-")
     os.environ["ALPHALATTICE_DATA_ROOT"] = str(DATA_ROOT)
     # The Host's model packs: an admitted shared kit (a read-only cache of packs), else one per
     # test process; never the person's own, which a run once loaded and filled.
-    global MODEL_STORE, WORKER_HOME
     MODEL_STORE = model_store_root(
         os.environ.get("ALPHALATTICE_MODEL_STORE", "").strip(),
         os.environ.get(SHARED_MODEL_KIT, "").strip(),
-        lambda: tempfile.mkdtemp(prefix="alphalattice-test-models-", dir=backup_parent),
+        lambda: made("models-"),
     )
     os.environ["ALPHALATTICE_MODEL_STORE"] = str(MODEL_STORE)
     # The model installer remembers a selected store under Path.home() even with an explicit
     # store. Give this process and its children a home of their own before tests can install it.
-    WORKER_HOME = Path(tempfile.mkdtemp(prefix="alphalattice-test-home-", dir=backup_parent))
-    home_locations = {"HOME": WORKER_HOME, "XDG_DATA_HOME": WORKER_HOME / ".local" / "share"}
+    WORKER_HOME = made("home-")
+    home_locations = {
+        "HOME": WORKER_HOME,
+        "XDG_DATA_HOME": WORKER_HOME / ".local" / "share",
+        "XDG_CACHE_HOME": WORKER_HOME / ".cache",  # the cache root's POSIX default stands on it
+    }
     if os.name == "nt":
         home_locations.update(
             USERPROFILE=WORKER_HOME,
@@ -315,7 +334,7 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
     # The agent hosts' homes: a test reads the Codex sessions and Claude projects it wrote, never
     # the machine's own; one empty home each per test process, which a test may replace.
     for variable in AGENT_HOMES:
-        os.environ[variable] = tempfile.mkdtemp(prefix="alphalattice-test-home-", dir=backup_parent)
+        os.environ[variable] = str(made("home-"))
     _declare_environment(
         {
             "ALPHALATTICE_SHELL",
@@ -327,9 +346,7 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
         },
         "test-worker-roots",
     )
-    OWNED_ROOTS[:] = [backup_parent, Path(tempfile.gettempdir())]
-    if basetemp is not None:
-        OWNED_ROOTS.append(Path(os.path.abspath(str(basetemp))).parent)
+    OWNED_ROOTS.append(PROCESS_ROOT)
     MODEL_ROOTS[:] = [*OWNED_ROOTS, MODEL_STORE]
 
 
@@ -450,12 +467,13 @@ def with_its_tasks(workspace: Path) -> Path:
     )
 
     root = served_root(workspace)
-    carry_tasks(workspace, workspace, root=root)
-    carry_arrays(workspace, workspace, root=root)
-    carry_research_inputs(workspace, workspace, root=root)
-    carry_knowledge_snapshots(workspace, workspace, root=root)
-    for _ in carry_originals(workspace, workspace, root=root):
-        pass
+    with owning(root):  # the golden's served root, which a carrier may open as its Data root
+        carry_tasks(workspace, workspace, root=root)
+        carry_arrays(workspace, workspace, root=root)
+        carry_research_inputs(workspace, workspace, root=root)
+        carry_knowledge_snapshots(workspace, workspace, root=root)
+        for _ in carry_originals(workspace, workspace, root=root):
+            pass
     return workspace
 
 

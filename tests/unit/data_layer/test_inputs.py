@@ -13,10 +13,10 @@ import pytest
 from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts import persistence
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.persistence import DURABLE_REPLACE_DELAYS
 from alphalattice.foundation.data_layer import chain, inputs
+from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.identity import blake3_digest, blake3_filename, canonical_hash
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/inputs.py"
@@ -185,7 +185,7 @@ def test_a_view_waits_out_a_reader_holding_its_fresh_link(
             os.close(handles.pop())
 
     monkeypatch.setattr(inputs.os, "link", linking)
-    monkeypatch.setattr(persistence, "pause", pause)
+    monkeypatch.setattr(kernel_files, "pause", pause)
     try:
         if released_at is None and holds == "link":
             with pytest.raises(WorkspaceConflictError) as held:

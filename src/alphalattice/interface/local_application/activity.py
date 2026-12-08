@@ -30,9 +30,11 @@ from alphalattice.control.observation_runtime.log_reads import OBSERVATION_ID
 from alphalattice.interface.local_application.cli_contract import (
     READ_OPERATIONS,
     RequestProvenance,
+    error_projection,
 )
 from alphalattice.interface.local_application.failure_codes import (
     FAILURE_DETAIL_WITHHELD,
+    safe_failure_code,
 )
 from alphalattice.interface.local_application.native_bridge import HOSTS
 from alphalattice.interface.local_application.portfolio_research import (
@@ -137,6 +139,8 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "COMMITTEE_OPEN",
         "COMMITTEE_SUBMIT",
         "PLUGIN_INVOKE",
+        "ROAD_RUN",
+        "ROAD_CANCEL",
     }
 )
 """Previews, submissions, confirmations and Task commands: recorded on entry and
@@ -493,7 +497,9 @@ class OperationObserver(Protocol):
         """Read one bounded page of the feed (`activity list`)."""
         ...
 
-    def wake_readiness(self, path: str | None = None) -> dict[str, object]:
+    def wake_readiness(
+        self, path: str | None = None, *, thread: str | None = None
+    ) -> dict[str, object]:
         """Whether this Host can deliver a Codex queue wake."""
         ...
 
@@ -716,6 +722,7 @@ def activity_item(item: ObservationReadItem) -> dict[str, Any]:
     `observation_id` is the opaque id of the log event that keeps it."""
     record = item.record
     questions = []
+    refusal = {}
     payload = record.inline_safe_payload
     if (
         record.schema_kind == "ProductOperationObserved"
@@ -723,6 +730,11 @@ def activity_item(item: ObservationReadItem) -> dict[str, Any]:
         and record.authority.value == "OPERATIONAL_ASSERTION"
         and isinstance(payload, dict)
     ):
+        if payload.get("phase") == "RETURNED":
+            code = safe_failure_code(payload.get("failure_code"))
+            # Qualifiers can carry diagnostic text. Project only the persisted catalog code.
+            if code is not None and ":" not in code:
+                refusal = error_projection({"failure_code": code})
         for asked in payload.get("subject", {}).get("person_questions", []):
             try:
                 words = person_question(asked["code"]) if asked.get("code") else {}
@@ -750,8 +762,9 @@ def activity_item(item: ObservationReadItem) -> dict[str, Any]:
         "authority": record.authority.value,
         "retention_class": record.retention_class.value,
         "availability": record.availability.value,
-        "payload": record.inline_safe_payload,
+        "payload": payload,
         **({"person_questions": questions} if questions else {}),
+        **refusal,
     }
 
 

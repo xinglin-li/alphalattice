@@ -14,19 +14,21 @@ from typing import Literal, cast
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from numpy.typing import NDArray
 from pyarrow import compute as pc
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
-from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_row_hashes
+from alphalattice.capabilities.domain_contracts.arrow_identity import (
+    canonical_row_hashes,
+    utf8_value_hashes,
+)
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
-from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
-from alphalattice.control.workspace_runtime.verified_facts import (
-    sealed_file_holds,
+from alphalattice.control.workspace_runtime.artifacts import (
+    ArtifactDescriptor,
+    artifact_metadata_hash,
 )
 from alphalattice.foundation.causal_outcomes.execution.compile import (
-    ExecutionOpen,
     ExecutionOpenColumns,
     execution_session_status,
     execution_session_statuses,
@@ -192,7 +194,8 @@ def _chunk_identity(
 ) -> tuple[tuple[date, ...], str, str, str]:
     """A chunk's sessions, payload digest, metadata hash and content hash: the digest of the
     Zstandard Parquet its ordered rows encode to with the owner's schema metadata."""
-    sessions = tuple(sorted(set(ordered.column("formation_session").to_pylist())))
+    formations = pc.unique(ordered.column("formation_session"))
+    sessions = tuple(sorted(formations.to_numpy(zero_copy_only=False).astype(object)))
     if not sessions or len(sessions) > 21:
         raise TradabilitySurfaceError("data_tradability.chunk_session_axis_invalid")
     metadata = {
@@ -201,12 +204,8 @@ def _chunk_identity(
         ).encode(),
         b"alphalattice.surface_kind": surface_kind.encode(),
     }
-    buffer = pa.BufferOutputStream()
-    pq.write_table(ordered.replace_schema_metadata(metadata), buffer, compression="zstd")
-    payload_digest = tagged_blake3(integrity_blake3(buffer.getvalue().to_pybytes()))
-    metadata_hash = canonical_hash(
-        {key.decode(): value.decode() for key, value in metadata.items()}
-    )
+    payload_digest = history.legacy_surface_payload_digest(ordered, metadata)
+    metadata_hash = artifact_metadata_hash(metadata)
     content_hash = canonical_hash(
         tradability_chunk_identity(
             surface_kind=surface_kind,
@@ -271,7 +270,7 @@ class TradabilityArtifactStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         staged.write_bytes(content)
-        os.replace(staged, target)
+        replace_with_retry(staged, target)
         staged.unlink(missing_ok=True)
 
     def _path(self, category: str, content_hash: str, suffix: str) -> Path:
@@ -373,16 +372,15 @@ class TradabilityArtifactStore:
         """Prove a chunk a 0.2.10 workspace keeps as Parquet by the payload digest recorded at
         its write and its metadata hash, and return its rows."""
         path = self._path(self._category(chunk), chunk.content_hash, "parquet")
-        if not sealed_file_holds(path, chunk.payload_digest):
+
+        def validate_metadata(metadata: dict[bytes, bytes]) -> None:
+            if artifact_metadata_hash(metadata) != chunk.metadata_hash:
+                raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
+
+        table = history.read_legacy_tradability_chunk(path, chunk.payload_digest, validate_metadata)
+        if table is None:
             raise TradabilitySurfaceError("data_tradability.chunk_tampered")
-        parquet = pq.ParquetFile(path)
-        metadata = parquet.schema_arrow.metadata or {}
-        metadata_hash = canonical_hash(
-            {key.decode(): value.decode() for key, value in metadata.items()}
-        )
-        if metadata_hash != chunk.metadata_hash:
-            raise TradabilitySurfaceError("data_tradability.chunk_metadata_tampered")
-        return parquet.read().replace_schema_metadata(None).cast(schema)
+        return table.cast(schema)
 
     def publish_json(
         self,
@@ -576,57 +574,45 @@ class HistoricalTradabilityBuilder:
         for chunk_index, chunk_formations in enumerate(chunks, start=1):
             if should_cancel is not None and should_cancel():
                 raise TradabilityBuildCancelled
-            decision_cells: list[tuple[object, ...]] = []
-            execution_cells: list[tuple[object, ...]] = []
-            execution_indices: NDArray[np.intp] = np.asarray(
-                [positions[formation] - first + 1 for formation in chunk_formations],
+            indices: NDArray[np.intp] = np.asarray(
+                [positions[formation] - first for formation in chunk_formations],
                 dtype=np.intp,
             )
-            execution_statuses = {
-                listing: columns.execution_statuses(execution_indices)
-                for listing, columns in bars.items()
+            width, height = len(listing_ids), len(chunk_formations)
+            order = pa.array(
+                np.arange(width * height, dtype=np.int32).reshape(width, height).T.ravel()
+            )
+            fields = {
+                "formation_session": dates.take(pa.array(np.repeat(indices, width))),
+                "intended_execution_session": dates.take(pa.array(np.repeat(indices + 1, width))),
+                "listing_id": pa.array(listing_ids, pa.string()).take(
+                    pa.array(np.tile(np.arange(width, dtype=np.int32), height))
+                ),
             }
-            for row, formation in enumerate(chunk_formations):
-                index = positions[formation] - first
-                execution_session = axis[index + 1]
-                for listing_id in listing_ids:
-                    columns = bars[listing_id]
-                    status, reason, adv20 = columns.decision(index)
-                    decision_cells.append(
-                        (
-                            formation,
-                            execution_session,
-                            listing_id,
-                            status.value,
-                            reason.value,
-                            adv20,
-                            formation,
-                            columns.history_identity(axis, index),
-                        )
-                    )
-                    decision_counts[status.value] += 1
-                    bar = columns.execution(index + 1)
-                    execution_status = ExecutionSessionStatus(execution_statuses[listing_id][row])
-                    method = (
-                        ExecutionObservationMethod.POST_SESSION_DAILY_BAR
-                        if bar is not None
-                        else ExecutionObservationMethod.POST_SESSION_DAILY_BAR_ABSENCE
-                    )
-                    execution_cells.append(
-                        (
-                            formation,
-                            execution_session,
-                            listing_id,
-                            execution_status.value,
-                            method.value,
-                            execution_session,
-                            None if bar is None else bar.open,
-                            None if bar is None else bar.volume,
-                        )
-                    )
-                    execution_counts[execution_status.value] += 1
-            decisions.append(_decision_table(decision_cells))
-            executions.append(_execution_table(execution_cells))
+            decision = _decision_table(
+                {
+                    **fields,
+                    **_formation_order(
+                        [bars[listing].decision_columns(axis, indices) for listing in listing_ids],
+                        order,
+                    ),
+                    "observed_through": fields["formation_session"],
+                }
+            )
+            execution = _execution_table(
+                {
+                    **fields,
+                    **_formation_order(
+                        [bars[listing].execution_columns(indices + 1) for listing in listing_ids],
+                        order,
+                    ),
+                    "observed_through": fields["intended_execution_session"],
+                }
+            )
+            decision_counts.update(_status_counts(decision["decision_status"]))
+            execution_counts.update(_status_counts(execution["execution_status"]))
+            decisions.append(decision)
+            executions.append(execution)
             if sum(table.num_rows for table in decisions) >= _RUN_ROWS:
                 publish()
             self._progress(
@@ -831,44 +817,74 @@ class _TradabilityColumns:
         self.fragments = ["null"] * len(dates)
         self.encoded_through = 0
 
-    def decision(self, index: int) -> _DecisionValues:
-        stop = index + 1
-        start = stop - _ADV20_SESSIONS
-        return _decision_values(
-            bool(self.valid[index]),
-            bool(self.invalid_prefix[start] == self.invalid_prefix[stop]),
-            self.turnover[start:stop].tolist(),
+    def decision_columns(
+        self, axis: tuple[date, ...], indices: NDArray[np.intp]
+    ) -> dict[str, pa.Array]:
+        """Project one listing's planned-order evidence without forming row objects."""
+        stops = indices + 1
+        starts = stops - _ADV20_SESSIONS
+        valid = self.valid[indices]
+        complete = valid & (self.invalid_prefix[starts] == self.invalid_prefix[stops])
+        status = np.where(
+            complete,
+            DecisionTradabilityStatus.PLANNED_ORDER_ELIGIBLE.value,
+            DecisionTradabilityStatus.PLANNED_ORDER_UNAVAILABLE.value,
         )
-
-    def execution(self, index: int) -> ExecutionOpen | None:
-        row = self.rows[index]
-        if row < 0:
-            return None
-        return ExecutionOpen(float(self.open[row]), int(self.volume[row]))
-
-    def execution_statuses(self, indices: NDArray[np.intp]) -> NDArray[np.object_]:
-        return execution_session_statuses(
-            ExecutionOpenColumns.from_rows(self.open, self.volume, self.rows[indices])
+        reason = np.where(
+            valid,
+            np.where(
+                complete,
+                DecisionTradabilityReason.CAUSAL_MARKET_DATA_COMPLETE.value,
+                DecisionTradabilityReason.ADV20_HISTORY_INCOMPLETE.value,
+            ),
+            DecisionTradabilityReason.FORMATION_MARKET_DATA_UNAVAILABLE.value,
         )
+        adv = np.zeros(indices.shape, dtype=np.float64)
+        for index in np.flatnonzero(complete):
+            adv[index] = sum(self.turnover[starts[index] : stops[index]].tolist()) / _ADV20_SESSIONS
+        return {
+            "decision_status": pa.array(status, pa.string()),
+            "reason_code": pa.array(reason, pa.string()),
+            "causal_adv20": pa.array(adv, mask=~complete),
+            "source_row_hash": self.history_identities(axis, starts, stops),
+        }
 
-    def history_identity(self, axis: tuple[date, ...], index: int) -> str:
-        """Encode each newly reached observation once as the formations advance."""
-        stop = index + 1
-        start = stop - _ADV20_SESSIONS
-        for position in range(max(start, self.encoded_through), stop):
-            row = self.rows[position]
-            if row >= 0:
-                self.fragments[position] = canonical_json(
-                    (
-                        axis[position],
-                        float(self.open[row]),
-                        float(self.close[row]),
-                        int(self.volume[row]),
-                        str(self.provider[row]),
+    def execution_columns(self, indices: NDArray[np.intp]) -> dict[str, pa.Array]:
+        """Gather the same observed opens, volume and admission statuses once."""
+        bars = ExecutionOpenColumns.from_rows(self.open, self.volume, self.rows[indices])
+        methods = np.where(
+            bars.present,
+            ExecutionObservationMethod.POST_SESSION_DAILY_BAR.value,
+            ExecutionObservationMethod.POST_SESSION_DAILY_BAR_ABSENCE.value,
+        )
+        return {
+            "execution_status": pa.array(execution_session_statuses(bars), pa.string()),
+            "observation_method": pa.array(methods, pa.string()),
+            "open_split_adjusted": pa.array(bars.open, mask=~bars.present),
+            "volume_raw": pa.array(bars.volume, type=pa.int64(), mask=~bars.present),
+        }
+
+    def history_identities(
+        self, axis: tuple[date, ...], starts: NDArray[np.intp], stops: NDArray[np.intp]
+    ) -> pa.Array:
+        """Seal the exact windows in a listing batch, encoding each reached bar once."""
+        windows = []
+        for start, stop in zip(starts, stops, strict=True):
+            for position in range(max(start, self.encoded_through), stop):
+                row = self.rows[position]
+                if row >= 0:
+                    self.fragments[position] = canonical_json(
+                        (
+                            axis[position],
+                            float(self.open[row]),
+                            float(self.close[row]),
+                            int(self.volume[row]),
+                            str(self.provider[row]),
+                        )
                     )
-                )
-        self.encoded_through = stop
-        return _source_identity(self.fragments[start:stop])
+            self.encoded_through = int(stop)
+            windows.append("[" + ",".join(self.fragments[start:stop]) + "]")
+        return pa.array(utf8_value_hashes(pa.array(windows, pa.string())), pa.string())
 
 
 def _valid_formation_bar(bar: CapturedMarketBar | None) -> bool:
@@ -972,55 +988,48 @@ def _decision_row(
     return values
 
 
-def _decision_table(cells: list[tuple[object, ...]]) -> pa.Table:
-    """A chunk's decision rows as ``_decision_row`` states them, sealed from the columns.
+def _formation_order(listings: list[dict[str, pa.Array]], order: pa.Array) -> dict[str, pa.Array]:
+    """Interleave listing columns in the chunk's formation and listing order."""
+    return {
+        name: pa.concat_arrays([columns[name] for columns in listings]).take(order)
+        for name in listings[0]
+    }
 
-    Each cell is the row's members in schema order less the row identity; the
-    identity of every row is the canonical hash of its members, taken from the
-    columns at once rather than from a dict per row.
-    """
+
+def _status_counts(status: pa.ChunkedArray) -> dict[str, int]:
+    counts = pc.value_counts(status)
+    return dict(
+        zip(
+            counts.field("values").to_numpy(zero_copy_only=False),
+            map(int, counts.field("counts").to_numpy()),
+            strict=True,
+        )
+    )
+
+
+def _decision_table(columns: dict[str, pa.Array]) -> pa.Table:
+    """Seal a chunk's exact decision rows from its columns."""
     schema = _decision_schema()
-    names = schema.names[:-1]
-    columns = [
-        pa.array(list(column), type=schema.field(name).type)
-        for name, column in zip(names, zip(*cells, strict=True), strict=True)
-    ]
-    row_hashes = canonical_row_hashes(pa.Table.from_arrays(columns, names=names))
-    return pa.Table.from_arrays([*columns, pa.array(row_hashes, pa.string())], schema=schema)
+    columns["row_hash"] = pa.array(canonical_row_hashes(pa.table(columns)), pa.string())
+    return pa.Table.from_pydict(columns, schema=schema)
 
 
-def _execution_table(cells: list[tuple[object, ...]]) -> pa.Table:
-    """A chunk's execution rows as ``_execution_row`` states them, sealed from the columns.
-
-    Each cell carries the row's members in schema order less the two
-    identities, then the source open and raw volume (``None`` where no bar was
-    observed); the source identity and the row identity are the canonical
-    hashes ``_execution_row`` states, taken from the columns at once.
-    """
+def _execution_table(columns: dict[str, pa.Array]) -> pa.Table:
+    """Seal source and execution rows from their separate preimages."""
     schema = _execution_schema()
-    names = schema.names[:-2]
-    fields = list(zip(*cells, strict=True))
-    columns = [
-        pa.array(list(column), type=schema.field(name).type)
-        for name, column in zip(names, fields[: len(names)], strict=True)
-    ]
-    source = pa.Table.from_arrays(
-        [
-            columns[names.index("listing_id")],
-            columns[names.index("intended_execution_session")],
-            pa.array(list(fields[-2]), pa.float64()),
-            pa.array(list(fields[-1]), pa.int64()),
-            columns[names.index("execution_status")],
-        ],
-        names=["listing_id", "session_date", "open_split_adjusted", "volume_raw", "status"],
+    source = pa.table(
+        {
+            "listing_id": columns["listing_id"],
+            "session_date": columns["intended_execution_session"],
+            "open_split_adjusted": columns["open_split_adjusted"],
+            "volume_raw": columns["volume_raw"],
+            "status": columns["execution_status"],
+        }
     )
-    source_hashes = pa.array(canonical_row_hashes(source), pa.string())
-    row_hashes = canonical_row_hashes(
-        pa.Table.from_arrays([*columns, source_hashes], names=[*names, "source_row_hash"])
-    )
-    return pa.Table.from_arrays(
-        [*columns, source_hashes, pa.array(row_hashes, pa.string())], schema=schema
-    )
+    sealed = {name: columns[name] for name in schema.names if name in columns}
+    sealed["source_row_hash"] = pa.array(canonical_row_hashes(source), pa.string())
+    sealed["row_hash"] = pa.array(canonical_row_hashes(pa.table(sealed)), pa.string())
+    return pa.Table.from_pydict(sealed, schema=schema)
 
 
 def decision_eligible_at_close(
@@ -1087,7 +1096,7 @@ def decision_eligible_at_closes(
 
 
 def _execution_cell(
-    bar: CapturedMarketBar | ExecutionOpen | None,
+    bar: CapturedMarketBar | None,
 ) -> tuple[ExecutionSessionStatus, ExecutionObservationMethod]:
     """The execution rule for one observed (or unobserved) entry session bar."""
     return execution_session_status(bar), (

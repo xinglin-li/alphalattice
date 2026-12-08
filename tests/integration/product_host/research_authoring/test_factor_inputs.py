@@ -263,7 +263,7 @@ def test_a_removal_stopped_part_way_resumes_to_the_same_end(
     runner = SimpleNamespace(root=history.data_root(), log=history.held(), workspaces=(workspace,))
     research_input_upgrade_family(lambda _workspace: "w").step(runner)
     copies = research_input_copies_family(tmp_path / "machine-backups")
-    module, name = (upgrade.os, "replace") if stop == "moving" else (factor_inputs.shutil, "rmtree")
+    module, name = (os, "replace") if stop == "moving" else (factor_inputs.shutil, "rmtree")
     real, calls = getattr(module, name), []
 
     def stopped(*args, **kwargs):

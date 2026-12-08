@@ -281,9 +281,9 @@ def test_an_installed_package_is_served_before_the_runtime_it_replaced_closes(tm
 def test_an_install_in_a_host_without_the_retrieval_runtime_blocks_by_name(
     tmp_path, monkeypatch, acquisition
 ):
-    """requirement: a Host without the retrieval runtime blocks its install by name, the package
-    bound before stays bound, and the declared environment filled afterwards is read in place;
-    the same request sent again continues the blocked Task, which then reads as resolved."""
+    """requirement: a Host without the retrieval runtime blocks its install by name, keeps its
+    bound package and reads the environment filled later; each send again continues once only
+    the stop not yet continued, and the first stop reads as resolved through that chain."""
     from alphalattice.control.product_host.composition.plain_refusals import explain
     from alphalattice.interface.local_application import retrieval_environment
 
@@ -305,6 +305,8 @@ def test_an_install_in_a_host_without_the_retrieval_runtime_blocks_by_name(
     task, before, after = _install(tmp_path, served=served)
     assert task.lifecycle.value == "BLOCKED" and served == [] and after == before
     assert task.failure_code == "evidence_review.retrieval_environment_not_loaded"
+    second, _, _ = _install(tmp_path, served=served)  # sent again before the fill: still blocked
+    assert second.lifecycle.value == "BLOCKED", second.failure_code
     (site / "fastembed").mkdir(parents=True)
     (site / "fastembed" / "__init__.py").write_text("", encoding="utf-8")
     config = f"version_info = {major}.{minor}\n"  # as uv writes it, with no patch number
@@ -327,11 +329,17 @@ def test_an_install_in_a_host_without_the_retrieval_runtime_blocks_by_name(
     assert again.lifecycle.value == "SUCCEEDED", again.failure_code
     with WorkspaceApplicationSession.acquire(tmp_path) as session:
         registry = session.task_control_registry
+        links = registry.recovery_links()
         fact = task_attention(
             registry.task(task.task_id),
-            successors={again.task_id: registry.task(again.task_id)},
-            links=registry.recovery_links(),
+            successors={t.task_id: registry.task(t.task_id) for t in (second, again)},
+            links=links,
         )
+    onward = {(link.source_task_id, link.successor_task_id) for link in links}
+    assert {pair for pair in onward if pair[1]} == {  # red before: the first linked to both
+        (task.task_id, second.task_id),
+        (second.task_id, again.task_id),
+    }, onward
     assert (fact.resolution, fact.successor_task_id) == ("SUCCESSOR_SUCCEEDED", str(again.task_id))
     read: dict[str, object] = {"lifecycle": "BLOCKED", "next_requests": {}}
     way_on(read, explain(task.failure_code, lifecycle="BLOCKED"), {}, {}, True)
@@ -528,10 +536,13 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
             setup.materialize(args)
         assert str(refused.value) == "evidence_review.semantic_capability_not_ready"
         missing_runtime.setattr(setup, "load", lambda: True)
+        assert setup.materialize(args)["status"] == "EVIDENCE_SOURCE_PREFLIGHT"  # packs absent
+        args.preflight = False  # the install path still refuses absent packs
         with pytest.raises(
             ValueError, match=r"model_store\.pack_not_installed:.*:ABSENT"
         ) as absent:
             setup.materialize(args)
+        args.preflight = True
         # The explicit input survives a different application default during recovery.
         missing_runtime.setenv("ALPHALATTICE_MODEL_STORE", str(default_store))
         refused = setup.setup_refusal(args, absent.value, now=datetime.now(UTC))

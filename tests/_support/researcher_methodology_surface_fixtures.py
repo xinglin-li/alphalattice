@@ -171,9 +171,12 @@ def risk_development_run(
 
 @pytest.fixture(scope="module")
 def input_seed(tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest) -> Path:
-    """The exact original real input build, once per run, including its bind/reuse assertions."""
+    """The sealed Factor input for the selected workspace variant."""
+    return session_factor_input_seed(tmp_path_factory, getattr(request, "param", None))
 
-    variant = getattr(request, "param", None)
+
+def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | None) -> Path:
+    """Build and bind a Factor input once on the machine that published its Panel."""
     development = variant == "development"
     symbols = DEVELOPMENT_SYMBOLS if development else SUFFICIENT_SYMBOLS
     if variant == "f120":
@@ -181,9 +184,10 @@ def input_seed(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixture
 
     def build(root: Path) -> dict:
         data = build_real_risk_workspace(
-            tmp_path_factory.mktemp("factor-input-source"),
+            factory.mktemp("factor-input-source"),
             symbols=symbols,
             standard=development_universe.STANDARD if development else FACTOR_SCALE,
+            fresh=development,
         )
         # The Portfolio artifact is deliberately not consumed by this Factor-only
         # composition harness; its typed reference must nevertheless survive bind.
@@ -231,7 +235,7 @@ def input_seed(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixture
         return {}
 
     name = "development_factor_input" if development else "factor_input"
-    return session_workspace(tmp_path_factory, name, build, inputs=symbols)[0]
+    return session_workspace(factory, name, build, inputs=symbols)[0]
 
 
 SEEDS = (  # most derived first

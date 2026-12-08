@@ -56,14 +56,13 @@ def staged_changes(
     base: str | None = None,
     timeout: float | None = None,
 ) -> list[tuple[list[str], str]]:
-    """One raw diff supplies both changed paths and exact move blobs."""
-    if base is not None and tree is None:
-        raise ValueError("a base revision needs a target tree")
+    """One raw diff supplies both changed paths and exact move blobs: ``base`` (HEAD) against
+    ``tree``, or with no tree against the staged index (a card's base, for the commit hook)."""
     rows = spawn.run(
         [
             "git",
             "diff",
-            *([base or "HEAD", tree] if tree else ["--cached"]),
+            *([base or "HEAD", tree] if tree else ["--cached", *([base] if base else [])]),
             "--raw",
             "-z",
             "--no-renames",

@@ -12,7 +12,6 @@ import numpy as np
 import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.parquet as pq
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_hash_with_rows
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
@@ -151,12 +150,6 @@ def _table(values: FloatArray, sessions: tuple[date, ...], sectors: tuple[str, .
     return pa.table(columns).combine_chunks()
 
 
-def _payload(table: pa.Table) -> bytes:
-    sink = pa.BufferOutputStream()
-    pq.write_table(table, sink, compression="zstd", use_dictionary=False)
-    return cast(bytes, sink.getvalue().to_pybytes())
-
-
 def sector_context_table_digest(table: pa.Table) -> str:
     """Hash the published schema and logical rows in their original canonical form."""
     return canonical_hash_with_rows({"schema": str(table.schema)}, key="rows", table=table)
@@ -259,6 +252,10 @@ def compile_sector_context_surface(
     reference_eligible: npt.NDArray[np.bool_] | None = None,
 ) -> tuple[SectorContextSurface, pa.Table, bytes]:
     """Publish only context observable by each formation close."""
+    from alphalattice.foundation.data_layer.history import (  # lazy: the Data compatibility encoder
+        encode_sector_context_payload,
+    )
+
     policy = SectorContextPolicy.model_validate(policy)
     ordered = _ordered(source_table)
     event_values = cast(list[date], pc.unique(ordered["formation_session"]).to_pylist())
@@ -378,7 +375,7 @@ def compile_sector_context_surface(
             )
     values.setflags(write=False)
     table = _table(values, output_sessions, sectors)
-    payload = _payload(table)
+    payload = encode_sector_context_payload(table)
     # The exact Parquet payload already made here binds a repeated table in this stage.
     table_hash = stage_digest(
         ("sector_context_table",), payload, lambda _: sector_context_table_digest(table)

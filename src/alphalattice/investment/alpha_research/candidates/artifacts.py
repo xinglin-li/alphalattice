@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 from pydantic import BaseModel
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.observation_runtime.contracts import (
     ObservationAuthorityReadback,
     ObservationAuthorityReference,
     build_observation_authority_readback,
+)
+from alphalattice.foundation.data_layer.history_surfaces import (
+    ALPHA_SECTOR_EMA,
+    keep_alpha_publication_chunk,
+    read_alpha_publication_chunk,
 )
 from alphalattice.investment.sector_research.models.legacy_excess_ema import (
     SectorEmaAlphaManifest,
@@ -75,19 +80,38 @@ class AlphaGoalResearchArtifactStore:
         table = value.table.combine_chunks()
         if sector_ema_table_content_hash(table) != manifest.table_content_hash:
             raise ValueError("alpha_research.sector_ema_table_hash_mismatch")
-        sink = pa.BufferOutputStream()
-        pq.write_table(table, sink, compression="zstd")
-        target = (
-            self.root / "sector-ema-surfaces" / f"{blake3_filename(manifest.manifest_hash)}.parquet"
+        keep_alpha_publication_chunk(
+            ALPHA_SECTOR_EMA,
+            manifest.table_content_hash,
+            table,
+            identity=None,
+            legacy_path=self._legacy_sector_ema_path(manifest.manifest_hash),
         )
-        self._atomic_bytes(target, sink.getvalue().to_pybytes())
-        durable = pq.read_table(target).combine_chunks()
+        durable = self._sector_ema_rows(manifest)
         if sector_ema_table_content_hash(durable) != manifest.table_content_hash:
             raise ValueError("alpha_research.sector_ema_surface_readback_mismatch")
         return self._publish("sector-ema-manifests", manifest.manifest_hash, manifest)
 
+    def _legacy_sector_ema_path(self, manifest_hash: str) -> Path:
+        return self.root / "sector-ema-surfaces" / f"{blake3_filename(manifest_hash)}.parquet"
+
+    def _sector_ema_rows(self, manifest: SectorEmaAlphaManifest) -> pa.Table:
+        try:
+            return cast(
+                pa.Table,
+                read_alpha_publication_chunk(
+                    ALPHA_SECTOR_EMA,
+                    manifest.table_content_hash,
+                    legacy_path=lambda: self._legacy_sector_ema_path(manifest.manifest_hash),
+                ),
+            )
+        except DataError as error:
+            if error.failure.code == "data_layer.surface_missing":
+                raise FileNotFoundError("Sector EMA surface is missing") from error
+            raise ValueError("alpha_research.sector_ema_surface_readback_mismatch") from error
+
     def load_sector_ema_manifest(self, value_hash: str) -> SectorEmaAlphaManifest:
-        """Load the Sector EMA manifest and reconcile its retained Parquet surface.
+        """Load the Sector EMA manifest and reconcile its retained surface.
 
         Args:
             value_hash: Identity selecting the manifest and Sector EMA table.
@@ -100,8 +124,7 @@ class AlphaGoalResearchArtifactStore:
                 disagree.
         """
         manifest = self._load("sector-ema-manifests", value_hash, SectorEmaAlphaManifest)
-        table_path = self.root / "sector-ema-surfaces" / f"{blake3_filename(value_hash)}.parquet"
-        table = pq.read_table(table_path).combine_chunks()
+        table = self._sector_ema_rows(manifest)
         if (
             sector_ema_table_content_hash(table) != manifest.table_content_hash
             or table.num_rows != manifest.session_count * len(manifest.sector_ids)
@@ -625,7 +648,7 @@ class AlphaGoalResearchArtifactStore:
         staging = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
         try:
             staging.write_bytes(value)
-            os.replace(staging, path)
+            replace_with_retry(staging, path)
         finally:
             staging.unlink(missing_ok=True)
 

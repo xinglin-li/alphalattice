@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:061ba42e04e7eb2afa4e600b294d7d3835a134a3379d545eca7d61e3e7a59ec7",
+   "successor": "blake3:1d686227962ac11ff5db89ed0ffb8a7a96c99da314f9b236176eb877f5c49864",
+   "change": "Keep the original error in feature diagnostics when cleanup is slow",
+   "reason": "Only a failed materialization whose cleanup met its stop deadline records differently: the listing's own failure is named and the stop deadline is kept apart; successful results, stored values and every control are unchanged."
+  }
+ ]
+}
