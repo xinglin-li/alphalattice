@@ -11,7 +11,11 @@ from sys import getsizeof
 from typing import Any, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
-from alphalattice.control.workspace_runtime.verified_facts import verified_body, verified_file_scope
+from alphalattice.control.workspace_runtime.verified_facts import (
+    record_rendering,
+    verified_body,
+    verified_file_scope,
+)
 from alphalattice.evidence.live_evidence.online_sources import (
     PARSE_MEMO_ENTRY_BYTES,
     TableCell,
@@ -159,6 +163,28 @@ search reads, under the same `span_read_count`, and spends no search."""
 MATTER_VIEW_BYTES = 3900
 """The most UTF-8 bytes one page of a table view holds: the matter window
 ceiling, so a view page costs the allowance what a window does."""
+TABLE_VIEW_RENDERING = "table-view-v1"
+"""The verification center's kind for a table view page, sealed as it is rendered."""
+
+
+def table_view_inputs(
+    reference: Any, span: AlternativeEvidenceResolvedSpan, *, byte_ceiling: int
+) -> tuple[str, ...]:
+    """What a table view page is rendered from besides its original's bytes: the canonical
+    revision and its source, the placeholder's range, the page ceiling and the whole binding."""
+    assert span.table_view is not None
+    return (
+        reference.source_name,
+        reference.document_type,
+        reference.workspace_document_id,
+        str(reference.workspace_revision),
+        str(span.character_start),
+        str(span.character_end),
+        str(byte_ceiling),
+        span.table_view.model_dump_json(),
+    )
+
+
 _SPANS_PER_READ = 4
 _SERIES_BUDGETS = {
     "T": MAXIMUM_ISSUED_SOURCE_SPANS,
@@ -942,7 +968,7 @@ class AlternativeEvidenceRetrievalSession:
                 placeholder=placeholder,
                 text=self._texts[document_id],
                 rows_from=rows_from,
-                byte_ceiling=min(per_span_bytes, MATTER_VIEW_BYTES),
+                byte_ceiling=(ceiling := min(per_span_bytes, MATTER_VIEW_BYTES)),
             )
             resolved.append(
                 anchor.model_copy(
@@ -981,6 +1007,13 @@ class AlternativeEvidenceRetrievalSession:
                         ),
                     }
                 )
+            )
+            # Proved as it is rendered: a reopen of this page in this process reads the seal.
+            record_rendering(
+                TABLE_VIEW_RENDERING,
+                content_digest,
+                table_view_inputs(reference, resolved[-1], byte_ceiling=ceiling),
+                view.text,
             )
         return tuple(resolved)
 

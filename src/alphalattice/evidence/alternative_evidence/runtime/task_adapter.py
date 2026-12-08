@@ -43,7 +43,11 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
-from alphalattice.control.workspace_runtime.verified_facts import verified_body
+from alphalattice.control.workspace_runtime.verified_facts import (
+    record_rendering,
+    rendering_proved,
+    verified_body,
+)
 from alphalattice.evidence.live_evidence.online_sources import (
     LayoutMemo,
     admit_parse_memo,
@@ -96,7 +100,7 @@ from ..retrieval.contracts import (
     RetrievalGenerationRecord,
     WholeFilingsGeneration,
 )
-from ..retrieval.session import MATTER_VIEW_BYTES
+from ..retrieval.session import MATTER_VIEW_BYTES, TABLE_VIEW_RENDERING, table_view_inputs
 from ..sources.campaign import SecCampaignLedger
 from ..sources.contracts import (
     AcquiredEvidenceSourceReferenceSet,
@@ -486,13 +490,15 @@ def _verify_table_view(
     reference: AlternativeEvidenceDocumentReference,
     original: tuple[bytes, str, str] | None,
 ) -> None:
-    """Prove a delivered table view again, as the session proved it when
-    it was read: the span's range is the placeholder the binding names in
-    the canonical text, the retained original behind the document is the
-    one the binding names by content hash, and the page rendered from it
-    under the same rules and ceiling is the excerpt, byte for byte. A
-    view that cannot be proved refuses the packet by the view's own name;
-    nothing is re-read from a source and nothing is interpreted.
+    """Prove a delivered table view: the span's range is the placeholder the
+    binding names in the canonical text, the retained original behind the
+    document is the one the binding names by content hash, and the page
+    rendered from it under the same rules and ceiling is the excerpt, byte
+    for byte. A page this process sealed as rendered, under these exact
+    inputs and text, is checked against its seal instead of rendered again;
+    one with no seal is rendered and sealed. A view that cannot be proved
+    refuses the packet by the view's own name; nothing is re-read from a
+    source and nothing is interpreted.
     """
 
     binding = span.table_view
@@ -518,6 +524,9 @@ def _verify_table_view(
         or verified_body(content, content_digest, form="raw") is None
     ):
         raise ValueError("alternative_evidence.brief_table_view_original_mismatch")
+    inputs = table_view_inputs(reference, span, byte_ceiling=MATTER_VIEW_BYTES)
+    if rendering_proved(TABLE_VIEW_RENDERING, content_digest, inputs, span.excerpt):
+        return
     try:
         view = render_table_view(
             content,
@@ -540,6 +549,7 @@ def _verify_table_view(
         or view.rows_to != binding.rows_to
     ):
         raise ValueError("alternative_evidence.brief_span_source_mismatch")
+    record_rendering(TABLE_VIEW_RENDERING, content_digest, inputs, span.excerpt)
 
 
 def recorded_counts(

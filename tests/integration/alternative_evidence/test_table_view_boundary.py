@@ -165,7 +165,7 @@ def test_the_catalogue_and_the_rendering_agree_with_the_original() -> None:
 def test_a_table_view_is_delivered_through_the_verified_session_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a verified original contributes one parse for all its pages."""
+    """Only a verified original contributes one parse for all its pages, and its reopen none."""
     parses = 0
     reservations = []
 
@@ -267,12 +267,13 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(
                 AlternativeEvidenceResolvedSpan.model_validate(
                     {**payload, "span_handle": "SPAN-M01-R0001"}
                 )
-            # The packet reader proves the view again when the packet is
-            # reopened -- the placeholder range against the canonical text,
-            # the original against the binding's content hash, the excerpt
-            # against the page rendered again -- and refuses by name what
-            # it cannot prove (the book journey's first coverage read had
-            # refused every view as a source mismatch).
+            # The packet reader proves the view when the packet is reopened --
+            # the placeholder range against the canonical text, the original
+            # against the binding's content hash, the excerpt against the seal
+            # the session's rendering left, or against the page rendered again
+            # where no seal holds -- and refuses by name what it cannot prove
+            # (the book journey's first coverage read had refused every view
+            # as a source mismatch).
             from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
                 _verify_table_view,
             )
@@ -287,7 +288,11 @@ def test_a_table_view_is_delivered_through_the_verified_session_read(
             )
             assert original is not None
             assert original[1] == span.table_view.parent_source_content_hash
-            _verify_table_view(span, text=text, reference=canonical, original=original)
+            _verify_table_view(loaded.spans[0], text=text, reference=canonical, original=original)
+            assert parses == 1, "the sealed page is checked, never rendered again"
+            with verified_facts.full_content_proof():  # no seal answers: rendered and proved
+                _verify_table_view(span, text=text, reference=canonical, original=original)
+            assert parses == 2
             with pytest.raises(ValueError, match="brief_span_source_mismatch"):
                 _verify_table_view(
                     span.model_copy(update={"excerpt": span.excerpt.replace("Footnote", "Note")}),

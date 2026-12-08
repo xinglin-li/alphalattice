@@ -1117,6 +1117,26 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches values derived from a file's bytes by content and kind; the digest comes from the trust record."
     },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._RENDERINGS::rendered-views-proved-process": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_RENDERINGS"
+      ],
+      "definition_line": 1185,
+      "key": "rendering kind, the original's BLAKE3, every other render input and the rendered text",
+      "dependency_coverage": "The proved body's digest, the canonical revision, range, ceiling, binding and the exact rendered text",
+      "invalidation_rule": "none; a changed input or text is another key",
+      "size_bound": "4096 entries",
+      "bound_scope": "process entries",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes: the next reopen renders and proves again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _RENDERINGS in its module, instance, or call namespace"
+      },
+      "source_commit": "93ce162f152a116421bde2de73b6f447e190e32c",
+      "description": "Seals each table view page a reader rendered from a proved original, so a reopen in the same process checks it instead of rendering again."
+    },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._TRUSTED::held-workspace-file-digests-kept": {
       "owner": "alphalattice.control.workspace_runtime",
       "defined_by": [

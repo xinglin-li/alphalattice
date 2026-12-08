@@ -20,6 +20,9 @@
   beside the digests in `runtime/verified-files.jsonl`, or for the process.
 - A **stored body** is proved against its recorded digest and size from the bytes held by the
   read. Its proof is counted for the current stage and is never kept for a later read.
+- A **rendering** (a table view) is sealed when its reader renders it from a proved body: by
+  the body's digest, its other inputs and the rendered text, for the process only. A later
+  check of the same text under the same inputs reads the seal instead of rendering again.
 
 A missing fact only costs the full computation: the records are rebuildable caches, and a
 store that predates the year-fact table holds none until its first writer creates it.
@@ -1177,6 +1180,24 @@ def verified_body_file[T: bytes | None](
                 owner[0] if owner is not None and owner[1].body is body else _BodyProof(None, body)
             )
         return body
+
+
+_RENDERINGS: BoundedMemo[tuple[str, ...], bool] = BoundedMemo(capacity=4096, owner_lifetime=True)
+"""Renderings this process proved from a verified body, each keyed by its kind, the body's
+digest, every other input and the rendered text itself; nothing outlives the process."""
+
+
+def rendering_proved(kind: str, digest: str, inputs: tuple[str, ...], rendering: str) -> bool:
+    """Whether this process proved `rendering` from the body `digest` names under exactly
+    `inputs`; never inside ``full_content_proof()``."""
+    return not full_proof() and (kind, digest, *inputs, rendering) in _RENDERINGS
+
+
+def record_rendering(kind: str, digest: str, inputs: tuple[str, ...], rendering: str) -> None:
+    """Seal, for this process, a rendering its caller proved from the verified body `digest`
+    names; nothing is sealed inside ``full_content_proof()``."""
+    if not full_proof():
+        _RENDERINGS[(kind, digest, *inputs, rendering)] = True
 
 
 def file_read_stamp(handle: BinaryIO) -> Stamp:
