@@ -208,9 +208,11 @@ StageWires = BoundedMemo[tuple[object, ...], tuple[bytearray, str]]
 class ScopedStageDigests(StageDigests):
     """Own a stage's ordinary slots, its kept wires and its bounded canonical content facts."""
 
-    def __init__(self, *, owner_lifetime: bool = False) -> None:
-        """Open the stage's ordinary slots, its byte-limited wires and canonical facts."""
+    def __init__(self, *, owner_lifetime: bool = False, task: StageDigests | None = None) -> None:
+        """Open the stage's ordinary slots, its byte-limited wires and canonical facts. `task` is
+        the holder of the Task execution the stage runs in (`open_task_digests`)."""
         super().__init__(owner_lifetime=owner_lifetime)
+        self.task = task
         # The stage holder's close clears these inner stores. They are not
         # open resources of an individual call within the stage.
         self.canonical = BoundedMemo[str, str](
@@ -261,6 +263,14 @@ def stage_digests(digests: StageDigests | None = None) -> Iterator[None]:
 def open_stage_digests() -> StageDigests | None:
     """The stage's open digest holder, for work it hands to another thread (`stage_digests`)."""
     return _STAGE_DIGESTS.get()
+
+
+def open_task_digests() -> StageDigests | None:
+    """The holder of the Task execution the open stage runs in: a claim one stage proved on exact
+    bytes that a later stage of the same Task reads instead of proving it again. It lives in
+    memory only and closes with the Task's execution; None outside a Task's stage."""
+    held = _STAGE_DIGESTS.get()
+    return held.task if isinstance(held, ScopedStageDigests) else None
 
 
 def stage_canonical_digest(

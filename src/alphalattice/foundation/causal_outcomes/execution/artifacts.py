@@ -10,6 +10,7 @@ from typing import cast
 
 import pyarrow as pa
 
+from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_utf8_row_list_wire
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
@@ -67,25 +68,13 @@ _CHUNK_ROW_COUNT_INVALID = "causal execution outcome catalog row count is invali
 
 def chunk_identity(ordered: pa.Table) -> str:
     """A chunk's identity: the canonical JSON of (listing, formation, row hash) per row, its rows
-    ordered by formation session and listing. A formation session is encoded as ``str(value)`` by
-    the canonical encoder, so the columns are read once each and the session is given as that
-    string: the same bytes, without a dict per row."""
-    digest = identity_blake3(b'{"rows":[')
+    ordered by formation session and listing. The rows are encoded from the columns in the
+    canonical encoder's ASCII spelling, a formation session as ``str(value)``
+    (`canonical_utf8_row_list_wire`): the same bytes, without a Python value per cell."""
     keys = ordered.select(["listing_id", "formation_session", "row_hash"])
-    for index, batch in enumerate(keys.to_batches(max_chunksize=8192)):
-        if index:
-            digest.update(b",")
-        listings, dates, hashes = batch.columns
-        rows = tuple(
-            zip(
-                listings.to_pylist(),
-                map(str, dates.to_pylist()),
-                hashes.to_pylist(),
-                strict=True,
-            )
-        )
-        digest.update(memoryview(canonical_json(rows).encode("ascii"))[1:-1])
-    digest.update(b'],"schema":')
+    digest = identity_blake3(b'{"rows":')
+    digest.update(canonical_utf8_row_list_wire(keys, ensure_ascii=True))
+    digest.update(b',"schema":')
     digest.update(canonical_json(_SCHEMA_ID).encode("ascii"))
     digest.update(b"}")
     return tagged_blake3(digest)

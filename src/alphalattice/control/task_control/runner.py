@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     ScopedStageDigests,
     StageDigests,
+    open_stage_digests,
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping, checkpoint
@@ -382,6 +383,8 @@ class _RunnerContext:
     clock: Callable[[], datetime]
     pool: _WorkPool
     stage_scope: _StageScope | None
+    digests: StageDigests | None = None
+    """The execution's own holder, each stage's `task` (`open_task_digests`)."""
 
 
 _OWNER_CODE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
@@ -706,6 +709,7 @@ class TaskControlRunner:
                         clock=self.clock,
                         pool=pool,
                         stage_scope=stage_scope,
+                        digests=open_stage_digests(),
                     )
                     while (step := self._step(task_id, execution.execution_id, context)) is True:
                         pass
@@ -878,7 +882,7 @@ class TaskControlRunner:
             # This attempt, after the stage's interrupted ones in a row.
             attempt = registry.consecutive_interruptions(task_id, definition.stage_id) + 1
             refused = None if self.stage_gate is None else self.stage_gate(task)
-            digests = ScopedStageDigests()
+            digests = ScopedStageDigests(task=context.digests)
             pool.digests[definition.stage_id] = digests
             pool.start(
                 definition,

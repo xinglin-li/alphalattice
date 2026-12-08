@@ -9,7 +9,11 @@ from typing import cast
 
 import pyarrow as pa
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, open_stage_digests
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    BoundedMemo,
+    open_stage_digests,
+    open_task_digests,
+)
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import full_proof
 from alphalattice.foundation.data_layer.panel_storage import (
@@ -53,12 +57,25 @@ class PanelRowClaim:
 
 
 def hold_written_panel_rows(chunk: PublishedPanelChunk, claim: PanelRowClaim) -> None:
-    """Carry the composition writer's proof to readers in the same publication stage."""
-    if (stage := open_stage_digests()) is not None and chunk.writer_body_proof is not None:
-        stage["panel-written-rows", chunk.writer_body_proof, chunk.storage] = (
-            claim,
-            chunk.content_hash,
-        )
+    """Carry the composition writer's proof to readers in the same publication stage, and in
+    the later stages of its Task (`open_task_digests`), keyed by the exact body it wrote."""
+    if chunk.writer_body_proof is None:
+        return
+    for holder in (open_stage_digests(), open_task_digests()):
+        if holder is not None:
+            holder["panel-written-rows", chunk.writer_body_proof, chunk.storage] = (
+                claim,
+                chunk.content_hash,
+            )
+
+
+def _written_rows_claim(proof: object, binding: object) -> tuple[object, str] | None:
+    """The writer's claim on this exact body, held by this stage or by an earlier stage of its
+    Task (`hold_written_panel_rows`); None when no writer in this Task proved it."""
+    for holder in (open_stage_digests(), open_task_digests()):
+        if holder is not None and (held := holder.get(("panel-written-rows", proof, binding))):
+            return held
+    return None
 
 
 def _validate_manifest_chunk(part: PanelPart, manifest: dict[str, object], item: dict) -> None:
@@ -486,9 +503,8 @@ class FeaturePanelReader:
         with body.value_reader() as (proof, read):
             if (
                 isinstance(body, PanelCatalogChunk)
-                and (stage := open_stage_digests()) is not None
                 and not full_proof()
-                and stage.get(("panel-written-rows", proof, body.binding))
+                and _written_rows_claim(proof, body.binding)
                 == (
                     PanelRowClaim(
                         expected_schema_hash,

@@ -795,8 +795,12 @@ def test_reader_validates_each_chunk_under_the_binding_that_wrote_it(
 
 
 def _check_committed_panel_writer_proof(tmp_path: Path, monkeypatch, *, changed: bool) -> None:
-    """Use the writer's proved rows in its stage and refuse a later value change."""
-    from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    """Use the writer's proved rows in its stage and in a later stage of its Task, prove them
+    again outside the Task, and refuse a value changed between the write and a later stage."""
+    from alphalattice.capabilities.domain_contracts.bounded_memo import (
+        ScopedStageDigests,
+        stage_digests,
+    )
     from alphalattice.foundation.data_layer import history_runtime
     from alphalattice.foundation.data_layer.panel_catalog import PART_ROWS
     from alphalattice.foundation.feature_engine.panels import reader as owner
@@ -819,7 +823,8 @@ def _check_committed_panel_writer_proof(tmp_path: Path, monkeypatch, *, changed:
         end_session=day,
         factor_columns=factors,
     )
-    with stage_digests():
+    task = ScopedStageDigests()  # the preparation Task's own holder, across its stages
+    with stage_digests(ScopedStageDigests(task=task)):
         composition = PanelArtifactCompositionOwner(resolver).begin(
             operation_id="initial",
             binding=_binding(as_of_session=day),
@@ -838,22 +843,28 @@ def _check_committed_panel_writer_proof(tmp_path: Path, monkeypatch, *, changed:
             "schema_hash": prepared.schema_hash,
             "safe_summary": {"factor_catalog_summary": dict.fromkeys(factors)},
         }
-        if changed:
-            binding = prepared.chunks[0].storage
-            assert binding is not None
-            _, _, port = history_runtime._result_writer(None)
-            # Change the stored factor_b cell while leaving its row hash and descriptor intact.
-            value_column = "value_" + b"factor_b".hex()
-            port.lake.execute(
-                f"UPDATE {PART_ROWS} SET {value_column} = 99 WHERE artifact_id = ? AND row_no = 0",
-                [binding.artifact_id],
-            )
-            with pytest.raises(ValueError, match=r"feature_panel\.chunk_commitment_conflict"):
-                reader._qualified_parts(manifest, request)
-        else:
+        if not changed:
             assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
             assert calls == []
-
-    if not changed:
+    if changed:
+        binding = prepared.chunks[0].storage
+        assert binding is not None
+        _, _, port = history_runtime._result_writer(None)
+        # Change the stored factor_b cell while leaving its row hash and descriptor intact.
+        value_column = "value_" + b"factor_b".hex()
+        port.lake.execute(
+            f"UPDATE {PART_ROWS} SET {value_column} = 99 WHERE artifact_id = ? AND row_no = 0",
+            [binding.artifact_id],
+        )
+    # A later stage of the same Task: the writer's claim on the exact body it wrote.
+    with stage_digests(ScopedStageDigests(task=task)):
+        if changed:
+            with pytest.raises(ValueError, match=r"feature_panel\.chunk_commitment_conflict"):
+                reader._qualified_parts(manifest, request)
+            return
+        assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
+        assert calls == []
+    # Another Task's stage holds no claim: the rows are proved again from their values.
+    with stage_digests(ScopedStageDigests(task=ScopedStageDigests())):
         assert [part.row_count for part in reader._qualified_parts(manifest, request)] == [2]
         assert calls == [2]

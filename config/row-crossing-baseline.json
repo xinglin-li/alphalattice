@@ -27,7 +27,7 @@
     "src/alphalattice/control/workspace_runtime/verified_facts.py::row-crossing[fetchall]": 1,
     "src/alphalattice/evidence/alternative_evidence/storage/world.py::row-crossing[fetchall]": 3,
     "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::row-crossing[fetchall]": 3,
-    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::row-crossing[to_pylist]": 4,
+    "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/causal_outcomes/execution/publication.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/causal_outcomes/execution/readers.py::row-crossing[to_pylist]": 8,
     "src/alphalattice/foundation/data_layer/backup.py::row-crossing[fetchall]": 7,

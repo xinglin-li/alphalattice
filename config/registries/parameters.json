@@ -11676,12 +11676,12 @@
 "count": 1,
 "description": "Only exponents above minus ten can need a zero added to the exponent's spelling."
 },
-"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::utf8_value_hashes::3": {
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::kept::3": {
 "class": "METHOD",
 "count": 1,
 "description": "Shift right by three to find the byte containing a slot in the Arrow validity bitmap."
 },
-"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::utf8_value_hashes::7": {
+"src/alphalattice/capabilities/domain_contracts/arrow_identity.py::kept::7": {
 "class": "METHOD",
 "count": 1,
 "description": "Mask the low three bits to find the slot's bit within its Arrow validity byte."

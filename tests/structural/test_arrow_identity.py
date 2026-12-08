@@ -23,9 +23,10 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
     canonical_utf8_row_list_wire,
     canonical_utf8_row_list_wires,
+    utf8_value_hashes,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import canonical_json
+from alphalattice.kernel.identity import blake3_digest, canonical_json
 
 _SPECIAL_FLOATS = (
     0.0,
@@ -145,6 +146,13 @@ def test_row_and_value_hashes_equal_the_canonical_encoder(seed: int) -> None:
             for start, count in zip(starts, counts, strict=True)
         ]
         assert canonical_row_hashes(doubled) == [canonical_hash(row) for row in doubled.to_pylist()]
+        # Each UTF-8 value's own tagged digest, a null slot kept: over two chunks, and a slice.
+        for name in ("alpha_text", "wide_text"):
+            for column in (doubled.column(name), doubled.column(name).slice(rows // 2, rows)):
+                assert utf8_value_hashes(column) == [
+                    None if value is None else blake3_digest(value.encode("utf-8"))
+                    for value in column.to_pylist()
+                ]
         # Rows as positional lists in column order, the shape a store hashes
         # when its identity is a sequence of per-row tuples.
         assert canonical_hash_with_row_lists(payload, key="rows", table=doubled) == canonical_hash(

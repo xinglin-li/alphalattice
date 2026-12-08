@@ -116,6 +116,11 @@ def blake3_digest(data: Buffer) -> str:
     return tagged_blake3(integrity_blake3(data))
 
 
+def tagged_identity_blake3_values(values: Iterable[Buffer]) -> list[str]:
+    """The tagged `identity_blake3` digest of each buffer, in order, in one call."""
+    return [BLAKE3_TAG + _blake3(value).hexdigest() for value in values]
+
+
 def integrity_blake3_stream(stream: BinaryIO) -> Blake3Digest:
     """Hash the remaining bytes of an open file with bounded memory."""
     digest = integrity_blake3()
