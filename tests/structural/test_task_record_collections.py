@@ -27,7 +27,7 @@ STRICT_READERS = {
     ),
     # Continuation chooses a retained preparation only from complete canonical authority.
     COMPOSITION + "evidence_review_resume.py": ("", "resumable_preparation"),
-    # The same install sent again records itself as each blocked install's successor.
+    # The same install sent again continues each blocked one not yet continued.
     COMPOSITION + "evidence_authority_setup.py": ("EvidenceInstall", "_continue_blocked"),
     COMPOSITION + "feature_trials.py": ("FeatureTrials", "way_on"),
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),

@@ -495,5 +495,10 @@ EVIDENCE_REVIEW = RoadSpec(
     walk=_chain,
     refs=_refs,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
+    owed={  # an install blocked for want of network: the person's allowance, read for its way
+        "evidence_review.workspace_network_not_allowed": {
+            "network": {"operation": "NETWORK_ACCESS"}
+        }
+    },
 )
 """The review as a road: its preparation, the Analysts' answers, the CRO's and the publication."""

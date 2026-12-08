@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -29,6 +30,7 @@ from alphalattice.control.product_host.composition.roads import (
     folder_answer,
     road_identity,
 )
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import create_data_root
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.interface.local_application.cli_contract import command, join, shell
@@ -218,10 +220,51 @@ _TABLE = RoadSpec(
 """A road whose first step refuses the same way at every walk, then briefs and their answers."""
 
 
+_NO_NETWORK = "evidence_review.workspace_network_not_allowed"
+_INSTALLS = SimpleNamespace(state={}, admitted=[], started=threading.Event(), wakes=[])
+"""The blocked road's installs: each Task's state, each admission in order, and the wake lines."""
+
+
+class _InstallChain:
+    """A walk's chain whose install request admits a Task that runs until a row ends it."""
+
+    def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
+        if document["operation"] == "STATUS":
+            state = _INSTALLS.state[document["task_id"]]
+            return {"status": "REFUSED", "lifecycle": state.value, "failure_code": _NO_NETWORK}
+        task = str(uuid4())
+        _INSTALLS.state[task] = TaskLifecycle.RUNNING
+        _INSTALLS.admitted.append(task)
+        _INSTALLS.started.set()
+        return {"status": "PENDING", "task_id": task}
+
+    def stop(self, step: str, body: dict[str, Any]) -> dict[str, Any]:
+        return {**body, "chain": {"stopped_at": step}}
+
+
+def _install(walk: Any) -> dict[str, Any]:
+    sent = walk.chain.send("install", {"operation": "EVIDENCE_INSTALL"})
+    return {"status": "ROAD_WAITING", "waiting_task_id": sent["task_id"]}
+
+
+_BLOCKED = RoadSpec(
+    "blocked",
+    1,
+    ("x",),
+    ("x",),
+    (RoadStep("install", "task", ("EVIDENCE_INSTALL", "STATUS"), _install),),
+    {},
+    walk=lambda *_: _InstallChain(),
+    refs=lambda final: {"lifecycle": final["lifecycle"]},
+    owed={_NO_NETWORK: {"network": {"operation": "NETWORK_ACCESS"}}},
+)
+"""A road whose one step admits an install and waits on it; the install blocks for network."""
+
+
 @pytest.fixture
 def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
-    """The table road's owner on its own ledger; a walk runs only while `walking[0]` is set, on
-    a thread of its own as the activity's wake thread runs it."""
+    """The table road's owner on its own ledger, with the blocked road; a walk runs only while
+    `walking[0]` is set, on a thread of its own as the activity's wake thread runs it."""
     walking = [False]
 
     def queue_road_advance(road_id: str) -> None:
@@ -231,12 +274,18 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
     unsettled = SimpleNamespace(question_by_id=lambda *_args, **_kw: None)
     operations = SimpleNamespace(
         workspace_session=SimpleNamespace(task_control_registry=SimpleNamespace(workspace_id="ws")),
-        observer=SimpleNamespace(queue_road_advance=queue_road_advance),
+        observer=SimpleNamespace(
+            queue_road_advance=queue_road_advance,
+            queue_road_wake=lambda _thread, line: _INSTALLS.wakes.append(line),
+        ),
         goals=SimpleNamespace(store=SimpleNamespace(decisions=unsettled)),
+        dispatcher=SimpleNamespace(
+            status=lambda task: SimpleNamespace(lifecycle=_INSTALLS.state[str(task)])
+        ),
     )
     create_data_root(tmp_path)
     with HostLog.open(tmp_path) as log:
-        roads = Roads(operations, (_TABLE,), frozenset())
+        roads = Roads(operations, (_TABLE, _BLOCKED), frozenset({TaskLifecycle.RUNNING}))
         roads.ledger = RoadLedger("ws", log=lambda: log)
         yield roads, walking
 
@@ -408,3 +457,48 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
         f"alphalattice analyst-reads set --bundles 1 --mode SUBAGENTS "
         f"--person-said <person_confirmation: their words> {asked}"
     ), line
+
+
+@pytest.mark.proves("product_host.a_road_answers_a_task_that_ended_unwell")
+def test_an_install_that_blocks_is_answered_once_and_never_admitted_again_on_its_wake(
+    table_road: tuple[Roads, list[bool]],
+) -> None:
+    """The road's step admits an install and waits; when it blocks, its end wakes the road,
+    which answers it with the step owed, first in the woken caller's line, and admits it again
+    neither on that wake nor at the Host's start: only the caller's retry admits it once more."""
+    roads, walking = table_road
+    wake = {"thread": "lead-thread"}
+
+    def run(**call: Any) -> dict[str, Any]:
+        fields = {"road": None, "given": None, "road_id": None, "decision": None}
+        fields |= {"checkpoint": None, "wait_seconds": 10}
+        return roads.run(**{**fields, "wake": wake, **call}, caller="EXTERNAL_AUTOMATION")
+
+    first = run(road="blocked", given={"x": "1"})  # a queued caller returns before its Task ends
+    assert first["status"] == "STILL_RUNNING", first
+    road_id = first["road_id"]
+    assert roads.advance(road_id) is None  # its walk admits the install and waits on it
+    (blocked,) = _INSTALLS.admitted
+    _INSTALLS.state[blocked] = TaskLifecycle.BLOCKED
+    roads.task_moved(blocked)  # the install's end wakes the road
+    assert _INSTALLS.admitted == [blocked]  # red before: its wake admitted it again
+    state = roads.ledger.read(road_id)
+    assert state is not None and state.checkpoint is not None
+    assert (state.checkpoint[1], state.checkpoint[3]) == (
+        "REFUSED",
+        {"lifecycle": "BLOCKED", "failure_code": _NO_NETWORK},
+    )
+    assert _INSTALLS.wakes == [
+        f"The road blocked reached REFUSED ({_NO_NETWORK}). Send first: alphalattice network "
+        f"show. Then try it again: alphalattice road run --road-id {road_id}"
+    ], _INSTALLS.wakes
+    restarted = Roads(roads.operations, tuple(roads.specs.values()), frozenset())
+    restarted.ledger = roads.ledger
+    restarted.task_moved(None)  # the Host's start replays its roads: the stop stays the caller's
+    assert _INSTALLS.admitted == [blocked]
+    _INSTALLS.started.clear()
+    walking[0] = True
+    again = run(road_id=road_id)  # the retry the answer owes, after the person's allowance
+    assert again["status"] == "STILL_RUNNING", again
+    assert _INSTALLS.started.wait(30)
+    assert len(_INSTALLS.admitted) == 2, _INSTALLS.admitted  # its own walk admits it once

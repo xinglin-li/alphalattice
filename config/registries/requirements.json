@@ -3817,6 +3817,13 @@
       "seconds": 30,
       "lower_layer": "It needs the real Host's dispatcher, its Task joins, the owners' reuse answers and the log's road events together, which no unit holds."
     },
+    "product_host.a_road_answers_a_task_that_ended_unwell": {
+      "description": "If a road walked a step again when the Task it waited on blocked, its own wake would admit that Task again and again, and its caller would never hear the step it owes.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It needs the Host's road ledger, its log and the owner's wake together, which no unit holds."
+    },
     "product_host.a_road_is_keyed_by_its_name_version_and_inputs": {
       "description": "If a road's key followed anything but its name, version and bound inputs, a second approval of the same road would start a second walk, or a changed input would join the old one.",
       "owner": "alphalattice.control.product_host",

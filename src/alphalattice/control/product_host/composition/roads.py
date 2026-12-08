@@ -41,10 +41,11 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, command
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
@@ -71,8 +72,9 @@ _NEXT_MOVER: Final[Mapping[str, tuple[Mover, Owed]]] = {
 """Who moves a road on from each answer, and the step that mover owes before its run. The caller:
 after briefs, its readers' answers sent into the road (ANSWERS); at a person's question, their
 word relayed (RELAY); after a refusal, the corrected answers its `answers` step awaits, else the
-run that walks the refused step again, and once that run meets the same refusal, the remedy the
-refusal names (its `next_action`). The Host: a walk or a Task runs, or every answer a held
+requests its code owes (a blocked install's network allowance, `RoadSpec.owed`) and the run that
+walks the refused step again, and once that run meets the same refusal, the remedy the refusal
+names (its `next_action`). The Host: a walk or a Task runs, or every answer a held
 checkpoint awaits is in for its walk to file. Nobody: the road ended. A road call waits only
 where the Host moves next (`next_mover`), and each answer's next requests are the owed step this
 table names, then the run (`_next_requests`)."""
@@ -195,6 +197,9 @@ class RoadSpec:
     """Inputs an approved road may still be given, each to the step that first reads it: they do
     not key the road, and once a checkpoint at or past that step is recorded, a different value
     is refused (`road.input_used`)."""
+    owed: Mapping[str, Mapping[str, dict[str, Any]]] = field(default_factory=dict)
+    """Refusals whose remedy is a request its caller sends before the run that walks the refused
+    step again, by failure code: the requests that answer owes."""
 
     def __post_init__(self) -> None:
         """Refuse a step that follows one not before it, or a duplicate step."""
@@ -564,8 +569,9 @@ class Roads:
         self.ledger = RoadLedger(registry.workspace_id)
         self._lock = Lock()
         self._road_locks: dict[str, Lock] = {}
-        self._waiting: dict[str, str] = {}
-        """Each road stopped at a running Task, by the Task it waits on."""
+        self._waiting: dict[str, tuple[str, str]] = {}
+        """Each road stopped at a running Task: the Task it waits on and the step that Task's
+        end answers if it fails."""
         self._placeless: set[str] = set()
         """Each road the queue refused for want of a place."""
         self._issued: dict[str, int] = {}
@@ -796,7 +802,7 @@ class Roads:
                 return refused("road.unknown")
             if state.ended is None:
                 self.ledger.ended(road_id, "CANCELLED", actor="agent")
-            task = self._waiting.pop(road_id, None)
+            task = (self._waiting.pop(road_id, None) or (None, None))[0]
             if task in state.inputs.values():
                 task = None
             self._placeless.discard(road_id)
@@ -830,7 +836,9 @@ class Roads:
     def task_moved(self, task_id: str | None) -> None:
         """Advance each road the Task's event lets go on: the roads stopped at it once it ended,
         and those the queue refused, now that a place may be free. None, at the Host's start,
-        advances every road approved and not ended nor held for the agent's decision."""
+        advances every road approved and not ended nor held for the agent. A refusal from a Task
+        that blocked stays its caller's until that caller's retry is accepted (`advancing`): a
+        blocked Task never resumes, while one left for recovery resumes at this start."""
         if task_id is None:
             due = [
                 road_id
@@ -838,7 +846,10 @@ class Roads:
                 if (state := self.ledger.read(road_id)) is not None
                 and (
                     state.checkpoint is None
-                    or state.checkpoint[1] not in _HELD
+                    or (
+                        state.checkpoint[1] not in _HELD
+                        and (state.advancing or not _blocked(state.checkpoint))
+                    )
                     or (
                         (spec := self.specs.get(state.road)) is not None
                         and _resumes(spec, state) is not None
@@ -847,7 +858,9 @@ class Roads:
             ]
         else:
             with self._lock:
-                waiting = [road for road, task in self._waiting.items() if task == str(task_id)]
+                waiting = [
+                    road for road, (task, _) in self._waiting.items() if task == str(task_id)
+                ]
                 placeless = sorted(self._placeless - set(waiting))
             # A road waiting on its own Task goes on at that Task's end; a road the queue
             # refused goes on at any Task event, since a start or a cancel frees a place too.
@@ -947,12 +960,12 @@ class Roads:
     def _advanced(self, road_id: str) -> dict[str, Any] | None:
         """The walk, under the road's lock. A road already stopped at a Task that still runs is
         not walked again: that Task's end continues it, and a second walk would ask its step
-        again while it runs."""
+        again while it runs. One that ended without succeeding is the road's answer."""
         state = self.ledger.read(road_id)
         if state is None or state.ended is not None:
             return None if state is None else self._ended(state)
         with self._lock:
-            stopped_at = self._waiting.get(road_id)
+            stopped_at, at_step = self._waiting.get(road_id) or (None, None)
         if stopped_at is not None and self._running(stopped_at):
             return None
         spec = self.specs.get(state.road)
@@ -961,6 +974,12 @@ class Roads:
         held, start = state.checkpoint, _resumes(spec, state)
         if held is not None and held[1] in _HELD and start is None:
             return _answer(state, held, spec)  # the agent's decision moves it
+        if (
+            stopped_at is not None
+            and at_step is not None
+            and (failed := self._failed(state, spec, stopped_at, at_step)) is not None
+        ):
+            return failed
         owned: set[str] = set()
         placed = False
         for _turn in range(_TURNS):
@@ -983,9 +1002,11 @@ class Roads:
                     return None if held is None else _answer(state, held, spec)
                 task = str(final["waiting_task_id"])
                 with self._lock:
-                    self._waiting[road_id] = task
+                    self._waiting[road_id] = (task, str(walk.state["step"]))
                 if self._running(task):  # its end continues the road
                     return None
+                if (failed := self._failed(state, spec, task, str(walk.state["step"]))) is not None:
+                    return failed
                 continue
             kind, code = answer_of(final)
             reaction = None if code is None else spec.way_on.get(code.partition(":")[0])
@@ -1004,6 +1025,23 @@ class Roads:
             return self._answered(state, kind, code, final, walk, spec)
         stopped = {"status": "REFUSED", "failure_code": "road.no_answer"}
         return self._answered(state, "REFUSED", "road.no_answer", stopped, walk, spec)
+
+    def _failed(
+        self, state: RoadState, spec: RoadSpec, task: str, step: str
+    ) -> dict[str, Any] | None:
+        """A Task the road waited on that ended without succeeding, answered as its step's stop
+        (None once it succeeded): a blocked install's remedy is its caller's step, so the road
+        never walks that step again on its own wake, which would admit the Task again."""
+        if self.operations.dispatcher.status(UUID(task)).lifecycle is TaskLifecycle.SUCCEEDED:
+            return None
+        walk = RoadWalk(
+            state.inputs, spec.walk(self.operations, state.inputs, state.caller, state.requester)
+        )
+        walk.state["step"] = step
+        ended = walk.chain.send(step + "_task", {"operation": "STATUS", "task_id": task})
+        final = walk.chain.stop(step, ended)
+        kind, code = answer_of(final)
+        return self._answered(state, kind, code, final, walk, spec)
 
     def _answered(
         self,
@@ -1035,9 +1073,10 @@ class Roads:
             else:
                 seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
                 checkpoint = (seq, kind, step, refs)
-        self._wake(state, kind)
-        if checkpoint is not None:
-            return _answer(state, checkpoint, spec)
+        answer = None if checkpoint is None else _answer(state, checkpoint, spec)
+        self._wake(state, kind, answer)
+        if answer is not None:
+            return answer
         ended = self.ledger.read(state.road_id)
         return self._ended(ended or state)
 
@@ -1146,9 +1185,10 @@ class Roads:
             "next_requests": owed,
         }
 
-    def _wake(self, state: RoadState, kind: str) -> None:
+    def _wake(self, state: RoadState, kind: str, answer: Mapping[str, Any] | None = None) -> None:
         """Queue the road's Codex wake once, at the answer it waits for: a Host-authored line on
-        the activity's wake sender, through the Host's own Codex."""
+        the activity's wake sender, through the Host's own Codex. A refusal's line names the
+        requests it owes before its retry, since a bare run there walks the refused step again."""
         observer = self.operations.observer
         if observer is None:
             return
@@ -1161,6 +1201,17 @@ class Roads:
             f"The road {state.road} reached {kind}. "
             f"Read it with: alphalattice road run --road-id {state.road_id}"
         )
+        if kind == "REFUSED" and answer is not None:
+            owed = [
+                command(request, prefix=("alphalattice",))
+                for name, request in answer["next_requests"].items()
+                if name != "run"
+            ]
+            line = (
+                f"The road {state.road} reached REFUSED ({answer['failure_code']}). "
+                + (f"Send first: {'; '.join(owed)}. " if owed else "")
+                + f"Then try it again: alphalattice road run --road-id {state.road_id}"
+            )
         observer.queue_road_wake(str(thread), line)
 
     def _still_running(
@@ -1168,7 +1219,7 @@ class Roads:
     ) -> dict[str, Any]:
         state = self.ledger.read(road_id)
         with self._lock:
-            task = self._waiting.get(road_id)
+            task = (self._waiting.get(road_id) or (None, None))[0]
         run = {
             "operation": "ROAD_RUN",
             "road_id": road_id,
@@ -1192,6 +1243,11 @@ class Roads:
             "outcome": state.ended,
             "checkpoint": state.ended_refs or {},
         }
+
+
+def _blocked(held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
+    """A checkpoint that answered a Task that blocked, which only its caller's step moves on."""
+    return (held[3] or {}).get("lifecycle") == TaskLifecycle.BLOCKED.value
 
 
 def _walk_steps(spec: RoadSpec, walk: RoadWalk, start: int = 0) -> dict[str, Any]:
@@ -1303,8 +1359,8 @@ def _next_requests(
     ANSWERS are its readers' to send, each by its bundle's own route, which the road receives as
     its thread accepts it: the caller owes only the run, and, once that run finds an answer an
     `answers` step still awaits (`missing`), that answer sent into the road from its folder
-    (`bundle submit`). RELAY, the person's word on the question. A plain refusal owes only the
-    run, which walks the refused step again."""
+    (`bundle submit`). RELAY, the person's word on the question. A refusal owes the requests its
+    code names (`RoadSpec.owed`), then the run, which walks the refused step again."""
     seq, kind, _step, refs = held_at
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
     owed: dict[str, Any] = {}
@@ -1321,6 +1377,9 @@ def _next_requests(
         for question in (refs or {}).get("person_questions") or ():
             if (bundles := question.get("analyst_reads_bundles")) is not None:
                 owed["relay"] = _relay(question, bundles)
+    elif kind == "REFUSED" and spec is not None:
+        code = str((refs or {}).get("failure_code") or "").partition(":")[0]
+        owed.update({name: dict(sent) for name, sent in spec.owed.get(code, {}).items()})
     if kind in _HELD or (refs or {}).get("failure_code") == _CORRECTIONS:
         run["road_checkpoint"] = seq  # the run that reads past it, once its steps are sent
     return {**owed, "run": run}

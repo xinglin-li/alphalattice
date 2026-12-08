@@ -477,14 +477,19 @@ class EvidenceInstall:
 
     def _continue_blocked(self, argv: Sequence[str], successor: UUID) -> None:
         """The same install sent again continues each blocked one (a BLOCKED Task does not
-        resume), so the stop reads as resolved once its successor succeeds (`task_attention`)."""
+        resume), so the stop reads as resolved once its successor succeeds (`task_attention`).
+        One already continued is left to its successor's chain: each stop is linked once."""
         registry = self.session.task_control_registry
         request = {"operation": "EVIDENCE_INSTALL", "evidence_setup": shlex.join(argv)}
+        continued = {
+            link.source_task_id for link in registry.recovery_links() if link.successor_task_id
+        }
         for blocked in registry.tasks():  # a control act reads complete authority
             if (
                 blocked.task_kind != EVIDENCE_INSTALL_TASK_KIND
                 or blocked.lifecycle is not TaskLifecycle.BLOCKED
                 or blocked.input.payload.get("arguments") != list(argv)
+                or blocked.task_id in continued
             ):
                 continue
             for linked in (None, successor):  # its preview, then the confirmed successor
