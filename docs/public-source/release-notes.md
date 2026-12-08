@@ -5,23 +5,25 @@ Latest released version: [0.2.12](#0212). Earlier measurements describe their ow
 
 ## 0.2.12
 
-**AlphaLattice 0.2.12 takes a new user from an empty folder to the committee's report on the full universe in 37 minutes with Claude Code and Claude Haiku, against 41 minutes on 0.2.11, for $2.47 of agent usage against $3.66. AlphaLattice's own share fell from 28.1 to 24.6 minutes. The investment committee now runs straight through: its members start together, the PM states its view first, and the verdict follows about five minutes later with no waiting. Data reads and writes go through one columnar storage layer, so the data root and workspace are smaller. It opens your 0.2.10 or 0.2.11 data root and workspace in place.**
+**AlphaLattice 0.2.12 takes a new user from an empty folder to the committee's report on the full universe in 37 to 41 minutes with Claude Code and Claude Haiku, about 0.2.11's 41, with three Analysts reading Evidence instead of eight and a third less agent usage ($2.43 to $2.47 against $3.66). AlphaLattice's own share fell from 28.1 minutes to 24.6 and 23.4, and the next-day Daily took 13 minutes from the close's data to reviewed positions. The investment committee now runs straight through: its members start together, the PM states its view first, and the verdict follows about five minutes later with no waiting. Data reads and writes go through one columnar storage layer, so the data root and workspace are smaller. It opens your 0.2.10 or 0.2.11 data root and workspace in place.**
 
 ### From an empty folder to the committee, at full scale
 
-On one Windows desktop, Claude Code with Claude Haiku ran first use online on the full universe (about 520 listings). The run covered data download, strategy build, Evidence, three Analysts in parallel, the chief risk officer and the investment committee's report. It needed no outside help. The machine averaged 29% busy across its processors during the run, other work included.
+On one Windows desktop, Claude Code with Claude Haiku ran first use online on the full universe (about 520 listings) twice: run 1 on an earlier build of this release, run 2 from a wheel of the release candidate, installed in a new folder. Each covered data download, strategy build, Evidence, three Analysts in parallel, the chief risk officer and the investment committee's report, with no outside help. The machine averaged 29% and 36% busy across its processors, other work included.
 
-| | 0.2.12 | 0.2.11 |
-| --- | --- | --- |
-| To the committee's report | 37.4 min | 40.7 min |
-| AlphaLattice's own share | 24.6 min | 28.1 min |
-| Interventions | none | none |
-| Analysts reading Evidence | 3, in parallel | 8 |
-| Agent usage | $2.47 | $3.66 |
-| Peak memory, the run's processes | 4.9 GB | 5.17 GB |
-| Data root and workspace after first use | 5.8 GB and 0.95 GB | 8.0 GB and 1.25 GB |
+| | 0.2.12, run 1 | 0.2.12, run 2 | 0.2.11 |
+| --- | --- | --- | --- |
+| To the committee's report | 37.4 min | 41.1 min | 40.7 min |
+| AlphaLattice's own share | 24.6 min | 23.4 min | 28.1 min |
+| Interventions | none | none | none |
+| Analysts reading Evidence | 3, in parallel | 3, in parallel | 8 |
+| Agent usage | $2.47 | $2.43 | $3.66 |
+| Evidence read or checked, by end weight | 100% | 99.6% | 98.4% |
+| Peak memory, the run's processes | 4.9 GB | 5.4 GB | 5.17 GB |
+| Data root and workspace after first use | 5.8 GB and 0.95 GB | 5.7 GB and 0.94 GB | 8.0 GB and 1.25 GB |
+| The next-day Daily, from the close's data to reviewed positions | 13.1 min | not run | not measured with an agent |
 
-The run ended with the committee's PROCEED_WITH_NOTES. Three Analysts read the Evidence in 4.4 minutes and the chief risk officer reviewed in 3.0, and the committee went from its members' start to the report in under 4 minutes. After the report, answering the Daily questions and recording the session's lessons took 3.7 minutes more. This is a single run on a busy machine, not an average.
+Both runs ended with the committee's PROCEED_WITH_NOTES. In run 1, three Analysts read the Evidence in 4.4 minutes and the chief risk officer reviewed in 3.0, and the committee went from its members' start to the report in under 4 minutes. Run 2's extra minutes are the agent's: its chief risk officer raised a challenge the PM ruled on, and its review's subagents ran about two minutes longer. The next-day Daily ran in run 1's workspace after the 12-08 close: the product waited for the close's data, then updated, reviewed and published the 12-09 positions in 13.1 minutes. These are single runs on a busy machine, not averages.
 
 ### Faster against 0.2.11
 
@@ -47,9 +49,11 @@ The run ended with the committee's PROCEED_WITH_NOTES. Three Analysts read the E
 
 ### Known limits
 
-- AlphaLattice's own share is now 24.6 of the 37.4 minutes; data preparation (8.9 minutes) is its largest step, and 0.2.13 targets it with the agent's review.
+- AlphaLattice's own share is now about 24 of the 37 to 41 minutes; data preparation (8.9 minutes) and the strategy build are its largest steps, and 0.2.13 targets them with the agent's review.
+- In a Daily's review, an issuer the SEC lists under more than one ticker can be named by another of its tickers (Block appeared as BSQKZ, not XYZ). The risk is still listed; 0.2.13 names it by the held listing.
+- A Daily review run in the evening can expire before the next open; refresh it before the open when it must cover the entry.
 - Evidence still parses each SEC filing twice, once for the download summary and once for the reviewed document, about 50 s of a first day. Combining them changes stored seals, so it waits for 0.2.13.
-- This release's full-scale run used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
+- This release's full-scale runs used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
 
 **Upgrade in place.** 0.2.12 opens a 0.2.11 or 0.2.10 data root and workspace as they are; no data moves. Stop the old Host, install 0.2.12, and start it on the same workspace; see [Upgrading](upgrading.md#upgrade-from-0211).
 
