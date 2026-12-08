@@ -164,10 +164,19 @@ def seal_epoch(path: Path) -> str:
     close left it -- another program wrote it -- or no
     close recorded at all (a crash) takes a new token, and no seal of an earlier one vouches
     again. A read-only open records nothing; one that finds the file moved holds a token of its
-    own. With no instance open, no seal vouches.
+    own. With no instance open, the epoch is the last close's record while the file is as that
+    close left it, read as an open reads it; otherwise no seal vouches.
     """
-    held = _EPOCHS.get(_book_key(Path(path)))
-    return held.token if held is not None else secrets.token_hex(16)
+    key = _book_key(Path(path))
+    held = _EPOCHS.get(key)
+    if held is not None:
+        return held.token
+    record = _seal_record(key)
+    epoch = record.get("epoch")
+    fingerprint = record.get("fingerprint")
+    if isinstance(epoch, str) and fingerprint is not None and fingerprint == store_fingerprint(key):
+        return epoch
+    return secrets.token_hex(16)
 
 
 def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:

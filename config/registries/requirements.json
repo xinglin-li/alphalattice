@@ -4905,6 +4905,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "workspace_runtime.a_seal_epoch_outlives_its_instance": {
+      "description": "If a seal epoch ended with its instance, every seal would be recomputed whenever no instance was open, though the file was as its last close left it.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.a_workspace_connection_asks_no_catalog_for_the_digest": {
       "description": "If a workspace connection asked DuckDB's function catalog before every digest statement, each availability write would pay a catalog scan of tens of milliseconds for a function its instance installed at open.",
       "owner": "alphalattice.control.workspace_runtime",
