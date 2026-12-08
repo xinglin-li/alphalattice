@@ -306,6 +306,7 @@ def risk_workflow(
     binding: ResearchWorkspaceExperimentInput,
     document: Mapping[str, Any],
     cancelled: Callable[[], bool] | None = None,
+    returns_ready: Callable[[Path, str], None] | None = None,
 ) -> tuple[ResearchProgramWorkflow, ResolvedResearchAuthority, dict[str, Any], dict[str, Any]]:
     """Resolve exact historical Risk scope and compose its causal return/estimator workflow.
 
@@ -318,6 +319,7 @@ def risk_workflow(
         binding: Exact admitted research input.
         document: Explicit authored Risk declaration.
         cancelled: Optional explicit cancellation callback.
+        returns_ready: Observer of the existing single surface after Risk proves its inputs.
 
     Returns:
         Workflow, exact authority, statistical/source preparation preview and normalized
@@ -482,7 +484,11 @@ def risk_workflow(
         sector_by_listing_id=sector_labels,
         freshness_probe=freshness,
         estimators=catalog,
-        develop=_developed_in_child(session.workspace, artifact_root),
+        develop=_developed_in_child(
+            session.workspace,
+            artifact_root,
+            returns_ready if not authority.listing_scopes else None,
+        ),
     )
     if cancelled is not None:
         executor.set_cancellation_check(cancelled)
@@ -520,7 +526,9 @@ def risk_workflow(
 
 
 def _developed_in_child(
-    workspace: Path, artifact_root: Path
+    workspace: Path,
+    artifact_root: Path,
+    returns_ready: Callable[[Path, str], None] | None = None,
 ) -> Callable[..., RiskDevelopmentExecution]:
     """Run each development build in the Task's own process (`develop_risk_in_child`).
 
@@ -534,16 +542,26 @@ def _developed_in_child(
     def develop(
         *,
         return_reader: CausalRiskReturnReader,
+        return_surface: CausalRiskReturnSurface,
         counter: NumericalCallCounter,
         cancel_requested: Callable[[], bool] | None,
         reserve_output: Callable[[int], None] | None,
         **arguments: Any,
     ) -> RiskDevelopmentExecution:
         del return_reader, counter, reserve_output  # the child's own: one reader, one count
+        # The executor has admitted the exact surface and proved its source freshness and axis.
+        # Its covariance child can now run while a reader uses those already sealed returns.
+        if returns_ready is not None:
+            returns_ready(artifact_root, return_surface.surface_hash)
         try:
             answer: RiskDevelopmentExecution = run_in_child(
                 f"{__name__}:develop_risk_in_child",
-                {**arguments, "workspace": workspace, "artifact_root": artifact_root},
+                {
+                    **arguments,
+                    "return_surface": return_surface,
+                    "workspace": workspace,
+                    "artifact_root": artifact_root,
+                },
                 cancelled=cancel_requested,
             )
         except (ChildRefused, ChildInterrupted) as failure:

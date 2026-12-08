@@ -1871,21 +1871,33 @@ class DuckDbTaskControlRegistry:
         *,
         observed_at: datetime,
         codex_path: str | None = None,
+        awaited_request: str | None = None,
     ) -> dict[str, Any]:
-        """Hold one wake; update a pending command/path, reuse a settled lifecycle."""
+        """Hold one wake; update a pending command/path/awaited request, reuse a settled one.
+
+        ``awaited_request`` is stored only when named, so a wake without one keeps its bytes.
+        """
         self._db_time(observed_at)
 
         def operation(connection):  # type: ignore[no-untyped-def]
             task = self._task_row(connection, task_id)
             registration_id = uuid7()
             held = [w for w in self._wakes_from(connection, task_id) if w["thread_id"] == thread_id]
+            awaited = {"awaited_request": awaited_request} if awaited_request else {}
             if held:
                 last = held[-1]
+                same = last.get("awaited_request") == awaited_request
                 if last["state"] == "PENDING" and (
-                    last["read_command"] != read_command or last.get("codex_path") != codex_path
+                    last["read_command"] != read_command
+                    or last.get("codex_path") != codex_path
+                    or not same
                 ):
                     registration_id = last["registration_id"]
-                elif last["state"] == "PENDING" or last["lifecycle"] == task.lifecycle.value:
+                    if not same:  # an update's details overlay the earlier ones
+                        awaited = {"awaited_request": awaited_request}
+                elif last["state"] == "PENDING" or (
+                    same and last["lifecycle"] == task.lifecycle.value
+                ):
                     return last
             self._event(
                 connection,
@@ -1898,6 +1910,7 @@ class DuckDbTaskControlRegistry:
                     "read_command": read_command,
                     "codex_path": codex_path,
                     "lifecycle": task.lifecycle.value,
+                    **awaited,
                 },
                 observed_at=observed_at,
             )

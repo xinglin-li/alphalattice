@@ -15,10 +15,10 @@ Reads one page of the activity feed, with the state of any watched Tasks.
 
 ### activity notify
 
-Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision or is deferred; returns at once, the wake held in the Task's journal across turns and restarts.
+Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision, is deferred or first offers the awaited request; returns at once, the wake held in the Task's journal across turns and restarts.
 
 - Required `--task`, `--read`, `--thread`.
-- Optional `--wake-codex-path`.
+- Optional `--until-offered`, `--wake-codex-path`.
 
 ### activity recent
 
@@ -204,7 +204,7 @@ Lists the workspace's Tasks with their states, or one agent session's, a page at
 Shows one Task's state, stages, timing and incident; may wait for it to move on.
 
 - Required `<task>`.
-- Optional `--section`, `--wait-seconds`.
+- Optional `--until-offered`, `--section`, `--wait-seconds`.
 
 ### workspace show
 

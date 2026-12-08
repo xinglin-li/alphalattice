@@ -258,8 +258,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "activity",
         "notify",
         "Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task "
-        "ends, needs a decision or is deferred; returns at once, the wake held in the Task's "
-        "journal across turns and restarts.",
+        "ends, needs a decision, is deferred or first offers the awaited request; returns at "
+        "once, the wake held in the Task's journal across turns and restarts.",
     ),
     "SESSION_USAGE_READ": Command(
         "session",
@@ -1219,6 +1219,7 @@ FLAGS: Final[dict[str, str]] = {
     "origin_task_id": "origin",
     "person_confirmation": "person-said",
     "status_section": "section",
+    "awaited_request": "until-offered",
     "portfolio_session": "session",
     "position_basis": "basis",
     "preparation_binding_hash": "preparation",
@@ -1353,8 +1354,8 @@ def _limits(spec: dict[str, Any], definitions: dict[str, Any]) -> str:
     """A field's choices and range as its contract states them, in a few words."""
     found: list[str] = []
     for option in _schema_options(spec, definitions):
-        if option.get("enum"):
-            found.append("one of " + ", ".join(str(v) for v in option["enum"]))
+        if choices := option.get("enum") or ([option["const"]] if "const" in option else []):
+            found.append("one of " + ", ".join(str(v) for v in choices))
         low = option.get("minimum", option.get("exclusiveMinimum"))
         high = option.get("maximum", option.get("exclusiveMaximum"))
         if low is not None or high is not None:

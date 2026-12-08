@@ -32002,6 +32002,7 @@
     },
     "operation:STATUS": {
       "allowed": [
+        "awaited_request",
         "status_section",
         "task_id",
         "wait_seconds"
@@ -32198,6 +32199,7 @@
     },
     "operation:WAKE_REGISTER": {
       "allowed": [
+        "awaited_request",
         "task_id",
         "wake_codex_path",
         "wake_read",
@@ -64322,6 +64324,21 @@
               "type": "string"
             },
             "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "request:Request.awaited_request": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "const": "strategy_controls",
+            "type": "string"
           },
           {
             "type": "null"

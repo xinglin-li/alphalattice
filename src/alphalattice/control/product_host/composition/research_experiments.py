@@ -198,6 +198,7 @@ from alphalattice.investment.risk_research.experiments.identity import (
     risk_development_source_closure_hash,
     risk_numerical_source_closure_hash,
 )
+from alphalattice.kernel.execution import EVENTS
 from alphalattice.kernel.identity import blake3_from_filename, is_blake3
 from alphalattice.protocols.actor_execution.contracts import (
     ActorKind,
@@ -473,6 +474,7 @@ class ResearchExperimentApplication:
         dispatcher: LocalBackgroundDispatcher,
         clock: Callable[[], datetime],
         task_plan_capacity: int | None = None,
+        offered: Callable[[UUID], None] = lambda _task_id: None,
     ):
         """Wire retained workspace, manifest, dispatcher and bounded preview ownership.
 
@@ -485,8 +487,10 @@ class ResearchExperimentApplication:
             dispatcher: Bounded local task dispatcher.
             clock: Explicit observed-time source.
             task_plan_capacity: Checked-plan entries retained, or the machine-derived default.
+            offered: Told a Task's id once its status offers a new request.
         """
         self.session, self.dispatcher, self.clock = session, dispatcher, clock
+        self.offered = offered
         self._manifests = held(manifest)
         self._previews: PreviewRegistry[ExperimentPlan] = PreviewRegistry(
             model=ExperimentPlan,
@@ -508,6 +512,8 @@ class ResearchExperimentApplication:
         self._admitted_workflows: dict[UUID, Any] = {}
         # The evidence a running Task's own checks verified, once per execution attempt.
         self._attempt_evidence: dict[UUID, ResearchExecutionEvidence] = {}
+        # The Risk writer's sealed source reference, held only for a live numerical attempt.
+        self._risk_returns: dict[UUID, tuple[str, Path, str]] = {}
         # Each Task's plan as its own contract checked it, keyed by that contract (`_of`).
         self._task_plans: BoundedMemo[
             tuple[UUID, str, str, str], tuple[ExperimentPlan, ActorSubmissionBinding]
@@ -2370,6 +2376,11 @@ class ResearchExperimentApplication:
                     self.session.task_control_registry.task(task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED
                 ),
+                returns_ready=None
+                if task_id is None
+                else lambda root, digest: self._risk_returns_ready(
+                    task_id, plan.binding.binding_hash, root, digest
+                ),
             )
             sealed = workflow.prepare(normalized, actor_kind=ActorKind.HUMAN, actor_id="preview")
             # A replay reads sealed evidence, so the estimators' recorded moves carry its Program;
@@ -3870,6 +3881,25 @@ class ResearchExperimentApplication:
         finally:
             self._admitted_workflows.pop(task_id, None)
             self._attempt_evidence.pop(task_id, None)
+            self._risk_returns.pop(task_id, None)
+
+    def _risk_returns_ready(
+        self, task_id: UUID, binding_hash: str, root: Path, digest: str
+    ) -> None:
+        self._risk_returns[task_id] = binding_hash, root, digest
+        EVENTS.publish(("task", str(task_id)))
+        # A preparation queued or recovered beside this writer may now take its place.
+        self.dispatcher.drive_waiting()
+        self.offered(task_id)  # the Task now offers its Strategy controls: a wake held for them
+
+    def risk_returns(
+        self, task_id: UUID, binding_hash: str | None = None
+    ) -> tuple[Path, str] | None:
+        """The live writer's sealed manifest reference, scoped to its admitted research input."""
+        held = self._risk_returns.get(task_id)
+        if held is None or (binding_hash is not None and held[0] != binding_hash):
+            return None
+        return held[1], held[2]
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Verify and retain the exact workflow before binding task execution compatibility.

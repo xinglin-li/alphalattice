@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -193,7 +194,7 @@ def _restart(live) -> None:  # type: ignore[no-untyped-def]
     live.activity.drain_wakes()
 
 
-def test_the_host_sends_a_wake_once_after_the_cli_has_gone(live, codex) -> None:
+def test_the_host_sends_a_wake_once_after_the_cli_has_gone(live, codex, monkeypatch) -> None:
     """Registered Tasks send one wake when they end or need a decision after the CLI exits."""
     task = _task(live, "ended")
     wake = _register(live, task)
@@ -225,6 +226,41 @@ def test_the_host_sends_a_wake_once_after_the_cli_has_gone(live, codex) -> None:
     refused = live.operations.execute(sent)
     assert refused["failure_code"] == "task_control.wake_task_stopped:RECOVERY_REQUIRED"
     assert refused["next_requests"]["read"]["task_id"] == str(stopped.task_id)
+
+    # A wake naming the request its caller awaits also comes once, at that request's first
+    # offer (a Risk writer's sealed returns); one naming none does not, and a STATUS wait naming
+    # it answers at once on an offer made before the wait began.
+    offered: set[object] = set()
+    monkeypatch.setattr(
+        type(live.operations),
+        "offers",
+        lambda _, status, request: request == "strategy_controls" and status.task_id in offered,
+    )
+    awaited, plain = _task(live, "awaited"), _task(live, "plain")
+    for task, named in ((awaited, {"awaited_request": "strategy_controls"}), (plain, {})):
+        sent = Request(
+            operation="WAKE_REGISTER",
+            task_id=task.task_id,
+            wake_thread=THREAD,
+            wake_read=f"read {task.task_id}",
+            **named,
+        )
+        assert live.operations.execute(sent)["status"] == "WAKE_REGISTERED"
+    live.activity.drain_wakes()
+    assert len(codex.calls()) == 2  # nothing offered yet
+    offered.update((awaited.task_id, plain.task_id))
+    for _ in range(2):  # the writer's proof, told twice: one wake, none for the plain one
+        for task in (awaited, plain):
+            live.operations.request_offered(task.task_id)
+        live.activity.drain_wakes()
+    assert len(codex.calls()) == 3
+    message = codex.calls()[-1][-1]
+    assert "offers strategy_controls" in message and message.endswith(f"read {awaited.task_id}")
+    began = monotonic()
+    live.operations.status(awaited.task_id, wait_seconds=20, awaited_request="strategy_controls")
+    assert monotonic() - began < 5
+    live.operations.status(awaited.task_id, wait_seconds=0.3)  # naming none: waits for a move
+    assert monotonic() - began >= 0.3
 
 
 def test_a_held_wake_outlives_a_restart_and_an_interrupted_send_reads_uncertain(

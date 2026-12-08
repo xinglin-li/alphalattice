@@ -1025,7 +1025,9 @@ def test_cancellation_is_requested_not_enacted(
             "latest_failure_code": failure,
         }
 
-        def blocked(_operations: object, task_id: UUID, *, wait_seconds=None) -> dict[str, Any]:
+        def blocked(
+            _operations: object, task_id: UUID, *, wait_seconds=None, awaited_request=None
+        ) -> dict[str, Any]:
             assert str(task_id) == admitted["task_id"] and wait_seconds is None
             return projection
 

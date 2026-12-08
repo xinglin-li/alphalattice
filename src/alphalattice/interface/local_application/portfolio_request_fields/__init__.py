@@ -163,6 +163,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "agent_session": "goals",
     "wait_seconds": "task",
     "status_section": "task",
+    "awaited_request": "task",
     "after": "workspace",
     "limit": "workspace",
     "watch": "workspace",

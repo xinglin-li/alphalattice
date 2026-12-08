@@ -623,6 +623,9 @@ class PortfolioResearchOperations:
     )
     model_contracts: dict[str, dict[str, Any]] = field(init=False, default_factory=dict)
     """Each Alpha model's contract answer by its identity, for the Host's life."""
+    request_offered: Callable[[UUID], None] | None = field(init=False, default=None, repr=False)
+    """Told a Task's id once its status offers a request it did not (a Risk writer's sealed
+    returns), so a wake held for that offer is sent; the activity observer sets it."""
     goals: GoalApplication = field(init=False)
     _preparation: WorkspacePreparationApplication | None = field(
         init=False, default=None, repr=False
@@ -843,12 +846,25 @@ class PortfolioResearchOperations:
                         manifest=self.manifests,
                         dispatcher=self.dispatcher,
                         clock=self.dispatcher.clock,
+                        offered=self._offered,
                     )
         return self._experiments
 
     @experiments.setter
     def experiments(self, owner: ResearchExperimentApplication) -> None:
         self._experiments = owner
+
+    def _offered(self, task_id: UUID) -> None:
+        if (told := self.request_offered) is not None:
+            told(task_id)
+
+    def risk_returns_held(self, task_id: UUID, input_binding_hash: str) -> bool:
+        """Whether this Host's live Risk writer holds its proved returns; an experiment owner
+        not yet opened has run no writer, and is not opened here."""
+        experiments = self._experiments
+        return experiments is not None and (
+            experiments.risk_returns(task_id, input_binding_hash) is not None
+        )
 
     @property
     def storage(self) -> ResearchInputStorage:
@@ -1152,6 +1168,7 @@ class PortfolioResearchOperations:
                         clock=self.dispatcher.clock,
                         read_experiment=lambda task_id: self.experiments.readback(task_id),
                         list_experiments=self.experiments.listing,
+                        live_risk_returns=self.experiments.risk_returns,
                     )
         return self._research_strategies
 
@@ -3555,20 +3572,33 @@ class PortfolioResearchOperations:
             answer.update(self._stopped_answer(projection))
         return answer
 
-    def status(self, task_id: UUID, *, wait_seconds: float | None = None) -> dict[str, object]:
+    def status(
+        self,
+        task_id: UUID,
+        *,
+        wait_seconds: float | None = None,
+        awaited_request: str | None = None,
+    ) -> dict[str, object]:
         """Read one task and optionally wait for a bounded state transition.
 
         Args:
             task_id: Exact retained task identity.
             wait_seconds: Optional bounded long-poll duration.
+            awaited_request: A request the wait ends on as soon as the Task offers it, even
+                one offered before the wait began.
 
         Returns:
             Task lifecycle, failure/recovery facts, work-item timing and open supervisory remedies.
         """
         projection = self.dispatcher.status(task_id)
-        if wait_seconds is not None:
-            projection = self._moved_on(task_id, projection, wait_seconds)
+        if wait_seconds is not None and not self.offers(projection, awaited_request):
+            projection = self._moved_on(task_id, projection, wait_seconds, awaited_request)
         body = task_status_body(projection)
+        if self._strategy_returns_ready(projection):
+            body["next_requests"] = {
+                **cast(dict[str, Any], body.get("next_requests") or {}),
+                "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"},
+            }
         from ..data_preparation.application import (  # lazy: preparation Task status
             TASK_KIND as PREPARATION_TASK_KIND,
         )
@@ -3888,14 +3918,33 @@ class PortfolioResearchOperations:
             "next_requests": {**({"resume": resume} if resume else {}), "read": read},
         }
 
+    def offers(self, projection: TaskSafeProjection, request: str | None) -> bool:
+        """Whether the Task's status offers ``request`` now (no request: never)."""
+        return request == "strategy_controls" and self._strategy_returns_ready(projection)
+
+    def _strategy_returns_ready(self, projection: TaskSafeProjection) -> bool:
+        return (
+            projection.task_kind == RESEARCH_EXPERIMENT_TASK_KIND
+            and projection.lifecycle is TaskLifecycle.RUNNING
+            and self.experiments.risk_returns(projection.task_id) is not None
+        )
+
     def _moved_on(
-        self, task_id: UUID, seen: TaskSafeProjection, wait_seconds: float
+        self,
+        task_id: UUID,
+        seen: TaskSafeProjection,
+        wait_seconds: float,
+        awaited_request: str | None = None,
     ) -> TaskSafeProjection:
         """The Task's status once it moves on from ``seen`` (its lifecycle, a verified stage
-        or, for a preparation, a hydration chunk's listings), or after ``wait_seconds``: a
+        a Risk study's sealed returns or a preparation's hydrated listings), or after
+        ``wait_seconds``: a
         follow learns of a change when it happens. It reads again only on its Task's events
         (a Task Control row, a chunk's progress record, or its command returning), and nothing
-        is held between reads, so the Task's own writes never wait on a follower."""
+        is held between reads, so the Task's own writes never wait on a follower. A wait that
+        names ``awaited_request`` ends at any read after it subscribes that offers it: its
+        readiness is no part of the baseline, so an offer made since the caller's read is never
+        absorbed into it."""
 
         if seen.lifecycle not in _LIVE_LIFECYCLES:
             return seen
@@ -3909,14 +3958,23 @@ class PortfolioResearchOperations:
                 if projection.task_kind == PREPARATION_TASK_KIND
                 else None
             )
-            return projection.lifecycle, projection.verified_stage_count, loaded
+            return (
+                projection.lifecycle,
+                projection.verified_stage_count,
+                loaded,
+                None if awaited_request else self._strategy_returns_ready(projection),
+            )
 
         deadline = monotonic() + wait_seconds
         held = mark(seen)
         with EVENTS.subscribed(("task", str(task_id))) as moved:
             heard = 0
             current = self.dispatcher.status(task_id)  # what moved before the subscription
-            while current.lifecycle in _LIVE_LIFECYCLES and mark(current) == held:
+            while (
+                current.lifecycle in _LIVE_LIFECYCLES
+                and mark(current) == held
+                and not (awaited_request and self.offers(current, awaited_request))
+            ):
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     break
@@ -5822,6 +5880,7 @@ class PortfolioResearchOperations:
                 observed_at=self.dispatcher.clock(),
                 observer=self.observer,
                 codex_path=request.wake_codex_path,
+                awaited_request=request.awaited_request,
             )
         if operation not in {"ACTIVITY_LIST", "ACTIVITY_RECENT", "EVENT_DECLARE"}:
             return None

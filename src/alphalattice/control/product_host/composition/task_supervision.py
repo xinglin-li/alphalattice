@@ -493,8 +493,10 @@ def register_wake(
     observed_at: datetime,
     observer: OperationObserver | None = None,
     codex_path: str | None = None,
+    awaited_request: str | None = None,
 ) -> dict[str, object]:
-    """Hold a lead's wake on a Task that still moves by itself (WAKE).
+    """Hold a lead's wake on a Task that still moves by itself (WAKE), and with
+    ``awaited_request`` also at that request's first offer.
 
     A stopped Task moves only on a request, so its wake is refused with the read that names its
     way on; an unknown Task is refused by name.
@@ -526,7 +528,12 @@ def register_wake(
                 "next_requests": {"read": {"operation": "STATUS", "task_id": str(task_id)}},
             }
         held = registry.register_wake(
-            task_id, thread, read, observed_at=observed_at, codex_path=codex_path
+            task_id,
+            thread,
+            read,
+            observed_at=observed_at,
+            codex_path=codex_path,
+            awaited_request=awaited_request,
         )
     except TaskNotFoundError:
         return refused("task_control.task_not_found")

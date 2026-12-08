@@ -25,7 +25,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
     number_deciding_rule,
 )
 from alphalattice.control.product_host.research_authoring import risk_handoff
-from alphalattice.control.task_control.child import ChildStopDeadline
+from alphalattice.control.task_control.child import ChildStopDeadline, bounded_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
 from alphalattice.control.workspace_runtime.content_store import (
     completed_request_proofs,
@@ -168,8 +168,15 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
     assert default.build.surface.diagnostics_hash != altered.build.surface.diagnostics_hash
     assert len(requested) == 4
 
+    sources = []
+
+    def ready(root: Path, digest: str) -> None:
+        if not sources:
+            assert not (tmp_path / "child").exists()
+        sources.append((root, digest))
+
     develop = risk_handoff._developed_in_child(
-        real_risk_workspace.workspace, real_risk_workspace.artifact_root
+        real_risk_workspace.workspace, real_risk_workspace.artifact_root, ready
     )
     arguments = dict(
         binding=_binding(recipe_hash=_admission().recipe_hash),
@@ -183,12 +190,13 @@ def test_an_authored_recipe_parameter_reaches_the_real_estimator(
         cancel_requested=None,
         reserve_output=None,
     )
-    child = develop(**arguments, output_workspace=tmp_path / "child")
-    assert (child.surface_hash, child.build.surface.diagnostics_hash, child.estimate_calls) == (
-        default.surface_hash,
-        default.build.surface.diagnostics_hash,
-        default.estimate_calls,
-    )
+    # This direct call has no Task to join the child before the test's history root closes.
+    with bounded_child_workers():
+        child = develop(**arguments, output_workspace=tmp_path / "child")
+    # Strategy is handed the writer's exact sealed returns, and the run it went beside keeps every
+    # identity of the run without the handoff: its Program, its input and each result.
+    assert sources == [(real_risk_workspace.artifact_root, input_binding.return_surface_hash)]
+    assert _identities(child) == _identities(default)
     # The Host holds what its child kept, as it holds its own build's: no packed file is left for
     # the next start's upgrade to find.
     store = RiskArtifactStore(tmp_path / "child")
@@ -287,6 +295,18 @@ def _past_the_stop(*_args: object, **_kwargs: object) -> object:
 
 def _chunk_matrix_hashes(execution: RiskDevelopmentExecution) -> tuple[str, ...]:
     return tuple(value for chunk in execution.build.surface.chunks for value in chunk.matrix_hashes)
+
+
+def _identities(execution: RiskDevelopmentExecution) -> tuple[object, ...]:
+    """A build's Program and input bindings, its published artifacts and its numbers."""
+    return (
+        execution.binding,
+        execution.input_binding,
+        execution.artifact_uris,
+        execution.formation_sessions,
+        execution.estimate_calls,
+        _chunk_matrix_hashes(execution),
+    )
 
 
 def test_a_recipe_that_disagrees_with_the_program_fails_before_any_estimate(

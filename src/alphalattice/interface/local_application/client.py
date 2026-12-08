@@ -2401,6 +2401,7 @@ def _follow(
     deadline: float | None = None,
     receipt: _FollowReceipt = _follow_receipt,
     rebind: Callable[[LocalResearchClient], None] | None = None,
+    until_offer: str | None = None,
 ) -> dict[str, Any]:
     """Follow work across Host restarts, ending at an action, stage boundary or deadline.
 
@@ -2458,6 +2459,8 @@ def _follow(
     # Say once: this call is the wait, never poll.
     receipt(client, body, document)
     delay, last, current, began, moved = 0.25, None, body, 0.0, False
+    # The Host answers a wait at once when the Task already offers the awaited request.
+    awaited = {} if trial or until_offer is None else {"awaited_request": until_offer}
     # An incident open when the follow began is not news; a new one wakes it (GY2, WK).
     known = (body.get("incident") or {}).get("key")
 
@@ -2469,7 +2472,7 @@ def _follow(
         request = (
             document
             if trial or remaining < 0.1
-            else {**document, "wait_seconds": round(min(20.0, remaining), 3)}
+            else {**document, "wait_seconds": round(min(20.0, remaining), 3), **awaited}
         )
         began = time.monotonic()
         previous_client = client
@@ -2517,6 +2520,8 @@ def _follow(
             return final(current, "INCIDENT")
         if outcome_of(current) != "PENDING":
             return final(current, "ENDED" if outcome_of(current) == "OK" else "STOPPED")
+        if until_offer is not None and until_offer in offered_requests(current):
+            return current
         if each_stage and int(current.get("verified_stage_count") or 0) > held:
             return final(current, "STAGE_VERIFIED")
         return None
@@ -2746,8 +2751,10 @@ class _Chain:
     def _rebind(self, client: LocalResearchClient) -> None:
         self.client = client
 
-    def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        """The admitted Task followed to its end; None when it ended well."""
+    def followed(
+        self, step: str, body: dict[str, Any], *, until_offer: str | None = None
+    ) -> dict[str, Any] | None:
+        """Follow an admitted Task to its end or to a specified request it offers."""
         if outcome_of(body) != "PENDING":
             return None if outcome_of(body) == "OK" else self.stop(step, body)
         if self.wake is not None and body.get("task_id") and task_state(body) not in WAIT_EXITS:
@@ -2761,6 +2768,8 @@ class _Chain:
                     "task_id": str(body["task_id"]),
                     "wake_thread": thread,
                     "wake_read": read,
+                    # The wake also comes at the request this chain goes on from.
+                    **({"awaited_request": until_offer} if until_offer else {}),
                 },
             )
             return self.stop(step, registered)
@@ -2772,10 +2781,17 @@ class _Chain:
             deadline=self.deadline,
             receipt=self.receipt,
             rebind=self._rebind,
+            until_offer=until_offer,
         )
         self.steps.append({"step": step + "_task", "sent": "STATUS", "outcome": outcome_of(ended)})
         self.followed_answer = ended
-        return None if outcome_of(ended) == "OK" else self.stop(step, ended)
+        if outcome_of(ended) == "OK" or (
+            until_offer is not None
+            and outcome_of(ended) == "PENDING"
+            and until_offer in offered_requests(ended)
+        ):
+            return None
+        return self.stop(step, ended)
 
     @staticmethod
     def offered(body: dict[str, Any], name: str) -> dict[str, Any] | None:
@@ -3888,11 +3904,10 @@ def _build_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[
     Each round reads the controls and takes every step offered, each to its end: missing
     training inputs, each component's Alpha study, then the Risk study once a calibrated study
     names its window; then plan, preparation and installation. The Risk study starts as soon as
-    its window is named and runs beside the next Alpha study, as the Host admits; every other
-    step runs one Task at a time. Finished steps are reused; the first stop is the answer, with
-    the studies started and each ended one's outcome, once the studies running beside it have
-    ended. An agent choosing a
-    model, a window or a parent sends the steps itself.
+    its window is named and runs beside the next Alpha study and the preparation that uses its
+    sealed returns, as the Host admits. Finished steps are reused. A stop during the studies
+    includes their outcomes once the studies running beside it end. An agent choosing a model,
+    a window or a parent sends the steps itself.
     """
     chain = _chain(client, args, "strategy_build")
     carried = _carried(chain, getattr(args, "study_task_ids", None) or [])
@@ -3946,22 +3961,35 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
         routes = _routes(controls)
         if not routes:
             break
-        beside: list[dict[str, Any]] = []  # a Risk study running beside the studies after it
+        beside: list[dict[str, Any]] = []  # the Risk study while the other inputs come ready
         while routes:
             name, route = routes.pop(0)
             started = _started(chain, route, studies, controls.get("risk_windows") or [])
             if chain.name in started:
                 return _after(chain, beside, started, studies) or started
-            if name == "risk" and routes and outcome_of(started) == "PENDING":
-                beside.append(started)  # only a running Risk study has the next one beside it
+            if name == "risk" and outcome_of(started) == "PENDING":
+                beside.append(started)
                 continue
             if (ended := _followed(chain, started, studies)) is not None:
                 return _after(chain, beside, ended, studies) or ended
             if routes and not beside and all(name != "risk" for name, _ in routes):
                 controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
                 routes = [route for route in _routes(controls) if route[0] == "risk"] + routes
-        if (ended := _after(chain, beside, None, studies)) is not None:
-            return ended
+        if beside:
+            controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
+            if _declared_strategy_plan(chain, controls):
+                break
+            if (
+                ended := chain.followed("task", beside[0], until_offer="strategy_controls")
+            ) is not None:
+                return ended
+            follow = chain.followed_answer or {}
+            if chain.offered(follow, "strategy_controls"):
+                controls = chain.send("controls", {"operation": "RESEARCH_STRATEGY_CONTROLS"})
+                if _declared_strategy_plan(chain, controls):
+                    break
+                if (ended := _after(chain, [follow], None, studies)) is not None:
+                    return ended
     else:
         return chain.stop("controls", controls)
     plan_request = chain.offered(controls, "plan")
@@ -4009,6 +4037,11 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
             },
         },
     }
+
+
+def _declared_strategy_plan(chain: _Chain, controls: dict[str, Any]) -> bool:
+    """Whether the Host offered a plan with its inputs filled."""
+    return isinstance((chain.offered(controls, "plan") or {}).get("experiment_document"), dict)
 
 
 def _routes(controls: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:

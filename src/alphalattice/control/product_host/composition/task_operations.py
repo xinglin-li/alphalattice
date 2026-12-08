@@ -29,7 +29,11 @@ def execute(
     match request.operation:
         case "STATUS":
             assert request.task_id is not None
-            result = operations.status(request.task_id, wait_seconds=request.wait_seconds)
+            result = operations.status(
+                request.task_id,
+                wait_seconds=request.wait_seconds,
+                awaited_request=request.awaited_request,
+            )
             if request.status_section == "storage":
                 return {**result, "storage": operations.storage.status()}
             return result

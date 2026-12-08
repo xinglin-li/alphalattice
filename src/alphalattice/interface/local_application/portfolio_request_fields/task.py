@@ -25,3 +25,6 @@ class RequestFields(RequestFieldModel):
     narrative, a committee floor addressing its member); at most 20 seconds."""
     status_section: Literal["storage"] | None = None
     """The optional Task status section to compute on an explicit read."""
+    awaited_request: Literal["strategy_controls"] | None = None
+    """A request the caller waits for its Task to offer: a waiting STATUS answers as soon as
+    it is offered, and WAKE_REGISTER also wakes once at its first offer."""

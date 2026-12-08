@@ -3,6 +3,7 @@ the plan's declaration once its parents are determined."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -121,8 +122,9 @@ def _history_covers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.mark.parametrize("live_risk", [False, True], ids=["completed", "sealed-returns"])
 def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live_risk: bool
 ) -> None:
     """requirement (fewer agent steps): one completed study per component and one Risk study
     covering the calibrated study's window, on one input, fill the plan's declaration
@@ -138,7 +140,25 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
         _alpha(c, task_id=task, input_binding_hash=binding, sessions=window)
         for c, task in zip(required, alpha_tasks, strict=True)
     )
-    studies.append({**RISK, "task_id": RISK_TASK, "input_binding_hash": binding})
+    risk = {
+        **RISK,
+        "task_id": RISK_TASK,
+        "input_binding_hash": binding,
+        "research_lane": "PROMOTION",
+        **({"lifecycle": "RUNNING"} if live_risk else {}),
+    }
+    studies.append(risk)
+    if live_risk:
+        completed_read = owner.read_experiment
+
+        def unpublished(_task_id: UUID) -> dict[str, Any]:
+            raise ValueError("research_experiment.not_published")
+
+        owner.read_experiment = unpublished
+        assert owner.controls()["next_requests"]["plan"]["experiment_document"] is None
+        owner.live_risk_returns = lambda task_id, binding_hash: (
+            (tmp_path, binding) if str(task_id) == RISK_TASK and binding_hash == binding else None
+        )
     filled = owner.controls()
     assert filled["risk_windows"]
     declaration = filled["next_requests"]["plan"]["experiment_document"]
@@ -148,7 +168,11 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
         "risk_task_id": RISK_TASK,
     }
     owner.session.task_control_registry = SimpleNamespace(
-        task=lambda _: SimpleNamespace(lifecycle=TaskLifecycle.SUCCEEDED),
+        task=lambda task_id: SimpleNamespace(
+            lifecycle=TaskLifecycle(risk["lifecycle"])
+            if str(task_id) == RISK_TASK
+            else TaskLifecycle.SUCCEEDED
+        ),
         tasks=lambda: (),
     )
     answer = owner.plan(declaration)
@@ -156,6 +180,38 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
     assert plan is not None and answer["plan_hash"] == plan.plan_hash
     request_hex = canonical_hash(answer["declaration"]).split(":", 1)[1]
     assert plan.artifact_root_relative == f"artifacts/research-strategy-inputs/blake3-{request_hex}"
+    if live_risk:
+        with pytest.raises(ValueError, match="portfolio_risk_authority_retired"):
+            owner._promoted_book_parent(
+                {RISK_TASK: risk},
+                UUID(RISK_TASK),
+                "risk.covariance-development",
+                "research_strategy.portfolio_risk_authority_retired",
+            )
+        pending = SimpleNamespace(
+            task_kind="research_experiment",
+            task_id=UUID(RISK_TASK),
+            lifecycle=TaskLifecycle.RUNNING,
+        )
+        owner.session.mutation_gate = SimpleNamespace(hold=nullcontext)
+        registry = owner.session.task_control_registry
+        registry.tasks = lambda: (pending,)
+        registry.admit = lambda **_values: SimpleNamespace(
+            record=SimpleNamespace(task_id=UUID(int=100), lifecycle=TaskLifecycle.QUEUED)
+        )
+        listed_returns = owner.live_risk_returns
+        owner.live_risk_returns = lambda *_: None
+        with pytest.raises(ValueError, match="finish_or_recover_existing_task"):
+            owner.admit(plan, "HUMAN")
+        owner.live_risk_returns = listed_returns
+        assert owner.admit(plan, "HUMAN").task_id == UUID(int=100)
+        pending.task_id = UUID(int=101)
+        with pytest.raises(ValueError, match="finish_or_recover_existing_task"):
+            owner.admit(plan, "HUMAN")
+        registry.tasks = lambda: ()
+        risk["lifecycle"] = "SUCCEEDED"
+        owner.read_experiment = completed_read
+        assert owner.plan(declaration)["plan_hash"] == plan.plan_hash
 
 
 FACTORS = ("mom_21", "vol_63")

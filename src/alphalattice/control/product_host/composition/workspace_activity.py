@@ -305,6 +305,7 @@ class WorkspaceActivity:
             operations.goals.profile = lambda goal: self.goal_profile(
                 goal, operations.heartbeats.runtime_paths
             )
+            operations.request_offered = self._wake_changed
         dispatcher.on_command_returned = self.command_returned
         drive = registry.started
 
@@ -400,6 +401,9 @@ class WorkspaceActivity:
             event = WAIT_EXITS.get(lifecycle)
             if event is None and outcome_of({"lifecycle": lifecycle}) != "PENDING":
                 event = "ENDED"
+            awaited = held.get("awaited_request")
+            if event is None and (operations := self._operations) is not None:
+                event = "OFFERED" if operations.offers(status, awaited) else None
             claimed = (
                 None
                 if event is None
@@ -415,7 +419,7 @@ class WorkspaceActivity:
                 continue
             result = _queue_wake(
                 claimed["thread_id"],
-                _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code)
+                _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code, awaited)
                 + f" Read and verify it with {claimed['read_command']}",
                 claimed.get("codex_path"),
             )
@@ -1716,21 +1720,26 @@ class WorkspaceActivity:
         return f"{reads.store_epoch}:{reads.head_ordinal()}"
 
 
-def _wake_line(event: str, kind: str, lifecycle: str, failure: str | None) -> str:
+def _wake_line(
+    event: str, kind: str, lifecycle: str, failure: str | None, awaited: str | None = None
+) -> str:
     """What a wake tells its lead first: the Task, what happened in plain words and whose move
     it is, before the command that reads it.
 
     Args:
-        event: The wait's event: ENDED, NEEDS_DECISION or DEFERRED.
+        event: The wait's event: ENDED, NEEDS_DECISION, DEFERRED or OFFERED.
         kind: The Task's kind.
         lifecycle: Its lifecycle now.
         failure: Its latest failure code, if any.
+        awaited: The request an OFFERED wake waited for.
 
     Returns:
         One sentence, ending before the read command.
     """
     task = kind.replace("_", " ").capitalize()
     words = (refusal_words(failure).get("detail") if failure else None) or failure
+    if event == "OFFERED":
+        return f"Host: {task} still runs and now offers {awaited}; your next step is yours."
     if event == "NEEDS_DECISION":
         happened = "needs a decision; yours, or the person's where it says so"
     elif event == "DEFERRED":

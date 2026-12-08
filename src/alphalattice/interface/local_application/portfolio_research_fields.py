@@ -418,7 +418,7 @@ requirements = {
     ),
     "WAKE_REGISTER": (
         frozenset({"task_id", "wake_thread", "wake_read"}),
-        frozenset({"task_id", "wake_thread", "wake_read", "wake_codex_path"}),
+        frozenset({"task_id", "wake_thread", "wake_read", "wake_codex_path", "awaited_request"}),
     ),
     "USAGE_READING_SET": (frozenset({"usage_reading_enabled"}),) * 2,
     "COMMITTEE_DAILY_SET": (frozenset({"committee_daily_enabled"}),) * 2,
@@ -500,7 +500,10 @@ requirements = {
     "CONTROLS": (frozenset(), frozenset({"strategy_package_id"})),
     "PLAN": (frozenset({"spec"}), frozenset({"spec"})),
     "RUN": (frozenset({"spec"}), frozenset({"spec"})),
-    "STATUS": (frozenset({"task_id"}), frozenset({"task_id", "wait_seconds", "status_section"})),
+    "STATUS": (
+        frozenset({"task_id"}),
+        frozenset({"task_id", "wait_seconds", "status_section", "awaited_request"}),
+    ),
     "TASK_RECOVERY": (frozenset({"task_id"}), frozenset({"task_id"})),
     "TASK_REMEDIATE": (
         frozenset({"task_id", "incident_key", "remedy"}),

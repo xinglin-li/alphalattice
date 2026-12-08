@@ -384,6 +384,7 @@ class PortfolioResearchOperationRequest:
     before it answers; at most 20 seconds. A follow asks with it instead of polling."""
     status_section: Literal["storage"] | None = None
     """The optional Task status section to compute on an explicit read."""
+    awaited_request: str | None = None
     after: str | None = None
     limit: int | None = None
     watch: tuple[UUID, ...] | None = None

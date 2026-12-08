@@ -2652,9 +2652,7 @@ def _lifecycle_study(component: str) -> dict[str, object]:
 
 
 class _BuildHost:
-    """A Host answering a strategy's controls, training, studies and installation, admitting
-    each as its owner does: training and the strategy's preparation only beside no unfinished
-    Task, a study whenever."""
+    """A Host serving build controls, with a separate Risk return and covariance boundary."""
 
     timeout = client_module.DEFAULT_HTTP_WAIT_SECONDS
 
@@ -2668,6 +2666,7 @@ class _BuildHost:
         done: frozenset[str] = frozenset(),
         failing: frozenset[str] = frozenset(),
         refused: frozenset[str] = frozenset(),
+        return_timing: str | None = None,
     ):
         self.workspace, self.goal, self.risk_template = workspace, None, risk_template
         self.covers, self.missing, self.failing = covers, missing, failing
@@ -2676,12 +2675,18 @@ class _BuildHost:
         self.unfinished: set[str] = set()
         self.admitted: list[tuple[str, frozenset[str]]] = []
         self.wake_read = ""
+        self.wake_awaited: str | None = None
+        self.return_timing = return_timing
+        self.return_ready = return_timing == "beside"
+        self.return_waited = False
 
     def controls(self) -> dict[str, Any]:
         held = self.done - self.failing  # a failed study holds nothing
         trained = {"t-train-G2", "t-train-G6"} <= held
         alphas = {"t-alpha-G2", "t-alpha-G6"} <= held
-        covered = "t-risk" in held and self.covers
+        covered = self.covers and (
+            "t-risk" in held or ("t-risk" in self.unfinished and self.return_ready)
+        )
         step = "EXPERIMENT_CONTROLS" if trained else "MODEL_TRAINING_INPUT_PLAN"
         routes = {} if alphas else {f"component:{c}": c for c in ("G2", "G6")}
         routes = {name: c for name, c in routes.items() if f"t-alpha-{c}" not in held}
@@ -2753,6 +2758,51 @@ class _BuildHost:
                 kind = document["of"]["experiment"]["kind"]
                 task = "t-risk" if kind == "risk" else f"t-alpha-{kind}"
                 return self.admit(task, exclusive=False)
+            case "STATUS" if (
+                self.return_timing == "between"
+                and document["task_id"] == "t-risk"
+                and "t-risk" in self.unfinished
+                and not (
+                    self.return_ready
+                    and document.get("wait_seconds")
+                    and document.get("awaited_request") != "strategy_controls"
+                )
+            ):
+                # The returns are sealed after this read answers, before the next one arrives. A
+                # wait that begins on them answers at once only when it names the request it
+                # awaits; else the Host waits for the next move, the Risk Task's end (below).
+                offered, self.return_ready = self.return_ready, True
+                return {
+                    "status": "RUNNING",
+                    "lifecycle": "RUNNING",
+                    "task_kind": "research_experiment",
+                    "task_id": "t-risk",
+                    "next_requests": (
+                        {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+                        if offered
+                        else {}
+                    ),
+                }
+            case "STATUS" if (
+                self.return_timing in ("beside", "last")
+                and document["task_id"] == "t-risk"
+                and "t-risk" in self.unfinished
+                and not (self.return_waited and document.get("wait_seconds"))
+            ):
+                if document.get("wait_seconds"):
+                    self.return_ready = True
+                    self.return_waited = True
+                return {
+                    "status": "RUNNING",
+                    "lifecycle": "RUNNING",
+                    "task_kind": "research_experiment",
+                    "task_id": "t-risk",
+                    "next_requests": (
+                        {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+                        if self.return_ready
+                        else {}
+                    ),
+                }
             case "STATUS":
                 self.unfinished.discard(document["task_id"])
                 self.done.add(document["task_id"])
@@ -2773,11 +2823,13 @@ class _BuildHost:
                 return {"status": "REFUSED", "failure_code": "research_experiment.not_published"}
             case "WAKE_REGISTER":
                 self.wake_read = document["wake_read"]
+                self.wake_awaited = document.get("awaited_request")
                 return {"status": "WAKE_REGISTERED", "task_id": document["task_id"]}
             case "RESEARCH_STRATEGY_PREPARE":
                 read = {"operation": "RESEARCH_STRATEGY_READBACK", "task_id": "t-strategy"}
+                assert not self.return_timing or self.return_ready
                 return {
-                    **self.admit("t-strategy", exclusive=True),
+                    **self.admit("t-strategy", exclusive=not self.return_timing),
                     "next_requests": {"readback": read},
                 }
             case "RESEARCH_STRATEGY_READBACK":
@@ -2806,6 +2858,9 @@ def _build(host: _BuildHost, studies: list[str] | None = None) -> dict[str, Any]
         "complete",
         "risk-beside",
         "resumed",
+        "returns-beside",
+        "returns-last",
+        "returns-between",
         "flow-deadline",
         "receipt-deadline",
         "notify-deadline",
@@ -2821,6 +2876,34 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     """requirement (fewer agent steps): one call trains, runs the Alpha studies and the Risk study
     (beside the next Alpha study once a calibrated one names its window), then plans, prepares and
     installs, naming the book review next."""
+    # The Strategy preparation starts beside the Risk study once its returns are sealed, even
+    # when they are sealed after one read answers and before the next read's wait begins.
+    if case in ("returns-beside", "returns-last", "returns-between"):
+        return_timing = case.removeprefix("returns-")
+        done = {"t-train-G2", "t-train-G6", "t-alpha-G6"}
+        if return_timing == "last":
+            done.add("t-alpha-G2")
+        host = _BuildHost(
+            tmp_path / "workspace",
+            missing=("G6", "G2"),
+            done=frozenset(done),
+            return_timing=return_timing,
+        )
+        answer = _build(host)
+        assert answer["status"] == "STRATEGY_INSTALLED"
+        assert [running for task, running in host.admitted if task == "t-strategy"] == [{"t-risk"}]
+        assert (
+            next(s for s in answer["studies"] if s["task_id"] == "t-risk")["outcome"] == "PENDING"
+        )
+        if return_timing == "between":  # under a Codex wake, the Host also wakes at the offer
+            done.add("t-alpha-G2")  # the Risk study is the one Task left to follow
+            host = _BuildHost(tmp_path / "wake", missing=("G6", "G2"), done=frozenset(done))
+            chain = client_module._Chain(
+                host, "strategy_build", float("inf"), wake=("thread", "rerun"), receipt=print
+            )
+            assert client_module._built(chain, [])["task_id"] == "t-risk"
+            assert host.wake_awaited == "strategy_controls"
+        return
     if case == "all-carried":  # a wake's last rerun: each study ran in a turn before, as carried
         done = {"t-train-G2", "t-train-G6", "t-alpha-G6", "t-risk", "t-alpha-G2"}
         host = _BuildHost(tmp_path / "workspace", missing=("G6", "G2"), done=frozenset(done))

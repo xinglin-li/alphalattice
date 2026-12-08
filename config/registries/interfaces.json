@@ -4765,6 +4765,7 @@
         "answer": "alphalattice.interface.local_application.answers.TaskStatusAnswer",
         "request": {
           "allowed": [
+            "awaited_request",
             "status_section",
             "task_id",
             "wait_seconds"
@@ -5377,7 +5378,7 @@
       "consumers": [
         "cli:activity notify"
       ],
-      "description": "Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision or is deferred; returns at once, the wake held in the Task's journal across turns and restarts.",
+      "description": "Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision, is deferred or first offers the awaited request; returns at once, the wake held in the Task's journal across turns and restarts.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_client"
       ],
@@ -5387,6 +5388,7 @@
         "answer": "alphalattice.interface.local_application.answers.WakeRegisterAnswer",
         "request": {
           "allowed": [
+            "awaited_request",
             "task_id",
             "wake_codex_path",
             "wake_read",

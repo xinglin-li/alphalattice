@@ -334,6 +334,7 @@ class ResearchStrategyPreparation:
         clock: Callable[[], datetime],
         read_experiment: Callable[[UUID], dict[str, Any]],
         list_experiments: Callable[[], dict[str, Any]],
+        live_risk_returns: Callable[[UUID, str], tuple[Path, str] | None] | None = None,
     ):
         """Wire retained task session and exact completed-study readers.
 
@@ -342,9 +343,11 @@ class ResearchStrategyPreparation:
             clock: Explicit observed-time source.
             read_experiment: Deterministic exact study readback callback.
             list_experiments: Deterministic retained study metadata callback.
+            live_risk_returns: The Risk writer's already proved, sealed return manifest reference.
         """
         self.session, self.clock, self.read_experiment = session, clock, read_experiment
         self.list_experiments = list_experiments
+        self.live_risk_returns = live_risk_returns
         self.last_plan: ResearchStrategyPlan | None = None
         # Every plan an answer named, by its hash, sealed on disk until it expires: a run
         # from any of them, after a restart too, reopens it and checks it again.
@@ -406,10 +409,22 @@ class ResearchStrategyPreparation:
             key=lambda component: not _calibrated(component),
         )
         risks = [row for row in completed if row["kind"] == "risk.covariance-development"]
-        # One completed study per component and one covering Risk study, on one input, are the
-        # plan's only possible parents; the Risk study covers those parents' windows.
+        live_risks = [
+            row
+            for row in rows
+            if row["lifecycle"] == "RUNNING"
+            and row["kind"] == "risk.covariance-development"
+            and row.get("research_lane") != "EXPLORATION"
+            and (input_binding_hash is None or row.get("input_binding_hash") == input_binding_hash)
+        ]
+        # The default preparations read the Risk returns. Drafted strategies still take their
+        # Risk parent from the completed studies.
         parents = [[row for row in alphas if row["component_recipe_id"] == c] for c in required]
-        windows, covering = self._covering(risks, [row for rows in parents for row in rows])
+        windows, covering = self._covering(
+            [*risks, *live_risks],
+            [row for rows in parents for row in rows],
+            allow_live=True,
+        )
         declaration = self._declaration(parents, covering, windows)
         # Each promoted study drafts a strategy of its own: its model's lifecycle study, then the
         # plan over it and the covering Risk study.
@@ -466,22 +481,28 @@ class ResearchStrategyPreparation:
                 "plan": {"operation": "RESEARCH_STRATEGY_PLAN", "experiment_document": declaration},
             },
             "claim": (
-                "Select exact completed parents on the same input; "
+                "Select exact Alpha results and sealed Risk returns on the same input; "
                 "preparation does not run a Portfolio."
             ),
         }
 
     def _covering(
-        self, risks: list[dict[str, Any]], alphas: list[dict[str, Any]]
+        self,
+        risks: list[dict[str, Any]],
+        alphas: list[dict[str, Any]],
+        *,
+        allow_live: bool = False,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """The windows these Alpha parents name and the completed Risk studies covering them.
 
-        A completed Risk study covers until a calibrated Alpha parent names its window, and then
-        only with the return history each of its formations needs.
+        A completed Risk study covers until a calibrated Alpha parent names its window. Once
+        the window is known, the strategy requires the return history each formation needs.
         """
         windows, formations = self._risk_windows(alphas)
         covering = []
         for risk in risks:
+            if not windows and risk["lifecycle"] != "SUCCEEDED":
+                continue
             if not all(
                 str(risk["sessions"]["start"]) <= window["start"]
                 and str(risk["sessions"]["end"]) >= window["end"]
@@ -490,8 +511,10 @@ class ResearchStrategyPreparation:
                 continue
             if windows:
                 try:
-                    root, surface = risk_return_surface(
-                        self.session.workspace, self.read_experiment(UUID(str(risk["task_id"])))
+                    root, surface = self._risk_returns(
+                        UUID(str(risk["task_id"])),
+                        str(risk.get("input_binding_hash")),
+                        allow_live=allow_live and risk["lifecycle"] == "RUNNING",
                     )
                     if (
                         risk_history_shortfall(
@@ -504,6 +527,18 @@ class ResearchStrategyPreparation:
                     continue
             covering.append(risk)
         return windows, covering
+
+    def _risk_returns(
+        self, task_id: UUID, input_binding_hash: str, *, allow_live: bool
+    ) -> tuple[Path, Any]:
+        """Read the active writer's exact surface, or the completed study's usual readback."""
+        if (
+            allow_live
+            and self.live_risk_returns is not None
+            and (reference := self.live_risk_returns(task_id, input_binding_hash))
+        ):
+            return risk_return_surface(self.session.workspace, {}, reference)
+        return risk_return_surface(self.session.workspace, self.read_experiment(task_id))
 
     @staticmethod
     def _declaration(
@@ -870,7 +905,7 @@ class ResearchStrategyPreparation:
                 self._require_book_parents(selected_book, rows)
         if len(set(request.alpha_task_ids)) != len(request.alpha_task_ids):
             raise ValueError("research_strategy.duplicate_parent")
-        for task_id in (*request.alpha_task_ids, request.risk_task_id):
+        for task_id in request.alpha_task_ids:
             task = self.session.task_control_registry.task(task_id)
             if task.lifecycle is not TaskLifecycle.SUCCEEDED:
                 raise ValueError("research_strategy.completed_parent_required")
@@ -883,13 +918,23 @@ class ResearchStrategyPreparation:
         }
         selected = [rows[str(task)].get("component_recipe_id") for task in request.alpha_task_ids]
         drafted = len(selected) == 1 and _is_study(selected[0])
+        risk = rows.get(str(request.risk_task_id), {})
+        risk_task = self.session.task_control_registry.task(request.risk_task_id)
+        allow_live = (
+            selected_book is None and not drafted and risk_task.lifecycle is TaskLifecycle.RUNNING
+        )
+        if not allow_live and risk_task.lifecycle is not TaskLifecycle.SUCCEEDED:
+            raise ValueError("research_strategy.completed_parent_required")
+        if risk.get("input_binding_hash") != request.input_binding_hash:
+            raise ValueError("research_strategy.parent_input_mismatch")
+        _require_promoted(risk)
         if selected_book is not None and (
             not drafted or study_component_id(selected_book.alpha_program_hash) != selected[0]
         ):
             raise ValueError("research_strategy.portfolio_parent_mismatch")
-        if (not drafted and (set(selected) != expected or len(selected) != len(expected))) or rows[
-            str(request.risk_task_id)
-        ]["kind"] != "risk.covariance-development":
+        if (not drafted and (set(selected) != expected or len(selected) != len(expected))) or (
+            risk.get("kind") != "risk.covariance-development"
+        ):
             raise ValueError("research_strategy.parent_kind_or_component_mismatch")
         bundle = read_factor_bundle(self.session.workspace, request.input_binding_hash)
         primary = next(
@@ -903,7 +948,7 @@ class ResearchStrategyPreparation:
         )
         if not schedule:
             raise ValueError("research_strategy.matured_economic_support_absent")
-        risk_period = rows[str(request.risk_task_id)]["sessions"]
+        risk_period = risk["sessions"]
         risk_start = date.fromisoformat(str(risk_period["start"]))
         risk_end = date.fromisoformat(str(risk_period["end"]))
         needed = (schedule[0].formation_session, schedule[-1].formation_session)
@@ -916,8 +961,8 @@ class ResearchStrategyPreparation:
             )
         # The Risk history every formation needs before it, judged by the one owner the
         # materialization reads, so a plan admits only what its preparation runs.
-        surface_root, surface = risk_return_surface(
-            self.session.workspace, self.read_experiment(request.risk_task_id)
+        surface_root, surface = self._risk_returns(
+            request.risk_task_id, request.input_binding_hash, allow_live=allow_live
         )
         short = risk_history_shortfall(
             CausalRiskReturnReader(surface_root).available_sessions(surface),
@@ -1078,7 +1123,7 @@ class ResearchStrategyPreparation:
         )
 
     def admit(self, plan: ResearchStrategyPlan, caller: str) -> CommandAdmission:
-        """Require current preparation scope and exclusive task ownership under the mutation gate.
+        """Admit current preparation beside the exact Risk writer that proved its returns.
 
         Args:
             plan: Explicit sealed research strategy plan.
@@ -1106,6 +1151,12 @@ class ResearchStrategyPreparation:
                     TaskLifecycle.CANCELLED,
                     TaskLifecycle.BLOCKED,
                 }:
+                    if (
+                        task.lifecycle is TaskLifecycle.RUNNING
+                        and task.task_id == plan.request.risk_task_id
+                        and self._live_return_reference(plan) is not None
+                    ):
+                        continue
                     raise ValueError(
                         f"research_strategy.finish_or_recover_existing_task:{task.task_id}"
                     )
@@ -1114,6 +1165,12 @@ class ResearchStrategyPreparation:
                 input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
             ).record
             return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
+
+    def _live_return_reference(self, plan: ResearchStrategyPlan) -> tuple[Path, str] | None:
+        """The source reference for a preparation that only uses the Risk returns."""
+        if plan.selected_book is not None or self.live_risk_returns is None:
+            return None
+        return self.live_risk_returns(plan.request.risk_task_id, plan.request.input_binding_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Bind exact plan schema, workflow, authored request and installed execution identity.
@@ -1174,6 +1231,7 @@ class ResearchStrategyPreparation:
                 read_experiment=self.read_experiment,
                 implementation_hash=plan.implementation_hash,
                 observed_at=self.clock(),
+                live_returns=self._live_return_reference(plan),
                 cancelled=lambda: (
                     self.session.task_control_registry.task(task.task_id).lifecycle
                     is TaskLifecycle.CANCEL_REQUESTED
