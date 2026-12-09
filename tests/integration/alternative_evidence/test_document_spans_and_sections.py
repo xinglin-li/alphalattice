@@ -249,12 +249,10 @@ def test_a_one_cell_layout_table_keeps_its_amount_in_the_sentence(monkeypatch) -
 
     import trafilatura
 
-    from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
     from alphalattice.evidence.live_evidence.online_sources import (
         CANONICAL_EXTRACTION_RULES_ID,
         LiveEvidenceError,
         extract_canonical_markdown,
-        use_unit_layouts,
     )
 
     assert CANONICAL_EXTRACTION_RULES_ID.endswith(".v6")
@@ -267,15 +265,11 @@ def test_a_one_cell_layout_table_keeps_its_amount_in_the_sentence(monkeypatch) -
         b" million and in December 2025 redeemed $<table><tr><td>750</td></tr></table> "
         b"million of notes and paid the related premiums.</p></body></html>"
     )
-    memo = BoundedMemo[bytes, bytes](capacity=2)
-    with use_unit_layouts(memo):
-        with monkeypatch.context() as refused:
-            refused.setattr(trafilatura, "extract", lambda *_args, **_kwargs: None)
-            with pytest.raises(LiveEvidenceError, match="no extractable narrative"):
-                extract_canonical_markdown(amount, input_cap_bytes=100_000)
-        assert amount not in memo
-        text = extract_canonical_markdown(amount, input_cap_bytes=100_000).decode("utf-8")
-        assert amount in memo
+    with monkeypatch.context() as refused:
+        refused.setattr(trafilatura, "extract", lambda *_args, **_kwargs: None)
+        with pytest.raises(LiveEvidenceError, match="no extractable narrative"):
+            extract_canonical_markdown(amount, input_cap_bytes=100_000)
+    text = extract_canonical_markdown(amount, input_cap_bytes=100_000).decode("utf-8")
     assert "$ 2,375 billion unsecured five-year revolving credit facility" in text
     assert "redeemed $ 500 million and in December 2025 redeemed $ 750 million" in text
     real = (
@@ -1065,6 +1059,47 @@ def _sec_source(handle: str, revision: str, content: bytes, *, document_type: st
             }
         ),
     )
+
+
+_ORCL_COVER = (  # ORCL's 8-K 0001193125-26-470351 holds each page in a content container
+    "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549",
+    "FORM 8-K CURRENT REPORT Pursuant to Section 13 OR 15(d) of the Securities Exchange Act",
+    "Oracle Corporation (Exact name of registrant as specified in its charter)",
+    "Indicate by check mark whether the registrant is an emerging growth company.",
+)
+_ORCL_BODY = (
+    "Item 5.07 Submission of Matters to a Vote of Security Holders.",
+    "On November 18, 2026, Oracle Corporation held its 2026 Annual Meeting of Stockholders.",
+)
+
+
+def _paged(*pages: tuple[str, ...], last: str = "div") -> bytes:
+    text = ["".join(f"<p>{line}</p>" for line in page) for page in pages]
+    held = "".join(
+        f'<div class="page"><div class="main-content-container">{t}</div></div>' for t in text[:-1]
+    )
+    return f"{held}<{last}>{text[-1]}</{last}>".encode()
+
+
+@pytest.mark.proves("alternative_evidence.a_filing_keeps_its_body")
+def test_a_paginated_filing_keeps_its_body_or_is_refused_by_name() -> None:
+    paged = _paged(_ORCL_COVER, _ORCL_BODY)
+    cover, body = (
+        "".join(f"<p>{x}</p>" for x in lines) for lines in (_ORCL_COVER, _ORCL_BODY * 20)
+    )
+    lost = f"{cover}<aside>{body}</aside><p>ORACLE CORPORATION</p>".encode()  # its body is dropped
+    admitted, rejected = canonicalize_source_documents(
+        (
+            _sec_source("DOC-PAGED", "r-paged", paged, document_type="8-K"),
+            _sec_source("DOC-LOST", "r-lost", lost, document_type="8-K"),
+        )
+    )
+    assert [value.semantic_handle for value in admitted] == ["DOC-PAGED"], rejected
+    assert "Item 5.07 Submission" in admitted[0].canonical_markdown.decode()
+    assert [(value.semantic_handle, value.code) for value in rejected] == [
+        ("DOC-LOST", DocumentRejectionCode.EXTRACTION_FAILED)
+    ]
+    assert "lost the filing's body" in rejected[0].summary
 
 
 def test_sec_material_sections_are_bounded_and_identity_distinct(

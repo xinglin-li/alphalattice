@@ -2196,10 +2196,35 @@
 "count": 1,
 "description": "Charge at most eight MiB of retained immutable table rows to the Host for a retrieval session."
 },
-"src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::_UNIT_LAYOUT_BYTES::25165824": {
+"src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py::_UNIT_FULL_FILING_BYTES::25165824": {
 "class": "LIMIT",
 "count": 1,
-"description": "Charge at most twenty-four MiB of immutable layout-normalized bytes to the Host for one Evidence unit."
+"description": "Charge at most twenty-four MiB of held full-filing canonical texts to the Host for one Evidence unit."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::_KEPT_BODY_SHARE::0.2": {
+"class": "METHOD",
+"count": 1,
+"description": "Refuse a whole filing's text that keeps less than a fifth of the filing's shown letters (healthy filings keep at least 51%, a body lost between cover and tail 2.7%)."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::_LOST_BODY_SHARE::0.1": {
+"class": "METHOD",
+"count": 1,
+"description": "Refuse a whole filing's text that leaves more than a tenth of the filing's shown letters past its end (healthy filings leave at most 0.7%, lost bodies 30% to 92%)."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::_lost_body::12": {
+"class": "METHOD",
+"count": 1,
+"description": "Locate a whole filing's text end by its last twelve letters and digits when the longer probes are not shown."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::_lost_body::24": {
+"class": "METHOD",
+"count": 1,
+"description": "Locate a whole filing's text end by its last twenty-four letters and digits when the forty are not shown."
+},
+"src/alphalattice/evidence/live_evidence/online_sources.py::_lost_body::40": {
+"class": "METHOD",
+"count": 1,
+"description": "Locate a whole filing's text end by its last forty letters and digits first."
 },
 "src/alphalattice/evidence/live_evidence/online_sources.py::PARSE_MEMO_ENTRY_BYTES::256": {
 "class": "LIMIT",

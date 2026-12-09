@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import builtins
 import shutil
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,7 +67,12 @@ class _Extractions:
             return original(content, **kwargs)
 
         def for_canonicals(content: bytes, **kwargs: Any) -> bytes:
-            self.canonicals += 1
+            # A citation's excerpt reads the full filing's one extraction: counted as its own.
+            frame, excerpt = sys._getframe(1), False
+            while frame is not None and not excerpt:
+                excerpt, frame = frame.f_code.co_name == "citations_from_documents", frame.f_back
+            self.excerpts += excerpt
+            self.canonicals += not excerpt
             return original(content, **kwargs)
 
         monkeypatch.setattr(sec_edgar, "extract_canonical_markdown", for_excerpts)

@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Hashable, Iterator, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
-from sys import getsizeof
+from html import unescape
 from typing import Protocol
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
@@ -112,34 +110,12 @@ PARSE_MEMO_ENTRY_BYTES = 256
 """Allowance per retained key and value for its mapping entries."""
 
 
-type LayoutMemo = BoundedMemo[bytes, bytes]
-_LAYOUTS: ContextVar[LayoutMemo | None] = ContextVar("canonical_unit_layouts", default=None)
-
-
-def layout_size(original: bytes, prepared: bytes) -> int:
-    """Count immutable byte strings and the entry that keeps them."""
-    return (
-        getsizeof(original)
-        + (0 if prepared is original else getsizeof(prepared))
-        + PARSE_MEMO_ENTRY_BYTES
-    )
-
-
-@contextmanager
-def use_unit_layouts(memo: LayoutMemo) -> Iterator[None]:
-    """Share layout preparation across the two stages of one verified unit."""
-    token = _LAYOUTS.set(memo)
-    try:
-        yield
-    finally:
-        _LAYOUTS.reset(token)
-
-
 def extract_canonical_markdown(
     html: bytes,
     *,
     input_cap_bytes: int,
     tables: TableCarryPolicy | None = None,
+    whole_document: bool = False,
 ) -> bytes:
     """Extract deterministic narrative Markdown from already bounded HTML.
 
@@ -152,6 +128,8 @@ def extract_canonical_markdown(
         html: Already acquired HTML bytes; this operation makes no network request.
         input_cap_bytes: Maximum admitted HTML byte count for the source.
         tables: Section-aware table carry policy, or None to omit ordinary tables.
+        whole_document: The HTML is one filing whose every visible line is content, so
+            its text must reach the filing's end (`_lost_body`).
 
     Returns:
         Bounded UTF-8 Markdown with normalized LF and a final newline.
@@ -172,12 +150,9 @@ def extract_canonical_markdown(
     config = use_config()
     config["DEFAULT"]["MAX_TREE_SIZE"] = str(MAX_TREE_SIZE)
 
-    memo = _LAYOUTS.get()
-    held = memo.get(html) if memo is not None else None
-    try:
-        layout = _unwrap_layout_tables(_unwrap_inline_xbrl(html)) if held is None else held
-        extracted = extract(
-            _carry_tables(layout, tables),
+    def read(prepared: bytes) -> str | None:
+        return extract(
+            prepared,
             output_format="markdown",
             include_comments=False,
             include_tables=False,
@@ -189,8 +164,20 @@ def extract_canonical_markdown(
             prune_xpath="//table",
             config=config,
         )
+
+    try:
+        prepared = _carry_tables(_unwrap_layout_tables(_unwrap_inline_xbrl(html)), tables)
+        extracted = read(prepared)
+        lost = whole_document and extracted is not None and _lost_body(extracted, prepared)
+        if lost:
+            # The extractor's main-content rule keeps the first of a filing's repeated
+            # page containers, so it is read once more with their names removed.
+            extracted = read(_CONTAINER_NAMES.sub(b"", prepared))
+            lost = extracted is not None and _lost_body(extracted, prepared)
     except (MemoryError, RecursionError, UnicodeError, ValueError) as exc:
         raise _schema("online evidence HTML extraction failed") from exc
+    if lost:
+        raise _schema("online evidence filing extraction lost the filing's body")
     if extracted is None:
         raise _schema("online evidence HTML has no extractable narrative")
     canonical = _demote_long_headings(extracted.replace("\r\n", "\n").replace("\r", "\n").strip())
@@ -201,9 +188,44 @@ def extract_canonical_markdown(
     payload = (canonical + "\n").encode("utf-8")
     if len(payload) > CANONICAL_MARKDOWN_CAP_BYTES:
         raise _schema("canonical Markdown exceeds the bounded policy")
-    if memo is not None and held is None:
-        memo[html] = layout
     return payload
+
+
+_UNSHOWN = re.compile(rb"<(script|style)\b.*?</\1\s*>|<!--.*?-->", re.IGNORECASE | re.DOTALL)
+_NOT_WORD = re.compile(r"[\W_]+")
+_CONTAINER_NAMES = re.compile(
+    rb"""\s(?:class|id)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", re.IGNORECASE
+)
+_LOST_BODY_SHARE = 0.1
+_KEPT_BODY_SHARE = 0.2
+
+
+def _lost_body(extracted: str, prepared: bytes) -> bool:
+    """Whether a whole filing's text lost the filing's body: kept too little of it, or
+    stopped well before the filing does.
+
+    The filing's shown letters and digits are compared with the text's, so
+    markup, spacing and punctuation never decide. A text keeping less than a
+    fifth of them lost its body wherever it ends: over 244 retained SEC
+    filings the healthy ones keep at least 51% (an 8-K whose cover page is
+    most of it) and SKYD's 10-Q kept 2.7%, its cover, headings and tail. Else
+    the text's last words are found in the filing, and more than a tenth of
+    the filing past them is a lost body: the healthy ones leave at most 0.7%
+    past their end (a closing date line) and the lost ones 30% to 92% (ORCL's
+    8-K kept only its cover page). Last words the filing does not show give
+    no verdict, and the text stands.
+    """
+    shown = _NOT_WORD.sub(
+        "", unescape(_TAG.sub(b" ", _UNSHOWN.sub(b" ", prepared)).decode("utf-8", "replace"))
+    )
+    kept = _NOT_WORD.sub("", extracted)
+    if len(kept) < _KEPT_BODY_SHARE * len(shown):
+        return True
+    for size in (40, 24, 12):
+        end = shown.rfind(kept[-size:])
+        if end >= 0:
+            return len(shown) - end - size > _LOST_BODY_SHARE * len(shown)
+    return False
 
 
 # The header is removed whole, then a hidden block set outside one (not the

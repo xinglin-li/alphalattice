@@ -21,24 +21,24 @@
       },
       "description": "Keeps only coordinate permutations and ranks shared by chunks with the same axis."
     },
-    "src/alphalattice/evidence/live_evidence/online_sources.py::<module>._LAYOUTS::evidence-unit-layouts": {
-      "owner": "alphalattice.evidence.live_evidence",
+    "src/alphalattice/evidence/alternative_evidence/documents/canonicalization.py::<module>._FULL_FILINGS::evidence-unit-full-filings": {
+      "owner": "alphalattice.evidence.alternative_evidence.documents",
       "defined_by": [
-        "src/alphalattice/evidence/live_evidence/online_sources.py::_LAYOUTS"
+        "src/alphalattice/evidence/alternative_evidence/documents/canonicalization.py::_FULL_FILINGS"
       ],
-      "definition_line": 116,
-      "key": "Exact immutable filing bytes within one Evidence unit",
-      "dependency_coverage": "The filing bytes and installed inline-XBRL and layout normalization",
+      "definition_line": 98,
+      "key": "A document's verified source-content commitment and form within one Evidence unit",
+      "dependency_coverage": "The commitment names the filing's bytes, source, revision and media type; the form selects the table carry",
       "invalidation_rule": "Canonicalization completes, acquisition produces no source set, or Task resources settle",
       "size_bound": "24 MiB",
       "bound_scope": "One Evidence unit, admitted against the serving Host tree budget",
       "eviction": "Least recently used at capacity; cleared at scope exit",
-      "safe_to_drop": "Yes. Normalize the verified filing again before applying the reader's table policy.",
+      "safe_to_drop": "Yes. Extract the verified filing again with its table carry.",
       "location": {
         "scope": "Evidence unit",
-        "path_expression": "In-memory _LAYOUTS while extracting or canonicalizing the unit"
+        "path_expression": "In-memory _FULL_FILINGS while citing or canonicalizing the unit"
       },
-      "description": "Retains normalized layout bytes only after Markdown extraction succeeds."
+      "description": "Retains a filing's full canonical text only after its extraction succeeds, for the unit's citation and canonical document."
     },
     "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._FILE_OBSERVATIONS::request-file-observations": {
       "owner": "alphalattice.control.workspace_runtime",

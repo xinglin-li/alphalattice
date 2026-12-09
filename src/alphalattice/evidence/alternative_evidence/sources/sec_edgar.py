@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.waits import pause
+from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
 from alphalattice.evidence.live_evidence.online_sources import extract_canonical_markdown
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.egress import HttpEgress, HttpResponse, HttpSource
@@ -32,6 +33,7 @@ from ..contracts import (
     SecIssuerRegistrySnapshot,
     seal_contract,
 )
+from ..documents.canonicalization import full_filing_markdown
 from .campaign import SecCampaignLedger
 from .contracts import (
     AcquiredEvidenceDocument,
@@ -590,22 +592,27 @@ class SecEdgarSource:
     ) -> tuple[AlternativeEvidenceCitation, ...]:
         """Compile historical compact citations without fetching a source twice.
 
-        The excerpt is the head of the canonical extraction of the whole
-        body -- a full parse for 1,600 characters. A caller that holds a
-        sealed excerpt of these exact bytes under the extraction binding it
-        names (`excerpt_binding_hash`) supplies it through `known_excerpt`,
-        and the body is not parsed again; the citation records the binding
-        either way, so the next request can do the same.
+        The excerpt is the head of the filing's full canonical extraction,
+        the one its canonical document is sealed from: within a unit the
+        document reads this same extraction (`full_filing_markdown`). A
+        filing whose carried extraction is refused is cited from its
+        narrative alone, as before, and its canonical document refuses it by
+        name. A caller that holds a sealed excerpt of these exact bytes under
+        the extraction binding it names (`excerpt_binding_hash`) supplies it
+        through `known_excerpt`, and the body is not parsed here; the
+        citation records the binding either way, so the next request can do
+        the same.
         """
+        cap = request.source_policy.maximum_document_bytes
         citations: list[AlternativeEvidenceCitation] = []
         for offset, document in enumerate(documents):
             excerpt = None if known_excerpt is None else known_excerpt(document)
             if excerpt is None:
-                markdown = extract_canonical_markdown(
-                    document.content,
-                    input_cap_bytes=request.source_policy.maximum_document_bytes,
-                ).decode("utf-8")
-                excerpt = re.sub(r"\s+", " ", markdown).strip()[:1600]
+                try:
+                    markdown = full_filing_markdown(document, input_cap_bytes=cap)
+                except LiveEvidenceError:
+                    markdown = extract_canonical_markdown(document.content, input_cap_bytes=cap)
+                excerpt = re.sub(r"\s+", " ", markdown.decode("utf-8")).strip()[:1600]
             citations.append(
                 seal_contract(
                     AlternativeEvidenceCitation,

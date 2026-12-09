@@ -48,12 +48,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     rendering_proved,
     verified_body,
 )
-from alphalattice.evidence.live_evidence.online_sources import (
-    LayoutMemo,
-    admit_parse_memo,
-    layout_size,
-    use_unit_layouts,
-)
+from alphalattice.evidence.live_evidence.online_sources import admit_parse_memo
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 from alphalattice.kernel.resources import TaskResource
@@ -84,7 +79,12 @@ from ..contracts import (
     SecIssuerRegistrySnapshot,
     seal_contract,
 )
-from ..documents.canonicalization import SecTableCarry
+from ..documents.canonicalization import (
+    FullFilingMemo,
+    SecTableCarry,
+    full_filing_size,
+    use_unit_full_filings,
+)
 from ..documents.contracts import (
     AlternativeEvidenceDocumentReference,
     AlternativeEvidenceDocumentSet,
@@ -622,7 +622,7 @@ class UnitAuthority:
     obligation: AlternativeEvidenceResearchObligation
 
 
-_UNIT_LAYOUT_BYTES = 25_165_824
+_UNIT_FULL_FILING_BYTES = 25_165_824
 
 
 class AlternativeEvidenceDocumentTaskAdapter:
@@ -647,7 +647,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         """The service's clock, against which a live acquisition's deadline is
         judged while it runs -- the same clock that stamps the Task."""
         self._runs: dict[str, AlternativeEvidenceCoverageRun] = {}
-        self._unit_layouts: dict[tuple[UUID, str], tuple[LayoutMemo, TaskResource]] = {}
+        self._unit_full_filings: dict[tuple[UUID, str], tuple[FullFilingMemo, TaskResource]] = {}
         self._carried_runs: dict[str, list[AlternativeEvidenceCoverageRun]] | None = None
         """Coverage runs by hash: sealed, content-addressed, read once."""
         self._task_registry: tuple[UUID, SecIssuerRegistrySnapshot] | None = None
@@ -762,27 +762,27 @@ class AlternativeEvidenceDocumentTaskAdapter:
         with self.runtime.writer.held(rank=rank):
             if unit_id is None or stage not in {ACQUIRE, "canonicalize_documents"}:
                 return self._execute_stage(task, work_item)
-            return self._execute_with_layouts(task, work_item, unit_id=unit_id, stage=stage)
+            return self._execute_with_full_filings(task, work_item, unit_id=unit_id, stage=stage)
 
-    def _execute_with_layouts(
+    def _execute_with_full_filings(
         self, task: TaskRecord, work_item: WorkItemDefinition, *, unit_id: str, stage: str
     ) -> StageExecutionResult:
         key = (task.task_id, unit_id)
-        held = self._unit_layouts.pop(key, None)
+        held = self._unit_full_filings.pop(key, None)
         if stage == ACQUIRE:
             if held is not None:
                 held[1].close()
 
             def discard() -> None:
-                self._unit_layouts.pop(key, None)
+                self._unit_full_filings.pop(key, None)
 
-            held = admit_parse_memo(_UNIT_LAYOUT_BYTES, layout_size, on_close=discard)
+            held = admit_parse_memo(_UNIT_FULL_FILING_BYTES, full_filing_size, on_close=discard)
         if held is None:
             return self._execute_stage(task, work_item)
         memo, reservation = held
         keep = False
         try:
-            with use_unit_layouts(memo):
+            with use_unit_full_filings(memo):
                 result = self._execute_stage(task, work_item)
             keep = (
                 stage == ACQUIRE
@@ -793,7 +793,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 )
             )
             if keep:
-                self._unit_layouts[key] = held
+                self._unit_full_filings[key] = held
             return result
         finally:
             if not keep:

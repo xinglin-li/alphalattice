@@ -184,6 +184,13 @@
       "seconds": 5,
       "lower_layer": "It takes the ledger's OS lock and writes its file from two threads, which the unit layer refuses."
     },
+    "alternative_evidence.a_filing_keeps_its_body": {
+      "description": "A whole filing's canonical text reaches the filing's end, or the filing is refused by name.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "lower_layer": "The loss is the installed HTML extractor's own choice of main content, so only a real extraction of the filing shows the body kept or lost.",
+      "seconds": 2
+    },
     "alternative_evidence.a_later_pass_reuses_only_whole_reads": {
       "description": "Under an earlier pass's listings, an issuer reuses its earlier reads only when held by those listings with every filing read; otherwise it reads all again.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -216,6 +223,12 @@
         "why": "Each input form of the repair needs its own case in the runner's and the Evidence application's existing holders, each proved by a mutation red; the repair itself is small (net source +86).",
         "decided": "2026-11-29: one journey for the one new path (a stopped preparation superseded), the kill positions as cases of the existing journey through one shared helper, and the verifier's naming as a registry-level case; no fixture world is built twice"
       }
+    },
+    "alternative_evidence.a_unit_extracts_each_filing_once": {
+      "description": "Within one unit a filing's citation excerpt and its canonical document come from a single extraction.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
     },
     "alternative_evidence.absent_consent_uses_the_default": {
       "description": "An absent Evidence source consent reads as the default while an unreadable record does not.",
