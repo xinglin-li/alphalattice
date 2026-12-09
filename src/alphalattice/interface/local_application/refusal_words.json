@@ -725,6 +725,11 @@
   "detail": "On {subject} fewer listings are both tradable and scored than the book selects, so the run stopped before writing any of the book; draft it with fewer names per rebalance.",
   "next_action": "DRAFT_WITH_FEWER_NAMES"
  },
+ "portfolio_research.risk_study_required": {
+  "message_id": "portfolio_research.risk_study_required.detail",
+  "detail": "An inverse-volatility rule (`iv1`, `iv2`) weighs each name by a Risk study's per-name volatility, and a `portfolio.policy` uses its covariance. In the book declaration you are editing, set `risk_task_id` to the Task ID of a completed Risk study on this research input, or choose `ew` with no policy.",
+  "next_action": "NAME_A_PUBLISHED_RISK_STUDY"
+ },
  "portfolio_research.session_outside_report": {
   "detail": "The session named is not one of this study's book sessions, so no position was read; name one of the sessions its readback lists.",
   "next_action": "NAME_ONE_OF_THE_STUDYS_SESSIONS"

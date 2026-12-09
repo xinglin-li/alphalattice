@@ -1979,6 +1979,15 @@
         "zh-CN": "这个策略在安装了同一研究较晚的策略时已退役，而退役的策略不会再次安装。请读取策略控制，查看该研究已安装的策略或它的下一步请求。"
       }
     },
+    "portfolio_research.risk_study_required.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "An inverse-volatility rule (`iv1`, `iv2`) weighs each name by a Risk study's per-name volatility, and a `portfolio.policy` uses its covariance. In the book declaration you are editing, set `risk_task_id` to the Task ID of a completed Risk study on this research input, or choose `ew` with no policy.",
+        "zh-CN": "逆波动率规则（`iv1`、`iv2`）根据风险研究得出的各标的波动率分配权重，`portfolio.policy` 则使用该研究的协方差。请在当前编辑的组合声明里，将 `risk_task_id` 设为基于同一研究输入且已完成的风险研究任务 ID，或者选择 `ew` 并且不使用策略。"
+      }
+    },
     "research_strategy.portfolio_lifecycle_parent_required.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

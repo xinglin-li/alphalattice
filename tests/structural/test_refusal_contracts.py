@@ -250,4 +250,8 @@ def test_every_research_strategy_refusal_has_its_owner_words():
         "research_strategy.task_contract_invalid",
     }
     reachable = set(re.findall('"(research_strategy\\.[a-z_]+)', source)) - internal
-    assert reachable and (not [c for c in sorted(reachable) if not refusal_words(c)]), reachable
+    assert reachable
+    risk_study_required = "portfolio_research.risk_study_required"
+    reachable.add(risk_study_required)
+    assert not [code for code in sorted(reachable) if not refusal_words(code)]
+    assert "`risk_task_id`" in refusal_words(risk_study_required)["detail"]

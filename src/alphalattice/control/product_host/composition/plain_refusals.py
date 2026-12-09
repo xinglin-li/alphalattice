@@ -173,11 +173,6 @@ _UNREAD_KEYS = {
 each section's keys are printed."""
 
 _RISK_LINK_WORDS = {
-    "portfolio_research.risk_study_required": (
-        "An inverse-volatility rule (`iv1`, `iv2`) weighs each name by a Risk study's per-name "
-        "volatility, and a `portfolio.policy` decides on its covariance: name a completed Risk "
-        "study on this research input in `portfolio.risk_task_id`, or choose `ew` and no policy."
-    ),
     "portfolio_research.risk_study_unread": (
         "Equal weight (`ew`) reads no Risk study: remove `portfolio.risk_task_id`, or choose "
         "`iv1`, `iv2` or a `portfolio.policy`."
@@ -811,13 +806,15 @@ def explain(
             "fields": [["research", "purpose"], ["parent_goal_id"]],
             "next_requests": {"goals": {"operation": "GOAL_LIST"}},
         }
-    if base in _RISK_LINK_WORDS or base in _PORTFOLIO_POLICY_WORDS:
+    risk_link = base in _RISK_LINK_WORDS or base == "portfolio_research.risk_study_required"
+    if risk_link or base in _PORTFOLIO_POLICY_WORDS:
         # A Portfolio declaration is rewritten from its Alpha study's Portfolio draft,
         # never from `study controls`, which writes no Portfolio study.
         source = portfolio or {}
+        detail = _RISK_LINK_WORDS.get(base) or _PORTFOLIO_POLICY_WORDS.get(base)
         return {
-            "detail": _RISK_LINK_WORDS.get(base) or _PORTFOLIO_POLICY_WORDS[base],
-            "fields": [["portfolio", "risk_task_id" if base in _RISK_LINK_WORDS else "policy"]],
+            "detail": detail or refusal_words(code)["detail"],
+            "fields": [["portfolio", "risk_task_id" if risk_link else "policy"]],
             "next_requests": {
                 "portfolio_draft": {
                     "operation": "EXPERIMENT_PORTFOLIO_DRAFT",
