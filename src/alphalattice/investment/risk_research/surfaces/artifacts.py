@@ -17,7 +17,10 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
-from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_payload_digest,
+    task_payload_digest,
+)
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_request_proofs
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
@@ -37,10 +40,21 @@ from alphalattice.kernel.identity import (
 
 type FloatArray = NDArray[np.float64]
 _PREFIX = "playpen://risk-research/"
+RISK_INPUT_BINDING_CATEGORY = "development/input-bindings"
+"""Development evidence kept apart from published covariance surface categories."""
 
 
 def _packed_digest(content: bytes | memoryview) -> str:
     return tagged_blake3(integrity_blake3(content))
+
+
+def _json_digest(category: str, identity_field: str, payload: Mapping[str, object]) -> str:
+    identity = dict(payload)
+    expected = str(identity.pop(identity_field))
+    if category == RISK_INPUT_BINDING_CATEGORY:
+        # Its model validator uses this same exact-wire proof throughout the Task.
+        return task_payload_digest(identity)
+    return scoped_payload_digest(identity, identity_field, expected, digest=canonical_hash)
 
 
 class RiskArtifactError(ValueError):
@@ -112,12 +126,7 @@ class RiskArtifactStore:
         """
         content_hash = str(payload[identity_field])
         self._require_hash(content_hash)
-        identity = dict(payload)
-        identity.pop(identity_field)
-        # Once per stage for these exact bytes; the record its reader builds answers the same slot.
-        if scoped_payload_digest(identity, identity_field, content_hash, digest=canonical_hash) != (
-            content_hash
-        ):
+        if _json_digest(category, identity_field, payload) != content_hash:
             raise RiskArtifactError("risk_research.json_identity_invalid")
         content = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
         target = self._path(category, content_hash, "json")
@@ -155,12 +164,7 @@ class RiskArtifactStore:
         payload = json.loads(target.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or payload.get(identity_field) != content_hash:
             raise RiskArtifactError("risk_research.json_requested_identity_invalid")
-        identity = dict(payload)
-        identity.pop(identity_field)
-        # Once per stage for these exact bytes; the record its reader builds answers the same slot.
-        if scoped_payload_digest(identity, identity_field, content_hash, digest=canonical_hash) != (
-            content_hash
-        ):
+        if _json_digest(category, identity_field, payload) != content_hash:
             raise RiskArtifactError("risk_research.json_tampered")
         return payload
 

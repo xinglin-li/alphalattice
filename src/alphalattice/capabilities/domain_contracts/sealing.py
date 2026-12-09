@@ -14,7 +14,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, cast
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    ScopedStageDigests,
+    open_task_digests,
+    stage_canonical_digest,
+    stage_digest,
+    stage_digests,
+)
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 
 # Keys sorted: a payload read from its sealed file in canonical order is the same snapshot as
@@ -35,17 +41,35 @@ def proved_file_model_seal(model: type, field: str, identity: str) -> Iterator[N
         _FILE_MODEL_SEAL.reset(token)
 
 
-def scoped_model_digest(record: Any, field: str, *, digest: Callable[[object], str]) -> str:
-    """Reuse a contract's digest in this stage only when the complete payload agrees.
+def task_payload_digest(payload: object) -> str:
+    """Use the Task's bounded canonical proofs, or the current request when outside a Task."""
+    task = open_task_digests()
+    if isinstance(task, ScopedStageDigests):
+        with stage_digests(task):
+            return stage_canonical_digest(payload)
+    return stage_canonical_digest(payload)
+
+
+def scoped_model_digest(
+    record: Any,
+    field: str,
+    *,
+    digest: Callable[[object], str],
+    task_scoped: bool = False,
+) -> str:
+    """Reuse a contract's digest in its verification scope when the complete payload agrees.
 
     The comparison keeps signed zero and nonfinite values distinct from their alternatives.
     The supplied digest still encodes the original payload in its canonical form on a miss:
-    a record is hashed once in a stage, and its validator compares the exact payload it holds.
+    its validator compares the exact payload it holds. Task-scoped canonical checks share
+    the execution's proof across stages.
     """
     expected: str = getattr(record, field)
     if _FILE_MODEL_SEAL.get() == (type(record), field, expected):
         return expected
     payload = record.model_dump(mode="json", exclude={field})
+    if task_scoped and digest is canonical_hash:
+        return task_payload_digest(payload)
     return scoped_payload_digest(payload, field, expected, digest=digest)
 
 
@@ -140,7 +164,9 @@ def seal_model_from_dump[M](model: type[M], values: Mapping[str, object], *, fie
     return cast(M, constructor(**payload, **{field: identity}))
 
 
-def seal_model_validated[M](model: type[M], field: str, /, **values: object) -> M:
+def seal_model_validated[M](
+    model: type[M], field: str, task_scoped: bool = False, /, **values: object
+) -> M:
     """The record validated from the draft's Python dump, `field` holding its JSON's hash.
 
     Args:
@@ -155,7 +181,11 @@ def seal_model_validated[M](model: type[M], field: str, /, **values: object) -> 
     draft = contract.model_construct(**values, **{field: "0" * 64})
     identity = draft.model_dump(mode="json", exclude={field})
     payload = draft.model_dump(exclude={field})
-    digest = seal_payload_digest(field, identity, digest=canonical_hash)
+    digest = (
+        task_payload_digest(identity)
+        if task_scoped
+        else seal_payload_digest(field, identity, digest=canonical_hash)
+    )
     return cast(M, contract.model_validate({**payload, field: digest}))
 
 
@@ -194,5 +224,6 @@ __all__ = [
     "seal_model_from_dump",
     "seal_model_validated",
     "seal_payload_digest",
+    "task_payload_digest",
     "validate_hash_compatible",
 ]

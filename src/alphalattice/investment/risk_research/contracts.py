@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Final, Literal, Self, cast
+from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.sealing import (
+    scoped_model_digest,
+    seal_model_validated,
+)
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 Hash = str
@@ -24,13 +28,8 @@ def seal_contract[ContractT: RiskContract](
     model_type: type[ContractT], identity_field: str, /, **values: object
 ) -> ContractT:
     """Construct one immutable content-addressed Risk contract."""
-    draft = model_type.model_construct(**values, **{identity_field: "0" * 64})
-    identity = draft.model_dump(mode="json", exclude={identity_field})
-    payload = draft.model_dump(exclude={identity_field})
-    return cast(
-        ContractT,
-        model_type.model_validate({**payload, identity_field: canonical_hash(identity)}),
-    )
+    task_scoped = model_type in (RiskUniverseEpoch, CausalRiskReturnSurface)
+    return seal_model_validated(model_type, identity_field, task_scoped, **values)
 
 
 class RiskUniverseEpoch(RiskContract):
@@ -63,7 +62,7 @@ class RiskUniverseEpoch(RiskContract):
         """
         if len(self.ordered_listing_ids) != len(set(self.ordered_listing_ids)):
             raise ValueError("risk_research.universe_epoch_axis_invalid")
-        expected = canonical_hash(self.model_dump(mode="json", exclude={"epoch_hash"}))
+        expected = scoped_model_digest(self, "epoch_hash", digest=canonical_hash, task_scoped=True)
         if self.epoch_hash != expected:
             raise ValueError("risk_research.universe_epoch_identity_invalid")
         return self
@@ -157,7 +156,9 @@ class CausalRiskReturnSurface(RiskContract):
             item.count for item in omissions
         ) != self.formation_count * len(self.epoch.ordered_listing_ids):
             raise ValueError("risk_research.return_surface_row_count_invalid")
-        expected = canonical_hash(self.model_dump(mode="json", exclude={"surface_hash"}))
+        expected = scoped_model_digest(
+            self, "surface_hash", digest=canonical_hash, task_scoped=True
+        )
         if self.surface_hash != expected:
             raise ValueError("risk_research.return_surface_identity_invalid")
         return self

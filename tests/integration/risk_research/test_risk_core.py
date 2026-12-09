@@ -9,7 +9,12 @@ import pyarrow as pa
 import pytest
 from threadpoolctl import threadpool_info, threadpool_limits
 
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    ScopedStageDigests,
+    open_stage_digests,
+    stage_digests,
+)
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
@@ -49,7 +54,7 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     RiskReturnSurfaceError,
     derive_risk_return_rows,
 )
-from tests._support.identity_fixtures import fixture_digest
+from tests._support.identity_fixtures import count_identity_hashes, fixture_digest
 
 PLAYPEN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -113,7 +118,7 @@ def test_split_adjusted_reverse_split_does_not_create_a_false_return() -> None:
     assert rows[0]["open_total_return_log"] == 0.0
 
 
-def test_dividend_aware_log_return_and_missing_session_fail_closed() -> None:
+def test_dividend_aware_log_return_and_missing_session_fail_closed(monkeypatch) -> None:
     first = date(2026, 1, 2)
     second = date(2026, 1, 3)
     rows = derive_risk_return_rows(
@@ -222,6 +227,31 @@ def test_dividend_aware_log_return_and_missing_session_fail_closed() -> None:
     assert sparse.omissions == (gap,)
     with pytest.raises(ValueError, match="return_surface_row_count_invalid"):
         seal_contract(CausalRiskReturnSurface, "surface_hash", **(values | {"omissions": (gap,)}))
+
+    surfaces = ((epoch, "epoch_hash"), (full, "surface_hash"))
+    with monkeypatch.context() as probe, stage_digests():
+        hashes = count_identity_hashes(probe)
+        task = open_stage_digests()
+        for _ in range(2):
+            with stage_digests(ScopedStageDigests(task=task)):
+                for record, _field in surfaces:
+                    assert type(record).model_validate_json(record.model_dump_json()) == record
+        for record, field in surfaces:
+            payload = record.model_dump(mode="json", exclude={field})
+            assert hashes[canonical_json(payload).encode()] == 1
+        with stage_digests(), stage_digests(ScopedStageDigests(task=open_stage_digests())):
+            for record, _field in surfaces:
+                assert type(record).model_validate_json(record.model_dump_json()) == record
+        for record, field in surfaces:
+            payload = record.model_dump(mode="json", exclude={field})
+            assert hashes[canonical_json(payload).encode()] == 2
+        with (
+            stage_digests(ScopedStageDigests(task=task)),
+            pytest.raises(ValueError, match="return_surface_identity_invalid"),
+        ):
+            CausalRiskReturnSurface.model_validate(
+                full.model_dump() | {"limitations": ("a different surface",)}
+            )
 
 
 def _returns(seed: int = 7, assets: int = 8) -> np.ndarray:
