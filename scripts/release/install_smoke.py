@@ -332,7 +332,10 @@ def plugin(folder: Path, claude: str) -> dict[str, object]:
         for path in (source / ".claude/agents").iterdir()
         if path.is_file() and path.name.startswith("alphalattice_") and path.suffix == ".md"
     }
-    assert set(components["agents"]) == agents and not components["mcpServers"]
+    assert set(components["agents"]) == agents
+    manifest = json.loads((source / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    declared = {(name, spec["command"]) for name, spec in manifest.get("mcpServers", {}).items()}
+    assert {(server["name"], server["target"]) for server in components["mcpServers"]} == declared
     run(
         [claude, "plugin", "install", "alphalattice", "--marketplace", str(source)],
         folder,
