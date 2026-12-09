@@ -330,6 +330,32 @@ def test_configuration_and_detach_preserve_unrelated_settings(tmp_path, monkeypa
     )
     assert entry.main() == 0
     assert entry.main() == 0
+    capsys.readouterr()
+    with monkeypatch.context() as command:
+        command.setattr(entry.sys, "argv", [*entry.sys.argv, "--usage", "off"])
+        assert entry.main() == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert (refused["failure_code"], refused["configuration_field"], refused["next_action"]) == (
+        "native_bridge.existing_configuration_differs",
+        "usage",
+        "UNBIND_THEN_BIND_THIS_WORKSPACE",
+    )
+    marker = tmp_path / ".codex" / entry.PROJECT_DECLARATION_NAME
+    declared = marker.read_bytes()
+    conflict = declared.replace(b'"codex"', b'"claude-code"')
+    marker.write_bytes(conflict)
+    with monkeypatch.context() as command:
+        command.setattr(entry.sys, "argv", ["native", "configure", "--host", "codex"])
+        assert entry.main() == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert (refused["failure_code"], refused["configuration_field"], refused["next_action"]) == (
+        "native_bridge.existing_configuration_differs",
+        "host",
+        "MOVE_THE_CONFLICTING_FILE_ASIDE_THEN_CONFIGURE",
+    )
+    assert refused["configuration_file"] == f".codex/{entry.PROJECT_DECLARATION_NAME}"
+    assert marker.read_bytes() == conflict
+    marker.write_bytes(declared)
     monkeypatch.setattr(entry.sys, "argv", ["native", "unbind", "--session-id", "wrong"])
     assert entry.main() == 2
     assert NativeResearchBinding.read(tmp_path).session_id == "parent"

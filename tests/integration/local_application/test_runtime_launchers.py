@@ -969,7 +969,18 @@ class _Heard:
 @pytest.mark.proves("product_host.a_detached_launch_hears_its_host_on_its_ready_pipe")
 @pytest.mark.parametrize(
     "end",
-    ["byte", "exit", "silence", "lost", "late", "deadline", "observed", "held-same", "held-other"],
+    [
+        "byte",
+        "exit",
+        "silence",
+        "lost",
+        "late",
+        "deadline",
+        "observed",
+        "held-same",
+        "held-other",
+        "extension-path",
+    ],
 )
 def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     end, tmp_path, monkeypatch, capsys
@@ -982,6 +993,29 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
 
     if end in {"held-same", "held-other"}:
         _assert_held_root_reply(tmp_path, monkeypatch, capsys, end == "held-same")
+        return
+
+    if end == "extension-path":
+        path = "C:\\" + "fixture-private-directory\\" * 12 + "ducklake.duckdb_extension"
+        text = f'_duckdb.IOException: IO Error: Extension "{path}" could not be loaded'
+        log = tmp_path / "host.log"
+        log.write_text(text, encoding="utf-8")
+        child = _Heard(log, text)
+        child.returncode = 1
+        assert web_launcher._failed_start(tmp_path, child, text, log) is (
+            web_launcher.HostStartOutcome.REFUSED
+        )
+        answer = json.loads(capsys.readouterr().out)
+        assert (answer["failure_code"], answer["cause"], answer["next_action"]) == (
+            "local_web.detached_host_exited",
+            "EXTENSION_PATH_TOO_LONG",
+            "SET_SHORT_UV_TOOL_DIR_THEN_REINSTALL",
+        )
+        assert answer["host_log"] == str(log) and log.read_text(encoding="utf-8") == text
+        assert (
+            "UV_TOOL_DIR" in answer["detail"]
+            and "fixture-private-directory" not in answer["detail"]
+        )
         return
 
     reader, writer = os.pipe()

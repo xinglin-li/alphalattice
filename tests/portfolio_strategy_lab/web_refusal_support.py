@@ -34,6 +34,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.client import workspace_connection_key
 from alphalattice.interface.local_application.failure_codes import untyped_failure
+from alphalattice.interface.local_application.native_bridge import NativeBridgeError
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
@@ -555,8 +556,7 @@ def exercise_matrix(
             # other raised owner refusals keep the HTTP400 boundary.
             owner_returned = (
                 probe.seam == "admitted_session_project"
-                and case.name
-                == "alphalattice.interface.local_application.native_bridge.NativeBridgeError"
+                and isinstance(case.factory(), NativeBridgeError)
             ) or (
                 probe.seam == "load_authoring_document"
                 and case.name in RETURNED_TASK_AUTHORITY_ERRORS

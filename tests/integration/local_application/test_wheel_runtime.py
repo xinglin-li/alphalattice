@@ -1485,6 +1485,19 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert native_setup.main() == 0
     assert json.loads(capsys.readouterr().out)["retired_hook_groups_removed"] == 0
     assert declaration.read_bytes() == foreign_bytes
+    if host == "codex" and off_path is False:
+        table = b"[agents.alphalattice_factor]\n"
+        assert table in foreign_bytes
+        conflict = foreign_bytes.replace(table, table + b'custom_setting = "kept"\n', 1)
+        declaration.write_bytes(conflict)
+        assert native_setup.main() == 2
+        profile = json.loads(capsys.readouterr().out)
+        assert profile["failure_code"] == "native_bridge.existing_configuration_differs"
+        assert profile["configuration_file"] == ".codex/config.toml"
+        assert profile["next_action"] == "REMOVE_THE_CONFLICTING_PROFILE_THEN_CONFIGURE"
+        assert "[agents.alphalattice_factor]" in profile["detail"]
+        assert declaration.read_bytes() == conflict
+        declaration.write_bytes(foreign_bytes)
     if host == "claude-code" and off_path is True:
         roles = project / ".claude" / "agents"
         analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
@@ -1527,6 +1540,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         "doctor",
     ]
     assert refused["next_commands"]["doctor"] == doctor
+    assert refused["next_commands"]["configure"][-3:] == ["configure", "--host", host]
     assert declaration.read_bytes() == foreign_bytes
 
     binding_path = project / ".codex/native-research.local.json"

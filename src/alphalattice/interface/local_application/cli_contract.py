@@ -2129,6 +2129,8 @@ STEP_FIELDS: Final = (
     "next_action",
     "detail",
     "failure_code",
+    "configuration_field",
+    "configuration_file",
     "waiting_on",
     "wait_status",
     "next_commands",

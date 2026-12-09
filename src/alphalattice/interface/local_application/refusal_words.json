@@ -1756,7 +1756,8 @@
   "next_action": "READ_THE_SOURCE_BOOK_OR_RESTORE_A_VERIFIED_BACKUP"
  },
  "native_bridge.existing_configuration_differs": {
-  "detail": "This host/Session already has another workspace or usage scope, or the existing configuration differs. For this Session's binding, run alphalattice session unbind here, then alphalattice --workspace <dir> session bind. For configuration, inspect native_research.py doctor and keep unrelated settings. A new Session binds independently.",
+  "message_id": "native_setup.binding_scope_conflict",
+  "detail": "This host and Session already have a binding. Run alphalattice session unbind here, then alphalattice --workspace <dir> session bind with the intended scope.",
   "next_action": "UNBIND_THEN_BIND_THIS_WORKSPACE"
  },
  "native_bridge.binding_ambiguous": {

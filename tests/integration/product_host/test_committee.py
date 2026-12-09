@@ -1396,6 +1396,8 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
         file_floor=lambda: None,
     )
     assert opened["next_action"] == "START_THE_MEMBERS_THEN_SEND_YOUR_STANCE"
+    for rule in ("RESERVE", "fact alias", "digits outside aliases"):
+        assert rule in opened["detail"]
     sent = _follow(store, now, opened["next_requests"]["stance"])  # the PM's stance, first
     # Its answer is the PM's next step, so no read follows the PM's own message.
     assert (sent["next_action"], sent["waiting_on"]) == (
@@ -1450,6 +1452,8 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
         store, now, owed["next_requests"][f"rule:{late}:REJECT"], lambda: filed.append(None)
     )
     assert (closing["waiting_on"], closing["next_action"]) == (["PM"], "GIVE_THE_VERDICT")
+    for rule in ("RESERVE", "fact alias", "digits outside aliases"):
+        assert rule in closing["detail"]
     assert len(filed) == 1  # one filing attempt, through the read that answers the PM's step
     # What the floor addresses to the PM comes with the cursor past it, so a wait from that
     # cursor returns none of the same messages.

@@ -58,6 +58,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_provenance_headers,
     agent_session,
     client_refusal,
+    refusal_words,
     terminal_serve_command,
     worded,
     worded_refusal,
@@ -619,12 +620,48 @@ def _failed_start(
                 HostContact("REFUSED"), log_path, cause="local_web.detached_host_not_ready"
             )
         return _report_reuse(connect_current_host(workspace, seconds), log_path)
+    failure = _detached_exit_reason(text)
+    if failure is not None:
+        cause, detail, action = failure
+        return _refusal(
+            "local_web.detached_host_exited",
+            f"The detached Host exited (code {host.returncode}). {detail} Log: {log_path}",
+            action,
+            cause=cause,
+            host_log=str(log_path),
+        )
     return _refusal(
         "local_web.detached_host_exited",
         f"The detached Host exited (code {host.returncode}) before it served; its log, which "
         f"holds no launch key, says why: {log_path}",
         "READ_THE_HOST_LOG",
+        host_log=str(log_path),
     )
+
+
+def _detached_exit_reason(text: str) -> tuple[str, str, str] | None:
+    """Name a code-owned startup recovery without relaying raw diagnostics."""
+    for line in reversed(text.rstrip().rsplit("\n", 12)):
+        lowered = line.casefold()
+        paths = re.findall(r"""["']([a-z]:[\\/][^"'\r\n]+\.duckdb_extension)["']""", lowered)
+        if ("extension" in lowered and ("too long" in lowered or "winerror 206" in lowered)) or (
+            ("could not be loaded" in lowered or "cannot access file" in lowered)
+            and any(len(path) >= 260 for path in paths)
+        ):
+            return (
+                "EXTENSION_PATH_TOO_LONG",
+                "The installed DuckDB extension path is too long. Set "
+                '$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\\uvt" in PowerShell, then reinstall '
+                "the same wheel with its runtime requirements and overrides.",
+                "SET_SHORT_UV_TOOL_DIR_THEN_REINSTALL",
+            )
+        terminal = re.match(r"^(?:[\w.]+: )?([a-z_]\w*(?:\.[a-z_]\w*)+)(?::|$)", line)
+        if terminal is not None:
+            code = terminal[1]
+            words = refusal_words(code)
+            if words:
+                return code, words["detail"], words["next_action"]
+    return None
 
 
 def _reuse_before_launch(workspace: Path) -> HostStartOutcome | None:

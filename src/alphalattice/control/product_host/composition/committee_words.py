@@ -83,6 +83,9 @@ ALIAS_RULE: Final = (
     "message by M alias. Cite floor figures by alias. A STANCE or REPLY may include other "
     "figures in its prose."
 )
+MESSAGE_TEMPLATE_RULES: Final = (
+    "For a RESERVE, cite a fact alias. Use aliases for figures, with no digits outside aliases."
+)
 """How every member and the PM name what they speak of; NUMBER and TARGET refusals hold it."""
 BELOW_FINDING: Final = "Below the agenda line, a HIGH Evidence negative on {holdings}"
 """The report's appendix row for a HIGH issue no stance judged, in the CRO's own words."""
@@ -112,7 +115,7 @@ GIVE_VERDICT: Final = (
 """The PM's words once the debate has settled and the verdict is its step."""
 SEND_STANCE: Final = (
     "Send your STANCE now, with its reason: the round is blind, and its reveal still waits on "
-    "these stances: {roles}."
+    "these stances: {roles}. " + MESSAGE_TEMPLATE_RULES
 )
 """Every member's words, the PM's included, while its own stance is the floor's next step,
 naming the stances that can still arrive."""
@@ -120,7 +123,7 @@ START_THEN_STANCE: Final = (
     "Prepare the three members' bundles and start the three together; right after, before any "
     "wait and before you answer the person, send your own STANCE with its reason (the offered "
     "stance): the round is blind and reveals only once all four stances are in, so the members "
-    "wait on yours."
+    "wait on yours. " + MESSAGE_TEMPLATE_RULES
 )
 """The open's words to the PM: who moves after the open, and why its stance cannot wait."""
 WAIT_REVEAL: Final = (

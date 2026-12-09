@@ -1144,6 +1144,15 @@
         "zh-CN": "此已安装发行版的首次使用缺少由智能体完成的设置，因此没有打开任何内容：各专门角色的路线在它们各自的新终端中运行本产品自己的命令，而证据复核会读取检索环境。请运行 `missing` 下每一项的 `commands` 并说明这些操作（属于本人的项目请用一句话问一次），然后再次运行同一命令。"
       }
     },
+    "native_setup.binding_scope_conflict": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This host and Session already have a binding. Run alphalattice session unbind here, then alphalattice --workspace <dir> session bind with the intended scope.",
+        "zh-CN": "此宿主和会话已绑定。请在当前会话运行 alphalattice session unbind，再运行 alphalattice --workspace <dir> session bind 以绑定到所需范围。"
+      }
+    },
     "native_setup.complete_prerequisites": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

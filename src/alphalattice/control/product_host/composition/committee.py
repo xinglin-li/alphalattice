@@ -66,6 +66,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     GIVE_VERDICT,
     LEAD_PUBLISHED,
     MEMBER_COMMANDS,
+    MESSAGE_TEMPLATE_RULES,
     NO_NUMBER,
     NO_PM_STANCE,
     NO_SUGGESTION,
@@ -987,7 +988,8 @@ def _pm_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, A
     sent = member | {"update_task_id": floor.opened["update_task_id"]}
     owed = sorted(_owed_challenges(floor, "PM"), key=lambda alias: int(alias[1:]))
     offers = _rulings(owed, sent)
-    if settled(floor, now):
+    verdict = settled(floor, now)
+    if verdict:
         offers |= {
             f"verdict:{outcome}": {
                 "operation": "COMMITTEE_SUBMIT",
@@ -999,7 +1001,8 @@ def _pm_step(floor: Floor, member: dict[str, Any], now: datetime) -> dict[str, A
     elif not owed:
         return {}
     step = ("RULE_THE_CHALLENGES", RULE_OWED) if owed else ("GIVE_THE_VERDICT", GIVE_VERDICT)
-    return {"next_action": step[0], "detail": step[1], "next_requests": offers}
+    detail = f"{step[1]} {MESSAGE_TEMPLATE_RULES}" if verdict else step[1]
+    return {"next_action": step[0], "detail": detail, "next_requests": offers}
 
 
 def _rulings(owed: Sequence[str], member: dict[str, Any]) -> dict[str, dict[str, Any]]:
