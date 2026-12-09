@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 
 import pyarrow.compute as pc
@@ -10,6 +11,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    ScopedStageDigests,
+    StageDigests,
+    stage_digests,
+)
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
@@ -20,6 +26,8 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
+from alphalattice.foundation.market_data_ops.storage import duckdb as market_storage
+from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.source_prefix import (
     market_data_source_prefix_proofs,
@@ -255,9 +263,9 @@ def test_market_prefix_refuses_invalid_scopes_and_missing_provider(market_source
         _proof(market)
 
 
-def test_listing_set_reads_answer_each_listings_own_reads(market_source):
+def test_listing_set_reads_answer_each_listings_own_reads(market_source, monkeypatch):
     """Set-scoped listing reads match each listing's individual read."""
-    market, _ = market_source
+    market, manifest = market_source
     with market.database.connect(read_only=False) as connection:
         connection.execute(
             """INSERT INTO corporate_action_current
@@ -289,6 +297,62 @@ def test_listing_set_reads_answer_each_listings_own_reads(market_source):
             market._raw_evidence_hashes(connection, requested)
         )
     assert sessions == {SCOPE[0]: {DAYS[1]}, SCOPE[1]: set(), "missing": set()}
+
+    # Action audit and Feature rebind read the same writer references in separate stages.
+    built = []
+    digest = market_storage.identity_blake3
+
+    def count_raw(wire):
+        if wire.startswith(b'{"current":['):
+            built.append(None)
+        return digest(wire)
+
+    monkeypatch.setattr(market_storage, "identity_blake3", count_raw)
+    observations = tuple(
+        ActionAuditObservation(listing, "fixture", (), (), DAYS[0], DAYS[-1], NOW)
+        for listing in SCOPE
+    )
+
+    def rebind(task):
+        with (
+            closing(ScopedStageDigests(task=task)) as stage,
+            stage_digests(stage),
+            market.market_reads() as (reader, tables),
+        ):
+            return market._action_audit_evidence_batch(
+                reader, SCOPE, "fixture", DAYS[-1], DAYS[0], DAYS[-1], tables
+            )
+
+    with closing(StageDigests()) as task:
+        with (
+            closing(ScopedStageDigests(task=task)) as stage,
+            stage_digests(stage),
+            market.database.read_transaction() as connection,
+        ):
+            audited = market._audit_reads(connection, observations)[-1]
+        assert len(built) == len(SCOPE)
+        unchanged = rebind(task)
+        assert {listing: row["raw_evidence_hash"] for listing, row in unchanged.items()} == audited
+        assert len(built) == len(SCOPE)
+        # A committed revision invalidates only the affected listing.
+        market.apply_validated_batch(
+            manifest,
+            SanitizedBatch(
+                "fixture",
+                (RawDailyBar(SCOPE[0], "fixture", DAYS[1], 100, 102, 99, 102, 2**53 + 7),),
+                (),
+            ),
+            ingestion_id="revised-between-preparation-stages",
+            observed_at=NOW + timedelta(minutes=1),
+        )
+        revised = rebind(task)
+        assert len(built) == len(SCOPE) + 1
+        assert revised[SCOPE[1]] == unchanged[SCOPE[1]]
+        assert revised[SCOPE[0]]["raw_evidence_hash"] != audited[SCOPE[0]]
+    with closing(StageDigests()) as next_task:
+        assert rebind(next_task) == revised
+    assert len(built) == 2 * len(SCOPE) + 1
+
     requested = ("missing", *reversed(SCOPE))
     expected = {listing: market.raw_bar_tables({listing: None})[listing] for listing in requested}
     sorted_scope = (*sorted(SCOPE), "missing")

@@ -28,9 +28,11 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
 )
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     STAGE_WIRE_BYTES,
+    BoundedMemo,
     ScopedStageDigests,
     StageWires,
     open_stage_digests,
+    open_task_digests,
     stage_canonical_digest,
     stage_digest,
 )
@@ -779,6 +781,80 @@ def _market_evidence_batches(
                     batch.slice(int(start), int(end - start))
                 )
     return by_listing
+
+
+_RAW_AUDIT_TASK_BYTES: Final = 134_217_728
+"""Bound the Task's raw-evidence references independently of the stage's canonical wires."""
+type _RawAuditRefs = tuple[pa.Table | None, pa.Table | None]
+type _RawAuditDigests = BoundedMemo[tuple[object, ...], tuple[_RawAuditRefs, str]]
+type _RawAuditAccess = Literal["record", "read"]
+
+
+def _held_raw_audit_digests(access: _RawAuditAccess | None) -> _RawAuditDigests | None:
+    task = open_task_digests() if access is not None else None
+    if task is None:
+        return None
+    slot = ("market.raw_audit_digests",)
+    prior = task.get(slot)
+    if prior is not None:
+        return cast(_RawAuditDigests, prior[0])
+    if access != "record":
+        return None
+    # The Task owns this memo across stages. It retains neither the raw values nor their
+    # canonical JSON and is released when the Task's memo clears.
+    carried: _RawAuditDigests = BoundedMemo(
+        capacity=task.capacity,
+        retained_size_estimate=lambda _key, entry: sum(
+            refs.get_total_buffer_size() for refs in entry[0] if refs is not None
+        ),
+        byte_capacity=_RAW_AUDIT_TASK_BYTES,
+        owner_lifetime=True,
+    )
+    task[slot] = carried, ""
+    return carried
+
+
+def _raw_audit_refs(
+    parts: Sequence[pa.RecordBatch], provider: str, start: date, end: date
+) -> pa.Table | None:
+    """Keep only the ordered writer references in a listing's audit window."""
+    if not parts:
+        return None
+    table = pa.Table.from_batches(parts)
+    days = table["session_date"]
+    matched = pc.and_kleene(
+        pc.equal(table["provider"], provider),
+        pc.and_kleene(pc.greater_equal(days, start), pc.less_equal(days, end)),
+    )
+    selected = table.select(table.column_names[2:]).filter(matched)
+    return selected if selected.num_rows else None
+
+
+def _project_raw_audit(
+    database: Path,
+    carried: _RawAuditDigests,
+    ranges: Mapping[str, tuple[str, date, date]],
+    current: dict[str, list[pa.RecordBatch]],
+    revisions: dict[str, list[pa.RecordBatch]],
+    sessions: dict[str, set[date]] | None,
+) -> tuple[dict[str, str], dict[str, _RawAuditRefs]]:
+    """Compare the writer references before preparing the canonical wire for misses."""
+    digested: dict[str, str] = {}
+    pending: dict[str, _RawAuditRefs] = {}
+    for listing in sorted(ranges):
+        window = ranges[listing]
+        raw = _raw_audit_refs(current.pop(listing, ()), *window)
+        corrections = _raw_audit_refs(revisions.pop(listing, ()), *window)
+        refs = raw, corrections
+        if sessions is not None and raw is not None:
+            days = raw["session_date"].to_numpy(zero_copy_only=False).astype("datetime64[D]")
+            sessions[listing].update(days.astype(object))
+        previous = carried.get((database, listing, *window))
+        if previous is not None and previous[0] == refs:
+            digested[listing] = previous[1]
+        else:
+            pending[listing] = refs
+    return digested, pending
 
 
 def _mapping_in_force(table: pa.Table, as_of_session: date) -> pa.ChunkedArray:
@@ -5687,6 +5763,7 @@ class MarketDataRepository(WorkspaceRepository):
         tables: Mapping[str, str] = world_reads.WORKSPACE,
         *,
         sessions: dict[str, set[date]] | None = None,
+        audit: _RawAuditAccess | None = None,
     ) -> dict[str, str]:
         """Each listing's raw-evidence hash over its own provider and sessions, read once.
 
@@ -5696,6 +5773,9 @@ class MarketDataRepository(WorkspaceRepository):
         A stage reuses a digest while the original canonical bytes still match: it keeps the
         wires it built, within its one byte bound (`ScopedStageDigests.wires`), and a call holds
         at most that bound of wires itself; a wire past it streams into BLAKE3 instead.
+        A preparation audit can also carry the digest with the writer's exact ordered
+        payload references and correction evidence in the Task holder. The next stage
+        uses that same projection to compare the references before encoding any JSON.
         When sessions is supplied, return the observed dates there from the same bar rows.
         """
         if not ranges:
@@ -5703,6 +5783,43 @@ class MarketDataRepository(WorkspaceRepository):
         scope = sorted(ranges)
         low = min(start for _provider, start, _end in ranges.values())
         high = max(end for _provider, _start, end in ranges.values())
+        reads = (
+            (
+                f"""
+                SELECT listing_id, provider, session_date, payload_hash FROM {tables["bars"]}
+                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
+                ORDER BY listing_id, session_date
+                """,
+                b'],"revisions":[',
+                sessions,
+            ),
+            (
+                f"""
+                SELECT listing_id, provider, session_date, prior_payload_hash, next_payload_hash,
+                       observed_at
+                FROM {tables["bar_revisions"]}
+                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
+                ORDER BY listing_id, session_date, observed_at
+                """,
+                b"]}",
+                None,
+            ),
+        )
+        carried = _held_raw_audit_digests(audit)
+        result: dict[str, str] = {}
+        projected: dict[str, _RawAuditRefs] = {}
+        if sessions is not None:
+            sessions.update((listing, set()) for listing in scope)
+        if carried is not None:
+            current, revisions = (
+                _market_evidence_batches(connection, query, [scope, low, high])
+                for query, _suffix, _observed_sessions in reads
+            )
+            result, projected = _project_raw_audit(
+                self.path, carried, ranges, current, revisions, sessions
+            )
+            scope = list(projected)
+
         prefix = b'{"current":['
         stage = open_stage_digests()
         kept = stage.wires if isinstance(stage, ScopedStageDigests) else None
@@ -5738,57 +5855,43 @@ class MarketDataRepository(WorkspaceRepository):
             store[slot] = wire, digest
             return digest
 
-        if sessions is not None:
-            sessions.update((listing, set()) for listing in scope)
-        reads = (
-            (
-                f"""
-                SELECT listing_id, provider, session_date, payload_hash FROM {tables["bars"]}
-                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
-                ORDER BY listing_id, session_date
-                """,
-                b'],"revisions":[',
-                sessions,
-            ),
-            (
-                f"""
-                SELECT listing_id, provider, session_date, prior_payload_hash, next_payload_hash,
-                       observed_at
-                FROM {tables["bar_revisions"]}
-                WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date BETWEEN ? AND ?
-                ORDER BY listing_id, session_date, observed_at
-                """,
-                b"]}",
-                None,
-            ),
-        )
-        for query, suffix, observed_sessions in reads:
-            cursor = connection.execute(query, [scope, low, high])
-            rows = chain.from_iterable(
-                iter(functools.partial(cursor.fetchmany, _RAW_BAR_READ_ROWS), [])
-            )
-            # The query orders by listing first. Feed the original canonical array bytes
-            # for that listing, apart from the brackets this hash already owns.
-            for listing, group in groupby(rows, key=lambda row: row[0]):
-                selected, start, end = ranges[listing]
-                matched = [
-                    tuple(row)
-                    for _, provider, *row in group
-                    if provider == selected and start <= row[0] <= end
-                ]
-                if observed_sessions is not None:
-                    observed_sessions[listing].update(day for day, _ in matched)
-                append(listing, canonical_json(matched, ensure_ascii=False)[1:-1].encode("utf-8"))
+        def append_rows(listing: str, matched: list[tuple[Any, ...]]) -> None:
+            # The hash already owns each array's brackets.
+            append(listing, canonical_json(matched, ensure_ascii=False)[1:-1].encode("utf-8"))
+
+        for index, (query, suffix, observed_sessions) in enumerate(reads):
+            if carried is None:
+                cursor = connection.execute(query, [scope, low, high])
+                rows = chain.from_iterable(
+                    iter(functools.partial(cursor.fetchmany, _RAW_BAR_READ_ROWS), [])
+                )
+                for listing, group in groupby(rows, key=lambda row: row[0]):
+                    selected, start, end = ranges[listing]
+                    matched = [
+                        tuple(row)
+                        for _, provider, *row in group
+                        if provider == selected and start <= row[0] <= end
+                    ]
+                    if observed_sessions is not None:
+                        observed_sessions[listing].update(day for day, _ in matched)
+                    append_rows(listing, matched)
+            else:
+                for listing, refs in projected.items():
+                    table = refs[index]
+                    if table is not None:
+                        append_rows(listing, list(_read_market_records(table.to_batches(), tuple)))
             for listing in scope:
                 append(listing, suffix)
-        return {
-            listing: (
+        for listing in scope:
+            digest = (
                 reused(kept, listing)
                 if kept is not None and listing in wires
                 else tagged_blake3(digests[listing])
             )
-            for listing in scope
-        }
+            result[listing] = digest
+            if carried is not None and audit == "record":
+                carried[self.path, listing, *ranges[listing]] = projected[listing], digest
+        return {listing: result[listing] for listing in sorted(ranges)}
 
     def _action_evidence_hash(
         self,
@@ -6870,6 +6973,7 @@ class MarketDataRepository(WorkspaceRepository):
                 item.listing_id: (item.provider, item.history_start, item.history_end)
                 for item in observations
             },
+            audit="record",
         )
         return actions, revisions, bars, earliest, mappings, raw_digests
 
@@ -7146,6 +7250,7 @@ class MarketDataRepository(WorkspaceRepository):
             {listing: (provider, history_start, history_end) for listing in listings},
             tables,
             sessions=sessions,
+            audit="read",
         )
         active = rows(
             "actions",
