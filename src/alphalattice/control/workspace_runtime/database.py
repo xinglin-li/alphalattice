@@ -52,7 +52,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
 )
-from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.reader_threads import (
     configure_duckdb,
     connect_duckdb,
@@ -2012,6 +2012,7 @@ def live_workspace_connections(path: Path) -> LiveConnections | None:
         )
 
 
+@spanned("write", "database_checkpoint")
 def checkpoint_workspace_database(connection: duckdb.DuckDBPyConnection) -> bool:
     """Fold the write-ahead log into the file now, unless a live reader still needs it.
 

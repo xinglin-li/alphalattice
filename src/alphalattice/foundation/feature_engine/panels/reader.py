@@ -14,6 +14,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     open_stage_digests,
     open_task_digests,
 )
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.verified_facts import full_proof
 from alphalattice.foundation.data_layer.panel_storage import (
@@ -222,6 +223,7 @@ class FeaturePanelReader:
                 raise ValueError(f"feature panel request contains unknown columns: {missing}")
             yield from part.batches(columns, read)
 
+    @spanned("read", "panel_calendar")
     def available_sessions(self, manifest_ref: str) -> tuple[date, ...]:
         """Read the immutable panel calendar without consulting mutable authority.
 
@@ -261,6 +263,7 @@ class FeaturePanelReader:
             raise ValueError("feature panel calendar does not cover its manifest range")
         return ordered
 
+    @spanned("read", "panel_listing_axis")
     def listing_ids(self, manifest_ref: str) -> tuple[str, ...]:
         """The verified historical coverage axis, including members that later left.
 
@@ -408,6 +411,7 @@ class FeaturePanelReader:
         for part in self._qualified_parts(manifest, request, chunk_hashes=chunk_hashes):
             yield from part.batches(columns)
 
+    @spanned("verify", "panel_chunk_content")
     def _qualified_parts(
         self,
         manifest: dict[str, object],

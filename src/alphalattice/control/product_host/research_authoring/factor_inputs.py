@@ -23,6 +23,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -887,6 +888,7 @@ def bind_factor_inputs(
         )
 
 
+@spanned("write", "factor_inputs")
 def publish_prepared_factor_inputs(
     session: WorkspaceApplicationSession,
     task_id: UUID,
@@ -1084,6 +1086,7 @@ def _bind_factor_inputs(
         )
 
 
+@spanned("write", "factor_inputs_seal")
 def _seal_factor_inputs(
     *,
     workspace: Path,

@@ -1416,6 +1416,7 @@ def publish_model_set(store: AlphaCurrentArtifactStore, value: AlphaModelSetPubl
     return str(store._publish("lifecycle-model-sets", value, "content_hash"))
 
 
+@spanned("write", "lifecycle_projection")
 def publish_lifecycle_projection(
     store: AlphaDevelopmentArtifactStore, value: AlphaProductScoreProjection
 ) -> str:

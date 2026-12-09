@@ -21,6 +21,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
@@ -647,6 +648,7 @@ class CausalRiskReturnSurfacePublisher:
         self.mutation_gate = mutation_gate
         self.progress = progress or (lambda _message: None)
 
+    @spanned("materialize", "risk_returns")
     def publish(
         self,
         *,

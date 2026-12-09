@@ -38,6 +38,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
 )
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedBar,
@@ -668,6 +669,7 @@ class SessionMarkArtifactStore:
         return tuple(tuple(float(value) for value in row) for row in grid)
 
 
+@spanned("write", "session_marks")
 def publish_market_session_marks(
     *,
     market: MarketDataRepository,

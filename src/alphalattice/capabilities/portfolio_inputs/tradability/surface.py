@@ -23,6 +23,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     utf8_value_hashes,
 )
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactDescriptor,
@@ -503,6 +504,7 @@ class HistoricalTradabilityBuilder:
             and execution.intended_execution_sessions == inputs.intended_execution_sessions
         )
 
+    @spanned("materialize", "tradability")
     def build(
         self,
         *,

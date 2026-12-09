@@ -28,6 +28,7 @@ from alphalattice.capabilities.data.calendar import materialize_calendar_schedul
 from alphalattice.capabilities.data.contracts import SymbolQualityReport
 from alphalattice.capabilities.data.errors import DataQualityError
 from alphalattice.capabilities.data.quality import diagnose_daily_table
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -681,6 +682,7 @@ class CurrentUniverseOnboarding:
                 reasons=tuple(admission.reasons),
             )
 
+    @spanned("write", "onboarding")
     def run(
         self,
         *,
@@ -803,6 +805,7 @@ class CurrentUniverseOnboarding:
             candidates = candidates[:work_budget]
         return candidates, effective_workers
 
+    @spanned("write", "onboarding_close")
     def _close_run(
         self, now: datetime, *, minimum_target_listings: int | None = None
     ) -> CurrentUniverseOnboardingOutcome:
@@ -1209,6 +1212,7 @@ class CurrentUniverseOnboarding:
         self._record_listing_failure(item, code=code, observed_at=observed_at, state="RAW_FAILED")
         return None
 
+    @spanned("write", "onboarding_listings")
     def _advance_acquired(
         self,
         acquired: Sequence[_Acquired],
@@ -1539,6 +1543,7 @@ class CurrentUniverseOnboarding:
         self.store.record_hydration_deferred(deferred)
         return deferred
 
+    @spanned("materialize", "raw_refresh")
     def _refresh_raw(
         self, item: CurrentUniverseOnboardingListing, *, observed_at: datetime
     ) -> SanitizedColumns | ProviderFetchError | None:
@@ -1917,6 +1922,7 @@ class CurrentUniverseOnboarding:
             self._announce(item, state="FEATURE_READY", observed_at=observed_at, origin="LOCAL")
         return refused
 
+    @spanned("write", "onboarding_audits")
     def _publish_audits(
         self,
         audited: Sequence[_StagedAudit],

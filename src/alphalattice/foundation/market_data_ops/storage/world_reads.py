@@ -31,6 +31,7 @@ from typing import Any, Final
 
 import pyarrow as pa
 
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     open_workspace_database,
@@ -150,8 +151,9 @@ def writing(
         _UPDATES.reset(token)
         host = history.opened_log()
         if host is not None and database.exists() and _folder(host[1]) == database.parent.resolve():
-            for name in sorted(publishes, key=lambda name: name != DATASET):
-                publishes[name](host[1])
+            with span("write", "market_publish"):
+                for name in sorted(publishes, key=lambda name: name != DATASET):
+                    publishes[name](host[1])
 
 
 @dataclass(frozen=True)

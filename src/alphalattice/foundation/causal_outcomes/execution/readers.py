@@ -16,6 +16,7 @@ import pyarrow.compute as pc
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
@@ -582,6 +583,7 @@ def local_qa_snapshot_rows(
     )
 
 
+@spanned("read", "execution_rows")
 def read_local_qa_execution_rows(
     *,
     store: MarketDataRepository,

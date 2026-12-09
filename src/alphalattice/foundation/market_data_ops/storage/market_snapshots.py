@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     bind_each_connection,
@@ -309,6 +310,7 @@ def _write_archived_table(
     return digests
 
 
+@spanned("write", "selection_index")
 def write_selection_index(
     connection: Any,
     database: Path,

@@ -13,6 +13,7 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.product_host.composition.research_workspace import (
     component_training_selection,
@@ -237,6 +238,7 @@ def _study_component(
     return component
 
 
+@spanned("materialize", "portfolio_authority")
 def prepare_frozen_portfolio_authority(
     *,
     workspace: Path,

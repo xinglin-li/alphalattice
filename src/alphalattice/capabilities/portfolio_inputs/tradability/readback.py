@@ -10,6 +10,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.enums import ExecutionSessionStatus
+from alphalattice.capabilities.domain_contracts.spans import spanned
 
 from .contracts import (
     DecisionTradabilityStatus,
@@ -55,6 +56,7 @@ def _ordered_table(
     return ordered
 
 
+@spanned("read", "tradability")
 def read_tradability_matrices(
     *,
     store: TradabilityArtifactStore,
