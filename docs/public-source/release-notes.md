@@ -5,7 +5,7 @@ Latest released version: [0.2.12](#0212). Earlier measurements describe their ow
 
 ## 0.2.12
 
-**AlphaLattice 0.2.12 takes a new user from an empty folder to the committee's report on the full universe in 37 to 41 minutes with Claude Code and Claude Haiku, about 0.2.11's 41, with three Analysts reading Evidence instead of eight and a third less agent usage ($2.43 to $2.47 against $3.66). AlphaLattice's own share fell from 28.1 minutes to 24.6 and 23.4, and the next-day Daily took 13 minutes from the close's data to reviewed positions. The investment committee now runs straight through: its members start together, the PM states its view first, and the verdict follows about five minutes later with no waiting. Data reads and writes go through one columnar storage layer, so the data root and workspace are smaller. It opens your 0.2.10 or 0.2.11 data root and workspace in place.**
+**AlphaLattice 0.2.12 takes a new user from an empty folder to the committee's report on the full universe in 37 to 41 minutes with Claude Code and Claude Haiku, about 0.2.11's 41, with three to five Analysts reading Evidence instead of eight and a third less agent usage ($2.43 to $2.47 against $3.66). AlphaLattice's own share fell from 28.1 minutes to 24.6 and 23.4, and the next-day Daily took 13 minutes from the close's data to reviewed positions. The investment committee now runs straight through: its members start together, the PM states its view first, and the verdict follows about five minutes later with no waiting. Data reads and writes go through one columnar storage layer, so the data root and workspace are smaller. It opens your 0.2.10 or 0.2.11 data root and workspace in place.**
 
 ### From an empty folder to the committee, at full scale
 
@@ -16,14 +16,14 @@ On one Windows desktop, Claude Code with Claude Haiku ran first use online on th
 | To the committee's report | 37.4 min | 41.1 min | 40.7 min |
 | AlphaLattice's own share | 24.6 min | 23.4 min | 28.1 min |
 | Interventions | none | none | none |
-| Analysts reading Evidence | 3, in parallel | 3, in parallel | 8 |
+| Analysts reading Evidence | 3, in parallel | 3 in parallel, then 2 on the dated positions | 8 |
 | Agent usage | $2.47 | $2.43 | $3.66 |
 | Evidence read or checked, by end weight | 100% | 99.6% | 98.4% |
 | Peak memory, the run's processes | 4.9 GB | 5.4 GB | 5.17 GB |
 | Data root and workspace after first use | 5.8 GB and 0.95 GB | 5.7 GB and 0.94 GB | 8.0 GB and 1.25 GB |
 | The next-day Daily, from the close's data to reviewed positions | 13.1 min | not run | not measured with an agent |
 
-Both runs ended with the committee's PROCEED_WITH_NOTES. In run 1, three Analysts read the Evidence in 4.4 minutes and the chief risk officer reviewed in 3.0, and the committee went from its members' start to the report in under 4 minutes. Run 2's extra minutes are the agent's: its chief risk officer raised a challenge the PM ruled on, and its review's subagents ran about two minutes longer. The next-day Daily ran in run 1's workspace after the 12-08 close: the product waited for the close's data, then updated, reviewed and published the 12-09 positions in 13.1 minutes. These are single runs on a busy machine, not averages.
+Both runs ended with the committee's PROCEED_WITH_NOTES. In run 1, three Analysts read the Evidence in 4.4 minutes and the chief risk officer reviewed in 3.0, and the committee went from its members' start to the report in under 4 minutes. Run 2 took 3.7 minutes more, measured the same way, to the end of the turn that delivered the report. Its data preparation and strategy build were 1.6 minutes faster. Its slowest Analyst took 6.1 minutes against 4.4. Its review then asked for a second round of two Analysts on the dated positions, 2.6 minutes that run 1 did not spend. Its committee took 1.5 minutes longer for a challenge the chief risk officer raised and the PM ruled on. The next-day Daily ran in run 1's workspace after the 12-08 close: the product waited for the close's data, then updated, reviewed and published the 12-09 positions in 13.1 minutes. These are single runs on a busy machine, not averages.
 
 ### Faster against 0.2.11
 
