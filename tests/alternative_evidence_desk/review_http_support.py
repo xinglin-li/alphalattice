@@ -195,7 +195,9 @@ def build_authority(
     listing_authority = _listing_authority(listings, symbols=listing_symbols)
     mapping = resolve_portfolio_issuer_mapping(
         registry=registry_snapshot,
-        listings=tuple((value.listing_id, value.ticker) for value in listing_authority.entries),
+        listings=tuple(
+            (value.listing_id, value.ticker, True) for value in listing_authority.entries
+        ),
     )
     entities = tuple(sorted(mapping.cik_by_entity))
     resources = AlternativeEvidenceDocumentTaskResources(

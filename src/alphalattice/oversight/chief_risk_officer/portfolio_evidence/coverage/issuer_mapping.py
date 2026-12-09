@@ -3,6 +3,9 @@
 A ticker absent from the admitted registry is a gap, a ticker that resolves to
 more than one issuer is a gap, and an issuer that a second listing would bind to
 a different CIK is a gap. A gap is never replaced by a guess.
+An issuer whose CIK carries several tickers is named by the ticker the book still
+holds, never by another of its tickers; an exited ticker names it only when none
+of its listings is still held.
 """
 
 from __future__ import annotations
@@ -48,26 +51,40 @@ class PortfolioIssuerMapping:
 def resolve_portfolio_issuer_mapping(
     *,
     registry: SecIssuerRegistrySnapshot,
-    listings: tuple[tuple[str, str | None], ...],
+    listings: tuple[tuple[str, str | None, bool], ...],
 ) -> PortfolioIssuerMapping:
-    """Map ordered `(listing_id, ticker)` pairs onto admitted registry issuers.
+    """Map ordered `(listing_id, ticker, held)` rows onto admitted registry issuers.
+
+    `held` is true for a listing the book still holds at its end, false for one it left.
 
     Order is preserved so a caller can zip the answers back onto whatever it was
     iterating -- scenarios, or one book's rows -- without this function needing
     to know which of those it is serving.
     """
-    entities_by_cik: dict[str, list[str]] = defaultdict(list)
+    entries_by_ticker: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for entry in registry.entries:
-        entities_by_cik[entry.cik].append(entry.entity_id)
-    canonical_entity_by_cik = {cik: min(entity_ids) for cik, entity_ids in entities_by_cik.items()}
-    registry_by_ticker: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for entry in registry.entries:
-        registry_by_ticker[entry.ticker].append((canonical_entity_by_cik[entry.cik], entry.cik))
+        entries_by_ticker[entry.ticker].append((entry.entity_id, entry.cik))
+    # An issuer is named once, by the ticker the book still holds: where its CIK carries several
+    # tickers, the first of those held at the end, else the first it left. A held name is never
+    # reviewed as another ticker's, and every listing of one issuer maps to one entity.
+    held_by_cik: dict[str, list[str]] = defaultdict(list)
+    left_by_cik: dict[str, list[str]] = defaultdict(list)
+    for _listing_id, ticker, held in listings:
+        entries = [] if ticker is None else entries_by_ticker.get(ticker, [])
+        if len(entries) == 1:
+            entity_id, cik = entries[0]
+            (held_by_cik if held else left_by_cik)[cik].append(entity_id)
+    named_by_cik = {cik: min(entity_ids) for cik, entity_ids in left_by_cik.items()}
+    named_by_cik.update({cik: min(entity_ids) for cik, entity_ids in held_by_cik.items()})
+    registry_by_ticker = {
+        ticker: [(named_by_cik.get(cik, entity_id), cik) for entity_id, cik in entries]
+        for ticker, entries in entries_by_ticker.items()
+    }
 
     cik_by_entity: dict[str, str] = {}
     resolutions: list[ListingIssuerResolution] = []
     failures: list[PortfolioIssuerMappingFailure] = []
-    for listing_id, ticker in listings:
+    for listing_id, ticker, _held in listings:
         # A listing with no admitted symbol fails first and separately. It is a
         # different gap from a symbol the registry does not carry, and telling a
         # reader which one it hit is the difference between "we cannot identify
