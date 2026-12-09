@@ -6,7 +6,7 @@ import gc
 import json
 import socket
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -48,6 +48,10 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     from alphalattice.control.product_host.composition import portfolio_result_context as ops
     from alphalattice.oversight.chief_risk_officer.decision import book_evidence
 
+    schedule = planned_local_qa_schedule(date(2026, 10, 8), date(2026, 10, 8))[0]
+    entry_open = schedule.entry_open_at
+    expiry_offset = {"PROPOSAL_PUBLISHED": -8400, "BLOCKED": 0, "DEFERRED": 3600}
+    expiry = entry_open + timedelta(seconds=expiry_offset[status])
     publication = SimpleNamespace(
         content_hash="a" * 64, review_name="a" * 64
     )  # a pre-digest publication is named by its content hash
@@ -60,7 +64,7 @@ def test_prior_positions_keep_the_updates_own_next_requests(
             changes=None,
             preceding=None,
             basis="CONDITIONAL_ESTIMATE",
-            schedule=planned_local_qa_schedule(date(2026, 10, 8), date(2026, 10, 8))[0],
+            schedule=schedule,
         ),
     )
     kept = {
@@ -72,6 +76,7 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     standing = {
         "status": "REVIEWED",
         "cro": {"review_state": "PARTIAL"},
+        "evidence_expires_at": expiry.isoformat(),
         "next_requests": {"review": later},
     }
     failure = "product_host.evidence_review_export_subject_mismatch"
@@ -112,6 +117,14 @@ def test_prior_positions_keep_the_updates_own_next_requests(
     else:
         assert answer["review_standing"] == standing
         assert answer["next_requests"]["published_review"] == later
+    if status == "PROPOSAL_PUBLISHED" and not broken:
+        assert "review_expiry_warning" in answer
+        warning = answer["review_expiry_warning"]
+        assert f"{expiry:%Y-%m-%d %H:%M:%S} UTC" in warning
+        assert f"{entry_open:%Y-%m-%d %H:%M:%S} UTC" in warning
+        assert "after" in warning and "next_requests.evidence_preview" in warning
+    else:
+        assert "review_expiry_warning" not in answer
     assert selectors[0].request_fields() == answer["review_selector"]
     if status == "PROPOSAL_PUBLISHED" and not broken:
         fake_host.answer = {**answer, "html": "<p>held positions</p>"}
@@ -127,6 +140,10 @@ def test_prior_positions_keep_the_updates_own_next_requests(
         assert shown["data"]["summary"]["position_basis"] == "CONDITIONAL_ESTIMATE"
         assert shown["data"]["schedule"] == answer["schedule"]
         assert shown["data"]["review_standing"] == short_references(standing)
+        assert shown["data"]["review_expiry_warning"] == answer["review_expiry_warning"]
+        assert shown["data"]["next_requests"]["evidence_preview"] == short_references(
+            answer["next_requests"]["evidence_preview"]
+        )
         assert main(["--view", "full", *line], serve=lambda _: 99) == 0
         full = json.loads(capsys.readouterr().out)
         assert all(full["data"][key] == value for key, value in fake_host.answer.items())

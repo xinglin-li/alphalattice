@@ -9981,6 +9981,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
+   },
+   {
+    "name": "review_expiry_warning",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the published review expires before the positions' entry open. Gives both times and names the book-bound evidence_preview request and the cutoff for refreshing."
    }
   ]
  },
@@ -10305,6 +10311,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The later sealed review bound to this exact publication. publication.cro_status records its standing at publication time; next_requests.published_review opens the later review when one exists. Its `cutoff_words` name Evidence read on a session after the positions' formation. If its lineage cannot be read, review_standing is UNREADABLE with detail and failure_code; the sealed positions and original continuation requests remain readable."
+   },
+   {
+    "name": "review_expiry_warning",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the published review expires before the positions' entry open. Gives both times and names the book-bound evidence_preview request and the cutoff for refreshing."
    },
    {
     "name": "next_action",
