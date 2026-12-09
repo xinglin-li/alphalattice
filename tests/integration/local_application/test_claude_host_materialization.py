@@ -41,7 +41,7 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
     }
     # The MCP tools the cards allow are the plugin's own server's, launched as installed.
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert plugin["mcpServers"] == {"alphalattice": {"command": "alphalattice-mcp"}}
+    assert plugin["mcpServers"] == {"alphalattice": {"command": "alphalattice-mcp", "args": []}}
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert "alphalattice-mcp" in scripts["project"]["scripts"]
     mcp = "mcp__plugin_alphalattice_alphalattice__"

@@ -54,7 +54,13 @@ def scenario(name: str, path: Path = SCENARIO) -> dict[str, Any]:
     return {k: v for k, v in document.items() if k != "scenarios"} | {"days": days}
 
 
-def make_folder(journey: Path, source: Path, wheel: Path, settings: Mapping[str, Any]) -> Path:
+def make_folder(
+    journey: Path,
+    source: Path,
+    wheel: Path,
+    settings: Mapping[str, Any],
+    pin_plugin: Callable[[Path, Path], None] | None = None,
+) -> Path:
     """The person's new folder under `journey`: the release files from `source`, the named wheel
     and its runtime files, and a plugin candidate beside it, as an install caches it outside the
     project. A journey that exists, or a release file the source lacks, is refused by name."""
@@ -77,6 +83,8 @@ def make_folder(journey: Path, source: Path, wheel: Path, settings: Mapping[str,
         if not given.is_file():
             raise ValueError(f"real_use.wheel_file_missing: {given}; name a built wheel")
         shutil.copy2(given, folder / given.name)
+    if pin_plugin is not None:
+        pin_plugin(plugin, folder / wheel.name)
     return folder
 
 

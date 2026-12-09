@@ -46,6 +46,9 @@ DATA_ROOT_OPTION: Final = "--data-root"
 """The console entry applies this explicit override before anything reads the data root."""
 RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
 _UV_PROGRAMS: Final = frozenset({"uv", "uvx"})
+_UV_FILE_OPTIONS: Final = frozenset(
+    {"--from", "--with-requirements", "--overrides", "--constraints"}
+)
 _PRODUCT_COMMAND: Final = re.compile(r"alphalattice(?:[@=<>~!].*)?")
 """The product's command as a uvx line names it: bare, or with its version."""
 _URL: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s]*")
@@ -93,12 +96,36 @@ def installation() -> str:
     )
 
 
+def _absolute_launch_paths(parts: list[str], cwd: Path) -> list[str]:
+    """Bind uv's local inputs while the launch's original directory is still known."""
+    fixed = parts.copy()
+    for index, part in enumerate(parts[1:-1], start=1):
+        flag, equal, value = part.partition("=")
+        if flag not in _UV_FILE_OPTIONS:
+            continue
+        if not equal:
+            value = parts[index + 1]
+        if not value or value.startswith(("-", "file:")) or "://" in value:
+            continue
+        if flag == "--from" and not (
+            value.startswith(".")
+            or "/" in value
+            or "\\" in value
+            or value.lower().endswith((".whl", ".zip", ".tar.gz", ".tar.bz2", ".tar.xz"))
+        ):
+            continue
+        absolute = Path(os.path.abspath(cwd / value)).as_uri()
+        fixed[index if equal else index + 1] = f"{flag}={absolute}" if equal else absolute
+    return fixed
+
+
 def launch_prefix(
     own: Sequence[str],
     ancestors: Sequence[Sequence[str]],
     search: str | None = None,
     *,
     module: str | None = None,
+    cwd: Path | None = None,
 ) -> tuple[str, ...] | None:
     """The person's own uvx launch: the outermost of ``ancestors`` (command lines, nearest first)
     that runs uv or uvx and ends with this process's own arguments (``own``), cut before them.
@@ -106,7 +133,8 @@ def launch_prefix(
     The cut ends in the product's command: `alphalattice` as uvx runs it, or, for a ``module``
     run as ``python -m`` (the documented doctor's ``uvx ... python -m ...native_setup``), the
     same uvx options with `alphalattice` in place of the interpreter and module. Its program is
-    named as typed where the shell's ``search`` path finds that same file. None when no ancestor
+    named as typed where the shell's ``search`` path finds that same file. Local uv inputs are
+    recorded against the original directory. None when no ancestor
     is such a launch, or when its line names a credential (a URL with user information): a
     private source's token is never repeated in an offered command, a setting or a log."""
     found = None
@@ -135,7 +163,8 @@ def launch_prefix(
                 kept[0] = name
         except OSError:
             pass
-    return tuple(kept)
+    recorded = _absolute_launch_paths(kept, cwd or Path.cwd())
+    return None if any(map(carries_credential, recorded)) else tuple(recorded)
 
 
 @functools.cache

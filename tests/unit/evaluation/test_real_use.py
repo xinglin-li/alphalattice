@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from scripts.release import install_smoke
 
 from devtools.evaluation import real_use as real
 from devtools.testing import isolation
@@ -42,7 +43,9 @@ def test_a_scenario_names_its_days_turns_and_report_turn(tmp_path):
         real.scenario("bad", path)
 
 
-def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_settings(tmp_path):
+def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_settings(
+    tmp_path, monkeypatch
+):
     """requirement: the new folder holds the release files, the named wheel and its runtime
     files, with no local settings, and its plugin candidate beside it; an existing journey or a
     missing release or wheel file is refused by name."""
@@ -55,12 +58,31 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
     wheel = dist / "alphalattice-1-py3-none-any.whl"
     wheel.write_bytes(b"wheel")
     (dist / "requirements.txt").write_text("x", encoding="utf-8")
+    (source / ".claude-plugin").mkdir()
+    installed = {"mcpServers": {"alphalattice": {"command": "alphalattice-mcp", "args": []}}}
+    manifest = ".claude-plugin/plugin.json"
+    (source / manifest).write_text(json.dumps(installed), encoding="utf-8")
+    settings = SETTINGS | {"plugin_files": [*SETTINGS["plugin_files"], ".claude-plugin"]}
+    resolver = str(tmp_path / "Resolver folder" / "uvx")
+    monkeypatch.setattr(
+        install_smoke,
+        "recorded_release_launch",
+        lambda local_wheel: (resolver, "--from", local_wheel.as_uri(), "alphalattice"),
+    )
 
-    folder = real.make_folder(tmp_path / "journey", source, wheel, SETTINGS)
+    folder = real.make_folder(
+        tmp_path / "journey", source, wheel, settings, install_smoke.pin_plugin
+    )
 
     held = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
     assert held == [".claude/settings.json", "AGENTS.md", wheel.name, "requirements.txt"]
     assert (tmp_path / "journey" / "plugin-candidate" / ".claude" / "settings.json").is_file()
+    release_manifest = json.loads((folder.parent / "plugin-candidate" / manifest).read_bytes())
+    assert release_manifest["mcpServers"]["alphalattice"] == {
+        "command": resolver,
+        "args": ["--from", (folder / wheel.name).as_uri(), "alphalattice-mcp"],
+    }
+    assert json.loads((source / manifest).read_bytes()) == installed
     with pytest.raises(ValueError, match="journey_exists"):
         real.make_folder(tmp_path / "journey", source, wheel, SETTINGS)
     with pytest.raises(ValueError, match="wheel_file_missing"):

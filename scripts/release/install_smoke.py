@@ -34,6 +34,7 @@ from packaging.specifiers import SpecifierSet
 from scripts.release import wheel_smoke
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.project_layout import launch_prefix
 from alphalattice.interface.local_application.thin_cli import AGENT_SESSION_VARIABLES
 from alphalattice.kernel.config import maintainer_entry
 
@@ -140,6 +141,31 @@ def wheel_launcher(
     argv[argv.index("--with-requirements") + 1] = requirements
     argv[argv.index("--overrides") + 1] = overrides
     return argv
+
+
+def recorded_release_launch(wheel: Path) -> tuple[str, ...]:
+    """The pinned CLI launch for the wheel and sidecars in a downloaded release folder."""
+    command, _ = documented_launcher(wheel=wheel)
+    local = wheel_launcher(
+        command, wheel, f"./{wheel.name}", *(f"./alphalattice-{name}" for name in SIDECARS)
+    )[:-4]
+    resolver = shutil.which(local[0])
+    if resolver is None:
+        raise FileNotFoundError("install_smoke.release_resolver_missing: uvx")
+    local[0] = str(Path(resolver).absolute())
+    launch = launch_prefix((), [local], search="", cwd=wheel.parent)
+    assert launch is not None
+    return launch
+
+
+def pin_plugin(folder: Path, wheel: Path) -> None:
+    """Bind the run's plugin copy to the release resolver and select the MCP entry point."""
+    path = folder / ".claude-plugin/plugin.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    launch = recorded_release_launch(wheel)
+    server = manifest["mcpServers"]["alphalattice"]
+    server.update(command=launch[0], args=[*launch[1:-1], "alphalattice-mcp"])
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 def first_use(wheel: Path, output: Path, *, prepare_only: bool = False) -> None:
@@ -302,13 +328,14 @@ raise SystemExit(pytest.main(sys.argv[2:]))
             raise SystemExit(1)
 
 
-def plugin(folder: Path, claude: str) -> dict[str, object]:
-    """Install the tracked marketplace tree into isolated Claude Code configuration."""
+def plugin(folder: Path, claude: str, wheel: Path) -> dict[str, object]:
+    """Install the marketplace in an isolated Claude home and open its release server."""
     archive = folder / "marketplace.zip"
     run(["git", "archive", "--format=zip", "-o", str(archive), "HEAD"], ROOT)
     source = folder / "marketplace"
     with ZipFile(archive) as repository:
         repository.extractall(source)
+    pin_plugin(source, wheel)
 
     home = folder / "claude home"
     home.mkdir()
@@ -343,7 +370,54 @@ def plugin(folder: Path, claude: str) -> dict[str, object]:
     )
     installed = run([claude, "plugin", "list", "--json"], folder, env=env)
     assert any(item["id"] == PLUGIN and item["enabled"] for item in json.loads(installed.stdout))
-    return {"plugin": PLUGIN, "skills": components["skills"], "agents": sorted(agents)}
+    server = plugin_server(manifest, wheel.parent, env)
+    return {
+        "plugin": PLUGIN,
+        "skills": components["skills"],
+        "agents": sorted(agents),
+        "server": server,
+    }
+
+
+def plugin_server(
+    manifest: dict,
+    release: Path,
+    environment: dict[str, str],
+) -> dict[str, str]:
+    """Start the release manifest's resolver without installed tools on PATH."""
+    spec = manifest["mcpServers"]["alphalattice"]
+    paths = environment.get("PATH", "").split(os.pathsep)
+    tools = ("uv", "uvx", "alphalattice-mcp")
+    isolated = os.pathsep.join(p for p in paths if not any(shutil.which(n, path=p) for n in tools))
+    program = shutil.which(spec["command"], path=isolated)
+    assert program is not None, "The plugin manifest needs its release launcher."
+    packet = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "release-smoke", "version": "1"},
+        },
+    }
+    result = spawn.run(
+        [program, *spec["args"]],
+        cwd=release,
+        text=True,
+        input=json.dumps(packet) + "\n",
+        capture_output=True,
+        timeout=300,
+        env={
+            **environment,
+            "PATH": isolated,
+            "ALPHALATTICE_NETWORK_DISABLED": "1",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    reply = json.loads(result.stdout)
+    assert reply["id"] == 1 and reply["result"]["serverInfo"]["name"] == "alphalattice"
+    return reply["result"]["serverInfo"]
 
 
 def absent_uv(block: str, shell: str, folder: Path) -> None:
@@ -511,7 +585,7 @@ def verify(wheel: Path, output: Path, claude: str) -> dict[str, object]:
         repo_link.mkdir()
         plugin_folder = folder / "Plugin workspace"
         plugin_folder.mkdir()
-        installed = plugin(plugin_folder, claude)
+        installed = plugin(plugin_folder, claude, assets / wheel.name)
         checkout = wheel_smoke.smoke(
             ["uv", "run", "--project", str(ROOT), "--locked", "alphalattice"],
             cwd=repo_link,

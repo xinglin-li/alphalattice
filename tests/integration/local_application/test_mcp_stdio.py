@@ -607,12 +607,12 @@ def _installed(project, env, log):
     in the agent project."""
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     server = plugin["mcpServers"]["alphalattice"]
-    scripts = sysconfig.get_path("scripts")
-    found = shutil.which(server["command"], path=scripts)
-    assert found is not None, server  # the installation's own script, no second install
-    path = {"PATH": os.pathsep.join([scripts, env.get("PATH", "")])}
-    command = [found, *server.get("args", [])]
-    return _connected(command, None, log, cwd=project, env={**env, **path})
+    path = sysconfig.get_path("scripts")
+    assert shutil.which("uv", path=path) is None
+    assert shutil.which("uvx", path=path) is None
+    found = shutil.which(server["command"], path=path)
+    assert found is not None, server
+    return _connected([found, *server["args"]], None, log, cwd=project, env={**env, "PATH": path})
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")

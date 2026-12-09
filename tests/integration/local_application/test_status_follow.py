@@ -1095,21 +1095,24 @@ def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
 ) -> None:
     """The standalone bundle prints the same argument values for both shell settings."""
 
+    from alphalattice.capabilities.domain_contracts.project_layout import launch_prefix
     from alphalattice.interface.local_application.cli_contract import entry
     from alphalattice.kernel.identity import blake3_digest
 
     body = {"status": "AGENT_BUNDLE_READY", "files": [{"name": "README.md", "text": "Read.\n"}]}
     folder = tmp_path / "it's a bundle"
     launch = tmp_path / "launch folder"
-    prefix = ("uvx", "--from", "./our wheel.whl", "alphalattice", *entry(tmp_path)[1:])
-    monkeypatch.setattr(client_module.cli_invocation, "cwd", lambda: launch)
+    recorded = launch_prefix((), [["uvx", "--from", "./our wheel.whl", "alphalattice"]], cwd=launch)
+    assert recorded is not None
+    prefix = (*recorded, *entry(tmp_path)[1:])
+    monkeypatch.setattr(client_module.cli_invocation, "cwd", lambda: folder)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell")
     written = client_module._write_bundle(folder, body, tmp_path, prefix=prefix)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     again = client_module._write_bundle(folder, body, tmp_path, prefix=prefix)
     assert written["submit_command"] == again["submit_command"]
     words = shlex.split(written["submit_command"])
-    assert words[:4] == ["uvx", "--from", (launch / "our wheel.whl").as_posix(), "alphalattice"]
+    assert words[:4] == ["uvx", "--from", (launch / "our wheel.whl").as_uri(), "alphalattice"]
     assert words[-4:] == [
         "--dir",
         folder.as_posix(),

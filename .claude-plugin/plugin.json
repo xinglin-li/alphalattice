@@ -9,7 +9,8 @@
   "license": "Apache-2.0",
   "mcpServers": {
     "alphalattice": {
-      "command": "alphalattice-mcp"
+      "command": "alphalattice-mcp",
+      "args": []
     }
   },
   "skills": [
