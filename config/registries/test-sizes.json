@@ -2915,46 +2915,7 @@
       "review_date": "2026-12-03"
     }
   ],
-  "quarantine": [
-    {
-      "node": "tests/integration/product_host/test_first_use_goal.py::test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation_goes_on",
-      "owner": "tests.portfolio_strategy_lab",
-      "reason": "In an observed Windows environment, the workspace network decision remains DEFAULT rather than the offline selection; a configured Windows environment passed. Review by its date.",
-      "until": "2026-12-03",
-      "class": "environment",
-      "since": "2026-11-02",
-      "seen_on": [
-        "pc1"
-      ]
-    },
-    {
-      "node": "tests/integration/testing/test_workbench_badge.py::test_real_task_records_drive_home_badges_and_grouped_history",
-      "owner": "tests.portfolio_strategy_lab",
-      "reason": "In an observed Windows environment, Playwright setup is missing (third_party/playwright, installed by scripts/playwright.ps1 setup), so browser and Node.js checks stop; a configured Windows environment passed. Review by its date.",
-      "until": "2026-12-03",
-      "class": "environment",
-      "since": "2026-11-02",
-      "seen_on": [
-        "pc1"
-      ]
-    },
-    {
-      "node": "tests/structural/test_test_shape.py::test_exact_copy_guard_names_original_and_counts_only_added_executable_runs",
-      "owner": "tests.structural",
-      "reason": "Where the locked clone-detection tool is not installed the guard cannot run; held until every test host installs it.",
-      "until": "2026-11-18",
-      "class": "unstable",
-      "since": "2026-11-16"
-    },
-    {
-      "node": "tests/integration/task_control/test_plugin_child.py::test_a_plugin_runs_confined_in_its_child_and_each_wrong_reach_is_refused_by_name",
-      "owner": "tests.task_control",
-      "reason": "In an observed Windows environment, a process at medium integrity cannot set a mandatory integrity label (SetNamedSecurityInfoW answers access denied), so the guarded child's staging cannot be labelled; other Windows and macOS environments run it. Review by its date.",
-      "until": "2026-12-06",
-      "class": "environment",
-      "since": "2026-12-02"
-    }
-  ],
+  "quarantine": [],
   "mandatory": [
     "tests/structural/test_import_contract.py*",
     "tests/structural/test_public_closure.py*",

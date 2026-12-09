@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
+from io import TextIOWrapper
 from pathlib import Path
 from time import perf_counter
 from typing import Any, cast
@@ -1764,6 +1765,9 @@ def _parser() -> argparse.ArgumentParser:
 @maintainer_entry
 def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environment) -> int:
     """Run the gate; `ensure_environment` enters the workspace .venv (a test passes its own)."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     ensure_environment()
     gate_started, parser = perf_counter(), _parser()
     args = parser.parse_args()
