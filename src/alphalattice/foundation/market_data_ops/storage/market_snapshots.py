@@ -277,14 +277,36 @@ def source_reapplications(
         return list(selected)
 
 
-def _write_archived_table(connection: Any, target: str, table: pa.Table) -> None:
-    """Write a portable relation and remove its link to the published owner."""
+def _write_archived_table(
+    connection: Any, target: str, table: pa.Table, *, spill: Path | None = None
+) -> dict[str, str]:
+    """Write a portable relation and, when freezing an index, hash its typed input."""
     connection.register("selected_universe", table)
     try:
         connection.execute(f"INSERT INTO {target} FROM selected_universe")
+        digests = {}
+        if spill is not None:
+            columns = connection.sql(f"DESCRIBE SELECT * FROM {target}").to_arrow_table()
+            positions = [f"c{index}" for index in range(len(columns))]
+            # INSERT maps the archive's columns by position and casts to the target types.
+            projection = [
+                f'CAST({position} AS {kind}) AS "' + name.replace('"', '""') + '"'
+                for position, name, kind in zip(
+                    positions,
+                    columns["column_name"].to_numpy(zero_copy_only=False),
+                    columns["column_type"].to_numpy(zero_copy_only=False),
+                    strict=True,
+                )
+            ]
+            query = (
+                f"SELECT {', '.join(projection)} FROM selected_universe"
+                f" AS archived({', '.join(positions)})"
+            )
+            digests = _table_digests(connection, query, table.num_rows, spill)
     finally:
         connection.unregister("selected_universe")
     connection.execute(f"COMMENT ON TABLE {target} IS NULL")
+    return digests
 
 
 def write_selection_index(
@@ -298,8 +320,9 @@ def write_selection_index(
 ) -> tuple[int, int, str]:
     """Freeze the published index and supporting tables without any market bodies: the
     selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`, its
-    spill in `scratch`), refused by name with no scratch before anything is written. Its archived
-    universe rows have the same columns and values as a workspace that kept them locally."""
+    spill in `scratch`), hashed from the copy's inputs in the same transaction. Refused by name
+    with no scratch before anything is written. Its archived universe rows have the same columns
+    and values as a workspace that kept them locally."""
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     if destination.exists():
@@ -307,18 +330,18 @@ def write_selection_index(
     (source,) = storage.first(connection.execute("SELECT current_database()"))
     archive = archive or {}
     quoted = '"' + source.replace('"', '""') + '"'
+    contents = {}
     with attached_output(connection, destination, name="frozen_selection"):
-        with storage.transaction(connection):
+        with (
+            storage.transaction(connection),
+            TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill_path,
+        ):
+            spill = Path(spill_path)
             selected = closed_selection(connection, database)
             if selected is None:
                 raise ValueError("market_data_ops.catalog_selection_unpublished")
             connection.execute(f"COPY FROM DATABASE {quoted} TO frozen_selection (SCHEMA)")
-            tables = connection.sql(
-                "SELECT table_name FROM duckdb_tables() WHERE database_name = ?"
-                " AND schema_name = 'main' ORDER BY table_name",
-                params=[source],
-            ).to_arrow_table()
-            names = tables["table_name"].to_pylist()
+            names = _main_tables(connection, source)
             if UNIVERSE_SELECTION in names:
                 if "universe_manifest" not in archive and storage.first(
                     connection.execute(f"SELECT 1 FROM {UNIVERSE_SELECTION} LIMIT 1")
@@ -353,20 +376,23 @@ def write_selection_index(
                     connection.execute(drop)
                     live_columns[table] = "reapplied_seq"
             for name in names:
-                if name == UNIVERSE_SELECTION or name in omit or name in OVERLAYS:
+                if name == UNIVERSE_SELECTION:
                     continue
                 table = '"' + name.replace('"', '""') + '"'
                 target = f"frozen_selection.main.{table}"
-                if name in archive:
-                    _write_archived_table(connection, target, archive[name])
-                elif name in live_columns:
-                    connection.execute(
-                        f"INSERT INTO {target} SELECT * EXCLUDE ({live_columns[name]})"
-                        f" FROM {quoted}.main.{table}"
+                column = live_columns.get(name)
+                select = f"SELECT * EXCLUDE ({column})" if column is not None else "SELECT *"
+                query = f"{select} FROM {quoted}.main.{table}"
+                if name in omit or name in OVERLAYS:
+                    contents[name] = _table_digests(connection, f"{query} LIMIT 0", 0, spill)
+                elif name in archive:
+                    contents[name] = _write_archived_table(
+                        connection, target, archive[name], spill=spill
                     )
                 else:
-                    connection.execute(f"INSERT INTO {target} FROM {quoted}.main.{table}")
-        return (*selected, content_hash(connection, "frozen_selection", scratch=scratch))
+                    (rows,) = storage.first(connection.execute(f"INSERT INTO {target} {query}"))
+                    contents[name] = _table_digests(connection, query, int(rows), spill)
+        return (*selected, _content_digest(contents))
 
 
 _CONTENT_VERSION: Final = 1
@@ -395,28 +421,42 @@ def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
     length the file's. Refused by name with none: a spill outside its owner outlives a stopped
     process."""
 
-    (tables,) = storage.first(  # one row: the list of names
+    if scratch is None:
+        raise ValueError("market_data_ops.content_hash_scratch_unowned")
+    contents = {}
+    quoted_catalog = '"' + catalog.replace('"', '""') + '"'
+    with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
+        for name in _main_tables(connection, catalog):
+            quoted = '"' + name.replace('"', '""') + '"'
+            relation = f"{quoted_catalog}.main.{quoted}"
+            # the count and the sorted rows read one transaction's snapshot, or a read-only file
+            (rows,) = storage.first(connection.execute(f"SELECT count(*) FROM {relation}"))
+            contents[name] = _table_digests(
+                connection, f"SELECT * FROM {relation}", int(rows), Path(spill)
+            )
+    return _content_digest(contents)
+
+
+def _main_tables(connection: Any, catalog: str) -> list[str]:
+    (tables,) = storage.first(
         connection.execute(
             "SELECT coalesce(list(table_name ORDER BY table_name), []) FROM duckdb_tables()"
             " WHERE database_name = ? AND schema_name = 'main'",
             [catalog],
         )
     )
-    if scratch is None:
-        raise ValueError("market_data_ops.content_hash_scratch_unowned")
-    contents = {}
-    quoted_catalog = '"' + catalog.replace('"', '""') + '"'
-    with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
-        for name in tables:
-            quoted = '"' + name.replace('"', '""') + '"'
-            relation = f"{quoted_catalog}.main.{quoted}"
-            # the count and the sorted rows read one transaction's snapshot, or a read-only file
-            (rows,) = storage.first(connection.execute(f"SELECT count(*) FROM {relation}"))
-            sorted_rows = connection.sql(f"SELECT * FROM {relation} ORDER BY ALL")
-            batches = sorted_rows.fetch_record_batch(_BATCH_ROWS)
-            contents[name] = _streamed_digests(batches, int(rows), Path(spill))
+    return list(tables)
+
+
+def _content_digest(contents: dict[str, dict[str, str]]) -> str:
     encoded = canonical_json({"version": _CONTENT_VERSION, "tables": contents}).encode("utf-8")
     return tagged_blake3(identity_blake3(encoded))
+
+
+def _table_digests(connection: Any, query: str, rows: int, spill: Path) -> dict[str, str]:
+    sorted_rows = connection.sql(f"SELECT * FROM ({query}) AS content ORDER BY ALL")
+    with sorted_rows.to_arrow_reader(_BATCH_ROWS) as batches:
+        return _streamed_digests(batches, rows, spill)
 
 
 def _streamed_digests(batches: pa.RecordBatchReader, rows: int, spill: Path) -> dict[str, str]:

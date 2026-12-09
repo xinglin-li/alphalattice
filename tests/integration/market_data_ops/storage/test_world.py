@@ -1470,7 +1470,9 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
 
 @pytest.mark.proves("market_data_ops.a_moved_selection_is_carried_to_its_new_root")
 def test_a_selection_copied_to_another_root_reads_there_once_carried(
-    workspace: tuple[MarketDataRepository, UniverseManifest, Path], tmp_path: Path
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sealed selection and a published workspace copied to another data root refuse their
     market reads until carried, then read there as they read on their own root; a transaction
@@ -1490,14 +1492,23 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
                 connection, store.path, sealed.path, omit=frozenset(), scratch=None
             )
         assert not sealed.path.exists()  # refused before anything is attached or written
-        market_snapshots.write_selection_index(
-            connection,
-            store.path,
-            sealed.path,
-            omit=frozenset(),
-            scratch=tmp_path,
-            archive=world.universe_archive_tables(store.path, connection),
-        )
+
+        def source_rows(handle: WorkspaceConnection, statement: str, **kwargs: Any) -> Any:
+            if handle is connection:
+                normalized = statement.replace('"', "").lower()
+                assert not ("frozen_selection.main." in normalized and "order by all" in normalized)
+            return handle.query(statement, **kwargs)
+
+        with monkeypatch.context() as writing:
+            writing.setattr(WorkspaceConnection, "sql", source_rows, raising=False)
+            *_, digest = market_snapshots.write_selection_index(
+                connection,
+                store.path,
+                sealed.path,
+                omit=frozenset(),
+                scratch=tmp_path,
+                archive=world.universe_archive_tables(store.path, connection),
+            )
 
     def reads(market: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
         with market._connect(read_only=True) as connection:
@@ -1508,6 +1519,8 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
 
     there, published = reads(sealed), reads(store)
     with sealed._connect(read_only=True) as connection:
+        (catalog,) = storage.first(connection.execute("SELECT current_database()"))
+        assert market_snapshots.content_hash(connection, catalog, scratch=tmp_path) == digest
         named = connection.execute(
             f"SELECT world_table, version_id FROM {market_snapshots.VERSIONS} ORDER BY ALL"
         ).fetchall()
