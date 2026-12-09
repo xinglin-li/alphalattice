@@ -725,6 +725,7 @@ def _check_cancel_ends_tree(request) -> None:
     worker = KeptWorker()
     first, leaf = worker.call(f"{HERE}:_open_capability_tree", {})
     assert psutil.pid_exists(first) and psutil.pid_exists(leaf)
+    leaf_process = psutil.Process(leaf)
     execution = uuid4()
     checks = 0
     began = 0.0
@@ -746,7 +747,11 @@ def _check_cancel_ends_tree(request) -> None:
         elapsed = time.monotonic() - began
         request.node.user_properties.append(("trusted_cancel_seconds", elapsed))
         assert 0 < elapsed < 1.0
-        assert not psutil.pid_exists(first) and not psutil.pid_exists(leaf)
+        assert not psutil.pid_exists(first)
+        # The OS can keep the exited leaf's PID visible until its adoptive parent reaps it.
+        assert not (leaf_process.is_running() and child_process._running(leaf_process, psutil)), (
+            f"worker leaf {leaf} is still running"
+        )
         assert not worker.is_alive()
         assert worker.call(f"{HERE}:doubled", {"value": 5})["pid"] != first
     finally:
