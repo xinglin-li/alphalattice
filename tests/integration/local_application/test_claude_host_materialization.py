@@ -81,7 +81,7 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         if evidence:
             assert "RESEND_THE_SAME_KEYED_SUBMISSION" in body
             assert "failure code" in body and "lead" in body
-        assert (fields["model"], fields["effort"]) == ("haiku", "high")
+        assert (fields["model"], fields["effort"]) == ("haiku", "medium")
         assert body.strip().endswith(card["developer_instructions"].strip())
         role_file = f"`.alphalattice/user/cards/{name}.md`"
         method = body.rpartition("# Local method")[2]

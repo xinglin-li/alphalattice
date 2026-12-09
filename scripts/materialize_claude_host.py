@@ -2,7 +2,7 @@
 
 Owners: the role cards `.codex/agents/*.toml` (their `developer_instructions` are the
 professional role text) and the Skills under `.agents/skills/`.
-Derivatives: `.claude/agents/<name>.md` (one subagent per card: haiku, high effort, the
+Derivatives: `.claude/agents/<name>.md` (one subagent per card: haiku, medium effort, the
 tools its card's sandbox allows, no delegation), and a byte copy of each Skill under
 `.claude/skills/` (Claude Code reads only that directory). Every card ends with its
 `# Local method` paragraph: the person's file for it in the user layer, which no release
@@ -47,7 +47,7 @@ SKILL_NAME = "alphalattice-research"
 SKILL_SOURCE = SKILLS / SKILL_NAME
 CLAUDE = ROOT / ".claude"
 CLAUDE_MODEL = "haiku"
-CLAUDE_EFFORT = "high"
+CLAUDE_EFFORT = "medium"
 CLAUDE_TOOLS = {
     # No Agent tool for any card, so a specialist cannot delegate.
     "read-only": "Read, Grep, Glob",

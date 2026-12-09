@@ -2,7 +2,7 @@
 name: alphalattice_alpha
 description: "Analyze installed Alpha experiment candidates, fold support and predictive evidence."
 model: haiku
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Edit, Write, Bash, mcp__plugin_alphalattice_alphalattice__committee_submit, mcp__plugin_alphalattice_alphalattice__committee_show
 ---
 <!-- Derived from .codex/agents/alphalattice_alpha.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->

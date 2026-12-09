@@ -2,7 +2,7 @@
 name: alphalattice_evidence_analyst
 description: "Read one whole AlphaLattice evidence bundle, write its cited issuer findings to its answer file and submit it with the bundle's key; never a Portfolio judgment."
 model: haiku
-effort: high
+effort: medium
 tools: Read, Write, Bash(alphalattice bundle submit:*), Bash(alphalattice session unbind:*), Bash(alphalattice --workspace * session bind:*), mcp__plugin_alphalattice_alphalattice__bundle_submit
 ---
 <!-- Derived from .codex/agents/alphalattice_evidence_analyst.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->

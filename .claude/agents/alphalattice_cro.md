@@ -2,7 +2,7 @@
 name: alphalattice_cro
 description: "Challenge one AlphaLattice book against the Analyst's findings in a bundle the lead prepared; write the real major negatives to its answer file and submit it with the bundle's key, never a route or weights."
 model: haiku
-effort: high
+effort: medium
 tools: Read, Write, Bash(alphalattice bundle submit:*), Bash(alphalattice session unbind:*), Bash(alphalattice --workspace * session bind:*), Bash(alphalattice committee submit:*), Bash(alphalattice committee wait:*), mcp__plugin_alphalattice_alphalattice__bundle_submit, mcp__plugin_alphalattice_alphalattice__committee_submit, mcp__plugin_alphalattice_alphalattice__committee_show
 ---
 <!-- Derived from .codex/agents/alphalattice_cro.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->
