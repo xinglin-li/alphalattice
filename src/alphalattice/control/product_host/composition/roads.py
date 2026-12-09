@@ -46,6 +46,7 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, command
+from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
@@ -1442,13 +1443,21 @@ def _answer(
     references under it, the seq a decision on it names and the steps its mover owes
     (`_next_requests`, `missing` once a run found answers still missing)."""
     seq, kind, step, refs = held_at
+    checkpoint = refs or {}
+    if kind == "JUDGEMENT" and (action := checkpoint.get("next_action")) in (
+        "DISPATCH_ANALYSTS",
+        "READ_EACH_BUNDLE_HERE",
+    ):
+        # Version-3 checkpoints keep their original bundles and recorded reading choice.
+        checkpoint = {**checkpoint, "detail": REVIEW_DETAIL[action]}
+        checkpoint.pop("analyst_shares", None)
     answer: dict[str, Any] = {
         "status": kind,
         "road_id": state.road_id,
         "road": state.road,
         "step": step,
         "checkpoint_seq": seq,
-        "checkpoint": refs or {},
+        "checkpoint": checkpoint,
         "next_requests": _next_requests(state, held_at, spec, missing),
     }
     if kind == "REFUSED":

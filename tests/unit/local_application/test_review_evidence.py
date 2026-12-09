@@ -1,29 +1,30 @@
-"""A review's Analyst bundles shared among at most three Analysts."""
+"""The review route assigns one whole bundle to each fresh Analyst."""
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
-from alphalattice.interface.local_application.review_evidence import analyst_shares
+from alphalattice.interface.local_application.review_evidence import analyst_bundle_actions
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/review_evidence.py"
 
 
 @pytest.mark.proves("local_application.at_most_three_analysts")
-@pytest.mark.parametrize(
-    ("count", "sizes"),
-    [
-        pytest.param(9, [3, 3, 3], id="nine-in-three-threes"),
-        pytest.param(7, [3, 2, 2], id="seven-the-first-share-larger"),
-        pytest.param(2, [1, 1], id="two-one-each"),
-        pytest.param(0, [], id="none-no-analyst"),
-    ],
-)
-def test_bundles_go_to_at_most_three_analysts_in_even_contiguous_shares(
-    count: int, sizes: list[int]
-) -> None:
-    """The shares keep the bundles' order, cover each once and differ by at most one."""
-    folders = [f"u{n}" for n in range(count)]
-    shares = analyst_shares(folders)
-    assert [len(share) for share in shares] == sizes
-    assert [folder for share in shares for folder in share] == folders
+@pytest.mark.parametrize("count", [0, 2, 7])
+def test_analyst_dispatch_reads_one_whole_bundle_per_fresh_context(count: int) -> None:
+    """Only nonempty dispatches start fresh Analysts, with each completion freeing a place."""
+    chain = SimpleNamespace(send=lambda *_: {"status": "OK", "analyst_reads": "SUBAGENTS"})
+    bundles = [{"files": [{"bytes": 100}]} for _ in range(count)]
+
+    action = analyst_bundle_actions(chain, bundles, Path("review"))
+
+    assert action["next_action"] == ("DISPATCH_ANALYSTS" if count else "READ_EVIDENCE")
+    if count:
+        detail = action["detail"]
+        assert "one fresh Analyst" in detail and "per bundle" in detail
+        assert "at most 3" in detail and "as one finishes" in detail
+        assert "analyst_bundles" in detail and "read its whole bundle" in detail
+        assert "submit its answer" in detail and "by its route" in detail

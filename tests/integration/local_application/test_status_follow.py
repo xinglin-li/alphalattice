@@ -2314,7 +2314,10 @@ class _RoadHost(_FirstUseHost):
                 found = {"road_id": "r-1", "road_inputs": {"update_task_id": "u"}}
                 answer = {"status": "ROAD_PROPOSED", **(found if self.road else {})}
             case "ROAD_RUN":  # the Host's review road on the activated book, at its briefs
-                checkpoint = {"next_action": "DISPATCH_ANALYSTS", "analyst_shares": [["a"]]}
+                checkpoint = {
+                    "next_action": "DISPATCH_ANALYSTS",
+                    "analyst_bundles": [{"bundle_directory": "a", "answer_file": "a/answer.json"}],
+                }
                 answer = {"status": "JUDGEMENT", "road_id": "r-1", "checkpoint": checkpoint}
             case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
                 answer = self.review.request(document, timeout)

@@ -140,16 +140,46 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     )
     assert answer["checkpoint"]["analyst_bundles"], answer
     folders = [b["bundle_directory"] for b in answer["checkpoint"]["analyst_bundles"]]
-    shares = answer["checkpoint"]["analyst_shares"]  # at most three Analysts, each folder once
-    assert 0 < len(shares) <= 3 and sorted(f for s in shares for f in s) == sorted(folders), shares
+    assert answer["checkpoint"]["answer_folders"] == folders
+    assert len(folders) == len(set(folders))
+    assert "analyst_shares" not in answer["checkpoint"]
     assert answer["checkpoint"]["evidence"]["prepared_task_id"], answer  # the owner's reference
     assert admitted == [_BOOK, _PREPARATION]
     service.session.operations.observer.drain_wakes()
     assert freed, "a Task's start reaches the roads the queue refused"
-    rerun = _run(service, wait_seconds=1, road_id=answer["road_id"])  # held: its briefs again
+    # Version 3 had already sealed bundles, folders and the old dispatch words.
+    road_id = answer["road_id"]
+    ledger = service.session.operations.roads.ledger
+    first = service.tmp_path / "analysts" / "analyst-u99"
+    legacy = {
+        **answer["checkpoint"],
+        "detail": "Start one Analyst per share.",
+        "analyst_bundles": [
+            {
+                "unit": "u99",
+                "bundle_directory": str(first),
+                "answer_file": str(first / "answer.json"),
+            },
+            *answer["checkpoint"]["analyst_bundles"],
+        ],
+        "answer_folders": [str(first), *folders],
+        "analyst_shares": [[str(first), *folders]],
+    }
+    seq = ledger.checkpoint(road_id, "JUDGEMENT", "briefs", legacy)
+    rerun = _run(service, wait_seconds=1, road_id=road_id)
     again = _run(service, wait_seconds=1, **_inputs(service, "analysts"))
-    assert {rerun["road_id"], again["road_id"]} == {answer["road_id"]}
-    assert {rerun["checkpoint_seq"], again["checkpoint_seq"]} == {answer["checkpoint_seq"]}
+    owed = _run(service, wait_seconds=1, road_id=road_id, road_checkpoint=seq)
+    projected = {k: v for k, v in legacy.items() if k != "analyst_shares"}
+    projected["detail"] = answer["checkpoint"]["detail"]
+    for current in (rerun, again, owed):
+        assert (current["road_id"], current["checkpoint_seq"]) == (road_id, seq)
+        assert current["checkpoint"] == projected
+    assert owed["failure_code"] == "road.caller_step_owed"
+    assert [request["bundle_directory"] for request in owed["next_requests"].values()] == legacy[
+        "answer_folders"
+    ]
+    state = ledger.read(road_id)
+    assert state is not None and state.checkpoint == (seq, "JUDGEMENT", "briefs", legacy)
     assert admitted == [_BOOK, _PREPARATION]
 
 

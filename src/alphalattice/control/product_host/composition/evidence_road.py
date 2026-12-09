@@ -65,10 +65,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     validate_request_document,
 )
-from alphalattice.interface.local_application.review_evidence import (
-    analyst_shares,
-    review_prepared,
-)
+from alphalattice.interface.local_application.review_evidence import review_prepared
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.client import LocalResearchClient
@@ -610,7 +607,6 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
             for bundle in bundles
         ]
         refs["answer_folders"] = [str(b.get("bundle_directory")) for b in bundles]
-        refs["analyst_shares"] = analyst_shares(refs["answer_folders"])
     if isinstance(cro := final.get("cro_bundle"), dict):
         refs["cro_bundle"] = {
             key: cro[key]

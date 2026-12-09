@@ -3648,8 +3648,10 @@ _FIRST_USE_ROAD: Final = (
         ("road", "run", "--road-id", "<review-road>"),
         "The Host started the review road on the date's update when activation admitted it "
         "(`next_requests.review`), and it prepares Evidence on the date's published positions "
-        "in `--dir` once they publish: run it in the background to its next checkpoint, then "
-        "start at most three Evidence Analysts, each on its share of the bundles.",
+        "in `--dir` once they publish: run it in the background to its next checkpoint and "
+        "follow `checkpoint.next_action`. When it says `DISPATCH_ANALYSTS`, start one fresh "
+        "Analyst per bundle, with at most three active. For `READ_EACH_BUNDLE_HERE`, read each "
+        "whole bundle in this session and submit its answer by its route.",
     ),
     (
         "cro",

@@ -2697,7 +2697,7 @@
       "seconds": 1
     },
     "local_application.at_most_three_analysts": {
-      "description": "A review's Analyst bundles go to at most three Analysts, each a contiguous share as even as the bundles divide.",
+      "description": "A review dispatches one fresh Analyst per whole bundle in order, with at most three active at once and each answer submitted by its own route.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

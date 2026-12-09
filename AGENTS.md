@@ -356,13 +356,13 @@ road: it reads the update's published positions, bound by their publication, pre
 Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
 each command answers at the next one:
 
-- `JUDGEMENT`: start one Evidence Analyst per share in `checkpoint.analyst_shares` (role
-  rule above), all in one message; each submits its folders in turn and takes the Host's
-  corrections. On Claude Code start them in the foreground: their answers return together.
-  Each answer reaches the road once accepted. Then send `run` (the second command): it
-  answers with the CRO's bundle
-  (`checkpoint.cro_bundle`), or `road.caller_step_owed` naming each `answer_<n>` still to
-  send. Start the CRO the same way: its run answers `ENDED` once the review is published.
+- `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, give each whole
+  bundle in `checkpoint.analyst_bundles` to a fresh Analyst in order. Keep at most three
+  active and start the next as one finishes. For `READ_EACH_BUNDLE_HERE`, read each whole
+  bundle here. Submit each answer by its route and follow corrections. Send `run` when
+  the answers are in. `road.caller_step_owed` names missing `answer_<n>` steps.
+  For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`, in the foreground
+  on Claude Code. Send `run` after its answer.
 - `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay
   the person's exact answer by `next_requests.relay`, then send `run`.
 - `REFUSED`: follow `failure_code` and `detail`. Without installed Evidence it offers the
