@@ -99,16 +99,19 @@ def test_one_read_for_every_listing_equals_each_listings_own_read(
                 ],
             )
     hash_calls = []
-    identity_blake3 = market_storage.identity_blake3
     raw_wire = b'{"current":['
 
-    def counted(data):
-        # A whole raw-evidence wire digested at once; a streamed one starts from its prefix.
-        if bytes(data[: len(raw_wire)]) == raw_wire and len(data) > len(raw_wire):
-            hash_calls.append(data)
-        return identity_blake3(data)
+    def observe(hasher):
+        def counted(data):
+            # Count a whole raw-evidence wire. A streamed hash starts from its prefix.
+            if bytes(data[: len(raw_wire)]) == raw_wire and len(data) > len(raw_wire):
+                hash_calls.append(data)
+            return hasher(data)
 
-    monkeypatch.setattr(market_storage, "identity_blake3", counted)
+        return counted
+
+    monkeypatch.setattr(market_storage, "identity_blake3", observe(market_storage.identity_blake3))
+    monkeypatch.setattr(market_storage, "blake3_digest", observe(market_storage.blake3_digest))
     with stage_digests(), market.database.read_transaction() as connection:
         together = feature.feature_source_inputs_by_listing(
             starts, through=through, _connection=connection

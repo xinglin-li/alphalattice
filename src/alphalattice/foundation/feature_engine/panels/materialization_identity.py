@@ -12,7 +12,10 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_canonical_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    stage_blake3_digest,
+    stage_canonical_digest,
+)
 from alphalattice.kernel.identity import canonical_hash, identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
@@ -58,8 +61,8 @@ def feature_source_values_hash(frame: pd.DataFrame, columns: Sequence[str]) -> s
         {
             "columns": numeric,
             "sessions": dates,
-            "values": tagged_blake3(identity_blake3(np.where(missing, 0.0, values).tobytes())),
-            "missing": tagged_blake3(identity_blake3(missing.tobytes())),
+            "values": stage_blake3_digest(np.where(missing, 0.0, values).tobytes()),
+            "missing": stage_blake3_digest(missing.tobytes()),
         },
         ensure_ascii=False,
     )

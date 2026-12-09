@@ -36,6 +36,7 @@ from alphalattice.capabilities.causal_inputs.contracts import (
     SessionAnchor,
 )
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_blake3_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -548,7 +549,7 @@ class AlphaDevelopmentArtifactStore:
             )
             return digest
         with span("hash", "alpha_packed"):
-            content_hash = tagged_blake3(integrity_blake3(payload))
+            content_hash = stage_blake3_digest(payload)
         target = self._path(category, content_hash, "bin")
         if not target.exists():
             self._packed_capacity(len(payload))

@@ -1,7 +1,7 @@
 """Bounded derived values; owners recompute exactly on a miss, never evict admission state."""
 
 from collections import OrderedDict
-from collections.abc import Callable, Hashable, Iterator, MutableMapping
+from collections.abc import Buffer, Callable, Hashable, Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from os import getpid
@@ -12,7 +12,15 @@ from uuid import uuid4
 from weakref import ref
 
 from alphalattice.capabilities.domain_contracts.spans import SpanLedger, active_ledger
-from alphalattice.kernel.identity import canonical_hash, canonical_json
+from alphalattice.kernel.identity import (
+    Blake3Digest,
+    blake3_digest,
+    blake3_hex,
+    canonical_hash,
+    canonical_json,
+    identity_blake3,
+    tagged_blake3,
+)
 from alphalattice.kernel.resources import (
     TaskResource,
     active_task_resources,
@@ -201,6 +209,7 @@ StageDigests = BoundedMemo[tuple[object, ...], tuple[object, str]]
 _CANONICAL_CONTENT_STAGE_BYTES = 16_777_216
 STAGE_WIRE_BYTES: Final = 2_097_152
 """The original wire bytes a stage holds to reuse a digest by comparing them (`wires`)."""
+_MIN_BLAKE3_WIRE_BYTES = 4_096
 StageWires = BoundedMemo[tuple[object, ...], tuple[bytearray, str]]
 """A slot's wire, the buffer its builder handed off and never writes again, and its digest."""
 
@@ -215,7 +224,7 @@ class ScopedStageDigests(StageDigests):
         self.task = task
         # The stage holder's close clears these inner stores. They are not
         # open resources of an individual call within the stage.
-        self.canonical = BoundedMemo[str, str](
+        self.canonical = BoundedMemo[str | bytes, str](
             capacity=self.capacity,
             retained_size_estimate=lambda key, digest: getsizeof(key) + getsizeof(digest),
             byte_capacity=_CANONICAL_CONTENT_STAGE_BYTES,
@@ -314,15 +323,37 @@ def stage_digest[T](
     *,
     snapshot: Callable[[T], object] | None = None,
     canonical_wire: str | None = None,
+    retain_wire: bool = False,
 ) -> str:
     """Reuse a digest when its immutable input holds.
 
     A caller that can compare its inputs exactly through a snapshot builds it only in a scope.
-    The digest still takes the original input.
+    The digest still takes the original input. A wire may be retained in the stage's byte
+    budget when the caller owns the bytes and never writes them after handing them off.
     """
     held = _STAGE_DIGESTS.get()
     if held is None:
         return digest(inputs)
+    if retain_wire:
+        if not isinstance(held, ScopedStageDigests) or not isinstance(inputs, (bytes, bytearray)):
+            return digest(inputs)
+        if len(inputs) > STAGE_WIRE_BYTES:
+            return digest(inputs)
+        if isinstance(inputs, bytes):
+            facts = held.canonical
+            with facts._lock:
+                found = facts.get(inputs)
+                if found is None:
+                    found = facts[inputs] = digest(inputs)
+                return found
+        wires = held.wires
+        with wires._lock:
+            prior_wire = wires.get(slot)
+            if prior_wire is not None and prior_wire[0] == inputs:
+                return prior_wire[1]
+            hashed = digest(inputs)
+            wires[slot] = inputs, hashed
+            return hashed
     bound = inputs if snapshot is None else snapshot(inputs)
     prior = held.get(slot)
     if prior is not None and prior[0] == bound:
@@ -339,3 +370,56 @@ def stage_digest[T](
         value = digest(inputs)
     held[slot] = bound, value
     return value
+
+
+def stage_blake3_digest(data: bytes | bytearray | memoryview, *, threaded: bool = False) -> str:
+    """Mint a large BLAKE3 digest once while the exact wire fits the stage's byte budget."""
+
+    def parallel(wire: bytes | bytearray | memoryview) -> str:
+        return tagged_blake3(identity_blake3(wire, threaded=True))
+
+    digest = parallel if threaded else blake3_digest
+    if not _MIN_BLAKE3_WIRE_BYTES <= len(data) <= STAGE_WIRE_BYTES or not isinstance(
+        open_stage_digests(), ScopedStageDigests
+    ):
+        return digest(data)
+    return stage_digest(("blake3-wire",), bytes(data), digest, retain_wire=True)
+
+
+class StageBlake3:
+    """Accumulate one bounded wire, or use the original BLAKE3 stream when it exceeds the bound."""
+
+    def __init__(self, byte_limit: int = STAGE_WIRE_BYTES) -> None:
+        """Apply the wire limit when a stage owns digest reuse."""
+        self._limit = byte_limit if isinstance(open_stage_digests(), ScopedStageDigests) else 0
+        self._wire = bytearray()
+        self._stream: Blake3Digest | None = None
+
+    def streaming(self) -> Blake3Digest:
+        """Send further updates directly to the BLAKE3 stream."""
+        if self._stream is None:
+            self._stream = identity_blake3(self._wire)
+            self._wire.clear()
+        return self._stream
+
+    def update(self, data: Buffer) -> None:
+        """Append the next part of the wire in order."""
+        view = memoryview(data).cast("B")
+        if self.fits(len(view)):
+            self._wire.extend(view)
+        else:
+            self.streaming().update(view)
+
+    def fits(self, size: int) -> bool:
+        """Check whether the next bytes fit in the retained wire."""
+        return self._stream is None and size + len(self._wire) <= self._limit
+
+    def tagged_digest(self) -> str:
+        """Return the BLAKE3 digest in its tagged form."""
+        return (
+            stage_blake3_digest(self._wire) if self._stream is None else tagged_blake3(self._stream)
+        )
+
+    def digest(self) -> bytes:
+        """Return the raw BLAKE3 digest bytes."""
+        return bytes.fromhex(blake3_hex(self.tagged_digest()))

@@ -30,7 +30,6 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     STAGE_WIRE_BYTES,
     BoundedMemo,
     ScopedStageDigests,
-    StageWires,
     open_stage_digests,
     open_task_digests,
     stage_canonical_digest,
@@ -5843,17 +5842,12 @@ class MarketDataRepository(WorkspaceRepository):
                 digests[listing] = identity_blake3(wires.pop(listing))
             digests[listing].update(piece)
 
-        def reused(store: StageWires, listing: str) -> str:
+        def reused(listing: str) -> str:
             # The finished wire leaves the call whole: compared in place, and kept as the
             # same buffer, never copied.
             slot = (self.path, "raw", listing, *ranges[listing])
             wire = wires.pop(listing)
-            prior = store.get(slot)
-            if prior is not None and prior[0] == wire:
-                return prior[1]
-            digest = tagged_blake3(identity_blake3(wire))
-            store[slot] = wire, digest
-            return digest
+            return stage_digest(slot, wire, blake3_digest, retain_wire=True)
 
         def append_rows(listing: str, matched: list[tuple[Any, ...]]) -> None:
             # The hash already owns each array's brackets.
@@ -5884,7 +5878,7 @@ class MarketDataRepository(WorkspaceRepository):
                 append(listing, suffix)
         for listing in scope:
             digest = (
-                reused(kept, listing)
+                reused(listing)
                 if kept is not None and listing in wires
                 else tagged_blake3(digests[listing])
             )

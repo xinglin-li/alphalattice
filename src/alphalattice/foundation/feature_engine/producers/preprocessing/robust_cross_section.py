@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    stage_blake3_digest,
+    stage_digest,
+)
 from alphalattice.capabilities.quant.cross_section import (
     MAD_SCALE,
     MIN_COVERAGE,
@@ -25,7 +28,6 @@ from alphalattice.foundation.feature_engine.contracts import (
     canonical_hash,
     listing_set_digest,
 )
-from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -61,15 +63,9 @@ def panel_array_digest(values: np.ndarray) -> str:
                 "kind": "PanelArrayDigest",
                 "dtype": str(values.dtype),
                 "shape": list(values.shape),
-                "finite_mask": tagged_blake3(
-                    identity_blake3(np.ascontiguousarray(finite).tobytes())
-                ),
-                "finite_values": tagged_blake3(
-                    identity_blake3(
-                        np.ascontiguousarray(
-                            np.where(finite, values, 0.0), dtype=np.float64
-                        ).tobytes()
-                    )
+                "finite_mask": stage_blake3_digest(np.ascontiguousarray(finite).tobytes()),
+                "finite_values": stage_blake3_digest(
+                    np.ascontiguousarray(np.where(finite, values, 0.0), dtype=np.float64).tobytes()
                 ),
             }
         ),

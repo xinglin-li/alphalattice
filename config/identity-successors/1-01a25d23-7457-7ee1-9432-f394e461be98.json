@@ -1,0 +1,188 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:f94c9769e54e88f72ea439b53fd998ffa4d7d3c26d2679a9dbe54cba43bfe8fa",
+   "successor": "blake3:b3e38f81b76322e3d5259e51fe5b88ff4cacc0ac2c6b3b692bb7b9a2be317efe",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:6dd22960ce861caad9bb4ffc9a6753c8e1aa8bfc83bc127801c940a2e6a0ff27",
+   "successor": "blake3:62d92392249d2f3b2f58cb79ccd374fddcce8310a6cdf88f1c627882d9230e94",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:8ee60211e463efaf036a631065e6052e0ffd40dea80eb34bcf1e1bd79eb3788a",
+   "successor": "blake3:12749bd6d9acf07191d65b198e227c0638aa8c2b6ddd6ea5fb7769ac8453e090",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:1e41e4ac0a197a450908cc411c5369af3af587916872cc180d390381e3fb9607",
+   "successor": "blake3:7616000746e43e086eac0703631b130ee23a00a90302a08cc177c21306e41793",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:1d3f70921a15ef3fd3a6a737929c96e067bd124dd4eed5181ca6a48c9170cdbe",
+   "successor": "blake3:3ab01a12b958ef47c8df7cea56e78b935b845b0c49aef4a36adf7ad716a3756c",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:f33a410279433e5e81c41475aa792da354956bbaa735960305d3ca9816e03e95",
+   "successor": "blake3:1b3002ba52f1325920a3c178d57a8e50c9002d79cc0cfd823650adf50880ddb9",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:41604b41bf859d82ab44d0bef6765de1a74e49a83e0617255d7eed99a7c0474a",
+   "successor": "blake3:56d3ad4d8ad8f2698aebe6b558292effc96dae70b2218607d6ee35cb7f36bf2c",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:6fcb2e6b1ba909c4c96565cfaf29aa325c649be84375958defcdfe78e8b81701",
+   "successor": "blake3:08daa2e3b88730e3efb4135bd4286f708c0703c740cfbbbfde22a8e2edd1c76d",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:ba065cf3418a722c02fafc267527b58ca9b4d021566263aa90434861421b49c0",
+   "successor": "blake3:eabf8fe0383509d0e5806639eab7a136b32f38c6a960b43e4a7e92c902a937b2",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:a2a1240b021c6508d3cfe49869aa2562a642f9e48b640c9c97b902ab4cbc9e9d",
+   "successor": "blake3:6af20d45826bcb3b96e707fdd8ba949c8b31494fd71bfc42e6e1a8c66195424a",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:cef46df36d7d1bd4b2dcac47040d0841757d3257a3f15c496850e0d80f70fd69",
+   "successor": "blake3:93ef2e0ad420635511c923cd6601386d9b431d0641d92a3add2046e85d7cf6aa",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d726ac49aa562d7d584b681ee7c24c427d16891c77dd006abdeece5770021301",
+   "successor": "blake3:e5db88039df9b091b7b8144a77c89c3d4ea8f27d94228b1b9c213cbc3164e330",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9c483db93c3a96c0493213d82cb55a2be10c4eed50825f0b2459b0a301df7595",
+   "successor": "blake3:c2553d109faa75e382fec2373a3d42884362760c9b06ec01b8298e483c9dbf20",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:266cde7ed0ddbc843c706dc86728ca227a532c33411f29c0ca3346fe9b05941e",
+   "successor": "blake3:e1afefc8ccf5a5cb2f8734b34b653412458d7ef2d83dd2a3f6b69fbfc63be764",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:7da1138bc5849f247b7e79572fdf7f3c5028fe0f39c1fc4691cb4a8aefacf00c",
+   "successor": "blake3:5c51f65d1b48a3e63f3d4edf66dcdb2ad9e8b24aee3135cfd17ee4e3311760ed",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:cf1adcb98d0baf65219ae7592cebf20084632ab3a047bef42479fdaea2122c7f",
+   "successor": "blake3:cfbf8dcd790c3a0184d8a3fe5875b3a362acab02a1dea17062f957a9735029e4",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:ee43b77f85b02642a04fb8530d6b505fb6990da54be123111a5e98d2a2b7a14b",
+   "successor": "blake3:b9eafb7e8347f9ce581f6c524a6eef677770b7dde448dbef30f4fbd044c88783",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:7e38fa9c3e8d69192fe0abd87f124e53fc933aecd77e90ee3ee08fbb3fbc529c",
+   "successor": "blake3:fb33b3e67de57cd6d3862c41f63f0fecd3e7b1fc5e6bf59bda64510fd4e98513",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:e4939a95e4a861c0d4793c4d3eb2b8d268d67929288d071431a9652ae07bb813",
+   "successor": "blake3:68658e66b64492a8111796f1da8e78fa4607225ff93087bb790a96ba4746318f",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:21b60f7058af60b2a01a089d8bc20c200b9ed91071e3293660d8e69d4fc301be",
+   "successor": "blake3:aa8ae2586ef7babdb2b341826f72ebce70bcdaf4d43fc9d98b64920a179fef41",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:164dd25203f8549f62e180d8e96531aa2ea96822a7b4deeb9d2676b2ca4064f9",
+   "successor": "blake3:33d26a3699b4542a8a88507b55da0bdb0d3d0bef42f84628ab1bc8753b4a64d6",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:d7bf4a0a54e39685867776393e2d09a5c8a4647333fdc059b5f89dc09c907a89",
+   "successor": "blake3:fbfac3cbd01a3e38aa9948c57cc8112a9e35b4b8dd969285231cfc9db012cf23",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:d7bf4a0a54e39685867776393e2d09a5c8a4647333fdc059b5f89dc09c907a89",
+   "successor": "blake3:fbfac3cbd01a3e38aa9948c57cc8112a9e35b4b8dd969285231cfc9db012cf23",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:70c42bbc20a6c66f5cb219ff7a09b6d58613e9568a693c37ad9092d4348f4950",
+   "successor": "blake3:f2bf237b263d78e349668aa7c3d4592f51b94a91c1950906325ec6fdb9fe5dfa",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:4720f82f1f90a393f52ad23614214a8e9bc2012c0250750ad77bc0d452ad392d",
+   "successor": "blake3:76c994e6ecf1fa69aec335d52022c01631103bb11859fe020423169b2763096e",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:9498ae11abfcbf0bb03e6959ed3c2ed88d1cb4f3b800651f2782b332ae386287",
+   "successor": "blake3:5ebab3c5bc8f0223c0921091459695a8aee1905e51c1895328fb8ce141d46ffd",
+   "change": "Reduce repeated content hashing during data preparation",
+   "reason": "One in-memory value is hashed once per stage instead of again at each reader; every stored result reads the same, and results recorded before the change stay current"
+  }
+ ]
+}

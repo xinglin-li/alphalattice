@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_blake3_digest
 from alphalattice.capabilities.domain_contracts.domain.base import (
     Blake3Identity,
     DomainModel,
@@ -16,7 +17,7 @@ from alphalattice.capabilities.domain_contracts.domain.serialization import norm
 from alphalattice.capabilities.validation.enums import (
     SplitMode,
 )
-from alphalattice.kernel.identity import blake3_digest, canonical_json
+from alphalattice.kernel.identity import canonical_json
 
 NonNegativeInt = Annotated[int, Field(ge=0)]
 PositiveInt = Annotated[int, Field(ge=1)]
@@ -30,7 +31,9 @@ BootstrapBitGenerator = Literal["PCG64"]
 
 
 def _logical_hash(value: object) -> str:
-    return blake3_digest(canonical_json(normalize_json(value), ensure_ascii=False).encode("utf-8"))
+    return stage_blake3_digest(
+        canonical_json(normalize_json(value), ensure_ascii=False).encode("utf-8")
+    )
 
 
 class RebalanceEvidencePoint(DomainModel):

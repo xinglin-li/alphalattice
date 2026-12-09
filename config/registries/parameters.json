@@ -15,6 +15,11 @@
 "count": 1,
 "description": "Limit retained canonical wires and digests to sixteen MiB per request or Task stage."
 },
+"src/alphalattice/capabilities/domain_contracts/bounded_memo.py::_MIN_BLAKE3_WIRE_BYTES::4096": {
+"class": "LIMIT",
+"count": 1,
+"description": "Reuse BLAKE3 work for wires of at least four KiB, and hash smaller wires directly."
+},
 "src/alphalattice/capabilities/domain_contracts/bounded_memo.py::STAGE_WIRE_BYTES::2097152": {
 "class": "LIMIT",
 "count": 1,

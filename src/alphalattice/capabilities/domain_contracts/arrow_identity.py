@@ -43,8 +43,12 @@ import numpy.typing as npt
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    StageBlake3,
+    stage_blake3_digest,
+    stage_canonical_digest,
+)
 from alphalattice.kernel.identity import (
-    Blake3Digest,
     canonical_hash,
     canonical_json,
     change_xxh3_128_hex,
@@ -221,16 +225,14 @@ def utf8_value_hashes(column: pa.Array | pa.ChunkedArray) -> list[str | None]:
         bounds = memoryview(positions).cast(offset_type)[first : last + 1].tolist()
         data = memoryview(body if body is not None else b"")
         if validity is None or chunk.null_count == 0:
-            digests.extend(tagged_identity_blake3_values(data[a:b] for a, b in pairwise(bounds)))
+            digests.extend(stage_blake3_digest(data[a:b]) for a, b in pairwise(bounds))
             continue
         mask = memoryview(validity).cast("B")
         kept = [bool(mask[i >> 3] & (1 << (i & 7))) for i in range(first, last)]
-        hashed = iter(
-            tagged_identity_blake3_values(
-                data[bounds[i] : bounds[i + 1]] for i, valid in enumerate(kept) if valid
-            )
+        digests.extend(
+            stage_blake3_digest(data[bounds[i] : bounds[i + 1]]) if valid else None
+            for i, valid in enumerate(kept)
         )
-        digests.extend(next(hashed) if valid else None for valid in kept)
     return digests
 
 
@@ -389,9 +391,8 @@ def canonical_hash_with_values(
     chunked = _chunked(column)
     encoded = _values_json(chunked)
     if encoded is None:
-        general: str = canonical_hash({**payload, key: chunked.to_pylist()})
-        return general
-    return tagged_blake3(identity_blake3(_document(payload, key, encoded)))
+        return stage_canonical_digest({**payload, key: chunked.to_pylist()})
+    return stage_blake3_digest(_document(payload, key, encoded))
 
 
 def canonical_row_hashes(table: pa.Table) -> list[str]:
@@ -444,20 +445,21 @@ def arrow_table_content_hash(table: pa.Table) -> str:
     bytes with every null slot zeroed, booleans one byte each, text and binary their lengths and
     bytes, and a dictionary its decoded values; a nested type is refused by name.
     """
-    digest = identity_blake3(b"ArrowTableContentV1\0")
+    digest = StageBlake3()
+    digest.update(b"ArrowTableContentV1\0")
     digest.update(struct.pack("<Q", len(table)))
     for field, column in zip(table.schema, table.columns, strict=True):
         digest.update(canonical_json([field.name, str(field.type), field.nullable]).encode())
-        valid, lengths, values = identity_blake3(), identity_blake3(), identity_blake3()
+        valid, lengths, values = StageBlake3(), StageBlake3(), StageBlake3()
         for chunk in column.chunks:
             _column_content(chunk, valid, lengths, values)
         for part in (valid, lengths, values):
             digest.update(part.digest())
-    return tagged_blake3(digest)
+    return digest.tagged_digest()
 
 
 def _column_content(
-    chunk: pa.Array, valid: Blake3Digest, lengths: Blake3Digest, values: Blake3Digest
+    chunk: pa.Array, valid: StageBlake3, lengths: StageBlake3, values: StageBlake3
 ) -> None:
     """Add one chunk's validity, value lengths and valid values to the column's three streams."""
     if pa.types.is_dictionary(chunk.type):

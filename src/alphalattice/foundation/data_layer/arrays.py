@@ -64,7 +64,7 @@ import pyarrow.parquet as pq
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_blake3_digest
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -237,7 +237,7 @@ def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:
 
 def packed_digest(payload: bytes | memoryview) -> str:
     """Name packed bytes without constructing an array."""
-    return _cited([memoryview(payload)])
+    return stage_blake3_digest(payload)
 
 
 def _cited(buffers: list[memoryview]) -> str:
@@ -1339,6 +1339,8 @@ def _buffer_digest(buffers: list[memoryview]) -> bytes:
     since after a prefix that is not a whole number of BLAKE3's 1 KiB chunks its threads run three
     times slower."""
     size = sum(buffer.nbytes for buffer in buffers)
+    if len(buffers) == 1:
+        return bytes.fromhex(blake3_hex(stage_blake3_digest(buffers[0], threaded=size >= THREADED)))
     body = integrity_blake3(threaded=size >= THREADED)
     for buffer in buffers:
         body.update(buffer)

@@ -300,14 +300,17 @@ def test_listing_set_reads_answer_each_listings_own_reads(market_source, monkeyp
 
     # Action audit and Feature rebind read the same writer references in separate stages.
     built = []
-    digest = market_storage.identity_blake3
 
-    def count_raw(wire):
-        if wire.startswith(b'{"current":['):
-            built.append(None)
-        return digest(wire)
+    def observe(hasher):
+        def count_raw(wire):
+            if wire.startswith(b'{"current":['):
+                built.append(None)
+            return hasher(wire)
 
-    monkeypatch.setattr(market_storage, "identity_blake3", count_raw)
+        return count_raw
+
+    monkeypatch.setattr(market_storage, "identity_blake3", observe(market_storage.identity_blake3))
+    monkeypatch.setattr(market_storage, "blake3_digest", observe(market_storage.blake3_digest))
     observations = tuple(
         ActionAuditObservation(listing, "fixture", (), (), DAYS[0], DAYS[-1], NOW)
         for listing in SCOPE

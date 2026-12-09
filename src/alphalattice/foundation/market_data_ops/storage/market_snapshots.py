@@ -14,7 +14,11 @@ from typing import Any, Final
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.bounded_memo import (
+    STAGE_WIRE_BYTES,
+    BoundedMemo,
+    StageBlake3,
+)
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -416,12 +420,11 @@ def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
     table's name and column digests. Never a file's bytes or a writer's version, so neither
     DuckDB's padding nor a library upgrade moves it.
 
-    The sorted rows stream in record batches, so no table, column or column's bytes is held
-    whole. Each column's validity feeds its hasher as it arrives, its length the table's row
-    count. Its values follow the whole validity in the encoding, so each batch's are written in
-    their final form to `scratch`, the caller's owned scratch, and hashed after the stream, their
-    length the file's. Refused by name with none: a spill outside its owner outlives a stopped
-    process."""
+    The sorted rows stream in record batches. A stage holds a bounded column wire for reuse
+    while its exact bytes still match. Larger columns keep streaming. Each column's validity
+    comes first, its length the table's row count. Its values follow the whole validity. Each batch
+    writes them in their final form to the caller's owned `scratch`, so the column can add their
+    total length before their bytes. A missing scratch directory is refused by name."""
 
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
@@ -465,8 +468,9 @@ def _streamed_digests(batches: pa.RecordBatchReader, rows: int, spill: Path) -> 
     """Each column's digest over one pass of the table's batches (`content_hash`)."""
     columns: list[_Column] = []
     try:
+        wire_limit = STAGE_WIRE_BYTES // max(1, len(batches.schema))
         for index, field in enumerate(batches.schema):
-            columns.append(_Column(field, rows, spill / str(index)))
+            columns.append(_Column(field, rows, spill / str(index), wire_limit))
         for batch in batches:
             for column, array in zip(columns, batch.columns, strict=True):
                 column.take(array)
@@ -481,10 +485,10 @@ class _Column:
     its values, each part length-prefixed so no two columns share a byte stream. A type the index
     does not hold is refused by name once the column holds a value."""
 
-    def __init__(self, field: pa.Field, rows: int, spill: Path) -> None:
+    def __init__(self, field: pa.Field, rows: int, spill: Path, wire_limit: int) -> None:
         self.name, kind = field.name, field.type
         self.values = _values_encoder(self.name, kind) if rows else None
-        self.hasher = identity_blake3()
+        self.hasher = StageBlake3(wire_limit)
         for part in (self.name.encode("utf-8"), str(kind).encode("utf-8")):
             self.hasher.update(struct.pack("<Q", len(part)) + part)
         self.hasher.update(struct.pack("<Q", rows))  # one validity byte a row
@@ -506,9 +510,16 @@ class _Column:
         sizes = [path.stat().st_size for path in self.paths]
         self.hasher.update(struct.pack("<Q", sum(sizes)))
         for path, size in zip(self.paths, sizes, strict=True):
-            if size:
-                fold_file(self.hasher, path)
-        return tagged_blake3(self.hasher)
+            if not size:
+                continue
+            if self.hasher.fits(size):
+                with path.open("rb") as handle:
+                    payload = handle.read(size + 1)
+                if len(payload) == size:
+                    self.hasher.update(payload)
+                    continue
+            fold_file(self.hasher.streaming(), path)
+        return self.hasher.tagged_digest()
 
     def close(self) -> None:
         """Release the column's files; the scratch folder's owner removes what is left."""

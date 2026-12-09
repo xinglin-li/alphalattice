@@ -8,7 +8,7 @@ import os
 import struct
 import threading
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
@@ -24,6 +24,7 @@ import pytest
 from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import bounded_memo
 from alphalattice.foundation.data_layer import arrays
 from alphalattice.kernel.identity import blake3_digest, blake3_filename, file_facts
 from alphalattice.kernel.identity.file_facts import FileDigestTrust, TrustEntry, file_stamp
@@ -395,13 +396,17 @@ def _counted_proofs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """Each proof of a body's bytes by its artifact_id: the one BLAKE3 of the bytes it takes (a
     read takes no other)."""
     proofs: list[bool] = []
-    hasher = arrays.integrity_blake3
 
-    def counted(*args: Any, **kwargs: Any) -> Any:
-        proofs.append(True)
-        return hasher(*args, **kwargs)
+    def observe(hasher: Callable[..., Any]) -> Callable[..., Any]:
+        def counted(*args: Any, **kwargs: Any) -> Any:
+            proofs.append(True)
+            return hasher(*args, **kwargs)
 
-    monkeypatch.setattr(arrays, "integrity_blake3", counted)
+        return counted
+
+    monkeypatch.setattr(arrays, "integrity_blake3", observe(arrays.integrity_blake3))
+    monkeypatch.setattr(bounded_memo, "blake3_digest", observe(bounded_memo.blake3_digest))
+    monkeypatch.setattr(bounded_memo, "identity_blake3", observe(bounded_memo.identity_blake3))
     return proofs
 
 

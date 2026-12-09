@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     open_stage_digests,
+    stage_blake3_digest,
     stage_digests,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_json
@@ -523,7 +524,7 @@ def admit_panel_proofs(workspace: Path, proofs: Sequence[tuple[str, bytes]], *, 
     admit_workspace_panel_files(
         workspace,
         lambda: [
-            PanelFileSeal(kind, content_hash, b"", panel_closure_digest(body), 1, "json")
+            PanelFileSeal(kind, content_hash, b"", stage_blake3_digest(body), 1, "json")
             for content_hash, body in proofs
         ],
     )
