@@ -1037,6 +1037,26 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches immutable values built from sealed sources across requests, answering outside full proof and evicting values at the byte limit."
     },
+    "src/alphalattice/control/workspace_runtime/content_store.py::<module>._VERIFIED_KEPT::verified-kept-decodes": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/content_store.py::_VERIFIED_KEPT"
+      ],
+      "definition_line": 91,
+      "key": "caller identity + absolute source path + the settled file's stamp",
+      "dependency_coverage": "Yes: the key binds the settled file's stamp, so a changed file proves and decodes again; full proof reads it again",
+      "invalidation_rule": "released at the strategy install that ends a build (RESEARCH_STRATEGY_INSTALL); the Host's idle trim releases it with the process memo; byte-bounded LRU",
+      "size_bound": "1 GiB",
+      "bound_scope": "1 GiB",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _VERIFIED_KEPT in its module, instance, or call namespace"
+      },
+      "source_commit": "f7c902fa01c5a4326c0266befcb36b605264f23b",
+      "description": "Keeps a settled observation block's decode across a build's Tasks, apart from the process memo, until the build's strategy install."
+    },
     "src/alphalattice/control/workspace_runtime/content_store.py::<module>._VERIFIED_PROOF_SCOPE::verified-proof-request-set": {
       "owner": "alphalattice.control.workspace_runtime",
       "defined_by": [

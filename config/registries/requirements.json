@@ -4226,6 +4226,13 @@
       "seconds": 3,
       "lower_layer": "The install writes the real workspace manifest under its mutation gate and reopens a sealed lifecycle authority from its store."
     },
+    "product_host.the_strategy_install_releases_a_builds_kept_decodes": {
+      "description": "If the strategy install that ends a build kept the decodes its Tasks read, the Host would hold a build's settled blocks after the build ended.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The release is the Host's install operation, which a unit test may not import (testing.layer_contract)."
+    },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",
       "owner": "alphalattice.control.product_host",
@@ -4950,6 +4957,12 @@
     "testing.worker_crash_evidence_is_named": {
       "description": "A dead pytest worker records its actual exit, running test and fault output, and missing evidence remains unknown.",
       "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.a_builds_settled_decode_is_kept_until_its_install": {
+      "description": "If a build's Tasks each decoded a settled block again, or a source check read it outside its request, a build would repeat seconds of settled work.",
+      "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1
     },

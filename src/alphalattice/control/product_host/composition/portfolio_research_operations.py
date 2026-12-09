@@ -159,6 +159,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
     ContentAddressedStoreError,
     full_content_proof,
+    release_verified_kept_values,
     verified_model_read_scope,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import (
@@ -2684,6 +2685,7 @@ class PortfolioResearchOperations:
                 task_id=str(running.task_id),
             )
         answer = self.research_strategies.install(task_id)
+        release_verified_kept_values()  # the install ends the build whose Tasks read them
         if FIRST_USE_STRATEGY_ID in cast("list[str]", answer.get("strategy_package_ids") or []):
             answer = {**answer, "first_use_strategy_package_id": FIRST_USE_STRATEGY_ID}
         resolver = None if self.application is None else self.application.resolver

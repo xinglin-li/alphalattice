@@ -144,3 +144,27 @@ def test_an_installed_strategy_is_served_by_the_running_host_without_a_restart(
         planned = _cli(live, capsys, "request", "--file", str(plan_file))
     # The installed package owns the plan's refusal when its admitted score evidence is gone.
     assert planned["failure_code"] == "alpha_research.replay_manifest_absent", planned
+
+
+@pytest.mark.proves("product_host.the_strategy_install_releases_a_builds_kept_decodes")
+def test_the_strategy_install_releases_the_decodes_its_build_kept() -> None:
+    """requirement: installing a prepared strategy ends its build and drops the decodes its
+    Tasks kept, so a later read decodes again."""
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from alphalattice.control.product_host.composition import portfolio_research_operations as ops
+    from alphalattice.control.workspace_runtime import content_store as store
+
+    built: list[str] = []
+    build = lambda: built.append("a") or ("decoded", "a")
+    tasks = SimpleNamespace(task_control_registry=SimpleNamespace(tasks=tuple))
+    installs = SimpleNamespace(install=lambda _task: {"status": "INSTALLED"})
+    host = SimpleNamespace(workspace_session=tasks, research_strategies=installs, application=None)
+    store.release_verified_kept_values()
+    for install in (False, False, True):
+        if install:
+            ops.PortfolioResearchOperations._install(cast(Any, host), uuid4())
+        with store.verified_array_read_scope():
+            store.verified_request_value(("kept", "a"), build, nbytes=8, _kept=True)
+    assert built == ["a", "a"]

@@ -87,6 +87,12 @@ _VERIFIED_MODEL_CACHE: OrderedDict[_VERIFIED_MODEL_KEY, BaseModel] = OrderedDict
 _VERIFIED_MODEL_CACHE_LOCK = Lock()
 _VERIFIED_ARRAY_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
 _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
+_VERIFIED_KEPT_LIMIT_BYTES = 1024 * 1024 * 1024
+_VERIFIED_KEPT: OrderedDict[tuple[object, ...], tuple[object, int]] = OrderedDict()
+"""Settled decodes an owner keeps for the process across requests (`verified_request_value`'s
+``_kept``), apart from the process memo; under the array cache lock, released at the end of the
+work that reads them (`release_verified_kept_values`) or with the process memo."""
+_VERIFIED_KEPT_BYTES = 0
 _VERIFIED_ARRAY_KEY = tuple[object, ...]
 _VERIFIED_ARRAY_SCOPE: ContextVar[OrderedDict[_VERIFIED_ARRAY_KEY, tuple[object, int]] | None] = (
     ContextVar("content_store_verified_arrays", default=None)
@@ -129,10 +135,19 @@ def release_verified_process_cache() -> None:
     with _VERIFIED_ARRAY_CACHE_LOCK:
         _VERIFIED_ARRAY_CACHE.clear()
         _VERIFIED_ARRAY_CACHE_BYTES = 0
+    release_verified_kept_values()
     with _VERIFIED_MODEL_CACHE_LOCK:
         _VERIFIED_MODEL_CACHE.clear()
     with _VERIFIED_PROOF_CACHE_LOCK:
         _VERIFIED_PROOF_CACHE.clear()
+
+
+def release_verified_kept_values() -> None:
+    """Drop the settled decodes kept across requests; their owners decode again on use."""
+    global _VERIFIED_KEPT_BYTES
+    with _VERIFIED_ARRAY_CACHE_LOCK:
+        _VERIFIED_KEPT.clear()
+        _VERIFIED_KEPT_BYTES = 0
 
 
 def at_the_edge[**P, R](read: Callable[P, R]) -> Callable[P, R]:
@@ -508,6 +523,7 @@ def verified_request_value[T](
     copy_mutable: bool = False,
     file_snapshot: tuple[str, ...] | None = None,
     _request_only: bool = False,
+    _kept: bool = False,
 ) -> T:
     """Memoize one immutable, validated value under local and optional process byte bounds.
 
@@ -523,16 +539,23 @@ def verified_request_value[T](
     ``copy_mutable``: then it is kept too, and every caller, the first included, receives
     its own deep copy, so no caller can change what another reads. An owner opts in only
     where that copy is cheap against rebuilding the value.
+
+    ``_request_only`` keeps a value in its request, and a source check's in the request it
+    checks for (`verify_source_checks`). ``_kept`` scopes a value the same way and also keeps it
+    for the process across requests, apart from the process memo, under its own bound until
+    `release_verified_kept_values`: only for a settled file's decode whose identity binds the
+    file's stamp, so a changed file decodes again. Full proof reads neither.
     """
+    request_only = _request_only or _kept
     key = tuple(identity) if file_snapshot is None else (*identity, file_snapshot)
     proved = _FULL_PROOF.get()
     if proved is not None:
         return _proved_request_value(proved, key, builder, nbytes, copy_mutable=copy_mutable)
     # A nested key cannot reuse a value from before the enclosing source changed.
     scope = _VERIFIED_ARRAY_SCOPE.get()
-    if _VERIFIED_SOURCE_BUILD.get() and file_snapshot is None and not _request_only:
+    if _VERIFIED_SOURCE_BUILD.get() and file_snapshot is None and not request_only:
         scope = None
-    elif _request_only and (owner := _VERIFIED_SOURCE_CHECK_OWNER.get()) is not None:
+    elif request_only and (owner := _VERIFIED_SOURCE_CHECK_OWNER.get()) is not None:
         scope = owner  # a source check's request-only value is its request's (verify_source_checks)
     mine: Future[None] | None = None  # this request's one build of the key
     if scope is not None:
@@ -540,7 +563,7 @@ def verified_request_value[T](
             # The request's threads share its scope: each compound step holds the cache lock,
             # which no build or wait holds.
             with _VERIFIED_ARRAY_CACHE_LOCK:
-                held, pending = _request_hit(scope, key, process=not _request_only), None
+                held, pending = _request_hit(scope, key, process=not request_only, kept=_kept), None
                 if held is _ABSENT:
                     pending = _REQUEST_BUILDS.get((id(scope), key))
                     if pending is None:
@@ -567,8 +590,10 @@ def verified_request_value[T](
         if size <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
             with _VERIFIED_ARRAY_CACHE_LOCK:
                 _remember_request_value(scope, key, kept, size)
-        if not _request_only and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
+        if not request_only and size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
             _remember_process_value(key, kept, size)
+        elif _kept and size <= _VERIFIED_KEPT_LIMIT_BYTES:
+            _remember_kept_value(key, kept, size)
         return cast(T, _handed(kept))
     except Exception as error:
         if mine is not None and not isinstance(error, ExecutionStopped):
@@ -657,14 +682,24 @@ def _request_hit(
     key: _VERIFIED_ARRAY_KEY,
     *,
     process: bool,
+    kept: bool = False,
 ) -> object:
     """The value the request holds for ``key``, else, for a ``process`` key, the process memo's,
-    then held by the request too; `_ABSENT` when neither holds it. The caller holds the lock."""
+    or for a ``kept`` key the kept decodes', then held by the request too; `_ABSENT` when none
+    holds it. The caller holds the lock."""
     global _VERIFIED_ARRAY_PROCESS_CACHE_HITS, _VERIFIED_ARRAY_PROCESS_CACHE_MISSES
     held = scope.get(key)
     if held is not None:
         scope.move_to_end(key)
         return held[0]
+    if kept:
+        cached = _VERIFIED_KEPT.get(key)
+        if cached is None:
+            return _ABSENT
+        _VERIFIED_KEPT.move_to_end(key)
+        if cached[1] <= _VERIFIED_ARRAY_CACHE_LIMIT_BYTES:
+            _remember_request_value(scope, key, *cached)
+        return cached[0]
     if not process:
         return _ABSENT
     cached = _VERIFIED_ARRAY_CACHE.get(key)
@@ -710,6 +745,18 @@ def _remember_process_value(key: _VERIFIED_ARRAY_KEY, value: object, size: int) 
         if size <= _VERIFIED_ARRAY_PROCESS_CACHE_LIMIT_BYTES:
             _VERIFIED_ARRAY_CACHE[key] = (value, size)
             _VERIFIED_ARRAY_CACHE_BYTES += size
+
+
+def _remember_kept_value(key: _VERIFIED_ARRAY_KEY, value: object, size: int) -> None:
+    global _VERIFIED_KEPT_BYTES
+    with _VERIFIED_ARRAY_CACHE_LOCK:
+        previous = _VERIFIED_KEPT.pop(key, None)
+        if previous is not None:
+            _VERIFIED_KEPT_BYTES -= previous[1]
+        while _VERIFIED_KEPT and _VERIFIED_KEPT_BYTES + size > _VERIFIED_KEPT_LIMIT_BYTES:
+            _VERIFIED_KEPT_BYTES -= _VERIFIED_KEPT.popitem(last=False)[1][1]
+        _VERIFIED_KEPT[key] = (value, size)
+        _VERIFIED_KEPT_BYTES += size
 
 
 def verified_npz_arrays(

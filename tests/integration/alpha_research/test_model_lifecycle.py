@@ -992,7 +992,10 @@ def test_a_successor_proves_its_prefix_by_shared_blocks_and_decodes_only_the_res
     """requirement: a successor's prefix is proved by its blocks, each read once and only unshared
     ones compared, refusing a changed value or body; a publisher given the predecessor links its
     repeated blocks and encodes only the rest into the same snapshot."""
-    from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
+    from alphalattice.control.workspace_runtime.content_store import (
+        release_verified_kept_values,
+        verified_array_read_scope,
+    )
     from alphalattice.foundation.data_layer import history
     from alphalattice.kernel.identity import file_facts
 
@@ -1022,6 +1025,7 @@ def test_a_successor_proves_its_prefix_by_shared_blocks_and_decodes_only_the_res
         assert store.frozen_prefix_unchanged(appended.snapshot_hash, whole.snapshot_hash)
         assert len(decoded) == len(appended.array_files)
     del decoded[:]
+    release_verified_kept_values()  # the next request decodes from cold, as a new build would
     with verified_array_read_scope():
         assert store.frozen_prefix_unchanged(successor.snapshot_hash, partial.snapshot_hash)
         assert len(decoded) == len(set(successor.array_files) | set(partial.array_files))
