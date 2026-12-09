@@ -33,7 +33,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import source_ro
 from alphalattice.capabilities.domain_contracts.spans import SpanLedger, collect
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import carry_background
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.kernel.clock import carry_observation, task_observation, utc_now
 from alphalattice.kernel.execution import (
@@ -243,6 +243,7 @@ def _spanned[T](
     phase: str,
     call: Callable[[], T],
     digests: StageDigests | None = None,
+    run: VerifiedRun | None = None,
 ) -> T:
     """Run one phase of a stage inside a span ledger and keep what it spent its time on (A4).
 
@@ -253,7 +254,7 @@ def _spanned[T](
         with (
             stage_digests(digests),
             source_role_acquisition(fresh=True),
-            verified_file_scope(fresh=True),
+            verified_file_scope(fresh=True, run=run),
             verified_array_read_scope(),
             collect((str(task_id), stage_id, phase)) as ledger,
         ):
@@ -522,6 +523,7 @@ class TaskControlRunner:
         stage_gate: Callable[[TaskRecord], str | None] | None = None,
         stage_scope: Callable[[], AbstractContextManager[_StageScope]] | None = None,
         execution_timeout: float | None = None,
+        verified_run: VerifiedRun | None = None,
     ) -> None:
         """Bind the installed adapters, business authority and operational heartbeat owner.
 
@@ -564,9 +566,14 @@ class TaskControlRunner:
         # stages' spans.
         self._runtime_path = Path(runtime_path)
         self._heartbeat_store = _LogHeartbeatStore(heartbeat_store_path(self._runtime_path))
+        # The center's proofs its Tasks share: the session's run, or this runner's own.
+        self._owned_run = VerifiedRun() if verified_run is None else None
+        self._verified_run = verified_run or self._owned_run
 
     def close(self) -> None:
-        """Release what the runner holds between executions: nothing since W10's loop."""
+        """Release what the runner holds between executions: its own run's proofs, if any."""
+        if self._owned_run is not None:
+            self._owned_run.close()
 
     def run_next(
         self, *, expected_task_id: UUID | None = None, expected_task_hash: str | None = None
@@ -678,6 +685,7 @@ class TaskControlRunner:
                                 work_item=definitions[item.stage_id],
                                 evidence=item.evidence,
                             ),
+                            run=self._verified_run,
                         )
                         if verified != item.evidence:
                             raise ValueError("verifier changed evidence identity")
@@ -911,6 +919,7 @@ class TaskControlRunner:
                         context.stage_scope,
                     ),
                     digests,
+                    self._verified_run,
                 ),
             )
         if not pool:
@@ -1006,6 +1015,7 @@ class TaskControlRunner:
                         work_item=definition,
                         evidence=item.evidence,
                     ),
+                    run=self._verified_run,
                 )
             except ChildStartFailed:
                 raise
@@ -1075,6 +1085,7 @@ class TaskControlRunner:
                     evidence=result.evidence,
                 ),
                 digests,
+                run=self._verified_run,
             )
         finally:
             digests.close()

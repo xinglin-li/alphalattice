@@ -502,6 +502,11 @@ def _tree(tmp_path):
 
 _STORE = "alphalattice.control.high.store"
 _RECORDS = "from alphalattice.kernel.identity import blake3_digest, record_sealed\n"
+_STORED = (
+    f"{_STORE}:{{}}: owner-bypass stored-digest {{}}; prove stored bytes through the verification "
+    "center (verified_facts.verified_file_digest, verified_bytes or verified_body) and take its "
+    "verified value"
+)
 _TRANSACTION = (
     f"{_STORE}:{{}}: owner-bypass transaction write; run it inside kernel.storage.transaction,"
     " which begins, commits and rolls back"
@@ -628,6 +633,75 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
             "verified_facts.verified_file_digest"
         ],
         {},
+    ),
+    "a-stored-body-read-off-its-handle-and-hashed-is-refused": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle.read())\n",
+        [_STORED.format(4, "proof")],
+        {},
+    ),
+    "a-stored-body-mapped-and-hashed-is-refused": (
+        _STORE,
+        _RECORDS + "import mmap\ndef proof(stream):\n"
+        "    with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mapped:\n"
+        "        return blake3_digest(mapped)\n",
+        [_STORED.format(5, "proof")],
+        {},
+    ),
+    "a-hasher-fed-stored-chunks-is-refused-at-its-digest": (
+        _STORE,
+        _RECORDS + "def proof(path, hasher):\n    with open(path, 'rb') as handle:\n"
+        "        for chunk in iter(lambda: handle.read(1 << 20), b''):\n"
+        "            hasher.update(chunk)\n    return blake3_digest(hasher)\n",
+        [_STORED.format(6, "proof")],
+        {},
+    ),
+    "a-hasher-fed-a-buffer-readinto-filled-is-refused-at-its-digest": (
+        _STORE,
+        _RECORDS + "def proof(path, hasher):\n    buffer = bytearray(1 << 20)\n"
+        "    with open(path, 'rb') as handle:\n"
+        "        while count := handle.readinto(buffer):\n"
+        "            hasher.update(memoryview(buffer)[:count])\n"
+        "    return hasher.hexdigest()\n",
+        [_STORED.format(7, "proof")],
+        {},
+    ),
+    "a-buffer-readinto-filled-and-hashed-is-refused": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    buffer = bytearray(64)\n"
+        "    with open(path, 'rb') as handle:\n        handle.readinto(buffer)\n"
+        "    return blake3_digest(buffer)\n",
+        [_STORED.format(6, "proof")],
+        {},
+    ),
+    "an-opened-handle-given-to-a-digest-is-refused": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle)\n",
+        [_STORED.format(4, "proof")],
+        {},
+    ),
+    "a-new-body-hashed-as-it-is-written-mints-and-is-not-refused": (
+        _STORE,
+        _RECORDS + "def mint(path, body):\n    with path.open('wb') as handle:\n"
+        "        handle.write(body)\n    return blake3_digest(body)\n",
+        [],
+        {},
+    ),
+    "the-center-proves-stored-bytes-itself": (
+        "alphalattice.control.workspace_runtime.verified_facts",
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle.read())\n",
+        [],
+        {},
+    ),
+    "a-reviewed-stored-digest-is-credited-by-its-allowance": (
+        _STORE,
+        _RECORDS + "def proof(path):\n    with path.open('rb') as handle:\n"
+        "        return blake3_digest(handle.read())\n",
+        [],
+        {"src/alphalattice/control/high/store.py::proof::stored-digest": 1},
     ),
     "a-placement-that-records-no-seal-is-refused": (
         _STORE,

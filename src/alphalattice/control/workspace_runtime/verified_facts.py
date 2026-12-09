@@ -39,7 +39,7 @@ from collections import deque
 from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -732,14 +732,31 @@ def _content_shared(kind: str) -> bool:
     return kind in {"columns", "market-index-content-v1"} or kind.startswith("columns-v2:")
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedRun:
+    """What a run's Tasks share of the center's proofs (1125-L-9, 1129-L-18): settled file
+    observations and published bodies' proofs, each keyed by the file's identity and stamp, so a
+    file whose identity, size or times moved, or whose stamp is unsettled, is proved again. Body
+    proofs, keyed by the bytes object a phase holds, stay with the phase."""
+
+    observations: BoundedMemo[str, Stamp] = field(default_factory=BoundedMemo)
+    published: BoundedMemo[object, PublishedProof] = field(default_factory=BoundedMemo)
+
+    def close(self) -> None:
+        """Return the run's memos when the session that owns the run ends."""
+        self.published.close()
+        self.observations.close()
+
+
 @contextmanager
-def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
-    """Keep settled file observations for one served request or Task phase."""
+def verified_file_scope(*, fresh: bool = False, run: VerifiedRun | None = None) -> Iterator[None]:
+    """Keep settled file observations for one served request or Task phase; inside a `run`, its
+    observations and published bodies' proofs are the run's, shared by its Tasks."""
     if not fresh and _FILE_OBSERVATIONS.get() is not None:
         yield
         return
-    observations: BoundedMemo[str, Stamp] = BoundedMemo()
-    published: BoundedMemo[object, PublishedProof] = BoundedMemo()
+    observations = BoundedMemo[str, Stamp]() if run is None else run.observations
+    published = BoundedMemo[object, PublishedProof]() if run is None else run.published
     bodies: BoundedMemo[_BodyKey, _BodyEntry] = BoundedMemo(
         capacity=64, byte_capacity=_BODY_PROOF_BYTES, retained_size_estimate=_body_proof_size
     )
@@ -753,8 +770,9 @@ def verified_file_scope(*, fresh: bool = False) -> Iterator[None]:
         _PUBLISHED_BODIES.reset(published_token)
         _FILE_OBSERVATIONS.reset(token)
         bodies.close()
-        published.close()
-        observations.close()
+        if run is None:
+            published.close()
+            observations.close()
 
 
 @contextmanager

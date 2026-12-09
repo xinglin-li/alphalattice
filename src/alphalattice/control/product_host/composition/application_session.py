@@ -59,6 +59,7 @@ from alphalattice.control.workspace_runtime.reader_threads import (
     clear_reader_threads,
     release_unused_reader_memory,
 )
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
@@ -335,6 +336,8 @@ class WorkspaceApplicationSession:
     scratch_cleanup: dict[str, object]
     host_instance: str | None = None
     _abort_recording: tuple[Path, BinaryIO] | None = field(default=None, init=False, repr=False)
+    verified_run: VerifiedRun = field(default_factory=VerifiedRun, init=False, repr=False)
+    """The center's proofs this session's Tasks share while their files' identity and stamp hold."""
 
     @staticmethod
     def open_history(workspace_id: str, workspace: Path, clock: Callable[[], datetime]) -> None:
@@ -399,6 +402,7 @@ class WorkspaceApplicationSession:
             task_scope=resources,
             stage_gate=stage_gate,
             stage_scope=storage_capacity_scope,
+            verified_run=self.verified_run,
         )
         try:
             if task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
@@ -709,6 +713,7 @@ class WorkspaceApplicationSession:
                 trace.close()
                 path.unlink(missing_ok=True)
         finally:
+            self.verified_run.close()
             self.writer_lease.close()
 
     def reopen_writer(self) -> None:

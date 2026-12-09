@@ -514,6 +514,42 @@ def test_a_published_body_edited_in_place_is_proved_cold(tmp_path: Path, monkeyp
         facts.release_file_facts(tmp_path)
 
 
+@pytest.mark.proves("workspace_runtime.a_runs_tasks_share_the_centers_proofs")
+def test_a_runs_tasks_share_the_centers_proofs_until_a_file_moves(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A published body proved in one Task is not proved again in the run's next Task; once
+    edited in place it is proved again, and a file whose stamp is unsettled is proved at each
+    read. Without the run each phase proves its body afresh (1125-L-9, 1129-L-18)."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    facts.keep_file_facts(tmp_path)
+    run = facts.VerifiedRun()
+    try:
+        with facts.verified_file_scope(fresh=True, run=run):  # the first Task writes and reads
+            target, hashed = _counted_published_body(facts, tmp_path, monkeypatch)
+            digest = facts.verified_file_digest(target)
+        with facts.verified_file_scope(fresh=True, run=run):  # the run's next Task
+            assert facts.verified_file_digest(target) == digest
+        assert len(hashed) == 1  # its writer's alone
+        stat = target.stat()
+        with target.open("r+b") as handle:  # same size, another byte, a later time
+            handle.write(b"Q")
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert facts.verified_file_digest(target) == _named(target.read_bytes())
+        assert len(hashed) == 2
+        plain = tmp_path / "plain.bin"
+        plain.write_bytes(b"unsettled")  # written now: its stamp is inside the racy tick
+        for _ in range(2):
+            with facts.verified_file_scope(fresh=True, run=run):
+                facts.verified_file_digest(plain)
+        assert len(hashed) == 4
+    finally:
+        run.close()
+        facts.release_file_facts(tmp_path)
+
+
 def _kept_value(built: list[str], stamp: str, *, kept: bool = True) -> tuple[str, str]:
     """A settled decode under its stamp, counting each build."""
     build = lambda: built.append(stamp) or ("decoded", stamp)

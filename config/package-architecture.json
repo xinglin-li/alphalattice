@@ -1333,6 +1333,10 @@
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
     },
+    "src/alphalattice/foundation/data_layer/inputs.py::file_digest::stored-digest": {
+      "count": 1,
+      "reason": "mints a staged input's first digest as it is kept; its four proving callers are to prove through the verification center, which retires this row"
+    },
     "src/alphalattice/foundation/data_layer/inputs.py::view::unrecorded-seal": {
       "count": 2,
       "reason": "a view places links to a kept binding's members, each the bytes its manifest's digest names; it writes no new bytes, so there is no new seal to record"

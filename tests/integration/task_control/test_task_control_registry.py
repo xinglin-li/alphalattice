@@ -65,6 +65,7 @@ from alphalattice.control.task_control.runner import (
     task_last_seen,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.dispatcher import (
     CANCEL_REAIM_LIMIT,
@@ -2561,6 +2562,7 @@ def test_every_registered_task_kind_retains_a_child_start_stop_and_can_recover(
         runtime_path=runtime,
         processor="test",
         scratch_epoch=str(uuid4()),
+        verified_run=VerifiedRun(),
     )
     session.task_resources = partial(WorkspaceApplicationSession.task_resources, session)
 

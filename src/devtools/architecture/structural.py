@@ -2058,6 +2058,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "digest-tag": _IDENTITY_OWNERS,
     "canonical-json": _IDENTITY_OWNERS,
     "file-verification": frozenset(_FILE_TRUST_OWNERS),
+    "stored-digest": frozenset(_FILE_TRUST_OWNERS),
     "unrecorded-seal": _IDENTITY_OWNERS,
     "catalog-write": frozenset(  # StorePort's ordered writers, by module::function
         f"alphalattice.foundation.data_layer.store::{writer}"
@@ -2081,6 +2082,10 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
         "encode or hash a value through kernel.identity's canonical_json or canonical_hash"
     ),
     "file-verification": "verify the file through verified_facts.verified_file_digest",
+    "stored-digest": (
+        "prove stored bytes through the verification center (verified_facts.verified_file_digest, "
+        "verified_bytes or verified_body) and take its verified value"
+    ),
     "unrecorded-seal": "record the placed file's digest with record_sealed",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
@@ -2503,9 +2508,12 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     digest taken of ``json.dumps`` text, directly or through a name the function assigned it to,
     or a separate strict, compact, sorted JSON encoder.
     ``file-verification``: a byte digest compared in place, one taken of ``read_bytes()``, or an
-    ``update_mmap`` read. ``unrecorded-seal``: a function that takes a byte digest or a digest
-    filename and places a file (``os.replace``, a one-argument ``replace`` or ``rename``, or the
-    store's ``atomic_write``) without recording its seal. ``catalog-write``: an SQL text that
+    ``update_mmap`` read. ``stored-digest``: a byte digest of stored bytes read here, from a
+    handle an ``open`` bound (``read``, ``readinto`` into its buffer), an ``mmap`` mapping, a hasher
+    fed them, or the opened handle itself. ``unrecorded-seal``: a
+    function that takes a byte digest or a digest filename and places a file (``os.replace``, a
+    one-argument ``replace`` or ``rename``, or the store's ``atomic_write``) without recording its
+    seal. ``catalog-write``: an SQL text that
     inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
     ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
     ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
@@ -2787,6 +2795,10 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                 pairs = [(target, n.value) for target in n.targets]
             elif isinstance(n, ast.AnnAssign | ast.NamedExpr) and n.value is not None:
                 pairs = [(n.target, n.value)]
+            elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+                pairs = [(n.optional_vars, n.context_expr)]  # a handle a with statement opens
+            elif isinstance(n, ast.For | ast.AsyncFor):
+                pairs = [(n.target, n.iter)]  # each chunk a loop takes from what it iterates
             for target, value in pairs:
                 if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
                     pairs.extend(zip(target.elts, value.elts, strict=False))
@@ -2921,7 +2933,36 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         def read(c: ast.AST) -> bool:
             return isinstance(c, ast.Call) and called(c) == "read_bytes"
 
+        def opened(c: ast.AST) -> bool:  # a file opened: open(), Path.open(), io.open()
+            return isinstance(c, ast.Call) and called(c) == "open"
+
+        handles = carried(opened, values)
+
+        def stored(c: ast.AST, handles: set[str] = handles) -> bool:  # read off a handle, or mapped
+            if not isinstance(c, ast.Call):
+                return False
+            if resolved(c) == "mmap.mmap":
+                return True
+            return (
+                called(c) in _HANDLE_READS
+                and isinstance(c.func, ast.Attribute)
+                and holds(c.func.value, opened, handles)
+            )
+
+        fed: dict[str, list[ast.AST]] = {name: list(assigned) for name, assigned in values.items()}
+        for c in body:  # where stored bytes go besides an assignment
+            if not isinstance(c, ast.Call) or not c.args:
+                continue
+            if (  # a hasher fed them (hasher.update(chunk)) carries them to its digest
+                called(c) == "update"
+                and isinstance(c.func, ast.Attribute)
+                and isinstance(c.func.value, ast.Name)
+            ):
+                fed.setdefault(c.func.value.id, []).append(c.args[0])
+            elif called(c) in _INTO_READS and isinstance(c.args[0], ast.Name) and stored(c):
+                fed.setdefault(c.args[0].id, []).append(c)  # readinto writes them into its buffer
         reads = carried(read, values)
+        streamed = carried(stored, fed)
         compared = [
             side
             for n in body
@@ -2953,6 +2994,10 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
             )
             if verified:
                 sites.append([_line(n), "file-verification", own])
+            elif holds(n, stored, streamed) or any(  # stored bytes read here, or the opened handle
+                holds(argument, opened, handles) for argument in getattr(n, "args", ())
+            ):
+                sites.append([_line(n), "stored-digest", own])
         if not any(isinstance(n, ast.Call) and called(n) in _SEALS for n in body):
             continue  # a function that takes no byte digest places no seal
         open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
@@ -2985,6 +3030,10 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     return sorted(sites)
 
 
+_HANDLE_READS = frozenset({"read", "readinto", "readinto1", "readall"})
+"""A handle's reads of stored bytes, credited only on a name bound to an opened file."""
+_INTO_READS = frozenset({"readinto", "readinto1"})
+"""Reads that write the stored bytes into their buffer argument and return a count."""
 _DIGEST_OPERATIONS = _BYTE_DIGESTS | {"hexdigest", "update_mmap"}
 _SEALS = _BYTE_DIGESTS | {"blake3_filename"}
 

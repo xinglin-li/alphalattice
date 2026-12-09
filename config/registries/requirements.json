@@ -4576,6 +4576,12 @@
       "seconds": 10,
       "lower_layer": "It needs a real kept worker process and the bell shared with it across processes, which no in-process unit holds."
     },
+    "task_control.a_task_phase_proves_inside_its_runs_proofs": {
+      "description": "If a Task phase opened the verification center's scope apart from the run it was given, the run's Tasks would share no proof and each phase would prove its bodies again.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.a_trusted_plugin_stages_its_answer_in_a_kept_worker": {
       "description": "A verified built-in runs in a kept worker, carrying speculation and handing typed Arrow buffers back for the Host-only staging commit.",
       "lower_layer": "The PID, IPC map and committed output cross a real kept process boundary.",
@@ -5062,6 +5068,12 @@
     },
     "workspace_runtime.a_published_body_is_proved_once_per_scope": {
       "description": "If each link or reread of a body published moments ago hashed it again, a stage naming one chunk in many listings would hash it once per name.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.a_runs_tasks_share_the_centers_proofs": {
+      "description": "If the verification center's proofs ended with each Task phase, a run's next Task would prove an unchanged published body again; a file whose identity or stamp moved, or whose stamp is unsettled, is still proved again.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1

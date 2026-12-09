@@ -4877,6 +4877,7 @@ class EvidenceReviewApplication:
             runtime_path=str(self.runner_runtime_path()),
             clock=self.clock,
             task_scope=lambda task: self.session.task_resources(task, self.clock),
+            verified_run=self.session.verified_run,  # the session's Tasks share its proofs
             stage_scope=storage_capacity_scope,
         )
         try:
