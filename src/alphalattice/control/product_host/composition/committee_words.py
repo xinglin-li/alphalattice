@@ -156,6 +156,13 @@ COMPLETE_HOW: Final = (
 )
 """How a goal's completion is written, from the read its road's end offers."""
 
+COMPLETE_HERE: Final = (
+    "Its completion is offered here, its references selected (`next_requests.complete`): write "
+    "your judgment in its outcome, summary and each criterion's answer, send it with "
+    "`request --file <file>`, and send each attach its answer offers for a reference it lacks."
+)
+"""How a goal's completion is written where its road's end offers it whole."""
+
 NO_PM_STANCE: Final = (
     "The PM gave no stance, so the floor never reached its debate; its time box closed it "
     "without a verdict."

@@ -65,7 +65,10 @@ from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     validate_request_document,
 )
-from alphalattice.interface.local_application.review_evidence import review_prepared
+from alphalattice.interface.local_application.review_evidence import (
+    REVIEW_DETAIL,
+    review_prepared,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.client import LocalResearchClient
@@ -625,6 +628,37 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     return refs
 
 
+HOLDINGS_DETAIL: Final = (
+    "Show the person `holdings` with `ask_now`'s question: the positions under review, as the "
+    "product reads them (their count, the largest by weight and the exits). "
+    + REVIEW_DETAIL["ASK_THE_PERSON_ONCE"]
+)
+"""The ask's instruction where the positions under review are read beside it."""
+
+_ANOTHER_PUBLICATION: Final = "product_host.evidence_review_update_publication_mismatch"
+"""The update's readback names another publication than the one its question asks about."""
+
+
+def _asked(chain: _HostChain, checkpoint: Mapping[str, Any]) -> dict[str, Any]:
+    """The positions a date's review asks the person about, beside the question: the update's
+    own summary (its basis, count and largest holdings) and its exits, read now from the
+    update's readback; a book's review names no update and adds nothing. A read the owner
+    refuses is shown as refused, and so is a readback of another publication than the one the
+    question names (a stopped update's earlier one, or a later one it published since): only
+    the asked publication's positions stand beside its question."""
+    selector = (checkpoint.get("book") or {}).get("review_selector") or {}
+    update = selector.get("update_task_id")
+    if checkpoint.get("next_action") != "ASK_THE_PERSON_ONCE" or not update:
+        return {}
+    read = chain.send("holdings", {"operation": "RESEARCH_UPDATE_READBACK", "task_id": update})
+    if outcome_of(read) == "OK" and read.get("review_selector") != selector:
+        read = {"status": "REFUSED", "failure_code": _ANOTHER_PUBLICATION}
+    if outcome_of(read) != "OK":
+        return {"holdings": {key: read.get(key) for key in ("status", "failure_code")}}
+    exits = [row["name"] for row in read.get("exit_rows") or ()]
+    return {"holdings": {**read["summary"], "exits": exits}, "detail": HOLDINGS_DETAIL}
+
+
 EVIDENCE_REVIEW = RoadSpec(
     name="evidence-review",
     version=3,
@@ -730,6 +764,7 @@ EVIDENCE_REVIEW = RoadSpec(
     },
     walk=_chain,
     refs=_refs,
+    asked=_asked,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     handed={"update_task_id": ("book_task_id", "date")},  # a first use's, from the Host alone
     owed={  # an install blocked for want of network: the person's allowance, read for its way

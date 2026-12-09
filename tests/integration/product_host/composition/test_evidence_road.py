@@ -1375,6 +1375,7 @@ class _ScriptedHost:
         self.folders: dict[str, tuple[dict[str, str], str]] = {}
         self.sent: list[str] = []
         self.observer: Any = None
+        self.unread = False  # the update's readback refused
 
     def _subject(self, request: Any) -> dict[str, str]:
         if request.update_task_id:
@@ -1411,6 +1412,8 @@ class _ScriptedHost:
                 return {"status": "TASK", "task_id": task, "lifecycle": self.states[task]}
             case "RESULTS":
                 return {"results": [{"task_id": self.book, "result_hash": "blake3:" + "b" * 64}]}
+            case "RESEARCH_UPDATE_READBACK" if self.unread:
+                return {"status": "REFUSED", "failure_code": "research_update.not_installed"}
             case "REPORT" | "RESEARCH_UPDATE_READBACK":
                 subject = (
                     dict(self.dated)
@@ -1420,6 +1423,8 @@ class _ScriptedHost:
                 offers = {"operation": "EVIDENCE_PREVIEW", **subject}
                 return {
                     "status": operation,
+                    "summary": {"positions_count": 2, "top_holdings": [{"name": "TXN"}]},
+                    "exit_rows": [{"name": "PODD"}],
                     "strategy_package_id": "BAL",
                     "update": {"target_session": "2026-12-07"},
                     "review_selector": subject,
@@ -1548,6 +1553,7 @@ def _approve(roads: Roads, folder: Path, book: str) -> dict[str, Any]:
     )  # fmt: skip
 
 
+_MISMATCH: Final = "product_host.evidence_review_update_publication_mismatch"
 _SAME: Final = {"u01", "u02", "u03"}
 _ONE_CHANGED: Final = {"u01", "u02", "u04"}
 _READ_AGAIN: Final = ["briefs", "date", "date_analyses"]
@@ -1683,3 +1689,47 @@ def test_a_first_use_review_refuses_a_book_its_activation_does_not_name(
     assert (other["status"], other["step"]) == ("REFUSED", "book"), other
     assert other["checkpoint"]["failure_code"] == "road.subject_not_activated"
     assert "RESULTS" not in host.sent  # no book read before its activation is checked
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_dates_question_is_read_with_its_positions_never_kept_in_its_checkpoint(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A run at the question on a date's positions shows the update's summary and exits."""
+    from alphalattice.control.product_host.composition.evidence_road import HOLDINGS_DETAIL
+    from alphalattice.control.product_host.composition.roads import route
+
+    host, roads = scripted(set(), set())
+    host.roads = roads
+    given = {"strategy_package_id": "BAL", "bundle_directory": str(tmp_path / "ws" / "r")}
+    road_id = roads.ledger.approve(
+        roads.specs["evidence-review"], given, caller="HUMAN", wake=None, requester={}
+    )
+    asked = {"next_action": "ASK_THE_PERSON_ONCE", "book": {"review_selector": host.dated}}
+    fields = ("wake_thread", "road", "road_inputs", "road_decision", "road_checkpoint")
+    request = SimpleNamespace(operation="ROAD_RUN", road_id=road_id, **dict.fromkeys(fields))
+    call = SimpleNamespace(operations=host, request=request, caller="HUMAN")
+    shown = []
+    earlier = {**host.dated, "update_publication_hash": "blake3:" + "e" * 64}
+    for kind, held, unread in (
+        ("PERSON_DECISION", asked, False),
+        ("PERSON_DECISION", asked, True),
+        ("PERSON_DECISION", {**asked, "book": {"review_selector": earlier}}, False),
+        ("PERSON_DECISION", {**asked, "book": {"review_selector": {"result_hash": "b"}}}, False),
+        ("JUDGEMENT", {**asked, "next_action": "DISPATCH_ANALYSTS"}, False),
+    ):
+        host.unread, request.wait_seconds = unread, 1
+        roads.ledger.checkpoint(road_id, kind, "briefs", held)
+        answer = route(call)["checkpoint"]
+        assert roads.ledger.read(road_id).checkpoint[3] == held  # never kept in the checkpoint
+        shown.append((answer.get("holdings"), answer.get("detail") == HOLDINGS_DETAIL))
+    summary = {"positions_count": 2, "top_holdings": [{"name": "TXN"}], "exits": ["PODD"]}
+    refused = {"status": "REFUSED", "failure_code": "research_update.not_installed"}
+    moved = {"status": "REFUSED", "failure_code": _MISMATCH}
+    assert shown == [
+        (summary, True),
+        (refused, False),
+        (moved, False),  # the update's readback names another publication than the question's
+        (None, False),
+        (None, False),
+    ], shown

@@ -578,7 +578,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 floor=floor,
             )
             return committee.daily_asked(
-                self.workspace_session.workspace, self.goals, task, exported
+                self.workspace_session.workspace, self.goals, task, exported, caller
             )
         return export_research_delivery(
             request=request,

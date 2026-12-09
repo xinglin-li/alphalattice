@@ -3967,6 +3967,13 @@
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
     },
+    "product_host.a_roads_end_offers_its_goals_completion_whole": {
+      "description": "If the report that ends a road offered only its goal's read, the lead would run that read and cut the completion from its answer before it could complete the goal.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
+    },
     "product_host.a_trusted_call_requires_the_verified_entry": {
       "description": "The built-in pool refuses an unregistered callable, a missing registration or changed closure by name before starting a worker.",
       "owner": "alphalattice.control.product_host",

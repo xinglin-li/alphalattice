@@ -436,7 +436,7 @@ or your keyed read of the closed floor, prints.
 
 The first use's report asks the person once (`ask_now`), in its words, whether each
 daily update also convenes the committee, and its next action, COMPLETE_THE_FIRST_USE_GOAL,
-offers the goal's read beside the question: ask it, then complete the goal at once, as the
+offers the goal's completion beside the question: ask it, then complete the goal at once, as the
 goals procedure says, sending each attach it offers. Never wait for their answer: it may come
 at any later time, and until it does the setting stays off. Relay it when it comes with the
 command offered; one sentence from them changes it later (`committee daily --enabled

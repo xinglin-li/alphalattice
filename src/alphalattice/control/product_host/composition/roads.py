@@ -205,6 +205,10 @@ class RoadSpec:
     """Inputs late only on a road that binds another input, each with that input and the step
     that first reads it: the Host alone hands one over (`Roads.given`). On any other road the
     input is bound, as any other."""
+    asked: Callable[[Any, Mapping[str, Any]], dict[str, Any]] | None = None
+    """What the person reads beside a PERSON_DECISION's question, read from its owners through
+    a walk's chain whenever the answer is read (`Roads.asked`): fields added to the checkpoint's
+    answer, never kept in the checkpoint, which keeps references only."""
 
     def late_of(self, inputs: Mapping[str, Any]) -> dict[str, str]:
         """The road's late inputs for these bound inputs, each to the step that first reads it:
@@ -1215,6 +1219,19 @@ class Roads:
             "next_requests": owed,
         }
 
+    def asked(self, answer: dict[str, Any]) -> dict[str, Any]:
+        """A person's decision with what the person reads beside its question (`RoadSpec.asked`),
+        read now on the chain the road's walk issues its requests on, as its requester; any other
+        answer as it is."""
+        spec = self.specs.get(str(answer.get("road")))
+        if answer.get("status") != "PERSON_DECISION" or spec is None or spec.asked is None:
+            return answer
+        state = self.ledger.read(str(answer["road_id"]))
+        assert state is not None  # the answer was just read from it
+        chain = spec.walk(self.operations, state.inputs, state.caller, state.requester)
+        held = answer["checkpoint"]
+        return {**answer, "checkpoint": {**held, **spec.asked(chain, held)}}
+
     def _wake(self, state: RoadState, kind: str, answer: Mapping[str, Any] | None = None) -> None:
         """Queue the road's Codex wake once, at the answer it waits for: a Host-authored line on
         the activity's wake sender, through the Host's own Codex. A refusal's line names the
@@ -1483,15 +1500,17 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                 )
             case "ROAD_RUN":
                 wake = None if request.wake_thread is None else {"thread": request.wake_thread}
-                return owner.run(
-                    road=request.road,
-                    given=request.road_inputs,
-                    road_id=request.road_id,
-                    decision=request.road_decision,
-                    checkpoint=request.road_checkpoint,
-                    wake=wake,
-                    wait_seconds=request.wait_seconds,
-                    caller=call.caller,
+                return owner.asked(
+                    owner.run(
+                        road=request.road,
+                        given=request.road_inputs,
+                        road_id=request.road_id,
+                        decision=request.road_decision,
+                        checkpoint=request.road_checkpoint,
+                        wake=wake,
+                        wait_seconds=request.wait_seconds,
+                        caller=call.caller,
+                    )
                 )
             case "ROAD_CANCEL":
                 assert request.road_id is not None

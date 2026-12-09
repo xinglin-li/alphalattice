@@ -1672,6 +1672,10 @@ def test_a_long_message_files_within_its_rows_bound_and_names_the_cut(
     assert f"the whole message is {long}" in cut and f"committee show --update {TASK}" in cut
 
 
+_CALLER = "EXTERNAL_AUTOMATION"
+
+
+@pytest.mark.proves("product_host.a_roads_end_offers_its_goals_completion_whole")
 def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
@@ -1679,10 +1683,19 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     it is answered; only the person's relayed answer sets it, recorded with its relay."""
     store, now = _floor(tmp_path, readback)
     first = store.head(UUID(int=7))
-    goals = SimpleNamespace(store=store, first_use=lambda: first, attributed_goal=lambda _: None)
-    assert committee.daily_asked(tmp_path, goals, TASK, {}) == {}  # not the first use's date
+    complete = {"operation": "GOAL_SUBMIT", "goal_id": str(first.goal_id), "goal_submission": {}}
+    shown: list[tuple[str, str, str]] = []
+
+    def operate(request: Request, caller: str) -> dict[str, Any]:
+        shown.append((request.operation, str(request.goal_id), caller))
+        return {"next_requests": {"show": {}, "complete": complete}}
+
+    goals = SimpleNamespace(
+        store=store, first_use=lambda: first, attributed_goal=lambda _: None, operate=operate
+    )
+    assert committee.daily_asked(tmp_path, goals, TASK, {}, _CALLER) == {}  # not its date
     store.attribute(first.goal_id, {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
-    asked = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"})
+    asked = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert committee.DAILY_ASK in asked["ask_now"]
     assert asked.get("person_questions", [{}])[0].get("code") == "committee.daily"
     assert "--question-code committee.daily" in asked["ask_now"][-1]
@@ -1724,7 +1737,14 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     # regression (fresh-folder acceptance): a lead held the goal open for this answer; the
     # question waits for the person, and the goal's completion goes on beside it.
     assert asked["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL", asked
-    assert asked["next_requests"]["goal"] == {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
+    # The report offers the completion its goal's own read gives, whole, read for its caller.
+    read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
+    assert asked["next_requests"] == {"goal": read, "complete": complete}, asked
+    assert (
+        committee.COMPLETE_HERE in asked["detail"] and committee.COMPLETE_HOW not in asked["detail"]
+    )
+    assert shown == [("GOAL_SHOW", str(UUID(int=7)), _CALLER)]
+    goals.operate = lambda *_: {"next_requests": {"show": {}}}  # a goal that offers none
     assert "committee daily --enabled true" in asked["ask_now"][-1]
     request = Request(operation="COMMITTEE_DAILY_SET", committee_daily_enabled=True)
 
@@ -1760,8 +1780,10 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     }
     record = json.loads((tmp_path / committee.DAILY_PATH).read_text("utf-8"))
     assert record["relayed_by"] == "claude-code:s-1"
-    answered = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"})
+    answered = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert answered["next_action"] == "COMPLETE_THE_FIRST_USE_GOAL"  # asked, so the road ends
+    assert answered["next_requests"] == {"goal": read}, answered  # none offered: its read
+    assert committee.COMPLETE_HOW in answered["detail"], answered["detail"]
     # The review's Analyst reads are the same kind of standing answer: more than one bundle
     # asks the coded question until a relayed answer covers that many.
     from alphalattice.control.product_host.composition import evidence_review_bundles as reads
@@ -1874,9 +1896,12 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert "committee is optional" in without_goal["detail"]
     has_open_goal = True
     goals = SimpleNamespace(
-        store=store, first_use=lambda: None, attributed_goal=lambda _: store.head(UUID(int=7))
+        store=store,
+        first_use=lambda: None,
+        attributed_goal=lambda _: store.head(UUID(int=7)),
+        operate=lambda *_: {"next_requests": {}},
     )
-    reported = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"})
+    reported = committee.daily_asked(tmp_path, goals, TASK, {"status": "EXPORTED"}, _CALLER)
     assert (
         reported["next_action"] == "COMPLETE_THE_GOAL" and reported["next_requests"]["goal"] == read
     )
@@ -2387,7 +2412,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         setattr(app, name, partial(getattr(host, name), app))
     names = (publication.get("publication_hash"), publication["content_hash"])
     assert names[0] == request.update_publication_hash and names[1] != names[0]
-    with patch.object(committee, "daily_asked", lambda _w, _g, _t, answer: answer):
+    with patch.object(committee, "daily_asked", lambda _w, _g, _t, answer, _c: answer):
         exports = [
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names

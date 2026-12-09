@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -57,6 +58,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     COMMAND,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
+    COMPLETE_HERE,
     COMPLETE_HOW,
     DAILY_ASK,
     DAILY_ASK_HOW,
@@ -476,7 +478,7 @@ def _convenes_daily(host: Any, task: str) -> bool:
 
 
 def daily_asked(
-    workspace: Path, goals: Any, task: str, answer: dict[str, object]
+    workspace: Path, goals: Any, task: str, answer: dict[str, object], caller: str
 ) -> dict[str, object]:
     """The first use's report answer, asking the daily question once while it stands unanswered.
 
@@ -485,16 +487,19 @@ def daily_asked(
         goals: The Host's goals (its first use and their store).
         task: The reported update's Task.
         answer: The report's answer.
+        caller: The report's caller, who reads its goal's completion.
 
     Returns:
         The answer, with `ask_now` (the question and its relay) on the first use's own date
-        while it stands unanswered; otherwise its goal's completion, the road's end.
+        while it stands unanswered; otherwise its goal's completion, the road's end, offered
+        whole as the goal's own read gives it.
     """
+    shown = partial(_completion, goals, caller)
     first = _first_use_update(goals, task)
     if first is None:
-        return _complete(_date_goal(goals), answer, "COMPLETE_THE_GOAL", COMPLETE_DATE)
+        return _complete(_date_goal(goals), answer, "COMPLETE_THE_GOAL", COMPLETE_DATE, shown)
     # The question waits for the person; the goal's completion never waits for it.
-    done = _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE)
+    done = _complete(first, answer, "COMPLETE_THE_FIRST_USE_GOAL", COMPLETE_FIRST_USE, shown)
     if committee_daily(workspace) is not None:
         return done
     relay = (
@@ -524,16 +529,33 @@ def _set_daily(
     return set_daily(workspace, enabled=request.committee_daily_enabled, relayed_by=by)
 
 
-def _complete(goal: Any, answer: dict[str, Any], action: str, words: str) -> dict[str, Any]:
-    """An open goal's completion, offered where its road ends, with the read that writes it."""
+def _complete(
+    goal: Any,
+    answer: dict[str, Any],
+    action: str,
+    words: str,
+    shown: Callable[[Any], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """An open goal's completion, offered where its road ends, with the read that writes it;
+    given the goal's own read (`shown`), the completion it offers, whole."""
     if goal is None or goal.state != "OPEN" or answer.get("status") == "REFUSED":
         return answer
     read = {"operation": "GOAL_SHOW", "goal_id": str(goal.goal_id)}
+    offered = {**answer.get("next_requests", {}), "goal": read}
+    how = COMPLETE_HOW
+    if shown is not None and (complete := shown(goal)["next_requests"].get("complete")):
+        offered["complete"], how = complete, COMPLETE_HERE
     return answer | {
         "next_action": action,
-        "detail": f"{answer.get('detail', '')} {words} {COMPLETE_HOW}".strip(),
-        "next_requests": {**answer.get("next_requests", {}), "goal": read},
+        "detail": f"{answer.get('detail', '')} {words} {how}".strip(),
+        "next_requests": offered,
     }
+
+
+def _completion(goals: Any, caller: str, goal: Any) -> dict[str, Any]:
+    """The goal's own read for its caller, which offers its completion while it stands open."""
+    show = PortfolioResearchOperationRequest(operation="GOAL_SHOW", goal_id=goal.goal_id)
+    return cast(dict[str, Any], goals.operate(show, caller))
 
 
 def _first_use(store: GoalStore) -> Any:
