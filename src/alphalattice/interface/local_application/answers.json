@@ -1119,7 +1119,7 @@
     "name": "summary",
     "kind": "object",
     "required": true,
-    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names."
+    "meaning": "The delivery in brief: the book's Task, receipt and session, each section's status, the book's result, and any comparison, Risk reference or review it names. A dated book's delivery gives instead each section's status and its digest: the positions' basis, count, held weight and top five holdings, the exits (`exits_count`, the first ten named in `exits`), the entry and holding-end sessions, and the committee's verdict with its notes (`committee_verdict`)."
    },
    {
     "name": "commentary",
@@ -10202,7 +10202,7 @@
     "name": "summary",
     "kind": "object",
     "required": false,
-    "meaning": "Current positive-weight positions_count and up to five top_holdings, ranked by the canonical position basis's exact weights. Exits are not holdings; displayed weights retain their existing precision. Only with a publication."
+    "meaning": "Current positive-weight positions_count, their held_weight and up to five top_holdings, ranked by the canonical position basis's exact weights. Exits are not holdings; displayed weights retain their existing precision. Only with a publication."
    },
    {
     "name": "schedule",
@@ -12085,6 +12085,18 @@
     "kind": "integer",
     "required": false,
     "meaning": "The checkpoint, as a decision on it names it (`--road-checkpoint`); a decision naming one the road has moved on from is refused, and a run naming it with no decision answers at the next checkpoint past it, as the answer's run request does, or `road.caller_step_owed` at once while the road still waits there on the caller's own step."
+   },
+   {
+    "name": "next_action",
+    "kind": "string",
+    "required": false,
+    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`; absent where the checkpoint names none."
+   },
+   {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none."
    },
    {
     "name": "checkpoint",

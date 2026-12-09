@@ -37,6 +37,7 @@ from alphalattice.interface.local_application.cli_contract import (
     INSTANCE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     READ_OPERATIONS,
+    READ_VIEW,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
     WAIT_EXITS,
@@ -1870,6 +1871,66 @@ _IMPORTANT: Final = frozenset(
 """The fields a compact view always keeps whole: an answer's state, its way on and its limits."""
 
 
+STEP_PAYLOAD: Final = ("checkpoint", "pm_route", "summary", "messages", "facts")
+"""What an answer's next move reads, kept whole in this order (`step_payload`): a road's
+checkpoint (its next action, each Analyst bundle and its route), the PM's route, the owner's own
+digest (a report's positions and the committee's verdict), the floor messages addressed to the
+reader and the floor's citable facts."""
+
+
+def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], list[str]]:
+    """The parts of ``body`` its next move reads, each whole while together, with the section
+    paths of what they leave out, they fit three quarters of ``budget``, the bytes the drawing
+    still has; a part past it draws as any other.
+
+    The floor's messages claim their room in their leanest drawing first, the texts `for_you`
+    names whole, so the parts after them keep theirs; the room left then gives them back their
+    other fields, every field where the originals fit (`_addressed`). A keyed member's wait
+    reads exactly the messages shown whole as delivered (`_delivered`)."""
+    drawn: dict[str, list[tuple[Any, list[str], int]]] = {}
+    room = budget * 3 // 4
+    for key in STEP_PAYLOAD:
+        if key not in body:
+            continue
+        drawings: list[tuple[Any, list[str]]] = [(body[key], [])]
+        if key == "messages":
+            addressed = set(body.get("for_you") or ())
+            if not addressed or not isinstance(body[key], list):
+                continue
+            drawings = [_addressed(body[key], addressed, cut) for cut in (3, 2, 1, 0)]
+        sized = [(value, marks, _size(value) + _size(marks)) for value, marks in drawings]
+        if sized[0][2] <= room:
+            drawn[key], room = sized, room - sized[0][2]
+    if len(messages := drawn.get("messages", [])) > 1:
+        room += messages[0][2]
+        fits = [drawing for drawing in messages if drawing[2] <= room]
+        drawn["messages"] = [fits[-1]]
+    kept = {key: drawings[0][0] for key, drawings in drawn.items()}
+    return kept, [mark for drawings in drawn.values() for mark in drawings[0][1]]
+
+
+def _addressed(messages: list[Any], addressed: set[str], cut: int) -> tuple[list[Any], list[str]]:
+    """The floor's messages with ``cut`` of their parts left out, in the order the addressed
+    keep theirs longest: none, the others' rows, also their texts, also the addressed rows;
+    and the section paths of what is left out."""
+    shown: list[Any] = []
+    marks: list[str] = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            shown.append(message)
+            continue
+        message, other = dict(message), message.get("id") not in addressed
+        row, text = message.get("row"), message.get("text")
+        if isinstance(row, dict) and (cut >= 3 or (other and cut >= 1)):
+            message["row"] = {"_omitted": "collection", "item_count": len(row)}
+            marks.append(f"messages.{index}.row")
+        if isinstance(text, str) and other and cut >= 2:
+            message["text"] = {"_omitted": "text", "utf8_bytes": len(text.encode("utf-8"))}
+            marks.append(f"messages.{index}.text")
+        shown.append(message)
+    return shown, marks
+
+
 def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict[str, Any]:
     """One drawing of ``compact_display`` within ``budget`` bytes by its own tally."""
     remaining = 300
@@ -1995,6 +2056,11 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         if isinstance(body, dict) and not section
         else {}
     )
+    if isinstance(body, dict) and not section:
+        payload, marks = step_payload(body, budget - spent)
+        kept.update(payload)
+        omissions.extend(mark for mark in marks if mark not in omissions)
+        spent += _size(marks)
     if isinstance(body, dict) and not section and isinstance(body.get("error_info"), dict):
         # A refusal's category, reason and whole field paths read first, within their own share.
         kept["error_info"] = bounded_error_info(
@@ -4681,10 +4747,12 @@ def run(
                 cut = compact_display(selected["value"], budget=room, section=selected["section"])
                 answer.update({**cut, "data": {**selected, "value": cut["data"]}})
         if member_wait and answer.get("next_commands"):
-            # The cursor follows what this answer prints: the summary view projects later, so it
-            # delivers none of the floor's messages here.
-            delivered = frozenset() if display_view == "summary" else _delivered(answer["data"])
-            if printed := _member_wait(args, document, body, delivered):
+            # The cursor follows what this answer prints: the summary view's own projection,
+            # the renderer its line reads with (`READ_VIEW`).
+            shown, render = answer["data"], READ_VIEW.get()[2]
+            if display_view == "summary" and render is not None:
+                shown = render(answer, default=_json_value)["data"]
+            if printed := _member_wait(args, document, body, _delivered(shown)):
                 wait = (*entry(client.workspace, options), "committee", "wait", *printed)
                 answer["next_commands"] |= {"wait": join(list(wait), shell())}
         _profile_hint(answer, body)

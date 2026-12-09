@@ -832,6 +832,31 @@ def test_a_compact_answer_is_one_read_and_names_each_part_it_left_out() -> None:
     assert shown["local_web_url"] == linked["local_web_url"]
     assert shown["navigation"] == linked["navigation"]
     assert shown["activation"] == linked["activation"]
+    # What the next move reads shows whole past each cut of the display, in the compact and the
+    # summary view alike (`step_payload`): a road's checkpoint, the PM's route, the owner's
+    # digest and the floor's citable facts.
+    from alphalattice.interface.local_application.cli_contract import READ_VIEW
+    from alphalattice.interface.local_application.read_views import summary_display
+
+    bundles = [{"unit": f"u{i:02d}", "bundle_directory": "d" * 300} for i in range(12)]
+    payload = {
+        "checkpoint": {"next_action": "DISPATCH_ANALYSTS", "analyst_bundles": bundles},
+        "pm_route": ["Send your stance.", "r" * 1_200],
+        "summary": {"positions_count": 63, "committee_verdict": {"notes": "n" * 1_500}},
+        "facts": [{"alias": f"S{i}", "text": "f" * 150} for i in range(40)],
+    }
+    stepped = {**body, **payload}
+    reading = READ_VIEW.set(("summary", (), summary_display))
+    try:
+        summarized = summary_display({"data": stepped})
+    finally:
+        READ_VIEW.reset(reading)
+    compact = compact_display(stepped)
+    assert len(json.dumps(compact)) <= COMPACT_ANSWER_BYTES
+    for view in (compact, summarized):
+        assert {key: view["data"].get(key) for key in payload} == payload
+    # ...within the room its caller gives (an MCP answer's or what a CLI envelope leaves).
+    assert len(json.dumps(compact_display(stepped, budget=7 * 1024))) <= 7 * 1024
     refusal = {"refused": True, "failure_code": "x.y", "allowed": [f"OP_{i}" for i in range(20)]}
     assert compact_display(refusal, whole=True)["data"] == refusal
     # Registered refusal metadata too large whole keeps its head and whole leading field paths in

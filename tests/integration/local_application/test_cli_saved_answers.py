@@ -629,26 +629,48 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
             wait = (printed["next_commands"] or {}).get("wait", "")
             member = "committee wait --update u --role PM --key k --seen 3 --max-wait 540"
             assert wait.endswith(member) == ("waiting_on" in step)
-    # A revealed stance longer than the compact display shows whole keeps its read offer, and
-    # the printed wait's cursor stays before it, so the next wait returns it; the full view
-    # delivers all three, and its cursor passes them.
-    said = (("ALPHA", "Hold."), ("RISK", "R" * 4_000), ("CRO", "Keep."))
-    revealed = [
-        {"id": f"M{n}", "role": role, "kind": "STANCE", "text": text}
-        for n, (role, text) in enumerate(said, 1)
-    ]
-    addressed = {"seen": 4, "for_you": ["M1", "M2", "M3"], "messages": revealed}
-    fake_host.answer = waiting | addressed | {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
+    # The stances addressed to a member show whole in each view, past the compact display's
+    # cut of a long text, each message with all its fields while they fit (`step_payload`), and
+    # the printed wait's cursor passes what the view delivers, the summary's projection too; a
+    # stance longer than the compact step payload's share keeps its read offer, and the cursor
+    # stays before it, so the next wait returns it.
     submit = ["committee", "submit", *keyed, "--file", str(stance)]
-    assert (
-        cli.main(["--workspace", str(tmp_path), "--view", view, *submit], serve=lambda _: 99) == 0
-    )
+    for length in (4_000, 30_000):
+        said = (("ALPHA", "Hold."), ("RISK", "R" * length), ("CRO", "Keep."), ("PM", "Mine."))
+        revealed = [
+            {"id": f"M{n}", "role": role, "kind": "STANCE", "text": text, "row": {"by": role}}
+            for n, (role, text) in enumerate(said, 1)
+        ]
+        addressed = {"seen": 4, "for_you": ["M1", "M2", "M3"], "messages": revealed}
+        fake_host.answer = waiting | addressed | {"status": "COMMITTEE_MESSAGE_ACCEPTED"}
+        for shown_view in (view, "summary"):
+            line = ["--workspace", str(tmp_path), "--view", shown_view, *submit]
+            if shown_view == "summary":  # a change prints its summary beside its saved answer
+                line += ["--output", str(tmp_path / f"floor-{length}.json")]
+            assert cli.main(line, serve=lambda _: 99) == 0
+            printed = json.loads(capsys.readouterr().out)
+            cut = shown_view == "compact" and length > 4_000
+            cursor = member.replace("--seen 3", f"--seen {1 if cut else 4}")
+            assert printed["next_commands"]["wait"].endswith(cursor), (shown_view, length)
+            assert ("messages.1.text" in printed.get("omitted_sections", [])) == cut
+            shown = printed["data"]["messages"]
+            assert shown[1]["text"]["_omitted"] == "text" if cut else shown == revealed
+    # A PM's receipt the size of a measured one (six addressed messages, 28,399 bytes with their
+    # rows) keeps its original messages in the summary, which they fit beside the rest.
+    sizes = ((4_553, 3_520), (2_517, 1_320), (5_970, 1_710), (736, 930), (1_071, 1_270))
+    revealed = [
+        {"id": f"M{n}", "role": "CRO", "kind": "REPLY", "text": "t" * text, "row": {"s": "r" * row}}
+        for n, (text, row) in enumerate((*sizes, (737, 0)), 2)
+    ]
+    revealed[-1]["row"]["s"] = "r" * (28_399 - len(json.dumps(revealed)))
+    assert len(json.dumps(revealed)) == 28_399
+    ids = [message["id"] for message in revealed]
+    fake_host.answer = waiting | {"seen": 7, "for_you": ids, "messages": revealed}
+    line = ["--workspace", str(tmp_path), "--view", "summary", *submit]
+    assert cli.main([*line, "--output", str(tmp_path / "receipt.json")], serve=lambda _: 99) == 0
     printed = json.loads(capsys.readouterr().out)
-    cut = view == "compact"
-    cursor = member.replace("--seen 3", f"--seen {1 if cut else 4}")
-    assert printed["next_commands"]["wait"].endswith(cursor)
-    assert ("messages.1.text" in printed.get("omitted_sections", [])) == cut, printed
-    assert printed.get("full_response") if cut else printed["data"]["messages"] == revealed
+    assert printed["data"]["messages"] == revealed
+    assert printed["next_commands"]["wait"].endswith(member.replace("--seen 3", "--seen 7"))
 
 
 def test_schema_show_writes_its_output_file(tmp_path: Path, capsys: Any) -> None:

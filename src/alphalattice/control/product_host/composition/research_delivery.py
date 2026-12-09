@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Final, cast
 from uuid import UUID
 
 from pydantic_core import to_jsonable_python
@@ -277,6 +277,32 @@ def export_research_delivery(
     return {**body, "export_hash": str(canonical_hash(body))}
 
 
+EXITS_NAMED: Final = 10
+"""How many exited positions a dated delivery's digest names; its count names them all."""
+
+
+def _digest(readback: dict[str, Any], context: dict[str, Any] | None) -> dict[str, object]:
+    """A dated delivery's digest, as the lead tells the person: the positions' summary (basis,
+    count, held weight, top holdings), the exits, the entry and holding-end sessions, and the
+    committee's verdict with its notes. Read from what the export carries, never recomputed."""
+    positions = readback.get("summary") or {}
+    schedule = readback.get("schedule") or {}
+    exits = [row["name"] for row in readback.get("exit_rows") or ()]
+    sessions = ("entry_session", "holding_end_session")
+    verdict = (context or {}).get("verdict") or {}
+    return {
+        **positions,
+        "exits_count": len(exits),
+        "exits": exits[:EXITS_NAMED],
+        **{key: schedule[key] for key in sessions if key in schedule},
+        **(
+            {"committee_verdict": {"outcome": verdict.get("outcome"), "notes": verdict.get("text")}}
+            if verdict
+            else {}
+        ),
+    }
+
+
 def export_update_delivery(
     *,
     request: PortfolioResearchOperationRequest,
@@ -374,7 +400,10 @@ def export_update_delivery(
             },
             "evidence_cro": evidence,
         },
-        "summary": {"section_status": {"positions": "PRESENT", "evidence_cro": evidence["status"]}},
+        "summary": {
+            "section_status": {"positions": "PRESENT", "evidence_cro": evidence["status"]},
+            **_digest(readback, context),
+        },
         "commentary": committee or [],
         **({"committee_context": context} if context else {}),
         **({"data_decisions": data_decisions} if data_decisions else {}),

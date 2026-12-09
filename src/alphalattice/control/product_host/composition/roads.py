@@ -1456,9 +1456,10 @@ def _answer(
     spec: RoadSpec | None,
     missing: bool = False,
 ) -> dict[str, Any]:
-    """The answer the agent acts on, read from its checkpoint: its kind, the step, the
-    references under it, the seq a decision on it names and the steps its mover owes
-    (`_next_requests`, `missing` once a run found answers still missing)."""
+    """The answer the agent acts on, read from its checkpoint: its kind, the next action and
+    detail its checkpoint names, the step, the references under it, the seq a decision on it
+    names and the steps its mover owes (`_next_requests`, `missing` once a run found answers
+    still missing)."""
     seq, kind, step, refs = held_at
     checkpoint = refs or {}
     if kind == "JUDGEMENT" and (action := checkpoint.get("next_action")) in (
@@ -1470,6 +1471,8 @@ def _answer(
         checkpoint.pop("analyst_shares", None)
     answer: dict[str, Any] = {
         "status": kind,
+        # The step its checkpoint names leads the answer, so the agent acts on it unparsed.
+        **{key: checkpoint[key] for key in ("next_action", "detail") if checkpoint.get(key)},
         "road_id": state.road_id,
         "road": state.road,
         "step": step,

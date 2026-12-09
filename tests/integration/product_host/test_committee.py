@@ -2471,6 +2471,24 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             for name in names
         ]
     assert exports[0] == exports[1] and exports[0]["commentary"] == said
+    # Its summary carries the person's digest, read from the export's own positions and verdict.
+    value, verdict = exports[0]["sections"]["positions"]["value"], context["verdict"]
+    held, exits = value["position_rows"], [row["name"] for row in value["exit_rows"]]
+    summary = dict(exports[0]["summary"])
+    top = summary.pop("top_holdings")  # ranked by exact weight, its own rows: ties stay exact
+    weights = sorted((float(row["weight"][:-1]) for row in held), reverse=True)[:5]
+    assert all(row in held for row in top) and [float(r["weight"][:-1]) for r in top] == weights
+    assert summary == {
+        "section_status": {"positions": "PRESENT", "evidence_cro": "NOT_SELECTED"},
+        "position_basis": value["basis"],
+        "positions_count": len(held),
+        "held_weight": "100.00%",
+        "exits_count": len(exits),
+        "exits": exits,
+        "entry_session": value["schedule"]["entry_session"],
+        "holding_end_session": value["schedule"]["holding_end_session"],
+        "committee_verdict": {"outcome": "PROCEED", "notes": verdict["text"]},
+    }
     with pytest.raises(AuthoringError, match=r"^research_delivery\.update_subject_mismatch$"):
         export_update_delivery(
             request=replace(request, position_basis="OBSERVED_RESEARCH_ENTRY"),

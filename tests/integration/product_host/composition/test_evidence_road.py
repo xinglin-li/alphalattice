@@ -139,6 +139,9 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
         answer.get("checkpoint"),
     )
     assert answer["checkpoint"]["analyst_bundles"], answer
+    # The step its checkpoint names leads the answer, so the agent acts on it unparsed.
+    assert answer["next_action"] == answer["checkpoint"]["next_action"] == "DISPATCH_ANALYSTS"
+    assert answer["detail"] == answer["checkpoint"]["detail"]
     folders = [b["bundle_directory"] for b in answer["checkpoint"]["analyst_bundles"]]
     assert answer["checkpoint"]["answer_folders"] == folders
     assert len(folders) == len(set(folders))
@@ -174,6 +177,7 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     for current in (rerun, again, owed):
         assert (current["road_id"], current["checkpoint_seq"]) == (road_id, seq)
         assert current["checkpoint"] == projected
+        assert current["detail"] == projected["detail"]  # the current words, never the sealed
     assert owed["failure_code"] == "road.caller_step_owed"
     assert [request["bundle_directory"] for request in owed["next_requests"].values()] == legacy[
         "answer_folders"

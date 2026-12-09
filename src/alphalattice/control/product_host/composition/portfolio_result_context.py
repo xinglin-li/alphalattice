@@ -100,6 +100,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     PortfolioReportContext,
+    format_book_weight,
     position_row_groups,
 )
 from alphalattice.investment.risk_research.contracts import CausalRiskReturnSurface
@@ -213,8 +214,9 @@ def position_summary(
 ) -> dict[str, object]:
     """Summarize exact current weights using the already formatted position rows.
 
-    Exited positions stay in the full table; tiny positive holdings still count.
-    Ranking precedes display rounding, with ties in the canonical listing order.
+    Exited positions stay in the full table; tiny positive holdings still count, and the held
+    weight sums their exact weights before it is written as the rows write theirs. Ranking
+    precedes display rounding, with ties in the canonical listing order.
     """
     by_listing = {row["listing_id"]: row for row in rows}
     held = sorted(
@@ -228,6 +230,7 @@ def position_summary(
     return {
         "position_basis": positions.basis,
         "positions_count": len(held),
+        "held_weight": format_book_weight(sum(weight for weight, _ in held), precision=2),
         "top_holdings": [by_listing[listing] for _, listing in held[:5]],
     }
 

@@ -144,10 +144,20 @@ def summary_display(
             ):
                 shown["data"] = candidate
 
-    fill(data)
+    # What the next move reads leads, whole (`client.step_payload`); the rest fills after it.
+    # The floor's original messages stay where they fit beside the other selected parts; their
+    # reduced drawing only where they do not.
+    payload, _marks = client.step_payload(data, client.COMPACT_ANSWER_BYTES)
+    original = {**payload, **{key: data[key] for key in ("messages",) if key in payload}}
+    fill({**data, **original}, first=tuple(original))
+    if not set(payload) <= set(shown["data"]):
+        fill({**data, **payload}, first=tuple(payload))
     info = data.get("error_info")
     if isinstance(info, dict) and "error_info" not in shown["data"]:
         # Too large whole: its category, reason and whole leading field paths read first, the
         # rest counted with the page that reads them; full_answer holds every violation.
-        fill({**data, "error_info": client.bounded_error_info(info)}, first=("error_info",))
+        fill(
+            {**data, **payload, "error_info": client.bounded_error_info(info)},
+            first=("error_info", *payload),
+        )
     return shown
