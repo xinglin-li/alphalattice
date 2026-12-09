@@ -1424,7 +1424,7 @@ def test_an_update_stopped_for_its_audit_resumes_as_itself_once_the_audit_is_con
     clock = [datetime(2026, 9, 11, 23, 5, tzinfo=UTC)]
     provider = working_membership_provider(book_under_review)
     provider.unavailable = False
-    provider.restate_held_bar("SAA")
+    provider.restate_held_price("SAA")
     with forward_copy(
         tmp_path,
         monkeypatch,

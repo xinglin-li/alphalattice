@@ -193,13 +193,20 @@ def build_authority(
     )
     registry_snapshot = _registry(tickers, now=now)
     listing_authority = _listing_authority(listings, symbols=listing_symbols)
-    mapping = resolve_portfolio_issuer_mapping(
-        registry=registry_snapshot,
-        listings=tuple(
-            (value.listing_id, value.ticker, True) for value in listing_authority.entries
-        ),
-    )
-    entities = tuple(sorted(mapping.cik_by_entity))
+    if listing_symbols is None:
+        mapping = resolve_portfolio_issuer_mapping(
+            registry=registry_snapshot,
+            listings=tuple(
+                (value.listing_id, value.ticker, True) for value in listing_authority.entries
+            ),
+        )
+        entities = tuple(sorted(mapping.cik_by_entity))
+        risk_entities = (entities[0],)
+    else:
+        # A served copy knows its universe before its book. Any of these tickers
+        # may name its CIK when held, so give each alias a recorded source.
+        entities = tickers
+        risk_entities = tickers
     resources = AlternativeEvidenceDocumentTaskResources(
         recorded_registry=registry_snapshot,
         recorded_documents=tuple(
@@ -228,7 +235,7 @@ def build_authority(
             cast(Any, _RefusingActor())
             if not model_authority_admitted
             else CitingReviewActor(
-                risks=(ControlledRisk(entities[0]),),
+                risks=tuple(ControlledRisk(entity) for entity in risk_entities),
                 actor_kind=ActorKind.HUMAN,
                 actor_id="gate-9c5-http",
             )
