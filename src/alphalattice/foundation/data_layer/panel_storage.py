@@ -816,7 +816,10 @@ def _catalog_chunk(
 
 
 def _open_panel_catalog_parts(
-    workspace: Path, requests: Sequence[tuple[PanelStorageBinding, str]]
+    workspace: Path,
+    requests: Sequence[tuple[PanelStorageBinding, str]],
+    *,
+    input_binding: str | None = None,
 ) -> tuple[PanelCatalogChunk, ...]:
     """Read the exact descriptors and row extents together on one held catalog snapshot."""
     from duckdb import Error as DuckDBError  # lazy: only a catalog body needs this reader
@@ -825,7 +828,10 @@ def _open_panel_catalog_parts(
 
     with history_runtime._array_reader() as (root, read):
         authorized = [
-            (*_authorize_panel_catalog_part(read, workspace, binding, digest, None), digest)
+            (
+                *_authorize_panel_catalog_part(read, workspace, binding, digest, input_binding),
+                digest,
+            )
             for binding, digest in requests
         ]
     expected = dict.fromkeys((binding.artifact_id, digest) for binding, _, digest in authorized)
@@ -889,8 +895,7 @@ def bind_panel_input(
     if holder is None:
         holder = history_runtime.workspace_on_log(workspace, workspace.name)
     proofs = []
-    for chunk in chunks:
-        part = open_panel_manifest_part(resolver, chunk)
+    for chunk, part in zip(chunks, open_panel_manifest_parts(resolver, chunks), strict=True):
         source_binding = (
             PanelStorageBinding.from_payload(chunk["storage"])
             if isinstance(part, PanelCatalogChunk)
@@ -1014,14 +1019,8 @@ def open_panel_part(
     if uri != resolver.feature_panel_chunk_uri(content_hash):
         raise ValueError("feature panel chunk URI does not match its content hash")
     bound = _input_panel_binding(resolver.root)
-    expected = None
-    input_binding = None
-    if bound is not None:
-        input_binding, proofs = bound.binding_hash, bound.proofs
-        index = bisect_left(proofs, content_hash, key=itemgetter(0))
-        if index == len(proofs) or proofs[index][:2] != (content_hash, metadata_hash):
-            raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
-        expected = proofs[index]
+    expected = None if bound is None else _bound_part_proof(bound, content_hash, metadata_hash)
+    input_binding = None if bound is None else bound.binding_hash
     if storage is None and bound is not None:
         if expected is None or expected[3] is not None:
             raise ValueError(f"feature_panel.chunk_unserved: input part {content_hash}")
@@ -1058,6 +1057,17 @@ def open_panel_part(
     return part
 
 
+def _bound_part_proof(
+    bound: _PanelInputBinding, content_hash: str, metadata_hash: str
+) -> PanelInputProof:
+    """The input binding's proof of one part, which the part must match exactly."""
+    proofs = bound.proofs
+    index = bisect_left(proofs, content_hash, key=itemgetter(0))
+    if index == len(proofs) or proofs[index][:2] != (content_hash, metadata_hash):
+        raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
+    return proofs[index]
+
+
 def _manifest_part_claim(chunk: Mapping[str, object]) -> tuple[str, str, str]:
     content_hash, uri, metadata_hash = (
         chunk.get("chunk_hash"),
@@ -1090,21 +1100,36 @@ def open_panel_manifest_part(resolver: ArtifactResolver, chunk: Mapping[str, obj
 def open_panel_manifest_parts(
     resolver: ArtifactResolver, chunks: Sequence[Mapping[str, object]]
 ) -> tuple[PanelPart, ...]:
-    """Verify a sequence of direct parts together, preserving each manifest entry's order."""
+    """Verify a sequence of direct parts together, preserving each manifest entry's order.
+
+    Catalog parts open on one held catalog snapshot, under an input binding too, where each must
+    match the binding's proof as a single open requires.
+    """
     if not chunks or len(chunks) == 1 or not all("storage" in chunk for chunk in chunks):
         return tuple(open_panel_manifest_part(resolver, chunk) for chunk in chunks)
-    if _input_panel_binding(resolver.root) is not None:
-        return tuple(open_panel_manifest_part(resolver, chunk) for chunk in chunks)
+    bound = _input_panel_binding(resolver.root)
     claims = [_manifest_part_claim(chunk) for chunk in chunks]
     requests = []
-    for chunk, (content_hash, uri, _) in zip(chunks, claims, strict=True):
+    expected: list[PanelInputProof | None] = []
+    for chunk, (content_hash, uri, metadata_hash) in zip(chunks, claims, strict=True):
         if uri != resolver.feature_panel_chunk_uri(content_hash):
             raise ValueError("feature panel chunk URI does not match its content hash")
-        requests.append((PanelStorageBinding.from_payload(chunk["storage"]), content_hash))
-    opened = _open_panel_catalog_parts(resolver.root.parent, requests)
-    for part, (content_hash, _, metadata_hash) in zip(opened, claims, strict=True):
+        binding = PanelStorageBinding.from_payload(chunk["storage"])
+        proof = None if bound is None else _bound_part_proof(bound, content_hash, metadata_hash)
+        if proof is not None and proof[3] != binding.artifact_id:
+            raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
+        requests.append((binding, content_hash))
+        expected.append(proof)
+    opened = _open_panel_catalog_parts(
+        resolver.root.parent,
+        requests,
+        input_binding=None if bound is None else bound.binding_hash,
+    )
+    for part, (content_hash, _, metadata_hash), proof in zip(opened, claims, expected, strict=True):
         if artifact_metadata_hash(part.schema.metadata or {}) != metadata_hash:
             raise ValueError(f"feature_panel.chunk_commitment_conflict: {content_hash}")
+        if proof is not None and part._body_digest != proof[2]:
+            raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
     return opened
 
 

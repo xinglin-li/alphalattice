@@ -22,7 +22,6 @@ from alphalattice.foundation.data_layer.panel_storage import (
     PanelPartRead,
     PanelValueProof,
     PublishedPanelChunk,
-    open_panel_manifest_part,
     open_panel_manifest_parts,
 )
 from alphalattice.foundation.feature_engine.contracts import canonical_hash, listing_set_digest
@@ -317,10 +316,10 @@ class FeaturePanelReader:
             raise ValueError("feature panel manifest has no chunk catalog")
         schema_hash = str(manifest.get("schema_hash", ""))
         observed: set[str] = set()
-        for item in raw_chunks:
-            if not isinstance(item, dict):
-                raise ValueError("feature panel chunk entry is invalid")
-            part = open_panel_manifest_part(self.resolver, item)
+        if not all(isinstance(item, dict) for item in raw_chunks):
+            raise ValueError("feature panel chunk entry is invalid")
+        parts = open_panel_manifest_parts(self.resolver, raw_chunks)
+        for item, part in zip(raw_chunks, parts, strict=True):
             if not part.body_committed:
                 _validate_manifest_chunk(part, manifest, item)
             if panel_schema_hash(part.schema) != schema_hash:

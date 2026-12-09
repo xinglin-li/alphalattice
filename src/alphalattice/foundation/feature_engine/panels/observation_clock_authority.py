@@ -27,7 +27,7 @@ from typing import Literal, cast
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_part
+from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_parts
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     source_availability_is_current,
@@ -261,14 +261,14 @@ class FeaturePanelObservationClockVerifier:
         chunks = manifest.get("chunks")
         if not isinstance(chunks, list) or not chunks:
             return refuse("feature_panel.chunk_axis_absent", "manifest carries no chunks")
-        for chunk in chunks:
-            reference = cast(Mapping[str, object], chunk)
-            try:
-                open_panel_manifest_part(self._resolver, reference)
-            except FileNotFoundError as error:
-                return refuse("feature_panel.chunk_absent", str(error), chunk_count=len(chunks))
-            except ValueError as error:
-                return refuse("feature_panel.chunk_unresolved", str(error), chunk_count=len(chunks))
+        try:
+            open_panel_manifest_parts(
+                self._resolver, [cast(Mapping[str, object], chunk) for chunk in chunks]
+            )
+        except FileNotFoundError as error:
+            return refuse("feature_panel.chunk_absent", str(error), chunk_count=len(chunks))
+        except ValueError as error:
+            return refuse("feature_panel.chunk_unresolved", str(error), chunk_count=len(chunks))
         passed.append("durable_chunk_children_resolved")
 
         found = self._resolver.find_feature_panel_semantic_index(panel_snapshot_hash=snapshot_hash)

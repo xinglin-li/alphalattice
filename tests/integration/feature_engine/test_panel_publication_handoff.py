@@ -867,7 +867,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         feature_panel_manifest_identity,
     )
     from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
-    from alphalattice.foundation.data_layer import governance, history
+    from alphalattice.foundation.data_layer import governance, history, history_runtime
     from alphalattice.foundation.data_layer.panel_catalog import (
         BODY_ROWS,
         PART_ROWS,
@@ -1108,6 +1108,39 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         assert open_panel_manifest_part(view, chunk).rows(["listing_id"]).to_pylist() == [
             {"listing_id": listing} for listing in ("a", "a", "b")
         ]
+        # Under the binding, several parts open together on one held catalog session, each
+        # matched to the binding's proof as a single open is.
+        sessions = []
+        session = history_runtime.catalog_session
+
+        def counted_session(*args, **kwargs):
+            sessions.append(args)
+            return session(*args, **kwargs)
+
+        with monkeypatch.context() as counting:
+            counting.setattr(history_runtime, "catalog_session", counted_session)
+            batched = open_panel_manifest_parts(view, [chunk, chunk, chunk])
+        assert len(sessions) == 1
+        assert {part.rows(["listing_id"])["listing_id"].to_pylist()[2] for part in batched} == {"b"}
+        altered = [
+            (content, meta, _hash("another body"), held) for content, meta, _, held in proofs
+        ]
+        other = tmp_path / "altered.json"
+        other.write_text(
+            json.dumps({"panel_source_workspace_id": holder, "panel_parts": altered}),
+            encoding="utf-8",
+        )
+        altered_hash = _hash("altered worker input")
+        altered_directory = blake3_filename(altered_hash)
+        history.keep_research_input(altered_hash, [(f"{altered_directory}/manifest.json", other)])
+        altered_view = PanelArtifactResolver(
+            history.research_input_root(altered_hash, worker)
+            / altered_directory
+            / "source"
+            / "artifacts"
+        )
+        with pytest.raises(ValueError, match=f"chunk_commitment_conflict: input part {digest}"):
+            open_panel_manifest_parts(altered_view, [chunk, chunk])
         with pytest.raises(ValueError, match=r"feature_panel\.chunk_unserved"):
             open_panel_manifest_part(resolver, chunk)
         store.lake.execute(
