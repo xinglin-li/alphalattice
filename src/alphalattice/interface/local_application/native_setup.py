@@ -94,6 +94,7 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.native_usage import codex_thread_spawn
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
+from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.interface.local_application.retrieval_environment import (
     setup_environment,
 )
@@ -938,17 +939,23 @@ def _guidance_renderer(
     host: str,
     *,
     ordinary: Callable[[bytes, str], bytes] | None = None,
+    launch: tuple[str, ...] | None = None,
 ) -> Callable[[bytes, str], bytes]:
     """Use the bundle launch for its exact actions in Claude role permissions."""
     render = ordinary if ordinary is not None else _installed_command_renderer(prefix, host)
-    bundle = bundle_tool_command(prefix) if host == "claude-code" else prefix
-    if bundle == prefix:
+    if host != "claude-code":
         return render
-    installed = re.escape(join(list(prefix), "posix").encode("utf-8"))
-    action = re.compile(
-        rb"(?<=Bash\()" + installed + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
+    installed = join(list(prefix), "posix").encode("utf-8")
+    launcher = bundle_command(launch if launch is not None else bundle_tool_command(prefix)).encode(
+        "utf-8"
     )
-    launcher = join(list(bundle), "posix").encode("utf-8")
+    if launcher == installed:
+        return render
+    action = re.compile(
+        rb"(?<=Bash\()"
+        + re.escape(installed)
+        + rb"(?= (?:bundle submit|committee (?:submit|wait)):\*)"
+    )
 
     def render_role(data: bytes, relative: str) -> bytes:
         data = render(data, relative)
@@ -1033,6 +1040,7 @@ def _guidance_document(
     host: str,
     render: Callable[[bytes, str], bytes],
     ordinary: Callable[[bytes, str], bytes],
+    installed: Callable[[bytes, str], bytes],
 ) -> tuple[Path, bytes, bytes | None]:
     """Plan one guidance write after checking its project path and existing owner bytes."""
     path = ROOT / relative
@@ -1051,7 +1059,10 @@ def _guidance_document(
         and not (
             host == "claude-code"
             and relative.startswith(".claude/agents/")
-            and previous == ordinary(original, relative)
+            and (
+                previous == ordinary(original, relative)
+                or previous == installed(original, relative)
+            )
         )
     ):
         raise NativeBridgeError("native_bridge.existing_configuration_differs")
@@ -1069,6 +1080,7 @@ def _install_declarations(host: str) -> None:
         return
     ordinary = _installed_command_renderer(prefix, host)
     render = _guidance_renderer(prefix, host, ordinary=ordinary)
+    installed = _guidance_renderer(prefix, host, ordinary=ordinary, launch=prefix)
     manifest = json.loads(
         (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
     )
@@ -1087,7 +1099,7 @@ def _install_declarations(host: str) -> None:
     inputs.append(declaration)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for relative in sorted(set(inputs)):
-        path, data, previous = _guidance_document(relative, host, render, ordinary)
+        path, data, previous = _guidance_document(relative, host, render, ordinary, installed)
         documents[path] = data, previous
     for path, (data, previous) in documents.items():
         path.parent.mkdir(parents=True, exist_ok=True)

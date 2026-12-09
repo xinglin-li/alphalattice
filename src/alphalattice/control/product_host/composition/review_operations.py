@@ -79,24 +79,26 @@ def execute(
                 operations._file_floor,
             )
             workspace = operations.workspace_session.workspace
-            parts = committee.bundle_parts(
-                request.agent_role,
-                dated,
-                store,
-                now,
-                request.bundle_directory,
-                workspace=workspace,
-            )
+            bundles = EvidenceReviewBundles(operations.review)
             try:
-                prepared = EvidenceReviewBundles(operations.review).prepare_agent_bundle(
+                view, route = committee.bundle_parts(
+                    request.agent_role,
+                    dated,
+                    store,
+                    now,
+                    request.bundle_directory,
+                    workspace=workspace,
+                    held=bundles.agent_bundle(request.bundle_directory) is not None,
+                )
+                prepared = bundles.prepare_agent_bundle(
                     role=request.agent_role,
                     selector=selector,
                     directory=request.bundle_directory,
                     task_id=request.task_id,
                     unit_id=request.evidence_unit_id,
                     dispatcher=operations.dispatcher,
-                    view=parts[0],
-                    route=parts[1],
+                    view=view,
+                    route=route,
                     issue_view=lambda: operations.data_issues.readback(
                         limit=50, delegated_by=operations._data_decisions(caller)
                     ),

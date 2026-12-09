@@ -55,6 +55,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
     AgentRole,
     BundleBlock,
+    BundleRoute,
     BundleSection,
     bundle_directory_key,
     bundle_slot,
@@ -314,7 +315,7 @@ class EvidenceReviewBundles:
         unit_id: str | None = None,
         dispatcher: LocalBackgroundDispatcher | None = None,
         view: list[str] | None = None,
-        route: tuple[str, ...] | None = None,
+        route: tuple[str | BundleRoute, ...] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
     ) -> dict[str, object] | ReviewOutcome:
         """Prepare one exact role-specific agent bundle and retained submission association.
@@ -431,7 +432,7 @@ class EvidenceReviewBundles:
         directory: str,
         task_id: UUID | None,
         view: list[str] | None = None,
-        route: tuple[str, ...] | None = None,
+        route: tuple[str | BundleRoute, ...] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """Prepare one interpretation from exact retained Task metadata and references.
@@ -565,6 +566,10 @@ class EvidenceReviewBundles:
             raise PortfolioEvidenceReviewError(
                 "agent_bundle.directory_holds_another_bundle"
             ) from error
+        previous = {}
+        if bundle.previous_index is not None:
+            digest, read_through = bundle.previous_index
+            previous["previous_index"] = {"digest": digest, "read_through": read_through}
         return {
             "status": "AGENT_BUNDLE_READY",
             "agent_role": role,
@@ -576,6 +581,7 @@ class EvidenceReviewBundles:
             "index": BUNDLE_INDEX,
             **({} if bundle.read_through is None else {"read_through": bundle.read_through}),
             "files": [{"name": name, "text": text} for name, text in bundle.files],
+            **previous,
             "packing_rule": PACKING_RULE,
             # Its submit, the directory bound and the answer the one thing left.
             "next_requests": {

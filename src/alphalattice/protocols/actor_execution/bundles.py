@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
@@ -25,7 +25,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_digest
 from alphalattice.protocols.actor_execution.answers import SPECIALIST_REFERENCE_COUNT
 
 from .projections import estimate_cl100k_proxy_tokens
@@ -151,12 +151,22 @@ class BundleFile:
 
 
 @dataclass(frozen=True, slots=True)
+class BundleRoute:
+    """Two spellings of one held bundle's instructions."""
+
+    current: tuple[str, ...]
+    previous: tuple[str, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
 class AgentBundle:
     """The files of one bundle, the index first."""
 
     files: tuple[tuple[str, str], ...]
     read_through: int | None = None
     """For a ranged read, the inclusive last line of the first read."""
+    previous_index: tuple[str, int | None] | None = None
+    """BLAKE3 digest and first read limit of the complete previous index spelling."""
 
     def text(self, name: str) -> str:
         """Read one named bundle file.
@@ -341,18 +351,52 @@ def answer_read(answer: Mapping[str, object]) -> tuple[dict[str, object], tuple[
     return own, read
 
 
-def compose_bundle(index_lines: Sequence[str], files: Sequence[BundleFile]) -> AgentBundle:
+def compose_bundle(
+    index_lines: Sequence[str | BundleRoute], files: Sequence[BundleFile]
+) -> AgentBundle:
     """Compose the task and packed material as one document."""
+    bundle = _compose_index(index_lines, files)
+    if not any(isinstance(part, BundleRoute) and part.previous is not None for part in index_lines):
+        return bundle
+    previous = tuple(
+        line
+        for part in index_lines
+        for line in ((part.previous or part.current) if isinstance(part, BundleRoute) else (part,))
+    )
+    held = _compose_index(previous, files)
+    if held == bundle:
+        return bundle
+    digest = blake3_digest(held.text(BUNDLE_INDEX).encode("utf-8"))
+    return replace(bundle, previous_index=(digest, held.read_through))
+
+
+def _compose_index(
+    index_lines: Sequence[str | BundleRoute], files: Sequence[BundleFile]
+) -> AgentBundle:
     title, *task = index_lines
     index = [title, "", READING_RULE, "", *task]
-    wrapped = [
-        row
-        for line in index
-        for row in ([line] if len(line) <= BUNDLE_LINE_CHARACTERS else wrap_text(line))
-    ]
+    wrapped = []
+    for part in index:
+        if isinstance(part, BundleRoute):
+            for line in part.current:
+                wrapped.extend(_route_rows(line))
+        else:
+            wrapped.extend([part] if len(part) <= BUNDLE_LINE_CHARACTERS else wrap_text(part))
     if files:
         wrapped.extend(("", BUNDLE_MATERIAL))
     return single_file_bundle("\n".join(wrapped), tuple(value.text for value in files))
+
+
+def _route_rows(line: str) -> list[str]:
+    if len(line) <= BUNDLE_LINE_CHARACTERS:
+        return [line]
+    # Wrap the prose around a command. Splitting the command can start a new
+    # shell statement or change the bytes of a quoted path.
+    return [
+        row
+        for index, part in enumerate(re.split(r"(`[^`]+`)", line))
+        for row in ([part] if index % 2 else wrap_text(part))
+    ]
 
 
 def single_file_bundle(task: str, materials: Sequence[str]) -> AgentBundle:
@@ -497,6 +541,7 @@ __all__ = [
     "AgentRole",
     "BundleBlock",
     "BundleFile",
+    "BundleRoute",
     "BundleSection",
     "answer_read",
     "bundle_directory_key",

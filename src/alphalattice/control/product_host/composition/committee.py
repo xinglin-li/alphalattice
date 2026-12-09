@@ -106,12 +106,13 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, integrity_hmac_sha256
-from alphalattice.protocols.actor_execution.bundles import bundle_slot, moment_text
+from alphalattice.protocols.actor_execution.bundles import BundleRoute, bundle_slot, moment_text
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.portfolio_request_fields.goals import (
@@ -2149,14 +2150,31 @@ def bundle_parts(
     directory: str | None = None,
     *,
     workspace: Path,
-) -> tuple[list[str] | None, tuple[str, ...] | None]:
-    """A role's view of a date's positions and its route: the open floor's, or its review's."""
+    held: bool = False,
+) -> tuple[list[str] | None, tuple[str | BundleRoute, ...] | None]:
+    """A role's view and route, with the earlier spelling for a held bundle."""
+    previous: dict[str, str] = {}
+    quoting = shell() if held else None
+
+    def render(parts: list[str]) -> str:
+        current = bundle_command(parts)
+        if quoting is not None and (old := join(parts, quoting)) != current:
+            previous[f"`{current}"] = f"`{old}"
+        return current
+
     if dated is None:
-        return None, review_route(store, role, directory, workspace=workspace)
-    floor = floor_of(store, str(dated[0]["task_id"]))
-    return role_lines(role, *dated, floor, now), route(
-        role, floor, now, directory, workspace=workspace
-    )
+        view = None
+        lines = review_route(store, role, directory, workspace=workspace, render=render)
+    else:
+        floor = floor_of(store, str(dated[0]["task_id"]))
+        view = role_lines(role, *dated, floor, now)
+        lines = route(role, floor, now, directory, workspace=workspace, render=render)
+    if lines is None:
+        return view, None
+    earlier = list(lines)
+    for current, old in previous.items():
+        earlier = [line.replace(current, old) for line in earlier]
+    return view, (BundleRoute(lines, tuple(earlier) if held else None),)
 
 
 def route(
@@ -2166,6 +2184,7 @@ def route(
     directory: str | None = None,
     *,
     workspace: Path,
+    render: Callable[[list[str]], str] = bundle_command,
 ) -> tuple[str, ...] | None:
     """The member's keyed route on an open floor, with the bundle path as supplied."""
     if floor is None or role not in ROLES[1:] or floor.stage(now) == "CLOSED":
@@ -2173,15 +2192,13 @@ def route(
     task, key = floor.opened["update_task_id"], floor.key(role)
     args = ("--update", task, "--role", role, "--key", key)
     options = ("--goal", str(floor.goal_id))
-    quoting = shell()
     submit = [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[0].split())), *args, "--file"]
     if directory:
-        send = join([*submit, (Path(directory) / "message.yaml").as_posix()], quoting)
+        send = render([*submit, (Path(directory) / "message.yaml").as_posix()])
     else:
-        send = f"{join(submit, quoting)} <message.yaml>"
-    wait = join(
+        send = f"{render(submit)} <message.yaml>"
+    wait = render(
         [*entry(workspace, options, action=tuple(MEMBER_COMMANDS[1].split())), *args, "--seen"],
-        quoting,
     )
     point = "agenda" if "agenda" in floor.opened else "tension"
     return (
@@ -2234,7 +2251,12 @@ def thread_id(reference: str) -> str:
 
 
 def review_route(
-    store: GoalStore, role: str, directory: str | None, *, workspace: Path
+    store: GoalStore,
+    role: str,
+    directory: str | None,
+    *,
+    workspace: Path,
+    render: Callable[[list[str]], str] = bundle_command,
 ) -> tuple[str, ...] | None:
     """A review bundle's submit, with its member's key when the bundle is issued on a goal."""
     goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
@@ -2260,7 +2282,7 @@ def review_route(
         )
     return (
         "## Your route",
-        f"You submit your own answer: `{join(submit, shell())}`.{reminder}",
+        f"You submit your own answer: `{render(submit)}`.{reminder}",
         "Its answer is the Host's verdict. CORRECT names the items to fix: fix or remove only "
         "those in the same answer file and run the same command again. ACCEPTED or DONE ends "
         "your work whatever the command's exit code, which follows the review's Task: return its "

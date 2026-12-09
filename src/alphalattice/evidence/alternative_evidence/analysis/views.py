@@ -22,6 +22,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     BUNDLE_LINE_CHARACTERS,
     AgentBundle,
     BundleBlock,
+    BundleRoute,
     BundleSection,
     compose_bundle,
     moment_text,
@@ -129,7 +130,7 @@ def render_analyst_bundle(
     *,
     task_procedure: str,
     earlier: Sequence[tuple[str, str]] = (),
-    instructions: Sequence[str] = (),
+    instructions: Sequence[str | BundleRoute] = (),
 ) -> AgentBundle:
     """The whole view: a task and its evidence in one file.
 

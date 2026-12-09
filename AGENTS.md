@@ -139,8 +139,8 @@ for the same wheel with its locked requirements.
 
 Off PATH, use the shared guides' binding block and give every specialist the matching
 absolute prefix. No shell update or restart is needed. Examples use `alphalattice` as
-a placeholder. When serving from another shell, set `ALPHALATTICE_SHELL` to the
-specialists' shell, `posix` or `powershell`.
+a placeholder. Printed bundle and committee member commands run in Bash and
+PowerShell. Use `ALPHALATTICE_SHELL` (`posix` or `powershell`) for your own offered commands.
 
 After installing, continue here: read the guide and research Skill by the paths
 in `configure`'s `continue_here`, and tell the person its `disclosure` in one line

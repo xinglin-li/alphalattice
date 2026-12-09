@@ -1093,21 +1093,61 @@ def test_a_goal_wait_wakes_on_a_task_stopped_again_after_its_recovery(monkeypatc
 def test_a_bundles_submit_command_is_quoted_for_the_shell_in_use(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    """A bundle's submit command is quoted for the shell in use."""
+    """The standalone bundle prints the same argument values for both shell settings."""
 
     from alphalattice.interface.local_application.cli_contract import entry
+    from alphalattice.kernel.identity import blake3_digest
 
     body = {"status": "AGENT_BUNDLE_READY", "files": [{"name": "README.md", "text": "Read.\n"}]}
-    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell")
     folder = tmp_path / "it's a bundle"
-    written = client_module._write_bundle(folder, body, prefix=entry(tmp_path))["submit_command"]
-    assert written.startswith("alphalattice "), written
-    assert "'" + str(folder).replace("'", "''") + "'" in written, written
+    launch = tmp_path / "launch folder"
+    prefix = ("uvx", "--from", "./our wheel.whl", "alphalattice", *entry(tmp_path)[1:])
+    monkeypatch.setattr(client_module.cli_invocation, "cwd", lambda: launch)
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell")
+    written = client_module._write_bundle(folder, body, tmp_path, prefix=prefix)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
-    again_folder = tmp_path / "it's again"
-    again = client_module._write_bundle(again_folder, body, prefix=entry(tmp_path))
-    assert again["submit_command"].startswith("alphalattice "), again["submit_command"]
-    assert shlex.quote(str(again_folder)) in again["submit_command"], again["submit_command"]
+    again = client_module._write_bundle(folder, body, tmp_path, prefix=prefix)
+    assert written["submit_command"] == again["submit_command"]
+    words = shlex.split(written["submit_command"])
+    assert words[:4] == ["uvx", "--from", (launch / "our wheel.whl").as_posix(), "alphalattice"]
+    assert words[-4:] == [
+        "--dir",
+        folder.as_posix(),
+        "--file",
+        (folder / "answer.json").as_posix(),
+    ]
+    assert written["submit_arguments"][-4:] == [
+        "--dir",
+        str(folder),
+        "--file",
+        str(folder / "answer.json"),
+    ]
+
+    # An earlier route is allowed only by the Host's complete previous index digest.
+    readme = folder / "README.md"
+    held = readme.read_bytes()
+    answer = folder / "answer.json"
+    answer.write_bytes(b"{}")
+    new = {
+        **body,
+        "read_through": 40,
+        "files": [{"name": "README.md", "text": "Read the new route.\n"}],
+        "previous_index": {"digest": blake3_digest(held), "read_through": 12},
+    }
+    try:
+        continued = client_module._write_bundle(folder, new, tmp_path, prefix=prefix)
+    except client_module.LocalResearchClientError as error:
+        if str(error) == "local_client.bundle_directory_exists":
+            raise AssertionError("The held README digest must match") from error
+        raise
+    assert continued["read_through"] == 12 and continued["files"][0]["bytes"] == len(held)
+    assert "previous_index" not in continued
+    assert (readme.read_bytes(), answer.read_bytes()) == (held, b"{}")
+    readme.write_bytes(held + b"Changed evidence.\n")
+    with pytest.raises(
+        client_module.LocalResearchClientError, match=r"^local_client\.bundle_directory_exists$"
+    ):
+        client_module._write_bundle(folder, new, tmp_path, prefix=prefix)
 
 
 def test_a_wait_on_a_trial_ends_when_a_step_needs_its_recovery(monkeypatch) -> None:

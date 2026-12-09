@@ -149,9 +149,9 @@ _COMMANDS: Final = {
     ("task", "show"): (1, frozenset()),
     ("workspace", "show"): (0, frozenset()),
 }
-_WORKSPACE_OPTION: Final = "--workspace"
+WORKSPACE_OPTION: Final = "--workspace"
 _GLOBAL_VALUES: Final = frozenset(
-    {_WORKSPACE_OPTION, "--lang", "--view", "--goal", "--request-timeout"}
+    {WORKSPACE_OPTION, "--lang", "--view", "--goal", "--request-timeout"}
 )
 _VIEW_VALUES: Final = frozenset({"--section", "--next-from"})
 _VIEW_SWITCHES: Final = frozenset({"--list-next"})
@@ -549,7 +549,7 @@ def select(argv: list[str], cwd: Path) -> Invocation | None:
     admitted = _GLOBAL_VALUES if help_only else _GLOBAL_VALUES | _VIEW_VALUES | _VIEW_SWITCHES
     if options.keys() - admitted - rule[1]:
         return None
-    named = options.get(_WORKSPACE_OPTION)
+    named = options.get(WORKSPACE_OPTION)
     bound = named is None and not help_only
     try:
         timeout = float(options.get("--request-timeout", DEFAULT_HTTP_WAIT_SECONDS))

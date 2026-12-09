@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -78,7 +80,7 @@ from alphalattice.interface.local_application.portfolio_research import Committe
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
-from alphalattice.interface.local_application.request_offers import join, shell
+from alphalattice.interface.local_application.request_offers import join
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
@@ -1017,10 +1019,7 @@ def test_a_review_member_answers_its_own_bundle_on_its_thread(
         filed.append(thread)
 
     try:
-        route = (
-            committee.bundle_parts("ANALYST", None, store, now[0], directory, workspace=tmp_path)[1]
-            or ()
-        )
+        route = committee.review_route(store, "ANALYST", directory, workspace=tmp_path) or ()
         reference = committee.bundle_slot(directory)
         ready = {"status": "AGENT_BUNDLE_READY", "agent_role": "ANALYST", "task_id": "T-1"}
         committee.issued(store, {**ready, "bundle_reference": reference}, now[0], file)
@@ -1108,12 +1107,36 @@ def _assert_readme_routes(
     now: datetime,
 ) -> None:
     """The copied line names the Host, its workspace and the applicable goal on its own."""
-    from alphalattice.interface.local_application import native_setup, request_offers
+    from alphalattice.interface.local_application import client, native_setup, request_offers
+    from alphalattice.interface.local_application.cli_contract import entry
+    from alphalattice.protocols.actor_execution.bundles import compose_bundle
 
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
-    wheel = tmp_path / "Research #1" / "alphalattice-0.2.10-py3-none-any.whl"
-    uvx = ("uvx", "--isolated", "--python", "3.14", "--from", str(wheel), "alphalattice")
+    launch_root = tmp_path / "release files"
+    launch_root.mkdir()
+    monkeypatch.chdir(launch_root)
+    paths = (
+        Path("Research #1 " + "a" * 180) / "alphalattice-0.2.10-py3-none-any.whl",
+        Path("requirements list.txt"),
+        Path("overrides list.txt"),
+    )
+    uvx = (
+        "uvx",
+        "--isolated",
+        "--python",
+        "3.14",
+        "--from",
+        str(paths[0]),
+        "--with-requirements",
+        str(paths[1]),
+        "--overrides",
+        str(paths[2]),
+        "alphalattice",
+    )
+    pinned = [*uvx]
+    for index, path in zip((5, 7, 9), paths, strict=True):
+        pinned[index] = (launch_root / path).as_posix()
     tool = Path(sys.executable).parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
     launchers = tmp_path / "launcher fixtures"
     launchers.mkdir()
@@ -1121,25 +1144,35 @@ def _assert_readme_routes(
     adapter.write_text(
         "import sys\n"
         "from alphalattice.control.product_host.composition.entry import main\n"
-        f"assert tuple(sys.argv[1:{len(uvx)}]) == {uvx[1:]!r}\n"
+        f"assert tuple(sys.argv[1:{len(uvx)}]) == {tuple(pinned[1:])!r}\n"
         f"del sys.argv[1:{len(uvx)}]\n"
         "raise SystemExit(main())\n",
         encoding="utf-8",
     )
+    executable = launchers / "uvx"
+    executable.write_text(
+        f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    executable.chmod(0o755)
+    bash = "sh"
     if os.name == "nt":
         (launchers / "uvx.cmd").write_text(
             f'@"{sys.executable}" "{adapter}" %*\n', encoding="utf-8"
         )
-    else:
-        executable = launchers / "uvx"
-        executable.write_text(
-            f'#!/bin/sh\nexec {join([sys.executable, str(adapter)], "posix")} "$@"\n',
-            encoding="utf-8",
+        git = spawn.run(
+            ["git", "--exec-path"],
+            capture_output=True,
+            text=True,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        executable.chmod(0o755)
+        bash = str(Path(git.stdout.strip()).parents[2] / "bin" / "bash.exe")
+        assert Path(bash).is_file()
     project = Path(__file__).resolve().parents[3]
     role_cards = project / ".claude" / "agents"
-    data_root, workspace = tmp_path / "machine data", tmp_path / "served-workspace"
+    data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
     elsewhere = tmp_path / "fresh shell"
     workspace.mkdir()
     elsewhere.mkdir()
@@ -1170,15 +1203,34 @@ def _assert_readme_routes(
 
     monkeypatch.setattr(PortfolioResearchOperations, "execute", record)
 
-    def prepare_bundle(_bundles, *, directory, route, **_fields):
+    legacy_layout = False
+
+    def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
-        (Path(directory) / "README.md").write_text("\n\n".join(route), encoding="utf-8")
-        return {"status": "AGENT_BUNDLE_READY"}
+        if legacy_layout:
+            route = tuple(line for part in route for line in getattr(part, "current", (part,)))
+        return bundles.store_bundle(
+            role=role,
+            directory=directory,
+            bundle=compose_bundle(("# Bundle", *route), ()),
+            submission={},
+        )
 
     monkeypatch.setattr(EvidenceReviewBundles, "prepare_agent_bundle", prepare_bundle)
+    records = {}
+
+    def keep(_category, slot, record):
+        assert records.setdefault(slot, record) == record
+
     preparation = SimpleNamespace(
-        review=object(),
-        dispatcher=SimpleNamespace(clock=lambda: now),
+        review=SimpleNamespace(
+            artifacts=SimpleNamespace(
+                publish=keep,
+                exists=lambda _, slot: slot in records,
+                load=lambda _, slot, _kind: records[slot],
+            )
+        ),
+        dispatcher=SimpleNamespace(clock=lambda: now, admit_reader=lambda *args, **kwargs: None),
         goals=SimpleNamespace(store=store),
         workspace_session=SimpleNamespace(workspace=workspace),
         _dated=lambda _: (readback, EVIDENCE),
@@ -1204,7 +1256,11 @@ def _assert_readme_routes(
     with data_history.own_root(data_root), host:
         for mode, role, task_id, goal_id, operation in cases:
             installed = (str(tool),) if mode == "pinned" else ("alphalattice",)
-            launch = uvx if mode == "uvx" else installed
+            launch = (
+                tuple(pinned)
+                if mode == "uvx"
+                else ((tool.as_posix(),) if mode == "pinned" else installed)
+            )
             monkeypatch.setattr(
                 project_layout,
                 "own_launch",
@@ -1212,27 +1268,50 @@ def _assert_readme_routes(
             )
             monkeypatch.setattr(project_layout, "tool_command", lambda captured=installed: captured)
             directory = tmp_path / f"{mode} {role} {'floor' if task_id else 'review'} bundle"
-            directory.mkdir()
-            (directory / "answer.json").write_text("{}", encoding="utf-8")
-            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+            request = Request(
+                operation="AGENT_BUNDLE_PREPARE",
+                agent_role=role,
+                bundle_directory=str(directory),
+                task_id=task_id,
+            )
+            prepare = partial(
+                review_operations.execute,
+                preparation,
+                request,
+                caller="EXTERNAL_AUTOMATION",
+                read_files=None,
+                agent_run=None,
+                accepted_bundle=None,
+            )
+            output = directory / "README.md"
             scope = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=goal_id))
             try:
-                review_operations.execute(
-                    preparation,
-                    Request(
-                        operation="AGENT_BUNDLE_PREPARE",
-                        agent_role=role,
-                        bundle_directory=str(directory),
-                        task_id=task_id,
-                    ),
-                    caller="EXTERNAL_AUTOMATION",
-                    read_files=None,
-                    agent_run=None,
-                    accepted_bundle=None,
-                )
+                if mode == "uvx":
+                    legacy_layout = True
+                    with monkeypatch.context() as legacy:
+                        legacy.setattr(
+                            committee, "bundle_command", lambda words: join(list(words), quoting)
+                        )
+                        previous = prepare()
+                    legacy_layout = False
+                    client._write_bundle(directory, previous, workspace, prefix=entry(workspace))
+                    held = output.read_bytes()
+                current = prepare()
+                try:
+                    client._write_bundle(directory, current, workspace, prefix=entry(workspace))
+                except client.LocalResearchClientError as error:
+                    if str(error) == "local_client.bundle_directory_exists":
+                        raise AssertionError("The held README must be reused") from error
+                    raise
+                if mode == "uvx":
+                    assert current["bundle_reference"] == previous["bundle_reference"]
+                    assert output.read_bytes() == held
+                    assert current["files"][0]["text"].encode("utf-8") != held
             finally:
                 REQUEST_PROVENANCE.reset(scope)
-            readme = (directory / "README.md").read_text(encoding="utf-8")
+            (directory / "answer.json").write_text("{}", encoding="utf-8")
+            (directory / "message.yaml").write_text("kind: STANCE\ntext: Read.\n", encoding="utf-8")
+            readme = current["files"][0]["text"]
             offered = re.search(r"`([^`]+ (?:bundle|committee) submit [^`]+)`", readme)
             assert offered is not None, role
             line = offered[1]
@@ -1244,48 +1323,52 @@ def _assert_readme_routes(
             tools = yaml.safe_load(frontmatter)["tools"]
             allowed = re.findall(r"Bash\(([^()]+):\*\)", tools)
             action = ("committee", "submit") if task_id else ("bundle", "submit")
-            assert line.startswith(join([*launch, *action], quoting) + " "), (mode, role)
+            key = re.search(r"--key ([0-9a-f]{32})", line)
+            expected = (operation, goal_id, key[1] if key else None)
+            commands = [[bash, "-c", line]]
+            if os.name == "nt" and mode in {"uvx", "pinned"}:
+                script = base64.b64encode((line + "\nexit $LASTEXITCODE").encode("utf-16-le"))
+                commands.append(
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-EncodedCommand",
+                        script.decode("ascii"),
+                    ]
+                )
+            checked = []
+            for command in commands:
+                result = spawn.run(
+                    command,
+                    cwd=elsewhere,
+                    env=environment,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=45,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                checked.append((result.returncode, result.stderr))
+            assert all(code == 0 for code, _ in checked), (mode, role, checked)
+            assert received[-len(commands) :] == [expected] * len(commands)
+            assert (key is not None) == (goal_id is not None)
+            assert shlex.split(line)[: len(launch) + 2] == [*launch, *action], (mode, role)
             projected = {
-                value
+                tuple(shlex.split(value))
                 for value in allowed
                 if value.endswith((" bundle submit", " committee submit", " committee wait"))
             }
             actions = [("bundle", "submit")]
             if role == "CRO":
                 actions.extend((("committee", "submit"), ("committee", "wait")))
-            assert projected == {join([*launch, *verb], "posix") for verb in actions}
+            assert projected == {(*launch, *verb) for verb in actions}
             assert join([*installed, "session", "unbind"], "posix") in allowed
             if task_id:
                 wait = re.search(r"`([^`]+ committee wait [^`]+)`", readme)
-                assert join([*launch, "committee", "wait"], "posix") in allowed
-                assert wait is not None and wait[1].startswith(
-                    join([*launch, "committee", "wait"], quoting) + " "
-                )
-            if quoting == "powershell":
-                command = [
-                    "powershell.exe",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    line + "\nexit $LASTEXITCODE",
-                ]
-            else:
-                command = ["sh", "-c", line]
-            result = spawn.run(
-                command,
-                cwd=elsewhere,
-                env=environment,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=45,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            assert result.returncode == 0, (role, result.stdout, result.stderr)
-            key = re.search(r"--key ([0-9a-f]{32})", line)
-            assert received[-1] == (operation, goal_id, key[1] if key else None)
-            assert (key is not None) == (goal_id is not None)
-    assert len(received) == len(cases)
+                assert wait is not None
+                assert shlex.split(wait[1])[: len(launch) + 2] == [*launch, "committee", "wait"]
+    assert len(received) == len(cases) + (3 if os.name == "nt" else 0)
 
 
 ACCEPTED_BODY = {"status": "ACCEPTED", "answer_reference": "a" * 64, "task_id": "T-2"}
@@ -2133,10 +2216,14 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     assert committee.route("CRO", None, NOW, workspace=tmp_path) is None
     directory = Path("bundle with spaces 文")
     for role in committee.ROLES[1:]:
-        offered = committee.bundle_parts(
-            role, (readback, EVIDENCE), store, NOW, str(directory), workspace=tmp_path
-        )[1]
-        assert join(["--file", (directory / "message.yaml").as_posix()], shell()) in offered[1]
+        offered = committee.route(role, floor, NOW, str(directory), workspace=tmp_path)
+        assert offered is not None
+        command = re.search(r"`([^`]+ committee submit [^`]+)`", offered[1])
+        assert command is not None
+        assert shlex.split(command[1])[-2:] == [
+            "--file",
+            (directory.absolute() / "message.yaml").as_posix(),
+        ]
         assert "<message.yaml>" not in offered[1]
     exited = [{**h, "weight": 0.0} for h in floor.opened["holdings"]]
     emptied = replace(floor, opened={**floor.opened, "holdings": exited})
@@ -2233,6 +2320,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
     readings = {}
     with (
         patch.object(EvidenceReviewDelivery, "review_standing", current_standing),
+        patch.object(EvidenceReviewBundles, "agent_bundle", return_value=None),
         patch.object(
             EvidenceReviewBundles,
             "prepare_agent_bundle",

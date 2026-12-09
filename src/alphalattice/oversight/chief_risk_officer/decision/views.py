@@ -27,6 +27,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     AgentBundle,
     BundleBlock,
     BundleFile,
+    BundleRoute,
     BundleSection,
     compose_bundle,
     moment_text,
@@ -76,7 +77,7 @@ def render_review_bundle(
     task_procedure: str,
     last_review: EarlierReview | None = None,
     strategy_title: str | None = None,
-    instructions: Sequence[str] = (),
+    instructions: Sequence[str | BundleRoute] = (),
 ) -> AgentBundle:
     """Render the task, holdings and findings in one file.
 

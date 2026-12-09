@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
 
 import pytest
+import yaml
 from blake3 import blake3
 from markdown_it import MarkdownIt
 from scripts.release import install_smoke, wheel_smoke
@@ -44,6 +45,7 @@ from alphalattice.interface.local_application import (
     host_lookup,
     native_bridge,
     native_setup,
+    request_offers,
     thin_cli,
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
@@ -1368,6 +1370,25 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             shown = shown.replace(block, "", 1)
 
         def restore(text):
+            if name.startswith(".claude/agents/"):
+                before = re.search(r"(?m)^tools: [^\n]+", original)
+                after = re.search(r"(?m)^tools: [^\n]+", text)
+                assert (before is None) == (after is None)
+                if before is not None and after is not None:
+                    scoped = {"bundle submit", "committee submit", "committee wait"}
+                    bundle = request_offers.bundle_command((launcher,))
+
+                    def installed_rule(match):
+                        prefix = bundle if match[1] in scoped else prefixes[1]
+                        return f"Bash({prefix} {match[1]}:*)"
+
+                    expected = re.sub(
+                        r"Bash\(alphalattice ([^)]*):\*\)",
+                        installed_rule,
+                        yaml.safe_load(before[0])["tools"],
+                    )
+                    assert yaml.safe_load(after[0]) == {"tools": expected}
+                    text = text[: after.start()] + before[0] + text[after.end() :]
             for prefix in prefixes:
                 text = text.replace(prefix, "alphalattice")
             return text
@@ -1381,9 +1402,6 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             assert restore(shown) == original
         if not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
             assert launcher in shown or Path(launcher).as_posix() in shown
-        if name.startswith(".claude/agents/"):
-            rules = re.findall(r"Bash\(([^)]*):\*\)", shown.split("\n---", 1)[0])
-            assert all(rule.startswith(prefixes[1] + " ") for rule in rules)
 
     resources = list(resource_files())
     if off_path == "source":

@@ -82,6 +82,7 @@ from alphalattice.interface.local_application.failure_codes import (
     host_contact_error,
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
+from alphalattice.interface.local_application.request_offers import bundle_command
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_bundle_actions,
@@ -951,18 +952,23 @@ RETRY_FOLDER: Final = re.compile(r"retry-[0-9]+")
 
 
 def _bundle_output(
-    directory: Path, expected: Mapping[str, str | None], *, retries: bool = False
-) -> set[str]:
+    directory: Path,
+    expected: Mapping[str, str | None],
+    *,
+    retries: bool = False,
+    previous_index_digest: str | None = None,
+) -> tuple[set[str], bytes | None]:
     """Reuse matching output; refuse other files. Only a CRO bundle's own folder, continued
     (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it."""
     try:
         if not directory.exists():
-            return set()
+            return set(), None
         if not directory.is_dir():
             raise LocalResearchClientError("local_client.bundle_directory_exists")
         kept = {path.name: path for path in directory.iterdir()}
         if kept and BUNDLE_WORKSPACE in expected and BUNDLE_WORKSPACE not in kept:
             raise LocalResearchClientError("local_client.bundle_directory_exists")
+        previous_index = None
         for name, path in kept.items():
             if path.is_symlink() or path.is_junction():
                 raise LocalResearchClientError("local_client.bundle_directory_exists")
@@ -970,14 +976,23 @@ def _bundle_output(
                 continue  # a later attempt's bundle, kept inside this one by a retried CRO review
             value = expected.get(name)
             mutable = name in {"answer.json", "message.yaml"} and "README.md" in expected
-            valid = (
-                (path.is_file() if mutable else path.is_dir())
-                if value is None
-                else (path.is_file() and path.read_bytes() == value.encode("utf-8"))
-            )
+            if value is None:
+                valid = path.is_file() if mutable else path.is_dir()
+            elif path.is_file():
+                actual = path.read_bytes()
+                valid = actual == value.encode("utf-8")
+                if not valid and name == "README.md" and previous_index_digest is not None:
+                    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
+                        verified_body,
+                    )
+
+                    previous_index = verified_body(actual, previous_index_digest, form="raw")
+                    valid = previous_index is not None
+            else:
+                valid = False
             if not (name in expected or mutable) or not valid:
                 raise LocalResearchClientError("local_client.bundle_directory_exists")
-        return set(kept)
+        return set(kept), previous_index
     except OSError as error:
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
 
@@ -1005,8 +1020,12 @@ def _write_bundle(
         ),
         **output,
     }
+    proof = body.get("previous_index")
+    proof = proof if workspace is not None and isinstance(proof, dict) else {}
     try:
-        kept = _bundle_output(directory, expected, retries=retries)
+        kept, previous_index = _bundle_output(
+            directory, expected, retries=retries, previous_index_digest=proof.get("digest")
+        )
         directory.mkdir(parents=True, exist_ok=True)
         for name, text in expected.items():
             if name in kept:
@@ -1016,7 +1035,7 @@ def _write_bundle(
     except OSError as error:
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
     answer = directory / "answer.json"
-    # Preserve entry/goal and shell quoting (_entry_of).
+    # Preserve the caller's workspace and Goal arguments.
     width = prefix.index("--workspace") if "--workspace" in prefix else len(prefix)
     arguments = [
         *prefix[width:],
@@ -1027,9 +1046,15 @@ def _write_bundle(
         "--file",
         str(answer),
     ]
-    command = join([*prefix[:width], *arguments], shell())
+    command = bundle_command([*prefix[:width], *arguments], cwd=cli_invocation.cwd())
+    view = {key: value for key, value in body.items() if key not in {"files", "previous_index"}}
+    if previous_index is not None:
+        output["README.md"] = previous_index.decode("utf-8")
+        view.pop("read_through", None)
+        if (limit := proof.get("read_through")) is not None:
+            view["read_through"] = limit
     return {
-        **{key: value for key, value in body.items() if key != "files"},
+        **view,
         "files": [
             {"name": n, "lines": t.count("\n"), "bytes": len(t.encode("utf-8"))}
             for n, t in output.items()
