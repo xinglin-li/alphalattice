@@ -383,7 +383,11 @@ class WorkspaceMaintenanceCoordinator:
         default=None, init=False, repr=False
     )
     _cycle_id: str | None = field(default=None, init=False, repr=False)
-    _verified: tuple[str, ...] = field(default=(), init=False, repr=False)
+    # The last action-audit binding: its write point and what it bound, by listing. Its update's
+    # journal, not the cycle, bounds what it vouches for, so a new cycle keeps it.
+    _verified: tuple[world_reads.MarketSourceWritePoint | None, tuple[tuple[str, str], ...]] = (
+        field(default=(None, ()), init=False, repr=False)
+    )
     clock: Callable[[], datetime] | None = None
 
     def __post_init__(self) -> None:
@@ -443,7 +447,7 @@ class WorkspaceMaintenanceCoordinator:
         maintenance_work_budget: int | None,
     ) -> WorkspaceMaintenanceOutcome:
         cycle = self.registry.admit(request, observed_at=now)
-        self._cycle_id, self._verified = cycle.cycle_id, ()
+        self._cycle_id = cycle.cycle_id
         # A cycle stopped inside quality governance (awaiting a decision, in review, refused
         # binding the derived child's evidence, or cancelled) resumes governance when run again;
         # else it would read an older admission as clearance and drop the decision.
@@ -1811,13 +1815,8 @@ class WorkspaceMaintenanceCoordinator:
             observed_at=observed_at,
         )
         try:
-            self.mutation_gate.run(
-                self.market_data.bind_action_audit_receipts_to_manifest,
-                parent,
-                reduced,
-                requested_as_of=request.target_market_session,
-                now=observed_at,
-                verified=frozenset(self._verified),
+            self._bind_action_audit(
+                parent, reduced, requested_as_of=request.target_market_session, now=observed_at
             )
         except ValueError:
             # No reusable receipt for a member: the exclusion is not applied and a later run
@@ -3346,12 +3345,8 @@ class WorkspaceMaintenanceCoordinator:
             # Registers the governed child for the evidence readers, without activating it. The
             # receipts it binds were verified now: the cycle's Sector exclusion takes them as such.
             self.mutation_gate.run(self.market_data.bootstrap, target_manifest)
-            self._verified = self.mutation_gate.run(
-                self.market_data.bind_action_audit_receipts_to_manifest,
-                source_manifest,
-                target_manifest,
-                requested_as_of=requested_as_of,
-                now=observed_at,
+            self._bind_action_audit(
+                source_manifest, target_manifest, requested_as_of=requested_as_of, now=observed_at
             )
             # Through the activation coordinator, so the ledger holds a sector
             # map for the revision this rebinding activates; the coordinator
@@ -3362,6 +3357,38 @@ class WorkspaceMaintenanceCoordinator:
         except ValueError:
             return False
         return sector_binding is not None
+
+    def _bind_action_audit(
+        self,
+        source: UniverseManifest,
+        target: UniverseManifest,
+        *,
+        requested_as_of: date,
+        now: datetime,
+    ) -> None:
+        """Bind `source`'s action-audit receipts to `target` through the mutation gate. A receipt
+        the last binding bound is taken as verified while no market write has changed its
+        listing since that binding began, as its open update's journal proves
+        (`MarketSourceWritePoint`); every other receipt, and every one after an unproved interval,
+        verifies against current bytes."""
+        point = world_reads.MarketSourceWritePoint.capture(
+            self.market_data.database, target.profile.market_profile_id
+        )
+        held, bound = self._verified
+        changed = None if held is None else held.changes_in(self.market_data.database)
+        verified = frozenset(
+            receipt for listing, receipt in bound if changed is not None and listing not in changed
+        )
+        receipts = self.mutation_gate.run(
+            self.market_data.bind_action_audit_receipts_to_manifest,
+            source,
+            target,
+            requested_as_of=requested_as_of,
+            now=now,
+            verified=verified,
+        )
+        listings = (item.listing_id for item in target.listings)
+        self._verified = (point, tuple(zip(listings, receipts, strict=True)))
 
     def _history_start(self) -> date:
         active_panel = self.panel_state.active_feature_panel(

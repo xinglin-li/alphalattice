@@ -7,12 +7,17 @@ from dataclasses import asdict, replace
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+from alphalattice.control.data_platform.maintenance.coordinator import (
+    WorkspaceMaintenanceCoordinator,
+)
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
@@ -277,6 +282,33 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
         validated.clear()
         assert bind(later + timedelta(hours=25)) == ()
         assert validated == []
+        # 6. A maintenance cycle binds onward copies inside one market update: a copy its last
+        # binding bound is taken as verified while the update's journal shows no write to its
+        # listing since; a write between the bindings judges the bytes again, and refuses.
+        cycle = SimpleNamespace(
+            market_data=market, mutation_gate=WorkspaceMutationGate(), _verified=(None, ())
+        )
+
+        def onward(source, revision):
+            target = replace(
+                child, manifest_id=f"{child.manifest_id}:{revision}", revision_sha256=revision * 64
+            )
+            market.bootstrap(target)
+            validated.clear()
+            WorkspaceMaintenanceCoordinator._bind_action_audit(
+                cycle, source, target, requested_as_of=AS_OF, now=later + timedelta(minutes=4)
+            )
+            return target
+
+        with market.writing():
+            first_copy = onward(child, "1")
+            assert set(validated) == {listing.listing_id}
+            second_copy = onward(first_copy, "2")
+            assert validated == []
+            write(original["volume"] + 4, "correction-between-bindings")
+            with pytest.raises(ValueError, match="no reusable action-audit receipt"):
+                onward(second_copy, "3")
+            assert validated == [listing.listing_id]
 
 
 def test_older_ancestor_receipt_that_proves_the_current_bytes_is_not_pruned_by_its_instant(

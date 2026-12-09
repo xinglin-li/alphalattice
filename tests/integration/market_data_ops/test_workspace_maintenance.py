@@ -1245,7 +1245,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     monkeypatch.setattr(
         market_data,
         "bind_action_audit_receipts_to_manifest",
-        lambda *_args, **_kwargs: None,
+        lambda _source, target, **_kwargs: tuple(item.listing_id for item in target.listings),
     )
     mutation_gate = WorkspaceMutationGate()
     governance = FeatureInputGovernanceService(
