@@ -12,6 +12,7 @@ from packaging.version import Version
 
 from devtools.architecture.operation_registry import (
     agent_surface,
+    correction_told,
     incomplete_offers,
     named_commands,
     surface_problems,
@@ -77,6 +78,88 @@ def test_the_userspace_ratchet_allows_only_an_additive_request_union(case: str, 
     frozen = {"release": "0.2.0", "entries": {key: {"required": False, "schema": original}}}
     live = {key: {"required": case == "required", "schema": expanded}}
     assert bool(surface_problems(frozen, live)) == (case != "added")
+
+
+_TEXT = {"required": True, "schema": {"type": "string"}}
+_BOOK = {"required": False, "schema": {"type": "object", "default": None}}
+_NULLABLE = {"type": "null"}
+
+
+@pytest.mark.proves("architecture.surface_corrections_only_add_null")
+@pytest.mark.parametrize(
+    ("key", "before", "after", "accepted"),
+    [
+        (
+            "answer:A.text",
+            _TEXT,
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            True,
+        ),
+        (
+            "answer:A.book",
+            _BOOK,
+            {
+                "required": False,
+                "schema": {"anyOf": [{"type": "object"}, _NULLABLE], "default": None},
+            },
+            True,
+        ),
+        (
+            "answer:A.text",
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            _TEXT,
+            False,
+        ),
+        (
+            "answer:A.text",
+            _TEXT,
+            {"required": True, "schema": {"anyOf": [{"type": "integer"}, _NULLABLE]}},
+            False,
+        ),
+        (
+            "request:Request.text",
+            _TEXT,
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            False,
+        ),
+        (
+            "answer:A.text",
+            {"required": True, "schema": {"anyOf": [{"type": "string"}, _NULLABLE]}},
+            None,
+            False,
+        ),
+    ],
+    ids=[
+        "text-gains-null",
+        "object-gains-null",
+        "removes-null",
+        "changes-kind",
+        "request-field",
+        "field-disappears",
+    ],
+)
+def test_a_correction_only_adds_null_to_a_frozen_answer_fields_kind(key, before, after, accepted):
+    """A recorded correction lets an answer field's kind gain null, and nothing else."""
+    row = {"from": before, "to": after, "release": "0.2.13", "reason": "Null on the wire."}
+    manifest = {"release": "0.2.12", "entries": {key: before}, "corrections": {key: row}}
+    live = {} if after is None else {key: after}  # a field the live surface no longer holds
+    problems = surface_problems(manifest, live, previous=json.loads(json.dumps(manifest)))
+    assert (problems == []) is accepted, problems
+
+
+@pytest.mark.proves("architecture.surface_corrections_only_add_null")
+@pytest.mark.parametrize(
+    ("heading", "told"),
+    [("## 0.2.13 (unreleased)", True), ("## 0.2.13", True), ("## 0.2.14 (unreleased)", False)],
+    ids=["pending", "cut", "another-release"],
+)
+def test_a_correction_is_told_in_its_own_releases_notes(heading, told):
+    """A correction stands under Corrected in its release's section, pending or cut."""
+    row = {"release": "0.2.13", "reason": "Null on the wire."}
+    line = "- `answer:A.text` may be null. Null on the wire."
+    notes = f"# Notes\n\n{heading}\n\n### Corrected\n\n{line}\n\n## 0.2.12\n\nEarlier.\n"
+    assert correction_told(notes, "answer:A.text", row) is told
+    assert not correction_told(notes.replace("Null on the wire.", "Other."), "answer:A.text", row)
 
 
 @pytest.mark.proves("local_application.request_digest_transition_has_exact_scope")

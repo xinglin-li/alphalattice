@@ -10874,7 +10874,7 @@
    },
    {
     "name": "discussion_closes_at",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
     "meaning": "When the discussion window closes and a silent turn counts as passed (ISO 8601); null before the stances are revealed."
    },
@@ -10928,7 +10928,7 @@
    },
    {
     "name": "verdict",
-    "kind": "object",
+    "kind": "object|null",
     "required": false,
     "meaning": "The PM's verdict once given (`PROCEED`, `PROCEED_WITH_NOTES`, `DECLINE` or `FOR_THE_PERSON`) with its words, the committee's discussion record and not an approval or advice; `FOR_THE_PERSON` when the floor closed without one."
    },

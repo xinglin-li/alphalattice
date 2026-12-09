@@ -1,4 +1,56 @@
 {
+  "corrections": {
+    "answer:COMMITTEE_READ.discussion_closes_at": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "never true on the wire: the Host sends null before the stances are revealed and before a verdict",
+      "release": "0.2.13"
+    },
+    "answer:COMMITTEE_READ.verdict": {
+      "from": {
+        "required": false,
+        "schema": {
+          "additionalProperties": true,
+          "default": null,
+          "type": "object"
+        }
+      },
+      "to": {
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "reason": "never true on the wire: the Host sends null before the stances are revealed and before a verdict",
+      "release": "0.2.13"
+    }
+  },
   "digest_transitions": {
     "request:Request.analysis_context_hash": {
       "new_schema": {

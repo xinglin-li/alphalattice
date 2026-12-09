@@ -1506,6 +1506,50 @@ COMMON_PATH: Final[tuple[str, ...]] = (
 """The common path the top-level help opens with: read the workspace, take the goal, declare,
 plan, run and read a study, submit the goal."""
 
+TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {
+        # Read the workspace, its activity, Tasks, goal and data issues; run and cancel.
+        "WORKSPACE_SHOW",
+        "ACTIVITY_LIST",
+        "STATUS",
+        "CANCEL",
+        "RUN",
+        "GOAL_SHOW",
+        "GOAL_SUBMIT",
+        "DATA_ISSUES",
+        # The person's answers a first use relays.
+        "NETWORK_ACCESS_SET",
+        "EVIDENCE_CONSENT_SET",
+        "ANALYST_READS_SET",
+        "COMMITTEE_DAILY_SET",
+        # The strategy, its activation and the date's update.
+        "CONTROLS",
+        "STRATEGY_ACTIVATE",
+        "RESEARCH_UPDATE_PLAN",
+        "RESEARCH_UPDATE_RUN",
+        "RESEARCH_UPDATE_READBACK",
+        # The review's road, a specialist's answer, the committee and the report.
+        "ROAD_RUN",
+        "AGENT_ANSWER_SUBMIT",
+        "COMMITTEE_OPEN",
+        "COMMITTEE_SUBMIT",
+        "COMMITTEE_READ",
+        "EXPERIMENT_DELIVERY_EXPORT",
+    }
+)
+"""The Host operations a first use's lead and its specialists send, each its own command: the
+MCP server offers each as a tool named by its command, with the command's purpose and the
+request's own fields (`mcp_stdio`). A command the client composes stays the CLI's: one that
+sends several requests (`first-use prepare`, `review continue`, `committee wait`), and
+`bundle prepare`, whose client writes the bundle's folder a specialist then reads."""
+
+
+def tool_name(line: str) -> str:
+    """A command's MCP tool name: its words joined by underscores (`bundle submit`,
+    `bundle_submit`), so a tool reads as the command an agent already knows."""
+    return line.replace("-", "_").replace(" ", "_")
+
+
 ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
@@ -1565,6 +1609,8 @@ def table() -> dict[str, Any]:
         "references": sorted(name for name, spec in properties.items() if _reference(spec)),
         "person_only": sorted(PERSON_ONLY),
         "first_use": sorted(FIRST_USE_STEPS),
+        # The first use's own operations, which the MCP server offers as tools.
+        "journey": sorted(TOOL_OPERATIONS),
         # The operations that change nothing (the activity ledger's): each answer names what it
         # read and reads again from itself through `--from`.
         "reads": sorted(READ_OPERATIONS),

@@ -7,6 +7,11 @@
   },
   "homepage": "https://github.com/xinglin-li/alphalattice",
   "license": "Apache-2.0",
+  "mcpServers": {
+    "alphalattice": {
+      "command": "alphalattice-mcp"
+    }
+  },
   "skills": [
     "./.agents/skills/alphalattice-research"
   ],

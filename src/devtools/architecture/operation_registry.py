@@ -260,6 +260,50 @@ def _digest_transition(key: str, row: Any, frozen: Any, *, retired: bool) -> Ver
         return None
 
 
+def _plus_null(entry: Any) -> Any:
+    """A frozen answer field's entry with null added to its kind, as the live surface writes a
+    `kind|null` answer: the frozen schema and null as alternatives, its default kept outside."""
+    if not isinstance(entry, dict) or entry.keys() != {"required", "schema"}:
+        return None
+    schema = entry["schema"]
+    if not isinstance(schema, dict) or "anyOf" in schema or schema.get("type") == "null":
+        return None
+    base = {key: value for key, value in schema.items() if key != "default"}
+    kept = {"default": schema["default"]} if "default" in schema else {}
+    return {"required": entry["required"], "schema": {"anyOf": [base, {"type": "null"}], **kept}}
+
+
+def _corrected(key: str, row: Any, frozen: Any, live: Any) -> bool:
+    """One release's correction of a frozen answer field: its kind gains null and nothing else."""
+    if not isinstance(row, dict) or row.keys() != {"from", "to", "reason", "release"}:
+        return False
+    try:
+        Version(row["release"])
+    except (TypeError, ValueError):
+        return False
+    # A frozen kind that cannot gain null widens to nothing, and an absent field is no widening.
+    widened = _plus_null(frozen)
+    return (
+        key.startswith("answer:")
+        and isinstance(row["reason"], str)
+        and bool(row["reason"].strip())
+        and widened is not None
+        and row["from"] == frozen
+        and row["to"] == widened
+        and live == widened
+    )
+
+
+def correction_told(notes: str, key: str, row: Any) -> bool:
+    """Whether a correction's key and reason stand under `### Corrected` in its own release's
+    notes: `## <release> (unreleased)` while that release is pending, `## <release>` once cut."""
+    release = str(row.get("release")) if isinstance(row, dict) else ""
+    heading = rf"^## {re.escape(release)}(?: \(unreleased\))?\n(.*?)(?=\n## |\Z)"
+    section = re.search(heading, notes, re.M | re.S)
+    told = re.search(r"### Corrected\n(.*?)(?=\n### |\Z)", section[1] if section else "", re.S)
+    return bool(release) and told is not None and key in told[1] and str(row["reason"]) in told[1]
+
+
 def surface_problems(
     manifest: dict[str, Any],
     live: dict[str, Any],
@@ -309,6 +353,14 @@ def surface_problems(
     for key, record in (previous or {}).get("digest_transitions", {}).items():
         if transitions.get(key) != record:
             out.append(f"{prefix} {key}: digest transition edited or erased; retain its history")
+    corrected = set()
+    for key, row in manifest.get("corrections", {}).items():
+        if _corrected(key, row, frozen.get(key), live.get(key)):
+            corrected.add(key)
+        else:
+            out.append(
+                f"{prefix} {key}: invalid correction; only an answer field's kind gains null"
+            )
     active = set()
     for key, row in transitions.items():
         cutover = _digest_transition(key, row, frozen.get(key), retired=key in retirements)
@@ -324,7 +376,7 @@ def surface_problems(
         if not valid:
             out.append(f"{prefix} {key}: live schema differs from the digest transition")
     for key, value in frozen.items():
-        if key in active or key in retirements:
+        if key in active or key in retirements or key in corrected:
             continue
         observed = live.get(key)
         if not (_compatible(value, observed) or _additive_request_union(key, value, observed)):
@@ -350,6 +402,9 @@ def userspace_problems(root: Path) -> list[str]:
     upcoming = re.findall(r"^## (\d+\.\d+\.\d+) \(unreleased\)$", notes, re.M)
     unreleased = Version(upcoming[0]) if len(upcoming) == 1 else None
     out = surface_problems(manifest, agent_surface(root), previous=previous, unreleased=unreleased)
+    for key, row in manifest.get("corrections", {}).items():
+        if not correction_told(notes, key, row):
+            out.append(f"USERSPACE docs/public-source/release-notes.md:1 {key}: add Corrected")
     for key, row in manifest["retirements"].items():
         section = re.search(rf"### {row['status']}\n(.*?)(?=\n### |\n## |\Z)", notes, re.S)
         if not section or key not in section[1] or row["reason"] not in section[1]:

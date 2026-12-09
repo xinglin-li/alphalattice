@@ -87,8 +87,19 @@ For example, in a shell with the installation on its path:
 alphalattice-mcp --workspace /path/to/workspace
 ```
 
-The server offers workspace overview, recent activity, Goal reads, and Task
-status. It uses the workspace's existing Host and returns product refusals as
+The AlphaLattice plugin for Claude Code registers this server, launched by name
+as `alphalattice-mcp`. It starts where AlphaLattice is installed as a tool
+(`uv tool install`, as [Upgrading](upgrading.md) shows) or its scripts are
+otherwise on the path Claude Code runs with; a release run through uvx in its
+isolated mode puts nothing on that path, so Claude Code reports the server as failed and its
+agents use the CLI as before. Its tools are a first use's own requests, each
+named by its command (`workspace show` is `workspace_show`, `road run` is
+`road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
+commands the client composes stay the CLI's: those that send several requests
+(`first-use prepare`, `review continue`, `committee wait`), and `bundle prepare`,
+which writes the folder a specialist reads. A question for the person is still
+asked in its own words and relayed with them, as the CLI's answers say. The server uses
+the workspace's existing Host and returns product refusals as
 tool results with the original code and available next steps. A blocked or
 cancelled Task can still be read. The server's stdout carries MCP messages,
 and diagnostics appear on stderr. Closing the client's input ends the stdio
@@ -97,17 +108,17 @@ the Host.
 
 To run Portfolio research through ordinary MCP tools:
 
-1. Call `start_portfolio_run` with a `spec`. Save the returned `task_id` when
+1. Call `strategy_book_run` with a `spec`. Save the returned `task_id` when
    the Host admits work. An exactly reused result returns its `result_hash`.
 2. Call `wait_task` with that ID and `deadline_seconds`, the time remaining
    before your client's tool timeout. The tool bounds its wait below that
    deadline and returns the latest Host status. Clients that send an MCP
    progress token receive progress as the Host starts and verifies work.
-3. After a timeout or disconnect, use `task_status` with the same ID to read
-   the retained Task. Call `cancel_task` to request cancellation explicitly.
-   If the Host is stopped, use `task_status` to attach before retrying `wait_task`.
+3. After a timeout or disconnect, use `task_show` with the same ID to read
+   the retained Task. Call `task_cancel` to request cancellation explicitly.
+   If the Host is stopped, use `task_show` to attach before retrying `wait_task`.
 
-Use `list_data_issues` to find a blocked preparation's exact remediation
+Use `issue_list` to find a blocked preparation's exact remediation
 choices. `resolve_data_issue` returns `PENDING_APPROVAL` with the person's
 workspace-specific `issue delegate` command when the Host offers that grant.
 Use the blocked preparation's `task_id` to request approval. After the person

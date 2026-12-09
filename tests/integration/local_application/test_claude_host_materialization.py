@@ -39,6 +39,12 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         "alphalattice_portfolio",
         "alphalattice_risk",
     }
+    # The MCP tools the cards allow are the plugin's own server's, launched as installed.
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin["mcpServers"] == {"alphalattice": {"command": "alphalattice-mcp"}}
+    scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "alphalattice-mcp" in scripts["project"]["scripts"]
+    mcp = "mcp__plugin_alphalattice_alphalattice__"
     agent_directory = ROOT / ".claude" / "agents"
     assert {path.stem for path in agent_directory.glob("alphalattice_*.md")} == set(cards)
     assert {
@@ -66,7 +72,12 @@ def test_each_role_card_becomes_one_subagent_with_its_sandbox_tools(materialize)
         }
         if name == "alphalattice_cro":  # it also sits on the committee: that route's commands
             routed |= {f"Bash(alphalattice committee {verb}:*)" for verb in ("submit", "wait")}
-        assert tools == (routed if evidence else stage)
+        # Beside each route's Bash, the same route as MCP tools: the bundle's submit, and a
+        # committee member's submit and the floor's read.
+        routed |= {mcp + "bundle_submit"}
+        member = name in {"alphalattice_alpha", "alphalattice_risk", "alphalattice_cro"}
+        committee = {mcp + "committee_submit", mcp + "committee_show"} if member else set()
+        assert tools == (routed if evidence else stage) | committee
         if evidence:
             assert "RESEND_THE_SAME_KEYED_SUBMISSION" in body
             assert "failure code" in body and "lead" in body
@@ -136,6 +147,10 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         assert list(sections) == heads
         block = sections[middle]
         assert block == materialize.command_block(card.stem), card.name
+        # A Claude role with MCP tools is told how to send its route through them.
+        member = materialize.MCP_MEMBER.strip() in block
+        assert member == (card.stem in materialize.MEMBERS), card.name
+        assert (materialize.MCP_SUBMIT in block) == bundle, card.name
         assert "\nGraph (" in block, card.name
         if bundle:
             assert "ExecCommand" in block and "optional role card" in block

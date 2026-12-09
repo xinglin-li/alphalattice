@@ -515,6 +515,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "architecture.surface_corrections_only_add_null": {
+      "description": "A recorded correction lets a frozen answer field's kind gain null and nothing else: removing null, another kind and a request field stay refused.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
     "architecture.type_ignores_only_fall": {
       "description": "A commit is refused when a file's type: ignore count for an error code rises, a new file holds one, one names no code, or the baseline rose; one command lowers it.",
       "lower_layer": "The refusal reads staged blobs, a staged move and the parent's baseline through Git, which a unit test cannot hold.",

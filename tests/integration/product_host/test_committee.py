@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -75,7 +75,6 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
     worded_refusal,
 )
-from alphalattice.interface.local_application.labels import Label
 from alphalattice.interface.local_application.portfolio_research import CommitteeMessage
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
@@ -86,22 +85,16 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioUpdatePublication,
-    advance_decision_state,
     portfolio_update_positions,
 )
 from alphalattice.investment.risk_research.surfaces.returns import RiskReturnSurfaceError
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import fact_findings, thread_findings
+from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 from tests.portfolio_strategy_lab.node_runner import run_node
-from tests.portfolio_strategy_lab.synthetic_numerical import (
-    HASH,
-    build_numerical,
-    prepared_for,
-    snapshot_for,
-)
 
 TASK = str(UUID(int=11))
 NOW = datetime(2026, 9, 9, 12, 0, tzinfo=UTC)
@@ -110,39 +103,7 @@ NOW = datetime(2026, 9, 9, 12, 0, tzinfo=UTC)
 @pytest.fixture(scope="module")
 def readback() -> dict[str, Any]:
     """A date's sealed publication as its update readback carries it."""
-    listings = tuple(f"c-{i:03d}" for i in range(60))
-    n = build_numerical(listing_ids=listings)
-    value = advance_decision_state(
-        checkpoint=n.checkpoint,
-        previous=None,
-        prepared=prepared_for(n, n.first),
-        observed=snapshot_for(n, n.first),
-        plan_hash=HASH,
-        published_at=NOW,
-    )
-    return {
-        "task_id": TASK,
-        "strategy_package_id": n.checkpoint.package.strategy_id,
-        "labels": asdict(
-            Label(
-                kind="strategy",
-                id=n.checkpoint.package.strategy_id,
-                title="Synthetic test book",
-                summary="Synthetic committee presentation fixture.",
-                title_zh="合成测试组合",
-                summary_zh="委员会展示使用的合成测试样例。",
-            )
-        ),
-        "publication": value.model_dump(mode="json"),
-        "history": [],
-        "listing_labels": {listing: f"N{i}" for i, listing in enumerate(listings)},
-        "review_selector": {
-            "update_task_id": TASK,
-            "update_publication_hash": value.review_name,
-            "position_basis": "CONDITIONAL_ESTIMATE",
-        },
-        "html": "<html><body><h1>Positions</h1></body></html>",
-    }
+    return committee_readback(TASK, NOW)
 
 
 EVIDENCE = {"state": "EVIDENCE_AUTHORITY_NOT_ADMITTED", "evidence_as_of": None}

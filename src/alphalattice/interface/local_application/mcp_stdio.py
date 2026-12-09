@@ -30,6 +30,7 @@ from .cli import _workspace, workspace_data_root_refusal
 from .cli_contract import (
     client_failure,
     command,
+    command_table,
     entry,
     error_projection,
     operation_schema,
@@ -40,6 +41,7 @@ from .cli_contract import (
 from .client import (
     COMPACT_UUID_REFERENCE,
     LocalResearchClient,
+    _bundle_directory,
     attached,
     compact_display,
     saved_answer_bytes,
@@ -47,6 +49,7 @@ from .client import (
     whole_references,
 )
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
+from .operations import tool_name
 from .portfolio_research import request_document_schema
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
@@ -57,12 +60,20 @@ from .thin_cli import (
 )
 
 
-def _schema(fields: tuple[str, ...], *, required: bool = False) -> dict[str, Any]:
+def _schema(
+    fields: tuple[str, ...],
+    *,
+    required: frozenset[str] = frozenset(),
+    operation: str | None = None,
+) -> dict[str, Any]:
     field_set = frozenset(fields)
+    # Every field the tool takes is typed without null: an argument left out is not sent. The
+    # operation's selector groups come with it; the tool names the operation, never its caller.
     registered = operation_schema(
-        request_document_schema(field_set), list(fields), required=field_set
+        request_document_schema(field_set), list(fields), operation=operation, required=field_set
     )
     properties = registered["properties"]
+    properties.pop("operation", None)
     for field, spec in properties.items():
         if spec.get("format") == "uuid":
             properties[field] = {
@@ -80,12 +91,12 @@ def _schema(fields: tuple[str, ...], *, required: bool = False) -> dict[str, Any
     return {
         **registered,
         "type": "object",
-        "required": list(fields) if required else [],
+        "required": sorted(required),
         "additionalProperties": False,
     }
 
 
-_WAIT_SCHEMA = _schema(("task_id",), required=True)
+_WAIT_SCHEMA = _schema(("task_id",), required=frozenset({"task_id"}))
 _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
     "type": "number",
     "exclusiveMinimum": 0,
@@ -114,46 +125,29 @@ _RESOURCE_SLOTS = 8
 _RESOURCE_NOT_FOUND = -32002
 
 
-_TOOLS = {
-    "workspace_overview": (
-        "WORKSPACE_SHOW",
-        "Read the workspace's inputs, recent studies, and suggested next steps.",
-        _schema(()),
-    ),
-    "recent_activity": (
-        "ACTIVITY_LIST",
-        "Read recent workspace activity. To continue, pass the returned cursor as after.",
-        _schema(("after", "limit")),
-    ),
-    "read_goal": (
-        "GOAL_SHOW",
-        "Read a Goal's current instructions and evidence by its Goal ID.",
-        _schema(("goal_id",), required=True),
-    ),
-    "task_status": (
-        "STATUS",
-        "Read a Task's current state and available recovery actions by its Task ID.",
-        _schema(("task_id",), required=True),
-    ),
-    "start_portfolio_run": (
-        "RUN",
-        "Start Portfolio research for a declared spec and return the accepted Task ID.",
-        _schema(("spec",), required=True),
-    ),
+def _journey() -> dict[str, tuple[str, str, dict[str, Any]]]:
+    """Each operation of the registry's journey as a tool named by its command, with the
+    command's purpose and the request's own fields, the required ones required."""
+    table = command_table()
+    named = {op: line for line, ops in table["commands"].items() for op in ops}
+    tools: dict[str, tuple[str, str, dict[str, Any]]] = {}
+    for operation in table["journey"]:
+        contract = table["fields"][operation]
+        schema = _schema(
+            tuple(contract["allowed"]),
+            required=frozenset(contract["required"]),
+            operation=operation,
+        )
+        tools[tool_name(named[operation])] = (operation, table["purposes"][operation], schema)
+    return tools
+
+
+TOOLS = {
+    **_journey(),
     "wait_task": (
         "STATUS",
         "Wait within the caller's tool deadline and read the Task's latest state.",
         _WAIT_SCHEMA,
-    ),
-    "cancel_task": (
-        "CANCEL",
-        "Request cancellation of a retained Task by its ID.",
-        _schema(("task_id",), required=True),
-    ),
-    "list_data_issues": (
-        "DATA_ISSUES",
-        "Read the workspace's data issues and their exact choices.",
-        _schema(("history_cursor", "history_limit")),
     ),
     "resolve_data_issue": (
         "DATA_ISSUE_CONFIRM",
@@ -161,6 +155,8 @@ _TOOLS = {
         _ISSUE_SCHEMA,
     ),
 }
+"""The journey's tools, and two that each send more than one request: a bounded wait on a
+Task's status, and a data-issue choice that asks for the person's grant when it needs one."""
 
 
 class _ArgumentsValidator(Protocol):
@@ -178,7 +174,7 @@ class _ValidatorFactory(Protocol):
 _draft_validator = cast(_ValidatorFactory, import_module("jsonschema").Draft202012Validator)
 _VALIDATORS = {
     name: _draft_validator(schema, format_checker=_draft_validator.FORMAT_CHECKER)
-    for name, (_, _, schema) in _TOOLS.items()
+    for name, (_, _, schema) in TOOLS.items()
 }
 
 
@@ -283,7 +279,9 @@ def _request(
     workspace: Path | None = None
     with one_command():
         try:
-            workspace, _, _ = _workspace(named)
+            # A specialist's submit is routed by its bundle, as the CLI routes it: the bundle's
+            # workspace when no binding names one, and a binding that names another is refused.
+            workspace, _, _ = _workspace(named, _bundle_directory(document))
             raw: bytes | None
             with bind(workspace):
                 if deadline is not None:
@@ -425,7 +423,7 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         raise McpError(
             types.ErrorData(code=types.INVALID_PARAMS, message="Unknown tool or invalid arguments")
         )
-    operation = _TOOLS[name][0]
+    operation = TOOLS[name][0]
     document = {"operation": operation, **arguments}
     if operation == "ACTIVITY_LIST":
         document.setdefault("limit", 10)
@@ -447,7 +445,7 @@ def _server(
     async def list_tools(_: types.ListToolsRequest) -> types.ServerResult:
         tools = [
             types.Tool(name=name, description=description, inputSchema=schema)
-            for name, (_, description, schema) in _TOOLS.items()
+            for name, (_, description, schema) in TOOLS.items()
         ]
         return types.ServerResult(types.ListToolsResult(tools=tools))
 

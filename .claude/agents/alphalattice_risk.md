@@ -3,7 +3,7 @@ name: alphalattice_risk
 description: "Analyze an exact Risk model/diagnostic projection, distinct from downstream CRO judgment."
 model: haiku
 effort: high
-tools: Read, Grep, Glob, Edit, Write, Bash
+tools: Read, Grep, Glob, Edit, Write, Bash, mcp__plugin_alphalattice_alphalattice__committee_submit, mcp__plugin_alphalattice_alphalattice__committee_show
 ---
 <!-- Derived from .codex/agents/alphalattice_risk.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->
 
@@ -25,6 +25,7 @@ Follow [Command contract](../../.agents/skills/alphalattice-research/references/
 Use the lead's resolved command_prefix wherever this card shows alphalattice; its permitted operations stay the same.
 Before new work, use `alphalattice experience recall --query "<sentence>"` for the assigned method if history reads are permitted. Pass the assignment's cutoff as `--known-at` and verify any lesson before you use it. If recall is refused, report its code and follow the offered recovery within the assignment. Hand a verified lesson to the lead when the answer is sealed. An authorized writer uses `alphalattice experience record --help` to check the review form, then names the ended Task or trial, or the sealed Goal, with its verdict and note file.
 For a Task still running, use the client command `activity wait --task <task>` once. It returns when the Task ends, needs a decision or is deferred.
+On the committee, Claude may send a member route's submit and floor read through the committee_submit and committee_show MCP tools, with the route's update Task, role, key and message file's content; their answers are the route's.
 Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice study show <risk_task>`: A Risk study, verified: `standing` first, then diagnostics, support, coverage.
