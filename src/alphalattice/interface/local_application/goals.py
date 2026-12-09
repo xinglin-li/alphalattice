@@ -192,10 +192,9 @@ def opened_goal(
     return answer
 
 
-def delegated_network(
-    answer: dict[str, Any], goal: str | None, prefix: Sequence[str]
-) -> dict[str, Any]:
-    """Surface only the network action the first-use plan delegated to this Goal."""
+def delegated_network(answer: dict[str, Any], goal: str | None) -> dict[str, Any] | None:
+    """The network request a first-use plan delegates to this Goal, which its own flow sends:
+    only the opening the plan offers under this Goal's delegation, never another."""
     access = (answer.get("source_access") or {}).get("network_access") or {}
     network = (access.get("next_requests") or {}).get("set")
     if (
@@ -203,12 +202,8 @@ def delegated_network(
         and access.get("delegation") == f"first-use-goal:{goal}"
         and network == {"operation": "NETWORK_ACCESS_SET", "network_enabled": True}
     ):
-        return {
-            "next_action": "SET_NETWORK_UNDER_FIRST_USE_DELEGATION",
-            "next_requests": {**(answer.get("next_requests") or {}), "network": network},
-            "next_command": join([*prefix, "network", "set", "--enabled", "true"], shell()),
-        }
-    return {}
+        return dict(network)
+    return None
 
 
 FIRST_USE_LAUNCH: Final = (

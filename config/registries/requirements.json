@@ -1824,7 +1824,8 @@
       "lower_layer": "The refusal owner handles the DuckDB binding's actual exception class at the failed LOAD boundary.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-09: a deep extension path no longer fails to load on Windows; each binary is named by its extended-length form, proved by domain_contracts.an_extension_loads_from_a_deep_windows_path"
     },
     "data_layer.worker_rows_are_admitted_once_from_their_sealed_body": {
       "description": "A worker's catalog rows cross to the Host as one sealed scratch body, admitted once with their types and nulls; a body changed after staging is not admitted.",
@@ -1907,6 +1908,12 @@
     },
     "domain_contracts.an_adapter_family_refuses_by_name_an_id_it_cannot_serve": {
       "description": "An undeclared id, an unimportable target, an object that is not the kind's adapter, or one answering to another id is refused by the kind's own name.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.an_extension_loads_from_a_deep_windows_path": {
+      "description": "On Windows each data extension binary is named by its absolute extended-length form, local or UNC, so a binary under a deep installation loads past 260 characters.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "unit",
       "seconds": 1
@@ -2642,6 +2649,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_lead_refusal_names_its_exact_recovery": {
+      "description": "A summary of stdin input names its line with an unused --output, and a review folder already holding output names review continue on that folder.",
+      "lower_layer": "The refusal is the CLI's own parse and folder check, read through main and its printed envelope, which no unit below forms.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2
+    },
     "local_application.a_recall_query_and_limit_are_bounded_before_a_model_runs": {
       "description": "If a recall's empty, over-long or out-of-range query or limit reached a model, the model would embed or rank an unbounded request before the Host named the error.",
       "owner": "alphalattice.interface.local_application",
@@ -2800,7 +2814,7 @@
       "lower_layer": "The chain is the client's requests against a scripted Host answering as each owner does, through the real goal store; no unit owns a request sequence."
     },
     "local_application.first_use_offers_delegated_network": {
-      "description": "A first-use plan offers its delegated network action immediately without waiting for the separate coded daily-consent answer.",
+      "description": "A first-use plan's network opening delegated to its goal is sent by the flow itself, which plans again, without waiting for the separate coded daily-consent answer.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 10
@@ -2886,6 +2900,12 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The thin path starts its Host through subprocess, a dependency the unit layer refuses; the start and the loopback are faked, so no process or socket runs."
+    },
+    "local_application.only_a_goals_delegated_network_opening_is_sent": {
+      "description": "A first-use flow sends a network request only where its plan delegates the opening to that same goal, never another goal's or a closing.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.only_reconnects_named_host_failures": {
       "description": "A waiter propagates an unrelated client refusal instead of treating it as a restart.",

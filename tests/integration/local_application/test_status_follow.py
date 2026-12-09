@@ -2231,16 +2231,19 @@ def _first_use(
 
 @pytest.mark.proves("local_application.first_use_offers_delegated_network")
 def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup_done):
+    """The plan's delegated opening is sent by the flow, which plans again: no agent step."""
     from alphalattice.control.workspace_runtime.network_access import NetworkAccess
 
     host = _FirstUseHost(tmp_path / "workspace")
     request = host.request
-    sent = []
+    sent, allowed = [], []
 
     def on_request(document, timeout=None):
         operation = document["operation"]
         if operation == "DATA_ISSUES":
             return {"issues": [], "next_requests": {}}
+        if operation == "WORKSPACE_PREPARE_PLAN" and allowed:
+            return {"status": "ALREADY_PREPARED", "next_requests": {}}
         if operation == "WORKSPACE_PREPARE_PLAN":
             access = NetworkAccess(False, "DEFAULT").body(
                 for_refusal=True, delegation=f"first-use-goal:{host.goal}"
@@ -2253,19 +2256,20 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
             }
         if operation == "NETWORK_ACCESS_SET":
             sent.append(document)
-            return {"status": "NETWORK_ACCESS", "network_allowed": True}
+            allowed.append(True)
+            return {"status": "NETWORK_ACCESS", "network_allowed": True, "outcome": "OK"}
         return request(document, timeout=timeout)
 
     host.request = on_request
     answer = _first_use(host)
-    assert answer["next_action"] == "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
-    offer = answer["next_requests"]["network"]
-    assert offer == {"operation": "NETWORK_ACCESS_SET", "network_enabled": True}
-    assert "network set" in answer["next_command"]
+    assert sent == [{"operation": "NETWORK_ACCESS_SET", "network_enabled": True}]
+    assert answer["status"] == "ALREADY_PREPARED", answer
+    assert answer.get("next_action") != "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
+    steps = [s["step"] for s in answer["first_use"]["steps"]]
+    at = steps.index("network")
+    assert steps[at - 1 : at + 2] == ["plan", "network", "plan"], steps
     assert answer["first_use"]["person_questions"][0]["code"] == "network.daily_updates"
     assert "without waiting" in answer["first_use"]["ask_now"][1].lower()
-    assert host.request(offer)["network_allowed"] is True
-    assert sent == [offer]
 
 
 @pytest.mark.parametrize(

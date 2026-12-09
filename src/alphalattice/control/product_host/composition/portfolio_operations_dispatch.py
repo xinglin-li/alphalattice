@@ -272,8 +272,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             relayed = self.goals.relayed(request, caller, goal, provenance)
         except ValueError as error:
             code = public_failure(error, "person_confirmation.refused")
+            relay = getattr(error, "relay", None)  # the pending question's own, when known
             return worded_refusal(
-                {"status": "REFUSED", "failure_code": code, "refused": code},
+                {
+                    "status": "REFUSED",
+                    "failure_code": code,
+                    "refused": code,
+                    **({"next_requests": {"relay": relay}} if relay else {}),
+                },
                 **self._network(),
             )
         if goal is None:

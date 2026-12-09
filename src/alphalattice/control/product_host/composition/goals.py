@@ -428,6 +428,29 @@ def superseded_in_goal(tasks: list[GoalTaskFact], work: dict[UUID, str]) -> list
     return marked
 
 
+class AnalystOfferChanged(ValueError):
+    """A relayed Analyst answer that does not fit the pending question. Where that question is
+    known, `relay` is its own relay request, so the refusal names the exact command to send."""
+
+    code = "person_confirmation.analyst_offer_changed"
+
+    def __init__(
+        self, question: Mapping[str, Any] | None = None, question_id: str | None = None
+    ) -> None:
+        """Hold the pending question's relay, its own id kept, when the question is known."""
+        super().__init__(self.code)
+        self.relay: dict[str, Any] | None = None
+        if question is not None and (bundles := question.get("analyst_reads_bundles")):
+            from alphalattice.control.product_host.composition.roads import (  # lazy: refusal
+                analyst_relay,
+            )
+
+            asked = {**question, "code": ANALYST_READS_QUESTION}
+            self.relay = analyst_relay(
+                {**asked, **({"question_id": question_id} if question_id else {})}, bundles
+            )
+
+
 @dataclass(slots=True)
 class GoalReferenceReadScope:
     """One goal request's verified owner reads, never a cross-request cache.
@@ -1062,19 +1085,20 @@ class GoalApplication:
                     confirmation.question_id, "ANALYST_READS", settled=False
                 )
                 if selected is None:
-                    raise ValueError("person_confirmation.analyst_offer_changed")
+                    raise AnalystOfferChanged()
                 queued_key, question = selected
                 road = question.get("road_id")
                 if not road or queued_key != question_key(*parts, road=road):
-                    raise ValueError("person_confirmation.analyst_offer_changed")
+                    raise AnalystOfferChanged()
                 road_binding = {"road_id": road, "question_key": queued_key}
+            if question is None:
+                raise AnalystOfferChanged()
             if (
-                question is None
-                or confirmation.question not in (question["words"], question["words_zh"])
+                confirmation.question not in (question["words"], question["words_zh"])
                 or request.analyst_reads_bundles != question.get("analyst_reads_bundles")
                 or request.analyst_reads_mode not in question["choices"]
             ):
-                raise ValueError("person_confirmation.analyst_offer_changed")
+                raise AnalystOfferChanged(question, confirmation.question_id)
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:

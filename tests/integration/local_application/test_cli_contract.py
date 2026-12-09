@@ -8,6 +8,7 @@ carries exception text or a path.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -18,7 +19,7 @@ import tempfile
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Final
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -50,6 +51,7 @@ from alphalattice.interface.local_application.labels import label
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.kernel.door import (
     Decisions,
     Door,
@@ -784,12 +786,40 @@ def test_an_invalid_data_root_is_refused_by_name_before_any_command(
     assert answer["usage_error"]["observed"].startswith("--data-root ")  # the option, by name
 
 
-@pytest.mark.proves("local_application.cli_profile_refuses_unregistered_and_duplicate_commands")
-@pytest.mark.parametrize("form", ["unknown-operation", "missing", "duplicate"])
+_PROFILE: Final = pytest.mark.proves(
+    "local_application.cli_profile_refuses_unregistered_and_duplicate_commands"
+)
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        pytest.param("unknown-operation", id="unknown-operation", marks=_PROFILE),
+        pytest.param("missing", id="missing", marks=_PROFILE),
+        pytest.param("duplicate", id="duplicate", marks=_PROFILE),
+        pytest.param(
+            "stdin-summary",
+            id="stdin-summary",
+            marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
+        ),
+    ],
+)
 def test_an_unknown_operation_is_answered_with_the_nearest_names(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: Any, form: str
 ) -> None:
-    """The CLI and its profile name an unknown operation, command or duplicate registration."""
+    """The CLI and its profile name an unknown operation, command or duplicate registration;
+    a summary of stdin input names its own line with an unused --output."""
+    if form == "stdin-summary":
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "stdin", io.StringIO('{"operation": "WORKSPACE_SHOW"}'))
+        (tmp_path / "answer.json").write_bytes(b"{}")  # taken: the next free name is offered
+        line = ["--workspace", str(tmp_path), "--view", "summary", "request", "--file", "-"]
+        with pytest.raises(SystemExit):
+            main(line, serve=lambda _: 99)
+        answer = json.loads(capsys.readouterr().out)
+        tail = ["request", "--file", "-", "--output", str(tmp_path / "answer-1.json")]
+        assert answer["next_commands"]["correct"].endswith(join(tail, shell())), answer
+        return
     if form == "duplicate":
         from alphalattice.interface.local_application.cli_profile import LocalCommand, compose
 
@@ -993,13 +1023,67 @@ def test_a_metric_read_alone_carries_its_unit(tmp_path: Path, capsys: Any, fake_
 
 
 @pytest.mark.parametrize(
-    "existing", ["absent", "empty", "nonempty", "retry", "file", "same", "foreign"]
+    "existing",
+    [
+        "absent",
+        "empty",
+        "nonempty",
+        "retry",
+        "file",
+        "same",
+        "foreign",
+        pytest.param(
+            "review",
+            marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
+        ),
+        pytest.param(
+            "unbound-review",
+            marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
+        ),
+        pytest.param(
+            "other-review",
+            marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
+        ),
+        pytest.param(
+            "ended-review",
+            marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
+        ),
+        pytest.param(
+            "other-binding-review",
+            marks=pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery"),
+        ),
+    ],
 )
 def test_bundle_preparation_accepts_only_a_new_or_empty_directory(
     tmp_path: Path, capsys: Any, fake_host: Any, existing: str
 ) -> None:
-    """Bundle output continues its own files and refuses unrelated content without overwriting."""
+    """Bundle output continues its own files and refuses unrelated content without overwriting;
+    a review folder an open review road is bound to names `review continue` on it, and one
+    holding other output keeps the new-folder recovery."""
     folder = tmp_path / "bundle"
+    if existing.endswith("review"):
+        folder.mkdir()
+        (folder / "kept").write_bytes(b"kept")
+        package = "Q" if existing == "other-review" else "P"  # another review's road there
+        held = {"strategy_package_id": package, "preparation_binding_hash": "a" * 64}
+        road = {"road_id": str(uuid4()), "road_inputs": held}
+        ended = {"ended": "CANCELLED"} if existing == "ended-review" else {}
+        bound = {} if existing == "unbound-review" else {**road, **ended}
+        fake_host.answer = {"status": "ROAD_PROPOSED", **bound}
+        line = ["--workspace", str(tmp_path), "--view", "full", "strategy-book", "review"]
+        # The same package selecting another preparation than the folder's road holds.
+        binding = "b" * 64 if existing == "other-binding-review" else "a" * 64
+        line += ["--package", "P", "--dir", str(folder), "--preparation", binding]
+        assert main(line, serve=lambda _: 99) == 1
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["failure_code"] == "local_client.bundle_directory_exists"
+        assert [doc["operation"] for doc in fake_host.sent] == ["ROAD_PROPOSE"]
+        if existing != "review":  # no road, another review's or binding, or an ended road
+            assert not answer.get("next_commands"), answer
+            return
+        (command,) = answer["next_commands"]
+        assert command.endswith(join(["review", "continue", "--dir", str(folder)], shell()))
+        return
     if existing in {"empty", "nonempty", "retry"}:
         folder.mkdir()
     if existing == "nonempty":
@@ -2089,6 +2173,26 @@ def test_exclusive_read_selectors_are_refused_before_a_request_is_sent(
     )
     assert code == 1 and "not both" in body["usage_error"]["observed"], body
     assert fake_host.sent == []
+
+
+@pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery")
+def test_a_goal_shown_with_its_saved_declaration_completes_from_that_file(
+    tmp_path: Path, capsys: Any, fake_host: Any
+) -> None:
+    """Its `complete` is the saved declaration sent from its file, not a request cut from text."""
+    saved = tmp_path / "goal-completion.yaml"
+    complete = {"operation": "GOAL_SUBMIT", "goal_id": "G", "goal_submission": {"outcome": None}}
+    fake_host.answer = {
+        "status": "GOAL_SHOW",
+        "yaml": "operation: GOAL_SUBMIT\ngoal_id: G\n",
+        "next_requests": {"complete": complete},
+    }
+    code, body, _ = _inprocess_cli(
+        tmp_path, "goal", "show", "G", "--save-declaration", str(saved), capsys=capsys
+    )
+    assert code == 0 and saved.is_file(), body
+    sent = ["request", "--file", str(saved.resolve())]
+    assert body["next_commands"]["complete"].endswith(join(sent, shell())), body
 
 
 def test_a_declaration_and_choices_never_give_one_field_twice(

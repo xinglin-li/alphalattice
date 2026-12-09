@@ -3011,9 +3011,6 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
     """`strategy-book review`: the review road on a book or a date's positions, approved or
     joined on these arguments and run on the Host to its next checkpoint."""
     root = Path(args.bundle_root).resolve()
-    _bundle_output(root, {})
-    deadline = _deadline(args.max_wait)
-    thread = _wake_thread(client, args, deadline)
     given = {
         "strategy_package_id": str(args.strategy_package_id),
         "bundle_directory": str(root),
@@ -3024,6 +3021,37 @@ def _review_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict
         if (cro := getattr(args, "cro_root", None)) is None
         else str(Path(cro).resolve()),
     }
+    try:
+        _bundle_output(root, {})
+    except LocalResearchClientError as held:
+        # Only an open review road bound to this folder for this same review is continued
+        # there: each selector given (package, update, Evidence cutoff, preparation binding)
+        # is the road's own. Any other binding keeps the new-folder recovery.
+        locate = {
+            "operation": "ROAD_PROPOSE",
+            "road": _EVIDENCE_ROAD,
+            "bundle_directory": str(root),
+        }
+        located = client.request(locate, timeout=_flow_allowance(_deadline(None), locate))
+        bound = located.get("road_inputs") or {}
+        selectors = (
+            "strategy_package_id",
+            "update_task_id",
+            "evidence_as_of",
+            "preparation_binding_hash",
+        )
+        if (
+            outcome_of(located) == "OK"
+            and located.get("road_id")
+            and not located.get("ended")  # an ended road, cancelled or done, is not continued
+            and all(bound.get(name) == given[name] for name in selectors if given[name])
+        ):
+            held.next_commands = [
+                join([*_entry_of(client), "review", "continue", "--dir", str(root)], shell())
+            ]
+        raise
+    deadline = _deadline(args.max_wait)
+    thread = _wake_thread(client, args, deadline)
     document = {
         "operation": "ROAD_RUN",
         "road": _EVIDENCE_ROAD,
@@ -3721,7 +3749,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     """Run first use."""
     from alphalattice.interface.local_application.goals import (  # lazy: first-use orchestration
         FIRST_USE_LAUNCH,
-        delegated_network,
         first_use_asks,
         target_sessions,
     )
@@ -3789,7 +3816,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         **asks,
         **({"sentence": note} if note else {}),
     }
-    answer.update(delegated_network(answer, client.goal, prefix))
     if answer.get("status") == "ALREADY_PREPARED":
         intents = chain.send("workspace", {"operation": "WORKSPACE_SHOW"}).get("intents") or ()
         forwards = [i for i in intents if i.get("flow") == "RUN_FORWARD"]
@@ -3838,7 +3864,10 @@ def _prepared(
 ) -> tuple[dict[str, Any], str | None]:
     """The first use's goal and data: the ALREADY_PREPARED plan or the first stop, beside the
     sentence's note when it was not recorded. `opened_goal` hears the goal once it opens."""
-    from alphalattice.interface.local_application.goals import NEW_RESEARCH_SCOPE  # lazy: first use
+    from alphalattice.interface.local_application.goals import (  # lazy: first use
+        NEW_RESEARCH_SCOPE,
+        delegated_network,
+    )
 
     criterion = (
         f"The positions for {named['entry_session']}, with their review, stand for the person."
@@ -3881,6 +3910,13 @@ def _prepared(
         started = chain.send("confirm", resume)
     else:
         plan = chain.send("plan", resume)
+        if (network := delegated_network(plan, chain.client.goal)) is not None:
+            # The plan's network opening is the goal's own delegation: the flow sends it and
+            # plans again, so the agent runs no step of its own between them.
+            opened = chain.send("network", network)
+            if outcome_of(opened) != "OK":
+                return chain.stop("network", opened), note
+            plan = chain.send("plan", resume)
         if plan.get("status") == "ALREADY_PREPARED":
             return plan, note
         confirm = chain.offered(plan, "confirm")
@@ -4561,6 +4597,11 @@ def run(
         closed_goal = body.get("failure_code") == "goal.closed_open_a_follow_up"
         options = _kept_options(client, display_view, keep_goal=not closed_goal)
         commands = _next_commands(body, client.workspace, listed=listed, options=options)
+        if saved_declaration and commands and "complete" in commands:
+            # The goal's completion is the declaration just saved, filled in and sent from its
+            # file: never a request cut from this answer's text.
+            sent = ("request", "--file", str(saved_declaration[0].resolve()))
+            commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
         task_id = body.get("task_id")
         operation = document.get("operation")
         if (

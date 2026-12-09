@@ -1423,7 +1423,7 @@ def _next_requests(
     elif mover == "CALLER" and step == "RELAY":
         for question in (refs or {}).get("person_questions") or ():
             if (bundles := question.get("analyst_reads_bundles")) is not None:
-                owed["relay"] = _relay(question, bundles)
+                owed["relay"] = analyst_relay(question, bundles)
     elif kind == "REFUSED" and spec is not None:
         code = str((refs or {}).get("failure_code") or "").partition(":")[0]
         owed.update({name: dict(sent) for name, sent in spec.owed.get(code, {}).items()})
@@ -1432,7 +1432,7 @@ def _next_requests(
     return {**owed, "run": run}
 
 
-def _relay(question: Mapping[str, Any], bundles: int) -> dict[str, Any]:
+def analyst_relay(question: Mapping[str, Any], bundles: int) -> dict[str, Any]:
     """The person's word on the question the checkpoint recorded, as its offer's relay sends
     it (`analyst_reads_offer`): the bundles it covers, the one method offered or the person's
     choice, and the question's code, id and words; their words are left to relay."""

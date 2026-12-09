@@ -1305,6 +1305,15 @@
         "zh-CN": "这里只显示摘要。完整答复请读取 {pointer}。"
       }
     },
+    "read.summary_output_for_stdin": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Input read from stdin cannot be sent again for its whole answer: run the corrected command with the same input, which saves the answer to the file it names.",
+        "zh-CN": "从标准输入读取的请求无法再次发送以取得完整答复：用同样的输入运行更正后的命令，答复会保存到它指定的文件。"
+      }
+    },
     "read.legacy_full_deprecated": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

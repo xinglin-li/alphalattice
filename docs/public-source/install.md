@@ -51,6 +51,30 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 
 if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.12/alphalattice-0.2.12-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.12/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.12/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
 ```
 
+## From a downloaded release folder
+
+If you downloaded `alphalattice-0.2.12-py3-none-any.whl`,
+`alphalattice-runtime-requirements.txt` and `alphalattice-runtime-overrides.txt` into one
+folder, open a terminal inside that folder and run the command for your shell. It names the
+three files by their relative paths, so it works when the folder's path holds a space
+(uv splits an `--overrides` path at its spaces). It starts the same Host as the commands
+above, with the workspace and data in subfolders of this folder.
+
+## 从已下载的发布文件夹启动
+
+如果你已把 `alphalattice-0.2.12-py3-none-any.whl`、`alphalattice-runtime-requirements.txt`
+和 `alphalattice-runtime-overrides.txt` 下载到同一个文件夹，请在该文件夹中打开终端，执行适合当前终端的命令。
+命令以相对路径指定这三个文件，因此文件夹路径含空格时也能运行（uv 会在空格处拆开 `--overrides` 的路径）。
+它启动的 Host 与上面的命令相同，工作区和数据位于该文件夹的子目录中。
+
+```powershell
+if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.2.12-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+```
+
+```bash
+if command -v uvx >/dev/null 2>&1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.2.12-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' >&2; false; fi
+```
+
 ## First-use doctor
 
 Run the full command for your shell below from the launch folder. It checks readiness for

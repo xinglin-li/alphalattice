@@ -310,6 +310,15 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         relay = words[words.index("analyst-reads") :]
         assert relay[relay.index("--asked") + 1] == question["words"]
         relay[relay.index("--person-said") + 1] = "Yes, use subagents."
+        other = [*relay]
+        other[other.index("--asked") + 1] = "May an Analyst read each bundle?"  # another ask
+        changed = _lead(service, capsys, *other, exits=None)
+        assert changed["failure_code"] == "person_confirmation.analyst_offer_changed", changed
+        offered = changed["next_requests"]["relay"]["person_confirmation"]
+        assert (offered["question"], offered["question_id"]) == (  # red before: no way on
+            question["words"],
+            relay[relay.index("--question-id") + 1],
+        )
         accepted = _lead(service, capsys, *relay)
         assert accepted.get("analyst_reads") == "SUBAGENTS", accepted
         later = PortfolioResearchOperationRequest(

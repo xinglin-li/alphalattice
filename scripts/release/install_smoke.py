@@ -88,7 +88,9 @@ def documented_launcher(
         for shell, block in re.findall(
             r"^\x60\x60\x60(powershell|bash)\n([^\n]+)\n", guide, re.MULTILINE
         )
-        if (match := re.search(rf"uvx --isolated [^\n]+? {ending}", block))
+        # The published launchers; a downloaded release folder's relative form is their twin.
+        if " --from ./" not in block
+        and (match := re.search(rf"uvx --isolated [^\n]+? {ending}", block))
     ]
     blocks = {shell: block for shell, block, _ in commands}
     assert len(commands) == 2 and blocks.keys() == {"powershell", "bash"}

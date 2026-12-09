@@ -256,9 +256,22 @@ class _SchemaParser(_Parser):
         return argparse.ArgumentParser.parse_known_args(self, args, namespace)
 
 
+_SUMMARY_NEEDS_OUTPUT: ContextVar[tuple[str, list[str]] | None] = ContextVar(
+    "summary_needs_output", default=None
+)
+"""The parser error a summary of stdin input raises and the line that repairs it: the same line,
+its input sent again, naming an unused file for the answer."""
+
+
 def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
     """The repair a parser's error names, where one is certain (the review's F5)."""
     help_line = f"{parser.prog} --help"
+    if (needs := _SUMMARY_NEEDS_OUTPUT.get()) is not None and message == needs[0]:
+        return {
+            "repair": worded("read.summary_output_for_stdin"),
+            "corrected_command": needs[1],
+            "help": help_line,
+        }
     if (state := _PARSER_LINE.get()) is not None:
         root, arguments, _ = state
         token = _PARSER_LINE.set((root, arguments, True))
@@ -2482,7 +2495,13 @@ def _summary_source(parser: _Parser, args: argparse.Namespace) -> tuple[str, ...
         return ()
     if getattr(args, "output", None) is None and stdin:
         READ_VIEW.set(("summary", (), summary_display))
-        parser.error(str(worded("read.summary")).format(pointer="--output PATH"))
+        saved, number = Path("answer.json").resolve(), 1
+        while saved.exists():
+            saved, number = saved.with_name(f"answer-{number}.json"), number + 1
+        needs = str(worded("read.summary")).format(pointer="--output PATH")
+        line = [*command_prefix(), *args.command_line, "--output", str(saved)]
+        _SUMMARY_NEEDS_OUTPUT.set((needs, line))
+        parser.error(needs)
     return (*command_prefix(), *args.command_line) if pure and not stdin else ()
 
 
