@@ -2044,6 +2044,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_real_use_runs_confined_from_a_named_wheel": {
+      "description": "A real use runs from a named wheel in a new folder with the release files, its product roots confined under the run, the person's folders imaged before and after, and a repeated road launch stopped by name.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_scripted_day_closes_after_its_update_backup_settles": {
       "description": "A scripted day's closure reads the update's automatic backup again while it is pending, goes on once it settles, and refuses by name past its bound.",
       "owner": "devtools.evaluation",

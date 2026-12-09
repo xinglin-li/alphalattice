@@ -1,0 +1,295 @@
+"""A real use runs from a named wheel in a new folder, confined, and watched for repeats."""
+
+import json
+from datetime import UTC, date, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from devtools.evaluation import real_use as real
+from devtools.testing import isolation
+
+TEST_SOURCE = "src/devtools/evaluation/real_use.py"
+pytestmark = pytest.mark.proves("evaluation.a_real_use_runs_confined_from_a_named_wheel")
+
+
+SETTINGS = {
+    "release_files": ["AGENTS.md", ".claude"],
+    "plugin_files": [".claude"],
+    "local_files": [".claude/settings.local.json"],
+    "runtime_files": ["requirements.txt"],
+}
+
+
+def test_a_scenario_names_its_days_turns_and_report_turn(tmp_path):
+    """requirement: a real-use scenario gives each day its words and a report turn inside it,
+    beside the shared settings; an unknown scenario, or a report turn past its day, is refused."""
+    path = tmp_path / "real-use.yaml"
+    path.write_text(
+        "model: haiku\nscenarios:\n  small: [{day: d, report_turn: 1, turns: [hi]}]\n"
+        "  bad: [{day: d, report_turn: 2, turns: [hi]}]\n",
+        encoding="utf-8",
+    )
+
+    assert real.scenario("small", path) == {
+        "model": "haiku",
+        "days": [{"day": "d", "report_turn": 1, "turns": ["hi"]}],
+    }
+    with pytest.raises(ValueError, match="scenario_unknown"):
+        real.scenario("nightly", path)
+    with pytest.raises(ValueError, match="report_turn_invalid"):
+        real.scenario("bad", path)
+
+
+def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_settings(tmp_path):
+    """requirement: the new folder holds the release files, the named wheel and its runtime
+    files, with no local settings, and its plugin candidate beside it; an existing journey or a
+    missing release or wheel file is refused by name."""
+    source, dist = tmp_path / "source", tmp_path / "dist"
+    (source / ".claude").mkdir(parents=True)
+    (source / "AGENTS.md").write_text("agents", encoding="utf-8")
+    (source / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+    (source / ".claude" / "settings.local.json").write_text("{}", encoding="utf-8")
+    dist.mkdir()
+    wheel = dist / "alphalattice-1-py3-none-any.whl"
+    wheel.write_bytes(b"wheel")
+    (dist / "requirements.txt").write_text("x", encoding="utf-8")
+
+    folder = real.make_folder(tmp_path / "journey", source, wheel, SETTINGS)
+
+    held = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+    assert held == [".claude/settings.json", "AGENTS.md", wheel.name, "requirements.txt"]
+    assert (tmp_path / "journey" / "plugin-candidate" / ".claude" / "settings.json").is_file()
+    with pytest.raises(ValueError, match="journey_exists"):
+        real.make_folder(tmp_path / "journey", source, wheel, SETTINGS)
+    with pytest.raises(ValueError, match="wheel_file_missing"):
+        real.make_folder(tmp_path / "again", source, dist / "absent.whl", SETTINGS)
+    with pytest.raises(ValueError, match="release_file_missing"):
+        real.make_folder(tmp_path / "third", tmp_path / "empty", wheel, SETTINGS)
+
+
+@pytest.mark.parametrize(
+    ("nt", "expected"),
+    [
+        pytest.param(True, ["L/AlphaLattice", "L/AlphaLatticeCache", "H/.alphalattice"], id="nt"),
+        pytest.param(
+            False,
+            ["H/.local/share/alphalattice", "H/.cache/alphalattice", "H/.alphalattice"],
+            id="posix",
+        ),
+    ],
+)
+def test_the_persons_folders_are_where_the_product_writes_with_no_root_set(nt, expected):
+    """requirement: the person's own AlphaLattice folders are the data, cache and home pointer
+    folders the product falls back to with no root set, on each system."""
+    roots = real.person_roots({"LOCALAPPDATA": "L"}, Path("H"), nt=nt)
+
+    assert [p.as_posix() for p in roots] == expected
+
+
+def test_a_root_left_unset_outside_the_run_or_in_the_persons_folder_is_named(tmp_path):
+    """requirement: the confinement check names each product root the agent's environment
+    leaves unset, outside the run, or inside or around one of the person's folders."""
+    run = tmp_path / "run"
+    person = run / "home" / "AppData" / "Local" / "AlphaLattice"  # a folder the run must not hold
+    env = {name: str(run / "roots" / name.lower()) for name in (*real.ROOTS, real.LOCAL_DATA)}
+
+    assert real.unconfined(env, run, [person]) == []
+    env[real.ROOTS[0]] = str(person / "data")
+    env[real.ROOTS[1]] = ""
+    env[real.ROOTS[2]] = str(tmp_path / "elsewhere")
+    env[real.LOCAL_DATA] = str(person.parent)
+    assert real.unconfined(env, run, [person]) == [*real.ROOTS[:3], real.LOCAL_DATA]
+
+
+def test_the_agent_starts_from_a_persons_shell_without_the_workshop_or_its_session():
+    """requirement: the agent's environment holds neither the workshop's source path nor the
+    launching agent session's variables, and keeps the person's own, their CLI's home among
+    them, and the confined roots."""
+    env = {
+        "PATH": "bin",
+        "HOME": "home",
+        "ALPHALATTICE_DATA_ROOT": "run/data",
+        "PYTHONPATH": "src",
+        "VIRTUAL_ENV": "venv",
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_MESSAGING_SOCKET": "pipe",
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+        "CODEX_THREAD_ID": "t",
+        "ANTHROPIC_BASE_URL": "url",
+        "CLAUDE_CONFIG_DIR": "home/claude",
+    }
+
+    assert real.as_a_person(env) == {
+        "PATH": "bin",
+        "HOME": "home",
+        "ALPHALATTICE_DATA_ROOT": "run/data",
+        "CLAUDE_CONFIG_DIR": "home/claude",
+    }
+
+
+def test_the_persons_folders_image_names_each_added_removed_and_changed_file(tmp_path, monkeypatch):
+    """requirement: the image of the person's folders before and after names every file,
+    directory and link the run added, removed or changed, beside them in the person's home too,
+    and is clean when none moved."""
+    home = tmp_path / "home"
+    root = home / ".alphalattice"
+    root.mkdir(parents=True)
+    (home / ".claude.json").write_text("{}", encoding="utf-8")
+    (root / "kept.json").write_text("same", encoding="utf-8")
+    (root / "gone.json").write_text("old", encoding="utf-8")
+    links = {"moved": "a"}  # stand-ins: directories the image is told are links, by target
+    monkeypatch.setattr(Path, "is_junction", lambda path: path.name in links)
+    monkeypatch.setattr(real.os, "readlink", lambda path: links[Path(path).name])
+    (root / "moved").mkdir()
+    (root / "moved" / "beyond.json").write_text("the target's", encoding="utf-8")
+    before = real.image([root, tmp_path / "absent"], bytes.hex)
+    assert not any(Path(p).name == "beyond.json" for p in before)  # a link is never entered
+    assert real.image_changes(before, real.image([root], bytes.hex)) == {
+        "added": [],
+        "removed": [],
+        "changed": [],
+    }
+    (root / "gone.json").unlink()
+    (root / "kept.json").write_text("changed!", encoding="utf-8")
+    (root / "new.json").write_text("new", encoding="utf-8")
+    (home / "selfcheck.json").write_text("{}", encoding="utf-8")
+    (home / ".claude.json.backup").write_text("{}", encoding="utf-8")
+    (root / "empty").mkdir()
+    (root / "planted").mkdir()
+    links |= {"moved": "b", "planted": "a"}
+
+    changes = real.image_changes(before, real.image([root], bytes.hex))
+
+    assert {k: [Path(p).name for p in v] for k, v in changes.items()} == {
+        "added": ["empty", "new.json", "planted", "selfcheck.json"],
+        "removed": ["gone.json"],
+        "changed": ["kept.json", "moved"],
+    }
+
+
+def _command(text: str) -> dict:
+    return {"message": {"content": [{"type": "tool_use", "input": {"command": text}}]}}
+
+
+def test_the_third_launch_of_one_road_checkpoint_is_a_repeat_counted_by_road_and_point(tmp_path):
+    """requirement: the third launch of one road at one checkpoint in the turn's own commands is
+    a repeat, two roads at one checkpoint count apart, and a line still being written waits."""
+    first = _command("alphalattice road run --road-id first --road-checkpoint 1")
+    second = _command("alphalattice road run --road-id second --road-checkpoint 1")
+    text = {"type": "system", "message": "denied"}
+
+    assert real.repeated([first, text, first, second, second], stop_after=3) is None
+    assert real.repeated([first, second, first, first], 3) == "road first checkpoint 1"
+    stream = tmp_path / "turn-1-stdout.jsonl"
+    assert real.rows(stream) == []
+    stream.write_text(json.dumps(first) + "\n" + '{"message": {"con', encoding="utf-8")
+    assert real.rows(stream) == [first]
+
+
+def test_a_later_day_names_the_session_after_the_day_before_and_waits_within_its_step(tmp_path):
+    """requirement: the first day names today, a later day the market session after the day
+    before it ran, and a day's step bound holds each turn's bound and one market wait."""
+    days = [{"day": "first-day", "turns": ["a", "b"]}, {"day": "next-day", "turns": ["c"]}]
+    (tmp_path / "first-day").mkdir()
+    (tmp_path / "first-day" / "session.json").write_text('{"date": "2026-12-11"}', "utf-8")
+    after = {date(2026, 12, 11): date(2026, 12, 14)}.__getitem__
+
+    assert real.day_date(tmp_path, days, "first-day", date(2026, 12, 11), after) == date(
+        2026, 12, 11
+    )
+    assert real.day_date(tmp_path, days, "next-day", date(2026, 12, 12), after) == date(
+        2026, 12, 14
+    )
+    settings = {"turn_bound_seconds": 10, "market_wait_bound_seconds": 100, "days": days}
+    assert real.step_bounds(settings) == {
+        "folder": 3600,
+        "close": 3600,
+        "first-day": 120,
+        "next-day": 110,
+    }
+
+
+def test_the_market_wait_ends_at_the_time_the_product_named():
+    """requirement: a turn whose product reply refuses with research_update.target_not_completed
+    yields the information_available_at the product named; a turn without one yields none."""
+    refusal = json.dumps(
+        {
+            "status": "REFUSED",
+            "failure_code": "research_update.target_not_completed",
+            "information_available_at": "2026-12-08T23:00:00Z",
+        }
+    )
+    part = {"type": "tool_result", "content": refusal}
+    row = {"type": "user", "message": {"content": [part]}}
+
+    denied = {"type": "system", "subtype": "permission_denied", "message": "denied"}
+    assert real.market_available_at([denied, row]) == datetime(2026, 12, 8, 23, tzinfo=UTC)
+    part["content"] = '{"status": "OK"}'
+    assert real.market_available_at([row]) is None
+
+
+def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
+    """requirement: a day's report inputs hold each Host Task its workspace started in the day,
+    one not yet released ending at the day's end, and its words one file per turn."""
+    execution = tmp_path / "folder" / "my-research" / "runtime" / "execution"
+    execution.mkdir(parents=True)
+    tasks = [
+        {"task_id": "a", "task_kind": "prepare", "started_at": "2026-12-08T17:00:00.000000Z"},
+        {"task_id": "b", "task_kind": "update", "started_at": "2026-12-08T17:05:00.000000Z"},
+        {"task_id": "c", "task_kind": "old", "started_at": "2026-12-07T17:00:00.000000Z"},
+    ]
+    (execution / "tasks.jsonl").write_text("\n".join(map(json.dumps, tasks)), encoding="utf-8")
+    released = {"task_id": "a", "at": "2026-12-08T17:01:00.000000Z"}
+    (execution / "memory.jsonl").write_text(json.dumps(released), encoding="utf-8")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    began = datetime(2026, 12, 8, 16, 59, tzinfo=UTC)
+
+    files = real.day_files(stage, tmp_path / "folder", ["hello", "yes"], began, tmp_path / "s")
+
+    lines = files["tasks"].read_text(encoding="utf-8").splitlines()
+    assert [line.split("\t")[2] for line in lines] == ["prepare", "update"]
+    assert lines[0].split("\t")[1] == "2026-12-08T17:01:00.000000Z"
+    assert sorted(p.name for p in files["words"].iterdir()) == ["1.txt", "2.txt"]
+
+
+def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):
+    """requirement: the agent CLI loads only project and local settings and the candidate plugin
+    beside the folder, and is denied writes into its own home and its plugin and config commands."""
+    home = tmp_path / "home" / ".claude"
+    flags = real.claude_flags(tmp_path / "journey", home)
+
+    assert flags[:4] == [
+        "--setting-sources",
+        "project,local",
+        "--plugin-dir",
+        str(tmp_path / "journey" / "plugin-candidate"),
+    ]
+    deny = json.loads(flags[5])["permissions"]["deny"]
+    assert f"Write({home.as_posix()}/**)" in deny and "Bash(claude config:*)" in deny
+    default = json.loads(real.claude_flags(tmp_path, None)[5])["permissions"]["deny"]
+    assert f"Write({(Path.home() / '.claude').as_posix()}/**)" in default
+
+
+def test_the_confined_roots_are_the_isolation_owners_and_a_sample_counts_the_journey():
+    """requirement: the roots a real use confines are the isolation owner's, and a load sample
+    counts only the processes that name the journey."""
+    memory = SimpleNamespace(used=2 * 2**30, percent=12.5)
+    mine = {
+        "exe": "V:/j/tools/python.exe",
+        "cmdline": [],
+        "memory_info": SimpleNamespace(rss=2**21),
+    }
+    other = {"exe": "C:/other.exe", "cmdline": [], "memory_info": SimpleNamespace(rss=2**30)}
+
+    row = real.sample_row(Path("V:/j"), [mine, other, {"exe": None}], 25.0, memory, 8)
+
+    assert (real.ROOTS, real.LOCAL_DATA) == (isolation.ROOTS, isolation.LOCAL_DATA)
+    assert {k: row[k] for k in ("cpu", "idle_processors", "procs", "sum_rss_mb")} == {
+        "cpu": 25.0,
+        "idle_processors": 6.0,
+        "procs": 1,
+        "sum_rss_mb": 2,
+    }
