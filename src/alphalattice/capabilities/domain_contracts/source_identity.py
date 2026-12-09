@@ -403,7 +403,7 @@ def _parsed_payload(
         return held
     entry = _PARSED.get(exact)
     if entry is None:
-        tree = _mutable_tree(payload, filename, change_xxh3_128_hex(payload))
+        tree = _mutable_tree(payload, filename)
         imported = _imports(tree, package=package)
         if bindings:
             _bind_syntax_imports(tree, dict(bindings))
@@ -900,7 +900,7 @@ def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _C
     """
     place = _cache_place()
     if place is None:
-        return _canonical_tree(_mutable_tree(payload, filename, key[0]), key)
+        return _canonical_tree(_mutable_tree(payload, filename), key)
     folder, canonicaliser, tag = place
     named = {
         "bytes": tagged_blake3(identity_blake3(payload)),
@@ -913,7 +913,7 @@ def _cached_canonical(payload: bytes, key: tuple[str, str], filename: str) -> _C
         held = _proved(entry, digest)
         if held is not None and held.get("key") == named and (form := _shaped(held, key)):
             return form
-    canonical = _canonical_tree(_mutable_tree(payload, filename, key[0]), key)
+    canonical = _canonical_tree(_mutable_tree(payload, filename), key)
     _keep(folder, stem, named, canonical)
     return canonical
 
@@ -1032,17 +1032,20 @@ def _keep(folder: Path, stem: str, named: dict[str, str], canonical: _Canonical)
             partial.unlink(missing_ok=True)
 
 
-_TREES: BoundedMemo[tuple[str, bytes], ast.Module] = BoundedMemo()
+_TREES: BoundedMemo[bytes, ast.Module] = BoundedMemo()
 _TREE_LOCK = Lock()
 
 
-def _mutable_tree(payload: bytes, filename: str, change_key: str) -> ast.Module:
-    """Return a private tree from the observed source change key and exact bytes."""
-    key = change_key, payload
+def _mutable_tree(payload: bytes, filename: str) -> ast.Module:
+    """Return a private tree of these exact bytes.
+
+    The bytes are the key: a source is keyed by its change key once, where its canonical form
+    is kept (``_bytes_key``), and never again for its parse.
+    """
     with _TREE_LOCK:
-        tree = _TREES.get(key)
+        tree = _TREES.get(payload)
         if tree is None:
-            tree = _TREES[key] = _tree(payload, filename)
+            tree = _TREES[payload] = _tree(payload, filename)
     return deepcopy(tree)
 
 

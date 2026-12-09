@@ -4,6 +4,7 @@ import ast
 import importlib
 import json
 import sys
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -1071,7 +1072,10 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
         return
 
     # each call keys its process memo anew, as a new process would, unique to this run
-    monkeypatch.setattr(source_identity, "change_xxh3_128_hex", lambda _: uuid4().hex)
+    keyed: Counter[bytes] = Counter()
+    monkeypatch.setattr(
+        source_identity, "change_xxh3_128_hex", lambda data: keyed.update([data]) or uuid4().hex
+    )
     parses: list[str] = []
     parse = ast.parse
     monkeypatch.setattr(
@@ -1083,7 +1087,13 @@ def test_a_cached_canonical_form_hashes_as_the_parsed_one_and_a_bad_entry_is_par
     def digests(cache: Path) -> tuple[dict[str, str], int]:
         monkeypatch.setenv(CACHE_ROOT_ENV, str(cache))
         parses.clear()
-        return canonical_closure(entry, root=tree, rule=rule), len(parses)
+        source_identity._TREES.clear()
+        keyed.clear()
+        # one request parses the closure, then reads its canonical form: each source keyed once
+        source_identity.number_deciding_closure(entry, root=tree, rule=rule)
+        digests = canonical_closure(entry, root=tree, rule=rule), len(parses)
+        assert set(keyed.values()) <= {1}
+        return digests
 
     cold, modules = digests(tmp_path / "cold")
     (folder,) = (tmp_path / "cold" / "source-identity").iterdir()  # <cache tag>-<canonicaliser>
