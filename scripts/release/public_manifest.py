@@ -2543,7 +2543,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    if (ROOT / "src").is_dir():
+    if (ROOT / ".git").exists() and (ROOT / "src").is_dir():
         sys.path.insert(0, str(ROOT / "src"))
     from alphalattice.kernel.config import maintainer_entry
 

@@ -3498,6 +3498,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "pipeline.public_manifest_copy_uses_caller_source": {
+      "description": "A copied public manifest scanner starts using the product source supplied by its caller even when stale source sits beside the copy.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "lower_layer": "A fresh Python process proves which package the copied script imports at startup.",
+      "seconds": 5
+    },
     "pipeline.public_manifest_follows_registered_host_routes": {
       "description": "Public reach follows the Host's registered routes and installed capability entry points while refusing private, missing and invalid targets.",
       "owner": "devtools.pipeline",
