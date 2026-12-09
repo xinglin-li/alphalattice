@@ -1505,7 +1505,7 @@ _SCHEMA_DISPLAYS = frozenset(
             for m in ("GoalDeclaration", "GoalReferenceRequest", "GoalStatement", "GoalSubmission")
         ),
         (
-            "src/alphalattice/control/product_host/composition/portfolio_research_operations.py",
+            "src/alphalattice/control/product_host/composition/portfolio_operations_settings.py",
             "full_request_document",
         ),
         (

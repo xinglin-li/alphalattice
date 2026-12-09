@@ -1036,7 +1036,10 @@
     "alphalattice.control.product_host.composition.evidence_road::<module>": {
       "alphalattice.interface.local_application.client._Chain": "The road issues the CLI review's own steps through the review's chain, overriding only how a request is sent and a Task is followed."
     },
-    "alphalattice.control.product_host.composition.portfolio_research_operations::<module>": {
+    "alphalattice.control.product_host.composition.portfolio_operations_plans::<module>": {
+      "alphalattice.interface.local_application.portfolio_research._spec_document": "The exact request serialization, including omitted fields, remains the equality fence."
+    },
+    "alphalattice.control.product_host.composition.portfolio_operations_results::<module>": {
       "alphalattice.interface.local_application.portfolio_research._spec_document": "The exact request serialization, including omitted fields, remains the equality fence."
     },
     "alphalattice.control.product_host.composition.portfolio_result_context::<module>": {

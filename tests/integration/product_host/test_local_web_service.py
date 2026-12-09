@@ -1168,7 +1168,7 @@ def test_shutdown_joins_a_slow_authenticated_handler(
     live.web.application.route("GET", "/api/qa-slow")(slow_handler)
     if held == "source":
         from alphalattice.capabilities.domain_contracts import source_identity
-        from alphalattice.control.product_host.composition import portfolio_research_operations
+        from alphalattice.control.product_host.composition import portfolio_operations_plans
 
         source_package = Path(source_identity.__file__).resolve().parents[2]
         source_version = source_identity.FileDigestTrust.version
@@ -1206,7 +1206,7 @@ def test_shutdown_joins_a_slow_authenticated_handler(
             return facts
 
         monkeypatch.setattr(
-            portfolio_research_operations, "source_read_admission", watch_source_admission
+            portfolio_operations_plans, "source_read_admission", watch_source_admission
         )
         monkeypatch.setattr(
             source_identity.FileDigestTrust, "version", staticmethod(finish_one_source_read)

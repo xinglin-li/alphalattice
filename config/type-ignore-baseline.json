@@ -77,7 +77,6 @@
     "src/alphalattice/control/product_host/composition/local_web_session.py::type-ignore[no-untyped-def]": 2,
     "src/alphalattice/control/product_host/composition/model_sandbox.py::type-ignore[import-untyped]": 1,
     "src/alphalattice/control/product_host/composition/portfolio_finalization.py::type-ignore[no-untyped-def]": 1,
-    "src/alphalattice/control/product_host/composition/portfolio_research_operations.py::type-ignore[arg-type]": 1,
     "src/alphalattice/control/product_host/composition/portfolio_updates.py::type-ignore[misc]": 1,
     "src/alphalattice/control/product_host/composition/portfolio_updates.py::type-ignore[untyped-decorator]": 1,
     "src/alphalattice/control/product_host/composition/research_experiment_plan.py::type-ignore[misc]": 2,

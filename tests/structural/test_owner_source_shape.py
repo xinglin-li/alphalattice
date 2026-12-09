@@ -23,6 +23,7 @@ from alphalattice.foundation.feature_engine.publication.snapshots import (
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.interface.local_application import client as client_module
+from devtools.architecture.operation_registry import OPERATION_OWNER_SOURCES
 from tests.portfolio_strategy_lab.cli_support import strategy_readback_operations
 from tests.researcher_methodology_surface.alternate_capability import (
     ALTERNATE_ADAPTER_ID,
@@ -48,6 +49,17 @@ GENERIC_LAYER = (
     "src/alphalattice/investment/portfolio_strategy_lab/application/resolution.py",
     "src/alphalattice/investment/portfolio_strategy_lab/inputs/shared_lanes.py",
     "src/alphalattice/control/product_host/composition/portfolio_research_operations.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_answers.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_core.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_dispatch.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_installs.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_plans.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_recovery.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_results.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_sessions.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_settings.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_upkeep.py",
+    "src/alphalattice/control/product_host/composition/portfolio_operations_views.py",
     "scripts/run_local_portfolio_web.py",
     "src/alphalattice/investment/portfolio_strategy_lab/application/executor.py",
     "src/alphalattice/investment/portfolio_strategy_lab/application/contracts.py",
@@ -558,7 +570,10 @@ def test_every_read_of_work_planned_per_strategy_is_keyed_by_its_strategy_source
     )
 
     readbacks = strategy_readback_operations()
-    tree = ast.parse(inspect.getsource(portfolio_research_operations))
+    package = Path(portfolio_research_operations.__file__).parent
+    tree = ast.parse(
+        "\n".join((package / name).read_text("utf-8") for name in OPERATION_OWNER_SOURCES)
+    )
     table = next(
         node.value
         for node in ast.walk(tree)
@@ -1054,6 +1069,17 @@ def test_seam_fixture_round_trips_one_native_shaped_event_and_one_product_event_
             "control/product_host/composition/workspace_activity.py",
             "control/product_host/composition/local_web_session.py",
             "control/product_host/composition/portfolio_research_operations.py",
+            "control/product_host/composition/portfolio_operations_answers.py",
+            "control/product_host/composition/portfolio_operations_core.py",
+            "control/product_host/composition/portfolio_operations_dispatch.py",
+            "control/product_host/composition/portfolio_operations_installs.py",
+            "control/product_host/composition/portfolio_operations_plans.py",
+            "control/product_host/composition/portfolio_operations_recovery.py",
+            "control/product_host/composition/portfolio_operations_results.py",
+            "control/product_host/composition/portfolio_operations_sessions.py",
+            "control/product_host/composition/portfolio_operations_settings.py",
+            "control/product_host/composition/portfolio_operations_upkeep.py",
+            "control/product_host/composition/portfolio_operations_views.py",
             "control/observation_runtime/log_reads.py",
             "control/observation_runtime/policy.py",
         )

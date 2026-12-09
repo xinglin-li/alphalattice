@@ -691,6 +691,28 @@ def _relay_owner_forwards(methods: dict[str, ast.FunctionDef]) -> list[str]:
     return out
 
 
+OPERATION_OWNER_SOURCES: tuple[str, ...] = (
+    "portfolio_research_operations.py",
+    *(
+        f"portfolio_operations_{part}.py"
+        for part in (
+            "core",
+            "upkeep",
+            "dispatch",
+            "sessions",
+            "answers",
+            "installs",
+            "views",
+            "plans",
+            "recovery",
+            "results",
+            "settings",
+        )
+    ),
+)
+"""The operation owner's source files: its class's module and one module per responsibility."""
+
+
 def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = None) -> list[str]:
     """Relay admission uses normalized authority, never a browser-only or raw-caller gate."""
     base = "src/alphalattice/control/product_host/composition/"
@@ -702,7 +724,14 @@ def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = Non
             else source_syntax_tree(root / base / name)
         )
 
-    host, service = read("local_web_session.py"), read("portfolio_research_operations.py")
+    host = read("local_web_session.py")
+    # The operation owner's class is composed in portfolio_research_operations.py from one
+    # module per responsibility; its methods are read from every one of them that is present.
+    services = {
+        name: read(name)
+        for name in OPERATION_OWNER_SOURCES
+        if (name in sources if sources is not None else (root / base / name).is_file())
+    }
     external = [
         node
         for node in ast.walk(host)
@@ -712,7 +741,12 @@ def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = Non
             for _method, path, admitted in _decorated_routes(node)
         )
     ]
-    methods = {node.name: node for node in ast.walk(service) if isinstance(node, ast.FunctionDef)}
+    methods = {
+        node.name: node
+        for service in services.values()
+        for node in ast.walk(service)
+        if isinstance(node, ast.FunctionDef)
+    }
     out = [] if external else ["person relay: /api/client/operations needs external_client=True"]
     if not _relay_dispatch(methods.get("_execute_observed")):
         out.append("person relay: dispatch needs normalized delegation/relayed authority")
@@ -724,7 +758,7 @@ def relay_authority_problems(root: Path, *, sources: dict[str, str] | None = Non
             ]
         )
     )
-    trees = {"local_web_session.py": host, "portfolio_research_operations.py": service}
+    trees = {"local_web_session.py": host, **services}
     if sources is not None:
         trees.update({name: ast.parse(text) for name, text in sources.items() if name not in trees})
     else:

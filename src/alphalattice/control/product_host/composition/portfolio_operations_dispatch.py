@@ -1,0 +1,867 @@
+"""One request's execution: delivery, observation, memory and the Host's own operations."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from contextlib import nullcontext, suppress
+from dataclasses import fields, replace
+from functools import partial
+from typing import (
+    Any,
+    Literal,
+    cast,
+)
+from uuid import UUID
+
+from pydantic import ValidationError
+
+from alphalattice.capabilities.domain_contracts.source_identity import (
+    source_role_acquisition,
+)
+from alphalattice.control.product_host.composition.answer_turns import (
+    CURRENT_OPERATION as _CURRENT_OPERATION,
+)
+from alphalattice.control.product_host.composition.answer_turns import (
+    finish_observation,
+    name_gate_holder,
+)
+from alphalattice.control.product_host.composition.goal_check import goal_refusal
+from alphalattice.control.product_host.composition.plain_refusals import (
+    explain,
+    refused,
+    task_record_refusal,
+)
+from alphalattice.control.product_host.composition.portfolio_operations_core import (
+    _carried,
+    _Observed,
+    _PortfolioOperationsCore,
+    _request_fields,
+    _selector,
+    edge_proof,
+)
+from alphalattice.control.product_host.composition.research_read_scopes import (
+    trial_reads_once,
+    verified_study_evidence,
+)
+from alphalattice.control.product_host.composition.research_review_outcome import (
+    _review_outcome_body as _review_outcome_body,
+)
+from alphalattice.control.product_host.composition.resource_estimates import (
+    gate_for,
+)
+from alphalattice.control.product_host.composition.task_recovery import (
+    stop_detail,
+)
+from alphalattice.control.product_host.storage.inventory import StorageInventoryError
+from alphalattice.control.product_host.storage.retention import (
+    StorageRetentionError,
+    require_no_pending_cleanup,
+)
+from alphalattice.control.task_control.registry import (
+    LEDGER_REBUILT_NEXT,
+    TaskNotFoundError,
+    TaskQueueHeadAuthorityError,
+    TaskRecordAuthorityError,
+)
+from alphalattice.control.workspace_runtime.content_store import (
+    verified_model_read_scope,
+)
+from alphalattice.control.workspace_runtime.mutation_gate import (
+    GateBusy,
+    gate_subject,
+    request_deadline,
+)
+from alphalattice.control.workspace_runtime.network_access import (
+    network_access,
+)
+from alphalattice.evidence.alternative_evidence.publication.artifacts import (
+    verified_evidence_records,
+)
+from alphalattice.evidence.alternative_evidence.sources.admission import (
+    EvidenceSourceConsent,
+    delegated_consent,
+    evidence_source_consent,
+    record_evidence_source_consent,
+    set_workspace_network,
+)
+from alphalattice.interface.local_application.activity import (
+    ACTIVITY_REFUSAL_DAYS,
+    opens_goal,
+    refusal_code,
+    research_operation,
+)
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+    disclosed,
+    refusal_words,
+    worded_refusal,
+)
+from alphalattice.interface.local_application.failure_codes import (
+    located_failure,
+    owner_failure_code,
+    public_failure,
+    typed_failures,
+)
+from alphalattice.interface.local_application.portfolio_research import (
+    OperationCaller,
+    PortfolioResearchOperationRequest,
+    decision_hash,
+)
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    asked_questions,
+)
+from alphalattice.kernel.door import DoorRefusal, question_key
+from alphalattice.protocols.actor_execution.answers import (
+    AgentRun,
+)
+from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
+
+
+class PortfolioOperationsDispatch(_PortfolioOperationsCore):
+    """One request's execution: delivery, observation, memory and the Host's own operations."""
+
+    __slots__ = ()
+
+    def execute(
+        self,
+        request: PortfolioResearchOperationRequest,
+        *,
+        caller: OperationCaller = "HUMAN",
+        agent_execution: AgentExecutionBinding | None = None,
+    ) -> dict[str, object]:
+        """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        if caller == "EXTERNAL_AUTOMATION" and request.operation == "HOST_STOP":
+            # Shutdown needs the process and its Activity log, even while its workspace is lent.
+            with self.dispatcher.serving_request(resume_writer=False):
+                return self._execute_observed(
+                    request,
+                    caller=caller,
+                    agent_execution=agent_execution,
+                    process_stop=self._host_stop,
+                )
+        run = partial(
+            self._execute_request, request, caller=caller, agent_execution=agent_execution
+        )
+        with self.dispatcher.serving_request():
+            if request.operation in {"ANALYST_READS", "ANALYST_READS_SET"}:
+                # A new offer can replace the pending question only after its relay settles.
+                with self.goals.store.lock:
+                    return self._deliver_questions(request, run(), caller)
+            if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
+                from .host_answer_submission import answer_deadline  # lazy: a keyed agent answer
+
+                with request_deadline(answer_deadline()):
+                    return self._deliver_questions(request, run(), caller)
+            return self._deliver_questions(request, run(), caller)
+
+    def _deliver_questions(
+        self,
+        request: PortfolioResearchOperationRequest,
+        answer: dict[str, object],
+        caller: OperationCaller,
+    ) -> dict[str, object]:
+        """Queue the catalog's actual questions and keep the existing answer projection."""
+        proposed = answer.get("person_questions")
+        if not proposed:
+            return answer
+        provenance = REQUEST_PROVENANCE.get()
+        # Interactive CLI and loopback requests can ask without an agent session.
+        attended = caller != "SERVICE_AUTOMATION"
+        queued: list[tuple[str, dict[str, Any], str | None]] = []
+        roads: list[tuple[str | None, dict[str, Any]]] = []
+        for question in asked_questions(request.operation, proposed):
+            road_id = None
+            if question["code"] == ANALYST_READS_QUESTION:
+                from .roads import ROAD_STEP  # lazy: only a review can ask this question
+
+                if road_step := ROAD_STEP.get():
+                    road_id = road_step.road_id
+            # A goal's opening asks for the goal it opened, which its relay then names.
+            attributed = answer.get("attributed_goal_id") or (
+                answer.get("goal_id") if request.operation == "GOAL_OPEN" else None
+            )
+            key = question_key(
+                question["code"],
+                str(attributed) if attributed else (provenance.goal_id or "") if provenance else "",
+                (provenance.session or "") if provenance else "",
+                road=road_id,
+            )
+            # Who reads is the ANALYST_READS question wherever it is asked, a goal's opening
+            # included, so a review's later offer replaces it under its own key.
+            operation = (
+                "ANALYST_READS" if question["code"] == ANALYST_READS_QUESTION else request.operation
+            )
+            kept = {**question, "road_id": road_id} if road_id else question
+            queued.append((operation, kept, key))
+            roads.append((road_id, question))
+        if not queued:
+            return answer
+        try:  # one request's questions, in one write
+            offered = self.goals.store.decisions.ask_all("question", queued, attended=attended)
+        except DoorRefusal as error:
+            if not attended:
+                return refused(error.failure_code)
+            if refusal_code(answer) is None:
+                raise
+            return answer
+        for (road_id, question), decision in zip(roads, offered, strict=True):
+            if road_id:
+                from .evidence_review_bundles import analyst_reads_offer  # lazy: a review offer
+
+                return {
+                    **answer,
+                    **analyst_reads_offer({**question, "question_id": str(decision.id)}),
+                }
+        return answer
+
+    def _execute_request(
+        self,
+        request: PortfolioResearchOperationRequest,
+        *,
+        caller: OperationCaller,
+        agent_execution: AgentExecutionBinding | None,
+    ) -> dict[str, object]:
+        """Run one operation, recorded under the open goal it works for, if any (OP13).
+
+        A request works for the goal its client names, else for the goal its agent session
+        took; a recorded operation is then kept in the goal's record, and its activity rows
+        name the goal. Reads and the goal's own operations are never attributed.
+        """
+        provenance = REQUEST_PROVENANCE.get()
+        try:
+            goal = (
+                None
+                if request.operation.startswith("GOAL_")
+                or not research_operation(request.operation)
+                else self.goals.attributed_goal(provenance)
+            )
+            member = False
+            if request.operation in {
+                "AGENT_BUNDLE_PREPARE",
+                "COMMITTEE_SUBMIT",
+                "AGENT_ANSWER_SUBMIT",
+            }:
+                from . import committee  # lazy: these requests can carry a committee membership
+
+                member, goal = committee.member_goal(
+                    self.goals.store, request, goal, provenance, self.goals.clock()
+                )
+            if goal is None and opens_goal(request.operation, provenance, member=member):
+                goal = self._open_session_goal(request.operation, provenance)
+            if not request.operation.startswith("GOAL_"):
+                # Before the work, which may deliver to the Session's binding (AUTOBIND).
+                self._autobind(provenance, goal)
+                self._name_goal(provenance, goal)
+        except ValueError as error:
+            # A request naming a goal it cannot count toward is refused before it runs.
+            code = public_failure(error, "goal.refused")
+            return worded_refusal(
+                {
+                    "refused": code,
+                    "next_action": "NAME_AN_OPEN_GOAL_OR_NONE",
+                    **goal_refusal(
+                        error,
+                        request,
+                        attributed_goal_id=provenance.goal_id if provenance else None,
+                    ),
+                }
+            )
+        try:
+            relayed = self.goals.relayed(request, caller, goal, provenance)
+        except ValueError as error:
+            code = public_failure(error, "person_confirmation.refused")
+            return worded_refusal(
+                {"status": "REFUSED", "failure_code": code, "refused": code},
+                **self._network(),
+            )
+        if goal is None:
+            # Every refusal leaves with its words and a way on (OP4).
+            answered = worded_refusal(
+                _carried(
+                    self._execute_observed(request, caller=caller, agent_execution=agent_execution),
+                    request,
+                ),
+                **self._network(),
+            )
+            if request.operation.startswith("GOAL_"):
+                # After a goal's own operation, so the bound fact is filed under it.
+                held = None
+                if request.operation in {"GOAL_OPEN", "GOAL_TAKE"}:
+                    with suppress(Exception):
+                        held = self.goals.attributed_goal(provenance)
+                self._autobind(provenance, held)
+                self._name_goal(provenance, held)
+            return answered
+        delegation = None if relayed else self.goals.delegation(goal, request.operation, caller)
+        scope = REQUEST_PROVENANCE.set(
+            replace(
+                provenance or RequestProvenance(),
+                goal_id=str(goal.goal_id),
+                delegation=delegation,
+                relayed=relayed is not None,
+            )
+        )
+        body: dict[str, object] = {"refused": "person_confirmation.refused"}
+        confirmation = request.person_confirmation
+        road_id = relayed.get("road_id") if relayed is not None else None
+        question_id = confirmation.question_id if confirmation else None
+        held_question = (
+            self.roads.hold_person_question(str(road_id), question_id)
+            if road_id and question_id
+            else nullcontext(True)
+        )
+        try:
+            with held_question as current:
+                if not current:
+                    body = refused("person_confirmation.analyst_offer_changed")
+                else:
+                    # The observer records the actual executor; delegation supplies authority
+                    # only when the existing dispatcher checks the person's step.
+                    body = self._execute_observed(
+                        request,
+                        caller=caller,
+                        agent_execution=agent_execution,
+                    )
+                if (
+                    relayed is not None
+                    and refusal_code(body) is None
+                    and confirmation is not None
+                    and confirmation.question_code is not None
+                ):
+                    assert provenance is not None
+                    key = relayed.get("question_key") or question_key(
+                        confirmation.question_code, str(goal.goal_id), provenance.session or ""
+                    )
+                    self.goals.store.decisions.settle_question(
+                        str(key),
+                        request.operation,
+                        confirmation.words,
+                        asked=confirmation.question
+                        if request.operation == "ANALYST_READS_SET"
+                        else None,
+                        choice=request.analyst_reads_mode if road_id else None,
+                    )
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+            if relayed is not None and refusal_code(body) is not None:
+                # A refused decision did not use the person's yes.
+                self.goals.store.release_relay(str(relayed["key"]))
+        self._observe(
+            lambda: self.goals.attribute(
+                goal, request, body, provenance, delegation=delegation, relayed=relayed
+            )
+        )
+        self._settle_first_use(goal)
+        body = self.goals.resume_decided(
+            goal, request, body, lambda r: self.execute(r, caller=caller)
+        )
+        # The goal the request counted toward, which the answer's context names.
+        return worded_refusal(
+            _carried({**body, "attributed_goal_id": str(goal.goal_id)}, request),
+            **self._network(),
+        )
+
+    def _execute_observed(
+        self,
+        request: PortfolioResearchOperationRequest,
+        *,
+        caller: OperationCaller = "HUMAN",
+        agent_execution: AgentExecutionBinding | None = None,
+        process_stop: Callable[[], dict[str, object]] | None = None,
+    ) -> dict[str, object]:
+        """Observe the actual caller and checked relay; domain owners keep authority.
+
+        Answers/errors leave unchanged; observer failures are counted and isolated.
+        """
+
+        observer = self.observer
+        provenance = REQUEST_PROVENANCE.get()
+        # Delegated or relayed authority affects admission, never the observed caller.
+        authority = (
+            "HUMAN"
+            if provenance is not None and (provenance.delegation or provenance.relayed)
+            else caller
+        )
+        span = (
+            None
+            if observer is None
+            else self._observe(
+                lambda: observer.entered(
+                    request, caller=caller, relayed=bool(getattr(provenance, "relayed", False))
+                )
+            )
+        )
+        operation_scope = _CURRENT_OPERATION.set(span)
+        try:
+            if process_stop is not None:
+                body = process_stop()
+            elif isinstance(recovery := self._recovery_context(request), dict):
+                body = recovery
+            else:
+                # Prove each lifecycle admission and Evidence record once per operation.
+                from alphalattice.investment.alpha_research.scores import (  # lazy: first call
+                    model_renewal,
+                )
+
+                execution_request = (
+                    request
+                    if recovery is None
+                    or request.operation in {"DATA_UPDATE_PLAN", "WORKSPACE_PREPARE_PLAN"}
+                    else replace(request, recovery_task_id=None, recovery_task_hash=None)
+                )
+                with (
+                    edge_proof(request.operation),
+                    source_role_acquisition(fresh=True),
+                    verified_model_read_scope(),
+                    model_renewal.verified_lifecycle_admissions(),
+                    verified_study_evidence(),
+                    verified_evidence_records(),
+                    trial_reads_once(),
+                ):
+                    body = typed_failures(
+                        self._execute_within_memory(
+                            execution_request,
+                            caller=authority,
+                            agent_execution=agent_execution,
+                            direct_person=caller == "HUMAN",
+                        )
+                    )
+                if recovery is not None:
+                    source, declaration, is_preview, normalized = recovery
+                    body = (
+                        self._recovery_preview_answer(source, declaration, body)
+                        if is_preview
+                        else self._recovery_admission_answer(source, normalized, body)
+                    )
+        except BaseException as error:
+            if isinstance(error, GateBusy) and request.operation in {
+                "EVIDENCE_PREPARE",
+                "EVIDENCE_REFRESH",
+                "RESEARCH_UPDATE_PLAN",
+            }:
+                body = {
+                    "status": "REFUSED",
+                    "failure_code": error.code,
+                    **refusal_words(error.code),
+                }
+                if (holder := error.holder) is not None:
+                    name_gate_holder(holder)
+                    writer = ", ".join(
+                        str(holder[key]) for key in ("operation", "task_id") if holder[key]
+                    )
+                    if writer:
+                        body["detail"] = f"{body['detail']} ({writer})"
+            elif isinstance(error, TaskRecordAuthorityError):
+                body = {
+                    **refused("task_control.database_authority_unreadable"),
+                    "refusals": [
+                        task_record_refusal(task_id) for task_id in error.refused_task_ids
+                    ],
+                    "next_requests": {
+                        "workspace": {"operation": "WORKSPACE_SHOW"},
+                        "backups": {"operation": "WORKSPACE_BACKUPS"},
+                    },
+                }
+            elif isinstance(error, TaskQueueHeadAuthorityError):
+                body = self.task_queue_authority_refusal(error)
+            elif isinstance(error, TaskNotFoundError) and (
+                (
+                    error.task_id == request.task_id
+                    and request.operation in {"STATUS", "TASK_RECOVERY", "CANCEL", "RECOVER"}
+                )
+                or (
+                    error.task_id == request.recovery_task_id
+                    and request.recovery_task_id is not None
+                )
+            ):
+                body = {
+                    "status": "REFUSED",
+                    "failure_code": "task_control.task_not_found",
+                    "rule": "task_control.task_not_found",
+                    "refused": "task_control.task_not_found",
+                    "task_id": str(error.task_id),
+                    "next_action": "DISCOVER_TASK_IN_CURRENT_WORKSPACE",
+                    **explain("task_control.task_not_found"),
+                }
+            else:
+                code = owner_failure_code(error)
+                if observer is not None and span is not None:
+                    failure = error
+                    self._observe(lambda: observer.failed(span, failure))
+                if observer is not None and code is not None:
+                    raised = code
+                    self._observe(
+                        lambda: observer.refused(request.operation, raised, caller=caller)
+                    )
+                # Observation keeps the original transport exception.
+                _CURRENT_OPERATION.reset(operation_scope)
+                raise
+        return cast(
+            dict[str, object],
+            finish_observation(self, observer, span, request, body, caller, operation_scope),
+        )
+
+    def _observe(self, step: Callable[[], _Observed]) -> _Observed | None:
+        """One observer step. Its failure is a fact about the observer, kept here."""
+
+        try:
+            return step()
+        except Exception as error:
+            self.observer_failures += 1
+            self.last_observer_failure = type(error).__name__
+            return None
+
+    def _execute_within_memory(
+        self,
+        request: PortfolioResearchOperationRequest,
+        *,
+        caller: OperationCaller,
+        agent_execution: AgentExecutionBinding | None,
+        direct_person: bool,
+    ) -> dict[str, object]:
+        """A heavy plan's answer with its resource estimate; a heavy run refused before
+        admission when its estimated peak exceeds the machine's available memory."""
+
+        gate = gate_for(self.workspace_session.workspace)
+        plan_hash = (
+            request.experiment_plan_hash
+            or request.update_plan_hash
+            or request.preparation_plan_hash
+        )
+        refusal = gate.run_refusal(
+            request.operation, plan_hash, self.workspace_session.task_control_registry
+        )
+        if refusal is not None:
+            return refusal
+        action = partial(
+            self._execute,
+            request,
+            caller=caller,
+            agent_execution=agent_execution,
+            direct_person=direct_person,
+        )
+        with gate_subject(request.operation, request.task_id):
+            body = self.dispatcher._admit(action) if request.operation == "RECOVER" else action()
+        gate.plan_answered(request.operation, body)
+        task_id = body.get("task_id")
+        if isinstance(task_id, str):
+            gate.task_admitted(request.operation, plan_hash, task_id)
+        return disclosed(body, request.operation, self._network)
+
+    def _delivery_export(
+        self, request: PortfolioResearchOperationRequest, caller: OperationCaller
+    ) -> dict[str, object]:
+        """Export dated sealed disclosures."""
+        from . import committee  # lazy: this operation reads the committee
+        from .research_delivery import (  # lazy: numpy, for an export only
+            export_research_delivery,
+            export_update_delivery,
+        )
+
+        if request.update_task_id is not None:
+            task, now = str(request.update_task_id), self.dispatcher.clock()
+            self._file_floor(task, now)
+            readback = self._read_review_update(
+                request.update_task_id, str(request.update_publication_hash)
+            )
+            context = cast(dict[str, Any] | None, readback.get("committee_context"))
+            floor = committee.floor_of(self.goals.store, task) if context else None
+            exported = export_update_delivery(
+                request=request,
+                readback=self._positions(readback, committee_context=context),
+                review=self.review,
+                committee=None if floor is None else committee.commentary(floor, now),
+                read_data_decisions=self.data_issues.rule_decisions,
+                goal_store=self.goals.store,
+                floor=floor,
+            )
+            return committee.daily_asked(
+                self.workspace_session.workspace, self.goals, task, exported
+            )
+        return export_research_delivery(
+            request=request,
+            experiments=self.experiments,
+            review=self.review,
+            caller=caller,
+        )
+
+    def _execute_goal(
+        self, request: PortfolioResearchOperationRequest, caller: OperationCaller
+    ) -> dict[str, object]:
+        """Route goal operations and preserve their named refusals."""
+        try:
+            answer = self.goals.operate(request, caller, REQUEST_PROVENANCE.get())
+            if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
+                self._settle_first_use(self.goals.first_use())
+            return answer
+        except ValidationError as error:
+            return {
+                "status": "REFUSED",
+                **located_failure(error, "goal.document_invalid"),
+                "next_action": "READ_GOAL_SCHEMA_AND_CORRECT_DOCUMENT",
+                "next_requests": {"schema": {"operation": "GOAL_SCHEMA"}},
+            }
+        except (ValueError, KeyError, OSError) as error:
+            return goal_refusal(error, request)
+
+    def _confirmed(
+        self,
+        request: PortfolioResearchOperationRequest,
+        dispatch: Callable[[], dict[str, object]],
+    ) -> dict[str, object]:
+        """File the explicitly authorized request before entering its domain owner."""
+        decisions = self.goals.store.decisions
+        kind: Literal["activation", "confirmation"] = (
+            "activation"
+            if request.operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
+            else "confirmation"
+        )
+        binding = decision_hash(
+            {field.name: getattr(request, field.name) for field in fields(request)}
+        )
+        decisions.approve_person(kind, request.operation, binding)
+        return dispatch()
+
+    def _prepare_operation(
+        self, request: PortfolioResearchOperationRequest
+    ) -> dict[str, object] | None:
+        """Refresh shared inputs before a non-client operation reads them."""
+        self._refresh_prepared_inputs()
+        try:
+            if request.operation in {
+                "GOAL_OPEN",
+                "GOAL_REVISE",
+                "GOAL_ATTACH",
+                "GOAL_NOTE",
+                "GOAL_TAKE",
+                "GOAL_SUBMIT",
+                "GOAL_ABANDON",
+                "RUN",
+                "RECOVER",
+                "EXPERIMENT_RUN",
+                "EXPERIMENT_PROMOTE",
+                "EXPERIMENT_CONTINUE",
+                "EXPERIMENT_CURATE",
+                "EXPERIMENT_LINK_RISK",
+                "EXPERIMENT_FOUNDATION_SEAL",
+                "FREEZE",
+                "DATA_CHANGE_CONFIRM",
+                "DATA_ISSUE_CONFIRM",
+                "DATA_ISSUE_DELEGATE",
+                "DATA_ISSUE_REVOKE",
+                "DATA_UPDATE_RUN",
+                "RESEARCH_INPUT_CONFIRM",
+                "MODEL_TRAINING_INPUT_PREPARE",
+                "FEATURE_CATALOG_BUILD",
+                "FEATURE_TRIAL",
+                "RESEARCH_STRATEGY_PREPARE",
+                "RESEARCH_STRATEGY_INSTALL",
+                "RESEARCH_UPDATE_RUN",
+                "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
+                "STRATEGY_SCORE_RUN",
+                "STRATEGY_CALIBRATION_RUN",
+                "PORTFOLIO_UPDATE_RUN",
+            }:
+                require_no_pending_cleanup(self.workspace_session.workspace)
+        except (StorageRetentionError, StorageInventoryError) as error:
+            return {"status": "REFUSED", "failure_code": error.failure_code}
+        return None
+
+    def _execute_host(
+        self, request: PortfolioResearchOperationRequest, caller: OperationCaller
+    ) -> dict[str, object]:
+        """Serve operations owned by the Host itself."""
+        if request.operation == "PENDING_DECISIONS":
+            return self.pending_decisions(caller=caller)
+        if request.operation == "DECISION_ANSWER":
+            assert request.decision_id is not None and request.decision_answer is not None
+            if caller != "HUMAN":
+                return refused("door.person_required")
+            decisions = self.goals.store.decisions
+            pending = decisions.pending_plugin_activations(request.decision_id)
+            if not pending:
+                return refused("door.decision_not_pending")
+            question = pending[0]
+            said = request.person_confirmation
+            if said is not None and self._relay(said) and said.question != question.words:
+                return refused("person_confirmation.question_words_differ")
+            decisions.answer(question, request.decision_answer, by_person=True)
+            return {
+                "status": "DECISION_ANSWERED",
+                "decision_id": str(request.decision_id),
+                "decision_answer": request.decision_answer,
+            }
+        if request.operation == "ACTIVITY_REFUSALS":
+            if self.observer is None:
+                return refused("activity.storage_unavailable")
+            return self.observer.refusals(days=request.view_last_days or ACTIVITY_REFUSAL_DAYS)
+        if request.operation == "NETWORK_ACCESS":
+            return network_access(**self._network()).body(
+                delegation=self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
+            )
+        if request.operation == "NETWORK_ACCESS_SET":
+            # Network access is the person's authority; a client or an Agent reads it.
+            if caller != "HUMAN":
+                return refused("local_application.network_access_human_only")
+            assert request.network_enabled is not None
+            # A first-use goal's step holds only until its delegation ends (OP19).
+            delegated = self._delegating_goal()
+            return set_workspace_network(
+                **self._network(),
+                enabled=request.network_enabled,
+                delegation=None if delegated is None else f"first-use-goal:{delegated.goal_id}",
+                until=None if delegated is None else self.goals.delegation_ends(delegated),
+                **self._relay(request.person_confirmation),
+            ).body()
+        if request.operation == "EVIDENCE_CONSENT":
+            return self._evidence_consent(evidence_source_consent(self.workspace_session.workspace))
+        if request.operation == "EVIDENCE_INSTALL":
+            assert request.evidence_setup is not None
+            return self._install_evidence(request.evidence_setup, caller)
+        if request.operation == "EVIDENCE_CONSENT_SET":
+            # Source consent is the person's; a first use's agent gives the default budget under
+            # the goal's delegation, and asks the person for more.
+            if caller != "HUMAN":
+                return refused("evidence_review.consent_human_only")
+            delegated = self._delegating_goal()
+            workspace = self.workspace_session.workspace
+            current = evidence_source_consent(workspace)
+            assert request.evidence_documents_per_issuer is not None
+            try:
+                consent = EvidenceSourceConsent(
+                    documents_per_issuer=request.evidence_documents_per_issuer,
+                    total_documents=current.total_documents
+                    if request.evidence_total_documents is None
+                    else request.evidence_total_documents,
+                    total_bytes=current.total_bytes
+                    if request.evidence_total_bytes is None
+                    else request.evidence_total_bytes,
+                    actor="HUMAN" if delegated is None else f"first-use-goal:{delegated.goal_id}",
+                    granted_at=self.dispatcher.clock().isoformat(),
+                )
+            except ValueError:
+                return refused("evidence_review.consent_budget_invalid")
+            given = consent if delegated is None else delegated_consent(current, consent)
+            if given is None:
+                return refused("evidence_review.consent_beyond_delegation")
+            return self._evidence_consent(
+                given if given is current else record_evidence_source_consent(workspace, given)
+            )
+        if request.operation in {"UPGRADE_OVERVIEW", "UPGRADE_ACKNOWLEDGE"}:
+            return self.upgrade(request)
+        if request.operation == "RESEARCH_HISTORY":
+            from .research_history import (  # lazy: research history requested
+                ResearchHistory,
+            )
+
+            try:
+                answer = ResearchHistory(
+                    self.workspace_session,
+                    lambda: self.experiments,
+                    self.portfolio_pipeline,
+                    lambda: self.updates,
+                    lambda: self.research_updates,
+                    self.review_artifacts
+                    if self._review is None
+                    else self._review.review_publications.store,
+                ).listing(
+                    strategy=request.strategy_package_id,
+                    input_id=request.research_input_id,
+                    input_hash=request.input_binding_hash,
+                    kind=request.history_kind,
+                    limit=request.history_limit or 25,
+                    cursor=request.history_cursor,
+                    entry_id=request.history_entry_id,
+                    installed_packages=tuple(self._packages),
+                )
+                if "entries" not in answer:
+                    return answer
+                records = self.workspace_session.task_control_registry.record_collection().records
+                attention = self.supervisor.attention(records)
+                by_id = {record.task_id: record for record in records}
+                for entry in cast("list[dict[str, Any]]", answer["entries"]):
+                    if entry["task_id"] is not None:
+                        task_id = UUID(entry["task_id"])
+                        fact = attention.get(task_id)
+                        if fact is not None:
+                            entry["attention"] = fact.model_dump(mode="json")
+                        record = by_id.get(task_id)
+                        if record is not None:
+                            entry["task_kind"] = record.task_kind
+                            entry["task_record_hash"] = record.record_hash
+                        if (
+                            record is not None
+                            and record.failure_code == "task_control.ledger_rebuilt"
+                        ):
+                            entry["detail"] = stop_detail(
+                                record.task_kind, record.failure_code, "TASK_CONTROL"
+                            )
+                            if self._offers_replan(record):
+                                entry["stop_next"] = LEDGER_REBUILT_NEXT
+                return answer
+            except (ValueError, KeyError, OSError) as error:
+                return {
+                    "status": "REFUSED",
+                    **located_failure(error, "research_history.refused"),
+                }
+        if request.operation.startswith("MODEL_"):
+            return self._model_operation(request, caller)
+        if request.operation == "PORTFOLIO_READBACK":
+            # Only this operation reads the saved Portfolio context.
+            from .portfolio_result_context import (  # lazy: on use
+                read_portfolio,
+            )
+
+            return read_portfolio(self, request, caller=caller)
+        if request.operation in {"STRATEGY_ACTIVATE", "STRATEGY_DEACTIVATE"}:
+            return self._strategy_activation(request, caller)
+        if request.operation in {
+            "FEATURE_EXTENSIONS",
+            "FEATURE_REVIEW",
+            "FEATURE_ACTIVATE",
+            "FEATURE_DEACTIVATE",
+        }:
+            return self._feature_extension_operation(request, caller)
+        raise DoorRefusal("door.operation_unregistered", request.operation)
+
+    def _execute_review(
+        self, request: PortfolioResearchOperationRequest, run: Callable[[], dict[str, object]]
+    ) -> dict[str, object]:
+        """Retain the review owner's selector and book refusal projection."""
+        try:
+            return run()
+        except ValueError as error:
+            from ....oversight.chief_risk_officer.decision import (  # lazy: invalid view filter
+                book_evidence,
+            )
+
+            if not isinstance(error, book_evidence.PortfolioEvidenceReviewError):
+                raise
+            stray = "product_host.evidence_review_update_selector_invalid:position_basis"
+            if str(error) == stray:
+                return refused(stray, book=_request_fields(request, "position_basis"))
+            worded = self._selector_refusal(str(error), request)
+            if worded is not None:
+                return worded
+            code = "product_host.evidence_review_evidence_not_current"
+            if str(error) != code:
+                raise
+            selector = _selector(request)
+            return refused(code, book=None if selector is None else selector.request_fields())
+
+    def _agent_run(self) -> AgentRun | None:
+        """The Session that submitted an answer, recorded beside it (AU3, LAWS.md ID7).
+
+        A review member's own answer is named on its bundle's thread; otherwise which child
+        wrote it is not observed, so the record names the host and Session alone. None for a
+        request that names no agent Session.
+        """
+        provenance = REQUEST_PROVENANCE.get()
+        if provenance is None or provenance.vendor is None or provenance.session is None:
+            return None
+        run: AgentRun = AgentRun.model_validate(
+            {"host": provenance.vendor, "session_id": provenance.session, "basis": "NOT_OBSERVED"}
+        )
+        return run

@@ -1456,10 +1456,11 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
                 "alphalattice.control.product_host.data_preparation.application.network_access",
                 closed,
             )
-            patch.setattr(
-                "alphalattice.control.product_host.composition.portfolio_research_operations.network_access",
-                closed,
-            )
+            for owner in ("portfolio_operations_dispatch", "portfolio_operations_sessions"):
+                patch.setattr(
+                    f"alphalattice.control.product_host.composition.{owner}.network_access",
+                    closed,
+                )
             code, preview = _cli(live, "preparation", "plan")
             code, hint = send({"operation": "NETWORK_ACCESS"})
             assert all(hint[k] == v for k, v in preview["source_access"]["network_access"].items())

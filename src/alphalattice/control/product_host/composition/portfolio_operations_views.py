@@ -1,0 +1,478 @@
+"""The workspace's context, the Session projection, controls and their offers."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from alphalattice.control.product_host.composition.plain_refusals import (
+    explain,
+)
+from alphalattice.control.product_host.composition.portfolio_operations_core import (
+    _STRATEGY_READS,
+    _latest_update,
+    _PortfolioOperationsCore,
+)
+from alphalattice.control.product_host.composition.research_review_outcome import (
+    _review_outcome_body as _review_outcome_body,
+)
+from alphalattice.control.product_host.composition.strategy_tasks import (
+    latest_by_strategy,
+    strategy_task,
+)
+from alphalattice.control.task_control.contracts import (
+    TaskLifecycle,
+    TaskRecord,
+)
+from alphalattice.control.task_control.registry import (
+    TaskVersionStale,
+)
+from alphalattice.interface.local_application.failure_codes import (
+    located_failure,
+)
+from alphalattice.interface.local_application.portfolio_research import (
+    OperationCaller,
+    PortfolioResearchOperationRequest,
+)
+
+
+class PortfolioOperationsViews(_PortfolioOperationsCore):
+    """The workspace's context, the Session projection, controls and their offers."""
+
+    __slots__ = ()
+
+    def workspace_context(self, *, caller: OperationCaller) -> dict[str, object]:
+        """Join existing read operations on demand; no cached readiness or new authority."""
+        sections: dict[str, object] = {}
+        requests = (
+            (
+                "goals",
+                PortfolioResearchOperationRequest(operation="GOAL_LIST", history_limit=5),
+            ),
+            ("inputs", PortfolioResearchOperationRequest(operation="RESEARCH_INPUTS")),
+            (
+                "recent_research",
+                PortfolioResearchOperationRequest(operation="RESEARCH_HISTORY", history_limit=5),
+            ),
+            ("tasks", PortfolioResearchOperationRequest(operation="TASKS")),
+            ("data_update", PortfolioResearchOperationRequest(operation="DATA_UPDATE_READBACK")),
+            # Read preparation state and its next step once with the session.
+            (
+                "preparation",
+                PortfolioResearchOperationRequest(operation="WORKSPACE_PREPARE_READBACK"),
+            ),
+        )
+        # Share each store across six readers. A Data writer never blocks entry:
+        # saved-input/Task metadata uses its owners; mutable Data discovery stays
+        # explicitly unread, never empty or cached as ready.
+        with self.workspace_session.reads(
+            timeout_seconds=0.05, proves_market_bytes=False
+        ) as batched:
+            for name, request in requests:
+                if not batched and name == "data_update":
+                    sections[name] = {
+                        "status": "BUSY",
+                        "failure_code": "workspace_context.writer_busy",
+                        "message": "Current data state is being changed; Task progress and saved "
+                        "inputs remain readable.",
+                        "next_action": "DATA_UPDATE_READBACK",
+                    }
+                    continue
+                try:
+                    sections[name] = self.execute(request, caller=caller)
+                except (ValueError, KeyError, OSError) as error:
+                    sections[name] = {
+                        "status": "REFUSED",
+                        **located_failure(error, "portfolio_research.section_refused"),
+                    }
+        return {
+            **sections,
+            "verification": "DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE",
+            "actions": [
+                {
+                    "action": "update_data",
+                    "label": "Update source data",
+                    "entry_operation": "DATA_UPDATE_PLAN",
+                    "configured": self.has_data_update
+                    and self.workspace_manifest.data_update is not None,
+                    "selection": [],
+                    "effect": "May fetch data and rebuild affected Features after confirmation; "
+                    "does not change sealed research inputs.",
+                    "confirmation": "HUMAN",
+                    "panel": "workspace",
+                },
+                {
+                    "action": "capture_input",
+                    "label": "Seal a research input version",
+                    "entry_operation": "RESEARCH_INPUT_PLAN",
+                    "selection": ["research_input_id"],
+                    "effect": "Capture prepared local data as an immutable input, or reuse an "
+                    "unchanged version; does not run an experiment.",
+                    "confirmation": "HUMAN",
+                    "panel": "workspace",
+                },
+                {
+                    "action": "research",
+                    "label": "Research with an existing input",
+                    "entry_operation": "EXPERIMENT_CONTROLS",
+                    "selection": ["research_input_id", "input_binding_hash", "experiment_kind"],
+                    "effect": "Obtain a declaration, then PLAN before RUN. Selected sealed "
+                    "inputs remain fixed; browsing does not download data or fit models.",
+                    "confirmation": "INSPECT_PLAN_BEFORE_RUN",
+                    "panel": "research",
+                },
+            ],
+        }
+
+    def session_projection(
+        self,
+        *,
+        session_token: str,
+        include_context: bool = False,
+        caller: OperationCaller = "HUMAN",
+    ) -> dict[str, object]:
+        # Context's first reader refreshes the manifest inside its shared scope.
+        # Refreshing here would reopen Task Control before that scope.
+        """Read session mode, capacity and installed strategy context.
+
+        Args:
+            session_token: Explicit connection session token to project.
+            include_context: Whether to include the workspace context projection.
+            caller: Declared operation caller.
+
+        Returns:
+            Preparation/research mode, bounded execution capacity and exact available strategy
+            views.
+        """
+        if include_context:
+            context = {"research_context": self.workspace_context(caller=caller)}
+        else:
+            self._refresh_prepared_inputs()
+            context = {}
+        if not self.installed():
+            return {
+                **context,
+                "workspace_id": self.workspace_manifest.workspace_id,
+                "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
+                "execution_mode": "RESEARCH_PREPARATION",
+                "session_token": session_token,
+                "capacity": {"active": 1, "queued": 1},
+                "strategy": None,
+                "installed_strategies": [],
+            }
+        assert self.service is not None
+        package = (
+            self._package(self.workspace_manifest.default_strategy_package_id)
+            if self.workspace_manifest.default_strategy_package_id is not None
+            else None
+        )
+        return {
+            **context,
+            "workspace_id": self.service.workspace_id,
+            "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
+            "execution_mode": "DEVELOPMENT_REPLAY",
+            "session_token": session_token,
+            "capacity": {"active": 1, "queued": 1},
+            "strategy": None
+            if package is None
+            else {
+                "strategy_id": package.strategy_id,
+                "package_hash": package.package_hash,
+                "score_source_mode": self.workspace_manifest.default_score_source_mode,
+                "score_source": package.score_source(
+                    self.workspace_manifest.default_score_source_mode
+                    or package.default_score_source_mode
+                ).description,
+                "merge_semantics": package.merge_semantics,
+                "component_count": len(package.component_plan),
+            },
+            "installed_strategies": [
+                {
+                    "strategy_id": value.strategy_id,
+                    "package_hash": value.package_hash,
+                    "score_source_modes": list(value.installed_modes),
+                    "research_update_configured": self._update_configured(value.strategy_id),
+                    "strategy_dates": None
+                    if self.activations is None
+                    else self.activations.dates(value.strategy_id),
+                }
+                for value in sorted(self._packages.values(), key=lambda item: item.strategy_id)
+            ],
+        }
+
+    def _update_configured(self, package_id: str) -> bool:
+        if self.workspace_manifest.data_update is None or not all(
+            any(v.strategy_package_id == package_id for v in bindings or ())
+            for bindings in (
+                self.workspace_manifest.score_inputs,
+                self.workspace_manifest.decision_updates,
+            )
+        ):
+            return False
+        updates = self.updates
+        assert updates is not None
+        checkpoint = updates._checkpoint(package_id, current=False)
+        if not updates.model_bindings_match(checkpoint):
+            return False
+        return not any(c.weight_rule == "mu.iv0" for c in checkpoint.recipe.components) or any(
+            v.strategy_package_id == package_id
+            for v in self.workspace_manifest.calibration_inputs or ()
+        )
+
+    def controls(self, strategy_package_id: str | None) -> dict[str, object]:
+        """Project the installed portfolio controls and explicit frozen/refused choices.
+
+        Args:
+            strategy_package_id: Optional explicit package selection; otherwise use the declared
+                default.
+
+        Returns:
+            Service catalog, selected package presentation, admitted controls and frozen
+            controls/refusals.
+        """
+
+        # Only this operation needs risk reports.
+        from ..research_authoring.risk_reports import (  # lazy: on use
+            RiskReportLinks,
+        )
+
+        assert self.service is not None
+        catalog = self.service.controls
+        package = self._package(
+            strategy_package_id or self.workspace_manifest.default_strategy_package_id
+        )
+        rows, frozen = self._package_controls(package)
+        return {
+            "catalog_hash": catalog.catalog_hash,
+            "presentation_hash": catalog.presentation_hash,
+            "package_hash": package.package_hash,
+            "strategy_package_id": package.strategy_id,
+            "report_reference_selection": RiskReportLinks.selection(
+                task_kind="INSTALLED_STRATEGY_BOOK", completed_portfolio=False
+            ),
+            "strategy_dates": None
+            if self.activations is None
+            else self.activations.dates(package.strategy_id),
+            "default_score_source_mode": package.default_score_source_mode,
+            "score_source_modes": list(package.installed_modes),
+            "controls": rows,
+            "frozen": frozen,
+            "template": {
+                "strategy_package_id": package.strategy_id,
+                "score_source_mode": package.default_score_source_mode,
+                **{str(row["control_id"]): row["default_value"] for row in rows},
+            },
+            "next_requests": {
+                "preview": {
+                    "operation": "PLAN",
+                    "spec": {"strategy_package_id": package.strategy_id},
+                }
+            },
+            "refused": [
+                {
+                    "control_id": refusal.control_id,
+                    "refusal_code": refusal.refusal_code,
+                    "reason": refusal.reason,
+                    "evidence_reference": refusal.evidence_reference,
+                }
+                for refusal in catalog.refusals
+            ],
+            # Whether the package runs forward, from which book and through when, and what a
+            # person can do with it (LS1).
+            "activation": {"status": "INACTIVE"}
+            if self.activations is None
+            else self._activation_offer(package.strategy_id),
+        }
+
+    def _strategy_task(
+        self, request: PortfolioResearchOperationRequest
+    ) -> UUID | dict[str, object]:
+        """The Task a readback of work planned per strategy reads, or its answer without one.
+
+        Its Task, or its strategy's latest, never another strategy's; unselected, refused where two
+        strategies hold Tasks. The owner then reads the Task it is handed.
+        """
+        registry = self.workspace_session.task_control_registry
+        return strategy_task(
+            _STRATEGY_READS[request.operation],
+            request.operation,
+            registry.tasks(),
+            registry.task,
+            request.task_id,
+            request.strategy_package_id,
+        )
+
+    def _automation_answer(self, body: dict[str, object]) -> dict[str, object]:
+        """The daily update with the strategies it runs forward, and a person's two requests
+        on it: on for exactly those strategies, or off. It offers no other package, and
+        refuses one by name (`research_update.automation_package_not_installed`)."""
+        from .research_history import (  # lazy: research history requested
+            ResearchHistory,
+        )
+
+        assert self.automation is not None
+        ids = sorted(self.automation.installed)
+        # Each strategy owns its latest update and its read.
+        read = _STRATEGY_READS["RESEARCH_UPDATE_READBACK"]
+        latest = latest_by_strategy(
+            (
+                task
+                for task in self.workspace_session.task_control_registry.tasks()
+                if read.kind(task)
+            ),
+            read.path,
+        )
+        rows = [
+            {
+                "strategy_package_id": package_id,
+                **(
+                    {"status": "ACTIVE"}
+                    if self.activations is None
+                    else self.activations.summary(package_id)
+                ),
+                "latest_update": (
+                    None
+                    if (task := latest.get(package_id)) is None
+                    else {
+                        **(_latest_update(task) or {}),
+                        **(
+                            ResearchHistory.latest_update(self.research_updates, task)
+                            if task.lifecycle is TaskLifecycle.SUCCEEDED
+                            and self.research_updates is not None
+                            else {}
+                        ),
+                    }
+                ),
+            }
+            for package_id in ids
+        ]
+        settings = body.get("settings")
+        on = (
+            body.get("status") == "ENABLED_SERVICE_LIFETIME"
+            and isinstance(settings, dict)
+            and list(settings.get("package_ids") or ()) == ids
+        )
+        requests: dict[str, object] = {}
+        if ids and not on:
+            requests["enable"] = {
+                "operation": "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
+                "automation_enabled": True,
+                "automation_package_ids": ids,
+            }
+        if body.get("status") != "DISABLED":
+            requests["disable"] = {
+                "operation": "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
+                "automation_enabled": False,
+                "automation_package_ids": [],
+            }
+        return {**body, "runs_forward": rows, "next_requests": requests}
+
+    def _forward_intents(self) -> list[dict[str, object]]:
+        """Each installed research strategy's way forward, beside the inputs' flows.
+
+        A strategy that runs forward offers its daily update's plan; one that does not names its
+        activation, a person's, with the book it would activate or the book it holds. A default
+        installation's packages have no activation and are not listed.
+        """
+        from .strategy_activation import (  # lazy: workspace's forward intent
+            INSTALLED_BOOK_WORDS,
+            RUN_FORWARD_WORDS,
+        )
+
+        road = (first := self.goals.first_use()) is not None and bool(
+            self.goals.first_use_delegation(first)["active"]
+        )
+        if not self.installed():
+            # No strategy installed: the way begins at the research strategy's controls, which
+            # name each missing component's first step: the first intent, the
+            # shortest way to positions, ahead of the inputs' Lab flows.
+            return [
+                {
+                    "flow": "RUN_FORWARD",
+                    "status": "NO_RESEARCH_STRATEGY_INSTALLED",
+                    "detail": RUN_FORWARD_WORDS[road],
+                    "next_requests": {
+                        "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}
+                    },
+                }
+            ]
+        if self.activations is None:
+            return []
+        intents: list[dict[str, object]] = []
+        for package_id in sorted(self._packages):
+            offer = self._activation_offer(package_id)
+            if (
+                offer["status"] == "INACTIVE"
+                and "next_requests" not in offer
+                and "held" not in offer
+            ):
+                # Installed with no book yet: its whole-support book comes next.
+                intents.append(
+                    {
+                        "flow": "RUN_FORWARD",
+                        "strategy_package_id": package_id,
+                        "status": "NO_BOOK_YET",
+                        "detail": INSTALLED_BOOK_WORDS[road],
+                        "next_requests": {
+                            "books": {"operation": "CONTROLS", "strategy_package_id": package_id}
+                        },
+                    }
+                )
+                continue
+            intents.append(
+                {
+                    "flow": "RUN_FORWARD",
+                    "strategy_package_id": package_id,
+                    "activation": offer,
+                    "next_requests": {
+                        "update": {
+                            "operation": "RESEARCH_UPDATE_PLAN",
+                            "strategy_package_id": package_id,
+                        }
+                    }
+                    if offer["status"] == "ACTIVE"
+                    else {"books": {"operation": "CONTROLS", "strategy_package_id": package_id}},
+                }
+            )
+        return intents
+
+    def _reopen_runner_block(self, record: TaskRecord, confirmed: str) -> dict[str, object]:
+        """Reopen a Task the runner itself blocked, as its RECOVER confirms.
+
+        The block is Task Control's own (`TASK_STAGE_RAISED`, or the memory check before a
+        stage), so any Task kind reopens: the cause is fixed or memory is free, the confirmed
+        version reopens it as interrupted, and the resume reruns the stage (its raise budget
+        whole, the memory check first).
+        """
+        registry = self.workspace_session.task_control_registry
+        try:
+            reopened = registry.mark_recovery_required(
+                task_id=record.task_id,
+                failure_code=str(record.failure_code),
+                observed_at=self.dispatcher.clock(),
+                allow_blocked=True,
+                expected_task_hash=confirmed,
+            )
+        except TaskVersionStale:
+            current = registry.task(record.task_id)
+            return {
+                "failure_code": "task_control.recovery_version_stale",
+                "task_id": str(record.task_id),
+                "lifecycle": current.lifecycle.value,
+                "task_record_hash": current.record_hash,
+            }
+        return {
+            "disposition": "RETRY_ADMITTED",
+            "task_id": str(record.task_id),
+            "task_record_hash": reopened.record_hash,
+        }
+
+    def _activation_offer(self, package_id: str) -> dict[str, object]:
+        """The activation's offer, a held book with its refusal's words."""
+        assert self.activations is not None
+        offer: dict[str, object] = self.activations.offer(package_id)
+        held = offer.get("held")
+        if isinstance(held, dict):
+            detail = explain(str(held["failure_code"])).get("detail")
+            if detail is not None:
+                held["detail"] = detail
+        return offer

@@ -1,0 +1,190 @@
+"""Backups, verification sweeps, the idle file-trust scrub and the catalog's upkeep."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from alphalattice.capabilities.domain_contracts.environment import file_trust
+from alphalattice.control.product_host.composition.portfolio_operations_core import (
+    _PortfolioOperationsCore,
+)
+from alphalattice.control.product_host.composition.research_read_scopes import (
+    TRIALS_DIRECTORY,
+)
+from alphalattice.control.product_host.composition.research_review_outcome import (
+    _review_outcome_body as _review_outcome_body,
+)
+from alphalattice.control.task_control.contracts import (
+    TaskLifecycle,
+)
+from alphalattice.control.workspace_runtime.mutation_gate import (
+    GateBusy,
+)
+from alphalattice.evidence.alternative_evidence.sources.admission import (
+    DEFAULT_SOURCE_CONSENT,
+    EvidenceSourceConsent,
+)
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+)
+
+
+class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
+    """Backups, verification sweeps, the idle file-trust scrub and the catalog's upkeep."""
+
+    __slots__ = ()
+
+    def _resume_feature_trials(self) -> None:
+        ledger = self.workspace_session.workspace / TRIALS_DIRECTORY
+        if ledger.is_dir():
+            self.trials.advance_all()
+
+    def _worker_idle(self) -> None:
+        """Resume idle work, then maintain the catalog after any waiting backup."""
+
+        if self._automation is not None:
+            self._automation.command_completed()
+        self._resume_feature_trials()
+        self.sweep_if_due()
+        self._take_backup()
+        self._maintain_catalog()
+
+    def start_file_scrub(self) -> None:
+        """Start the proof worker only when the workspace uses retained file trust."""
+        if self._file_scrub is None and file_trust():
+            from ..maintenance.file_trust_scrub import (  # lazy: retained trust enabled.
+                IdleFileTrustScrub,
+            )
+
+            scrub = IdleFileTrustScrub(
+                self.workspace_session.workspace, self.dispatcher, self.timers
+            )
+            scrub.start()
+            self._file_scrub = scrub
+            self.dispatcher.watch_foreground_idle(scrub.idle)
+
+    def stop_file_scrub(self, timeout: float | None) -> bool:
+        """Finish the current proof slice before the Host releases its workspace."""
+        return self._file_scrub is None or self._file_scrub.close(timeout)
+
+    def _maintain_catalog(self) -> None:
+        """Use the writer and backup holds after Tasks and automatic backup."""
+        from alphalattice.foundation.data_layer.history import store  # lazy: on use
+
+        from ..storage.input_references import ResearchInputStorage  # lazy: idle retention
+
+        if self.dispatcher.stop_requested():
+            return
+        candidate = ResearchInputStorage.panel_retirement_candidate(
+            self.workspace_session.workspace
+        )
+        try:
+            with self.workspace_session.mutation_gate.try_hold(timeout_seconds=0.01):
+                if self._tasks_wait():
+                    return
+                port = store()
+                if port is None:
+                    return
+
+                def maintain() -> None:
+                    port.maintain_idle()
+                    if candidate is not None:
+                        self.storage.settle_panel_retirement(candidate)
+
+                # Task context takes the log before querying the dispatcher.
+                with port.log.reading():
+                    self.dispatcher.run_between_tasks(maintain)
+        except GateBusy:
+            pass
+
+    @contextmanager
+    def recover_after_connection(self) -> Iterator[None]:
+        """Publish the connection, then recover before trial and backup readers proceed."""
+        with self._backup_lock:
+            with self._trial_lock:
+                yield
+                self._resume_feature_trials()
+            self._take_backup()
+
+    def _take_backup(self) -> None:
+
+        # Held backup recovery and the worker's idle callback need the backup store.
+        from ..storage.backup import (  # lazy: on use
+            take_automatic_backup,
+        )
+
+        with self._backup_lock:
+            take_automatic_backup(
+                self.workspace_session.workspace,
+                clock=self.dispatcher.clock,
+                gate=self.workspace_session.mutation_gate,
+                tasks_waiting=self._tasks_wait,
+                stop=lambda: self.dispatcher.closing,
+            )
+
+    @staticmethod
+    def _evidence_consent(consent: EvidenceSourceConsent) -> dict[str, object]:
+        # The running Host admits the official source under it at the next Evidence read.
+        return {
+            "status": "EVIDENCE_SOURCE_CONSENT",
+            "consent": consent.body(),
+            "default_budget": DEFAULT_SOURCE_CONSENT.body(),
+        }
+
+    def _tasks_wait(self) -> bool:
+        return any(
+            task.lifecycle in {TaskLifecycle.QUEUED, TaskLifecycle.RUNNING, TaskLifecycle.DEFERRED}
+            for task in self.workspace_session.task_control_registry.tasks()
+        )
+
+    def sweep_if_due(self) -> None:
+        """Admit the verification sweep when it is due and nothing else waits.
+
+        The workspace's lowest priority, it runs only in time the Tasks leave idle: never while
+        a deferral holds the running place, which it would only queue behind.
+        """
+        from .verification_sweep import (  # lazy: verification is due
+            StudyVerificationSweepCommand,
+        )
+
+        with self.sweep.admission:
+            if self.sweep.due() and not self._tasks_wait():
+                self.dispatcher.submit(StudyVerificationSweepCommand(self.sweep, "DUE"))
+
+    def verify_all(self) -> dict[str, object]:
+        """Admit a whole sweep at once: every saved study verified in full."""
+        from .verification_sweep import (  # lazy: verification is due
+            StudyVerificationSweepCommand,
+        )
+
+        studies = len(self.sweep.saved_studies())
+        sent = self.dispatcher.submit(StudyVerificationSweepCommand(self.sweep, "ALL"))
+        if sent.task_id is None:
+            return {
+                "status": "REFUSED",
+                "failure_code": "task_control.queue_full"
+                if sent.disposition == "REFUSED_QUEUE_FULL"
+                else "study_verification_sweep.not_admitted",
+                "detail": sent.refusal_detail,
+                "saved_studies": studies,
+            }
+        return {
+            "status": "ADMITTED",
+            "task_id": str(sent.task_id),
+            "lifecycle": sent.lifecycle,
+            "saved_studies": studies,
+            "next_requests": {"status": {"operation": "STATUS", "task_id": str(sent.task_id)}},
+        }
+
+    def _data_decisions(self, caller: str) -> str | None:
+        """The first-use delegation the reader's goal gives it over its preparation's data issues.
+
+        A read is attributed to no goal, so the goal is the one the request names or its
+        session holds, as the confirm it leads to will be attributed.
+        """
+        try:
+            goal = self.goals.attributed_goal(REQUEST_PROVENANCE.get())
+        except ValueError:
+            goal = None
+        return self.goals.data_decisions(goal, caller)

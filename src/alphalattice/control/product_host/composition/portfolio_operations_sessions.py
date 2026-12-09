@@ -1,0 +1,267 @@
+"""An agent Session's goal: opening, binding, naming and the first use's delegation."""
+
+from __future__ import annotations
+
+from contextlib import suppress
+from pathlib import Path
+from typing import (
+    Any,
+)
+from uuid import UUID
+
+from alphalattice.control.product_host.composition.portfolio_operations_core import (
+    _PortfolioOperationsCore,
+)
+from alphalattice.control.product_host.composition.research_review_outcome import (
+    _review_outcome_body as _review_outcome_body,
+)
+from alphalattice.control.product_host.publication.goals import (
+    session_work_declaration,
+)
+from alphalattice.control.workspace_runtime.mutation_gate import (
+    GateBusy,
+)
+from alphalattice.control.workspace_runtime.network_access import (
+    network_access,
+    set_network_access,
+)
+from alphalattice.evidence.alternative_evidence.sources.admission import (
+    DEFAULT_SOURCE_CONSENT,
+    evidence_source_consent,
+    record_evidence_source_consent,
+)
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+)
+from alphalattice.interface.local_application.goals import (
+    Goal,
+)
+from alphalattice.interface.local_application.native_bridge import (
+    HOSTS,
+    NativeBridgeError,
+    NativeResearchBinding,
+    autobind_root,
+    file_bound_fact,
+    session_project,
+)
+from alphalattice.interface.local_application.native_setup import (
+    admitted_session_project,
+    autobind_session,
+    remind_binding,
+    unbound,
+)
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
+)
+from alphalattice.kernel.execution import execution_port
+
+
+class PortfolioOperationsSessions(_PortfolioOperationsCore):
+    """An agent Session's goal: opening, binding, naming and the first use's delegation."""
+
+    __slots__ = ()
+
+    def _open_session_goal(
+        self, operation: str, provenance: RequestProvenance | None
+    ) -> Goal | None:
+        """Open a goal for an identified Session's first research request when it holds none.
+
+        Under the person's hands-off rule the work is recorded from the first call: the goal
+        names the request that began it, and the Session holds it as `goal open` would. The
+        Session may open its own goal, the person's sentence for a first use, to replace it.
+        Nothing here refuses the request (AUTOBIND).
+        """
+        assert provenance is not None and provenance.vendor is not None
+        try:
+            opened = self.goals.operate(
+                PortfolioResearchOperationRequest(
+                    operation="GOAL_OPEN",
+                    goal_declaration=session_work_declaration(operation, provenance.vendor),
+                ),
+                "EXTERNAL_AUTOMATION",
+                provenance,
+            )
+            if opened.get("status") != "GOAL_SAVED":
+                return None
+            goal_id = UUID(str(opened["goal_id"]))
+            self.goals.store.attribute(goal_id, {"goal_origin": "SESSION_WORK"})
+            return self.goals.store.head(goal_id)
+        except Exception:
+            return None
+
+    def _autobind(self, provenance: RequestProvenance | None, goal: Goal | None = None) -> None:
+        """Bind the Session a request names, once, when nothing binds it to this workspace.
+
+        A Session is bound by working: its bound fact names it in Team and its Goal from the
+        first call; a Codex child binds its lead. Its answers say how (AUTOBIND).
+        """
+        if provenance is None or provenance.vendor not in HOSTS or not provenance.session:
+            return
+        key = (provenance.vendor, provenance.session)
+        workspace = Path(self.workspace_session.workspace)
+        remind_binding(*key, workspace)
+        if key in self.autobound:
+            return
+        self.autobound.add(key)
+        try:
+            if self._served(key, workspace):
+                return
+            above = None
+            with suppress(NativeBridgeError):
+                above = session_project(workspace.resolve(), key[0])
+            root, lead = autobind_session(workspace, *key, project=above)
+            if above is not None:
+                self.native_projects.add(above)
+            self.autobound.add((key[0], lead))
+            binding = NativeResearchBinding.read(root, session=(key[0], lead))
+            observer = self.observer
+            if binding is not None and observer is not None:
+                file_bound_fact(
+                    root,
+                    binding,
+                    at=self.dispatcher.clock(),
+                    publish=lambda document: self.declare_event(observer, document),
+                    goal_hash=None if goal is None else goal.goal_hash,
+                )
+                if goal is not None:
+                    self.goals_named.add((*key, str(goal.goal_id)))
+        except GateBusy:  # nothing was filed: the Session's next request binds it
+            self.autobound.discard(key)
+            return
+        except Exception as error:
+            unbound(error)
+            return
+        if self.read_native_usage is not None:
+            execution_port().process_threads("native-usage", workers=1).submit_latest(
+                workspace, self.read_native_usage
+            )
+
+    def _name_goal(self, provenance: RequestProvenance | None, goal: Goal | None) -> None:
+        """File, once, the goal a bound Session holds, so its Sessions row reads it.
+
+        A goal the Host opened for the Session, or one it opened or took itself, is named by
+        the same product fact as its binding; the Session never has to declare it. Any
+        failure leaves the request as it is.
+        """
+        observer = self.observer
+        if (
+            observer is None
+            or provenance is None
+            or provenance.vendor not in HOSTS
+            or not provenance.session
+            or goal is None
+        ):
+            return
+        with suppress(Exception):
+            key = (provenance.vendor, provenance.session, str(goal.goal_id))
+            if key in self.goals_named:
+                return
+            self.goals_named.add(key)
+            workspace = Path(self.workspace_session.workspace)
+            found = self._session_binding((provenance.vendor, provenance.session), workspace)
+            if found is not None:
+                try:
+                    file_bound_fact(
+                        *found,
+                        at=self.dispatcher.clock(),
+                        publish=lambda document: self.declare_event(observer, document),
+                        goal_hash=goal.goal_hash,
+                    )
+                except GateBusy:  # nothing was filed: the next request names it
+                    self.goals_named.discard(key)
+
+    def _session_binding(
+        self, session: tuple[str, str], workspace: Path
+    ) -> tuple[Path, NativeResearchBinding] | None:
+        """This exact Session's binding of this workspace, wherever it is kept.
+
+        The configured project above the workspace, a project this Host admitted, or the
+        workspace's own folder where the Host bound the Session itself (AUTOBIND).
+        """
+        projects: list[Path] = []
+        with suppress(NativeBridgeError):
+            above = session_project(workspace.resolve(), session[0])
+            admitted_session_project(workspace, above, session[0])
+            projects.append(above)
+        projects.extend(sorted(self.native_projects))
+        projects.append(autobind_root(workspace))
+        for project in projects:
+            with suppress(NativeBridgeError, OSError):
+                binding = NativeResearchBinding.read(project, session=session)
+                if binding is not None and binding.workspace.resolve() == workspace.resolve():
+                    return project, binding
+        return None
+
+    def _served(self, session: tuple[str, str], workspace: Path) -> bool:
+        """Whether a binding of this Session, or of its lead, already serves this workspace."""
+        projects = {autobind_root(workspace), *self.native_projects}
+        with suppress(NativeBridgeError):
+            projects.add(session_project(workspace.resolve(), session[0]))
+        return any(
+            binding.workspace.resolve() == workspace.resolve() and binding.serves(session)
+            for project in projects
+            for binding in NativeResearchBinding.bindings(project)
+        )
+
+    @staticmethod
+    def _relay(said: Any) -> dict[str, Any]:
+        """Who relayed the person's yes, their words and question (OP23)."""
+        provenance = REQUEST_PROVENANCE.get()
+        if provenance is None or not provenance.relayed or said is None:
+            return {}
+        return {"relayed": (f"{provenance.vendor}:{provenance.session}", said.words, said.question)}
+
+    def _network(self) -> dict[str, Any]:
+        """The workspace's network control and the Host's clock it is read on."""
+        return {"workspace": self.workspace_session.workspace, "now": self.dispatcher.clock()}
+
+    def _delegating_goal(self) -> Goal | None:
+        """The first-use goal whose delegation this request runs under, if any."""
+        provenance = REQUEST_PROVENANCE.get()
+        if provenance is None or provenance.delegation is None or provenance.goal_id is None:
+            return None
+        return self.goals.store.head(UUID(provenance.goal_id))
+
+    def _settle_first_use(self, goal: Goal | None) -> None:
+        """Close the network a first-use goal's delegation opened, once the goal is over.
+
+        The goal grants nothing after it: its end, by submission, abandonment or its
+        hours passing, closes what its delegation opened, recorded in its ledger, and the source
+        consent it gave goes back to none.
+        """
+        if goal is None or goal.declaration.kind != "FIRST_USE" or self.goals.first_use_open(goal):
+            return
+        # The review road the Host started for it stops with it; an ended road stays as it ended.
+        for entry in self.goals.store.attributed(goal.goal_id):
+            if road := entry.get("review_road"):
+                self.roads.cancel_when_free(str(road))
+        workspace = self.workspace_session.workspace
+        if evidence_source_consent(workspace).actor == f"first-use-goal:{goal.goal_id}":
+            record_evidence_source_consent(workspace, DEFAULT_SOURCE_CONSENT)
+        if not self.goals.network_left_open(goal):
+            return
+        # Only a setting the delegation still holds is undone: a person who set the network
+        # since keeps theirs.
+        held = network_access(**self._network()).set_by
+        if held is None or held.get("delegation") != f"first-use-goal:{goal.goal_id}":
+            return
+        set_network_access(
+            **self._network(),
+            enabled=False,
+            delegation=f"first-use-goal:{goal.goal_id}",
+            until=self.goals.delegation_ends(goal),
+        )
+        self.goals.store.attribute(
+            goal.goal_id,
+            {
+                "recorded_at": self.goals.clock().isoformat(),
+                "operation": "NETWORK_ACCESS_SET",
+                "status": "NETWORK_ACCESS",
+                "task_id": None,
+                "agent_vendor": None,
+                "agent_session": None,
+                "delegation": f"first-use-goal:{goal.goal_id}",
+                "network_enabled": False,
+            },
+        )

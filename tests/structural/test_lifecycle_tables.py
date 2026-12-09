@@ -31,7 +31,7 @@ STOPPED = "stopped and owed a way on; a deferral has its own branch"
 
 REGISTER: dict[tuple[str, str, str], str] = {
     (
-        "control/product_host/composition/portfolio_research_operations.py",
+        "control/product_host/composition/portfolio_operations_core.py",
         "_PREPARATION_IN_FLIGHT",
         "CANCEL_REQUESTED,QUEUED,RECOVERY_REQUIRED,RUNNING",
     ): "an admitted preparation leaves these states by itself, including recovery; "
@@ -44,7 +44,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "only truth review or catalog.replace_blocked resumes under that same exact grant; "
     "storage preflight still runs and deferred work needs the person",
     (
-        "control/product_host/composition/portfolio_research_operations.py",
+        "control/product_host/composition/portfolio_operations_core.py",
         "_RECOVERY_SOURCES",
         "BLOCKED,CANCELLED,RECOVERY_REQUIRED",
     ): "the stopped lifecycles the recovery view and its admission both accept",
@@ -136,13 +136,13 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "QUEUED,RECOVERY_REQUIRED",
     ): RESUMABLE,
     (
-        "control/product_host/composition/portfolio_research_operations.py",
+        "control/product_host/composition/portfolio_operations_core.py",
         "PortfolioRunCommand.execute",
         "CANCELLED,CANCEL_REQUESTED",
     ): "cancelled or cancelling: the run stops at its boundary",
     (
-        "control/product_host/composition/portfolio_research_operations.py",
-        "PortfolioResearchOperations._tasks_wait",
+        "control/product_host/composition/portfolio_operations_upkeep.py",
+        "PortfolioOperationsUpkeep._tasks_wait",
         "DEFERRED,QUEUED,RUNNING",
     ): "a busy queue puts the verification sweep and the held-state backup off, a deferral "
     "holding the running place too, which they would only queue behind",
@@ -152,12 +152,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "QUEUED,RECOVERY_REQUIRED",
     ): RESUMABLE,
     (
-        "control/product_host/composition/portfolio_research_operations.py",
-        "PortfolioResearchOperations._resume_refusal",
+        "control/product_host/composition/portfolio_operations_recovery.py",
+        "PortfolioOperationsRecovery._resume_refusal",
         "QUEUED,RECOVERY_REQUIRED",
     ): RESUMABLE,
     (
-        "control/product_host/composition/portfolio_research_operations.py",
+        "control/product_host/composition/portfolio_operations_core.py",
         "_LIVE_LIFECYCLES",
         "CANCEL_REQUESTED,DEFERRED,QUEUED,RUNNING",
     ): "a status long poll waits for these to move; a deferral moves when its resume is sent",
@@ -168,7 +168,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "the MCP wait follows the Host STATUS long poll within its remaining budget and "
     "returns settled or recovery-required states immediately",
     (
-        "control/product_host/composition/portfolio_research_operations.py",
+        "control/product_host/composition/portfolio_operations_core.py",
         "_FINISHED_LIFECYCLES",
         "CANCELLED,SUCCEEDED",
     ): FINISHED,

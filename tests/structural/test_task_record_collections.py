@@ -31,9 +31,29 @@ STRICT_READERS = {
     COMPOSITION + "evidence_authority_setup.py": ("EvidenceInstall", "_continue_blocked"),
     COMPOSITION + "feature_trials.py": ("FeatureTrials", "way_on"),
     COMPOSITION + "local_web_session.py": ("LocalPortfolioWebSession", "_recovery_commands"),
-    COMPOSITION + "portfolio_research_operations.py": (
-        "PortfolioResearchOperations",
-        "_tasks_wait __post_init__ _strategy_task _automation_answer upgrade cpu_budget _install",
+    COMPOSITION + "portfolio_operations_core.py": (
+        "_PortfolioOperationsCore",
+        "__post_init__",
+    ),
+    COMPOSITION + "portfolio_operations_installs.py": (
+        "PortfolioOperationsInstalls",
+        "_install",
+    ),
+    COMPOSITION + "portfolio_operations_recovery.py": (
+        "PortfolioOperationsRecovery",
+        "upgrade",
+    ),
+    COMPOSITION + "portfolio_operations_settings.py": (
+        "PortfolioOperationsSettings",
+        "cpu_budget",
+    ),
+    COMPOSITION + "portfolio_operations_upkeep.py": (
+        "PortfolioOperationsUpkeep",
+        "_tasks_wait",
+    ),
+    COMPOSITION + "portfolio_operations_views.py": (
+        "PortfolioOperationsViews",
+        "_strategy_task _automation_answer",
     ),
     COMPOSITION + "research_operations.py": ("", "_prepare_confirm"),
     COMPOSITION + "portfolio_updates.py": (
@@ -114,9 +134,17 @@ PARTIAL_READERS = {
     # The memory refusal names the Tasks still executing, read only when it refuses.
     COMPOSITION + "resource_estimates.py": ("ResourceGate", "run_refusal"),
     COMPOSITION + "research_experiments.py": ("ResearchExperimentApplication", "listing"),
-    COMPOSITION + "portfolio_research_operations.py": (
-        "PortfolioResearchOperations",
-        "_execute_host pending_decisions guardian upgrade tasks",
+    COMPOSITION + "portfolio_operations_dispatch.py": (
+        "PortfolioOperationsDispatch",
+        "_execute_host",
+    ),
+    COMPOSITION + "portfolio_operations_plans.py": (
+        "PortfolioOperationsPlans",
+        "pending_decisions",
+    ),
+    COMPOSITION + "portfolio_operations_recovery.py": (
+        "PortfolioOperationsRecovery",
+        "guardian upgrade tasks",
     ),
     COMPOSITION + "task_supervision.py": ("TaskSupervisor", "attention"),
     COMPOSITION + "upgrade_overview.py": ("", "upgrade_overview"),
@@ -131,7 +159,7 @@ def _expected_readers():
             for function in functions.split():
                 scope = f"{owner}.{function}" if owner else function
                 expected[path, scope, action] += 1
-    expected[COMPOSITION + "portfolio_research_operations.py", "reused_read", "tasks"] = 1
+    expected[COMPOSITION + "portfolio_operations_core.py", "reused_read", "tasks"] = 1
     # Prewarm selects the latest exact source-book update from complete canonical authority.
     expected[
         COMPOSITION + "portfolio_result_context.py", "forward_update_read_requests", "tasks"

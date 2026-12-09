@@ -2,6 +2,17 @@
 src/alphalattice/control/product_host/data_preparation/input_capture.py
 src/alphalattice/control/product_host/research_authoring/input_revisions.py
 src/alphalattice/control/product_host/composition/portfolio_research_operations.py
+src/alphalattice/control/product_host/composition/portfolio_operations_core.py
+src/alphalattice/control/product_host/composition/portfolio_operations_upkeep.py
+src/alphalattice/control/product_host/composition/portfolio_operations_dispatch.py
+src/alphalattice/control/product_host/composition/portfolio_operations_sessions.py
+src/alphalattice/control/product_host/composition/portfolio_operations_answers.py
+src/alphalattice/control/product_host/composition/portfolio_operations_installs.py
+src/alphalattice/control/product_host/composition/portfolio_operations_views.py
+src/alphalattice/control/product_host/composition/portfolio_operations_plans.py
+src/alphalattice/control/product_host/composition/portfolio_operations_recovery.py
+src/alphalattice/control/product_host/composition/portfolio_operations_results.py
+src/alphalattice/control/product_host/composition/portfolio_operations_settings.py
 src/alphalattice/control/product_host/composition/data_operations.py
 src/alphalattice/control/product_host/composition/feature_operations.py
 src/alphalattice/control/product_host/composition/host_answer_submission.py
