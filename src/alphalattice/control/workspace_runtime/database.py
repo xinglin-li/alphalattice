@@ -1092,6 +1092,34 @@ class _Instance:
     reads must read the catalog itself (`hold_market_selection`)."""
     market_cache_attached: bool = False
     market_selection: object = None
+    checkpoint_setting: bool | None = None
+    """The automatic checkpoint setting saved by the current hold, if any."""
+
+    def defer_checkpoints(self) -> None:
+        """Keep commits durable in the WAL until the owning hold ends."""
+        if self.read_only:
+            return
+        assert self.root is not None
+        # The pinned DuckDB switch skips only automatic checkpoints on commit.
+        # The WAL threshold itself is reported with rounded byte precision.
+        self.root.complete()
+        (previous,) = storage.first(
+            self.root.execute("SELECT current_setting('debug_skip_checkpoint_on_commit')")
+        )
+        assert isinstance(previous, bool)
+        self.root.execute("SET GLOBAL debug_skip_checkpoint_on_commit = true").complete()
+        self.checkpoint_setting = previous
+
+    def restore_checkpoints(self) -> None:
+        """Restore the setting on a writable instance that survived the hold."""
+        if self.checkpoint_setting is None:
+            return
+        assert self.root is not None
+        self.root.execute(
+            "SET GLOBAL debug_skip_checkpoint_on_commit = ?", [self.checkpoint_setting]
+        ).complete()
+        self.checkpoint_setting = None
+
     """The published market selection held by the instance's in-memory copy
     (`hold_market_selection`)."""
 
@@ -1330,6 +1358,8 @@ def _fold(path: Path) -> None:
     and keeps it idle again. A close of the file still in flight is waited for first."""
     with _STATE:
         _STATE.wait_for(lambda: not _CLOSING.get(path))
+        if _HOLDS.get(path):
+            return
         idle = _IDLE.pop(path, None)
         if idle is None or idle.root is None:
             return
@@ -1442,7 +1472,10 @@ def _acquire(
                     root = _open(path, read_only=opened_read_only, wait=wait, fresh=True)
                     if root is None:
                         continue
+                    instance = _Instance(read_only=opened_read_only, root=root)
                     try:
+                        if _HOLDS.get(path):
+                            instance.defer_checkpoints()
                         raw = root.cursor()
                     except BaseException:
                         try:
@@ -1450,7 +1483,6 @@ def _acquire(
                         finally:
                             _EPOCHS.pop(path, None)
                         raise
-                    instance = _Instance(read_only=opened_read_only, root=root)
                     _INSTANCES[path] = instance
                     connection = _register(
                         instance, raw, path, guarded=read_only and not opened_read_only
@@ -1635,7 +1667,7 @@ def retain_workspace_database(
 def hold_workspace_database(path: Path) -> Iterator[None]:
     """Keep the file's instance open between its connections for a unit of work, so a unit that
     opens and closes the file call by call opens the instance once (a metadata read) and
-    checkpoints it once, at the end. Each opener still receives a connection of its own, a
+    folds its durable WAL at the end. Each opener still receives a connection of its own, a
     cursor of the owner's root connection on the instance (the engine's per-thread connection),
     with its own transactions; the access-mode rules are unchanged. The kept instance is closed,
     and the file released, when the last scope holding it ends; before another DuckDB instance of
@@ -1645,19 +1677,29 @@ def hold_workspace_database(path: Path) -> Iterator[None]:
     instance kept, its writes then checkpointed into the file."""
     resolved = _book_key(path)
     with _STATE:
+        # A closing handle can still return its root to the idle book.
+        _STATE.wait_for(lambda: bool(_HOLDS.get(resolved)) or not _CLOSING.get(resolved))
+        if not _HOLDS.get(resolved):
+            instance = _INSTANCES.get(resolved) or _IDLE.get(resolved)
+            if instance is not None:
+                instance.defer_checkpoints()
         _HOLDS[resolved] = _HOLDS.get(resolved, 0) + 1
     try:
         yield
     finally:
         with _STATE:
+            _STATE.wait_for(lambda: _HOLDS[resolved] > 1 or not _CLOSING.get(resolved))
             _HOLDS[resolved] -= 1
             last = not _HOLDS[resolved]
             if last:
                 del _HOLDS[resolved]
+                instance = _INSTANCES.get(resolved) or _IDLE.get(resolved)
+                if instance is not None:
+                    instance.restore_checkpoints()
             # a Host's session keeps the file past the unit's end (`keep_workspace_databases`)
             let_go = last and not _KEEPS[0]
         if let_go:
-            _let_go(resolved)
+            _let_go(resolved, unheld_only=True)
         elif last:
             _fold(resolved)
 
