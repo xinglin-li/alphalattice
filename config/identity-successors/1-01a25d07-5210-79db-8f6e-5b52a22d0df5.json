@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8e508a6788f7f7d274161438e67aa2ffe16ec6d223998d2c3a181d96b6ef5061",
+   "successor": "blake3:6dd22960ce861caad9bb4ffc9a6753c8e1aa8bfc83bc127801c940a2e6a0ff27",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:654b4cd654a67add2ae74b3d4a0d59b9b87ff9bf0c77e7a7e87b79a48ac9597a",
+   "successor": "blake3:cef46df36d7d1bd4b2dcac47040d0841757d3257a3f15c496850e0d80f70fd69",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:bdf8370cb2764b02e0326f152402a9f720c7eae0024f1d6dc7053a2f13439755",
+   "successor": "blake3:d726ac49aa562d7d584b681ee7c24c427d16891c77dd006abdeece5770021301",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d3b42774ae3463e10f6cd7c7d1d19b4212d841847bb967bd2a0fa03fc53f3d02",
+   "successor": "blake3:9c483db93c3a96c0493213d82cb55a2be10c4eed50825f0b2459b0a301df7595",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:f0f84c68b1d9f2e649d185d5abab59d4a6be043d7e42a929970fec0c337ea92a",
+   "successor": "blake3:7da1138bc5849f247b7e79572fdf7f3c5028fe0f39c1fc4691cb4a8aefacf00c",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:3453d88118c6732c76b1f89fd2d6bd577179064430629856d02c71df6fb8a3bb",
+   "successor": "blake3:7e38fa9c3e8d69192fe0abd87f124e53fc933aecd77e90ee3ee08fbb3fbc529c",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:cdfa68350e579cad4621f7491dc86eec2612512106e231a0dacef7ffa1c05679",
+   "successor": "blake3:e4939a95e4a861c0d4793c4d3eb2b8d268d67929288d071431a9652ae07bb813",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:46e2223fd40dbe5c75c6765b4c4d14f1aaa946a20a0d2b197a414ff093e3192d",
+   "successor": "blake3:21b60f7058af60b2a01a089d8bc20c200b9ed91071e3293660d8e69d4fc301be",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f1b8b0df37df051ed3b613da9b3f0d8c53615e067d6dc1b07347ced20c5f21d9",
+   "successor": "blake3:d7bf4a0a54e39685867776393e2d09a5c8a4647333fdc059b5f89dc09c907a89",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f1b8b0df37df051ed3b613da9b3f0d8c53615e067d6dc1b07347ced20c5f21d9",
+   "successor": "blake3:d7bf4a0a54e39685867776393e2d09a5c8a4647333fdc059b5f89dc09c907a89",
+   "change": "Reuse verified extension formulas and common training support",
+   "reason": "Training reuses the shared formula columns and support it already computed; every stored result reads the same, and results recorded before the change stay current"
+  }
+ ]
+}

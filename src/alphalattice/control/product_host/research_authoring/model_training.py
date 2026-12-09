@@ -49,6 +49,7 @@ from alphalattice.investment.alpha_research.scores.lifecycle_preparation import 
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     publish_component_training_observations,
+    resolve_panel_training_support,
 )
 from alphalattice.investment.alpha_research.scores.product_lifecycle import (
     AlphaModelLifecycleRecipe,
@@ -239,22 +240,26 @@ def prepare_component_training_inputs(
             input_binding_hash=input_binding_hash,
             source_identity_hash=source_identity,
         )
+        resolved_support = None
         for component in components:
             if cancelled():
                 raise ValueError("model_training.cancelled_at_safe_checkpoint")
             with span("features", "component_lifecycle"):
                 with span("materialize", "training_observations"):
+                    if resolved_support is None:
+                        resolved_support = resolve_panel_training_support(store.root, training)
                     observations = publish_component_training_observations(
                         store,
                         component=component,
                         source=source,
                         training=training,
+                        resolved_support=resolved_support,
                         predecessor=predecessor,
                     )
                 predecessor = observations.observation_hash
                 if component is components[-1]:
                     # The readback uses the sealed artifact. Only its axes are needed here.
-                    del source, training
+                    del source, training, resolved_support
                 admission, rejected = prepare_component_lifecycle(
                     store,
                     component=component,

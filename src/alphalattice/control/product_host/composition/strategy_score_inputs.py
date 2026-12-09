@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.alpha_modeling.contracts import alpha_model_array_content_hash
 from alphalattice.capabilities.data.calendar import CalendarSchedule, load_calendar_schedule
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -35,6 +36,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     installed_data_update_binding,
     read_input_status,
 )
+from alphalattice.control.workspace_runtime.content_store import verified_request_value
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpens,
@@ -790,6 +792,79 @@ def _fill_listing_formulas(
                 targets[name][:, part] = value.reshape(rows, len(part))
 
 
+def _extension_columns(
+    columns: dict[str, np.ndarray[Any, Any]],
+    specifications: tuple[FactorSpec, ...],
+    sessions: tuple[date, ...],
+    listings: tuple[str, ...],
+    *,
+    training: bool,
+    training_columns: Mapping[str, FloatArray],
+    restored: Mapping[str, FloatArray] | None,
+    rebuilt: list[str],
+) -> dict[str, FloatArray]:
+    shape = (len(sessions), len(listings))
+    admission = (
+        execution_port().kept_worker_admission()
+        if training
+        and restored is None
+        and len(listings) > 1
+        and PER_LISTING_EXTENSIONS.issuperset(
+            {"close_to_close", *(spec.factor_id for spec in specifications)}
+        )
+        else None
+    )
+    if admission is not None:
+        lanes = {
+            spec.factor_id: (
+                training_columns[spec.factor_id]
+                if spec.factor_id in training_columns
+                else np.empty(shape, dtype=np.float64)
+            )
+            for spec in specifications
+        }
+        _fill_listing_formulas(lanes, columns, specifications, sessions, listings, admission)
+        return lanes
+
+    import pandas as pd  # lazy: only the full extension kernels read a frame
+
+    columns["session_date"] = np.repeat(np.asarray(sessions, dtype=object), len(listings))
+    columns["listing_id"] = np.tile(np.asarray(listings, dtype=object), len(sessions))
+    values = {}
+    for specification in specifications:
+        name = specification.factor_id
+        frame = pd.DataFrame(
+            {
+                field: columns[field]
+                for field in ("session_date", "listing_id", *specification.required_fields)
+                if field in columns
+            }
+        )
+        lane = _rebuild_listings(
+            append_session_observation_values(
+                frame,
+                specification,
+                previous=(
+                    pd.Series(restored["formula::" + name].reshape(-1))
+                    if restored is not None
+                    else None
+                ),
+                compute=default_extension_kernel_registry().compute,
+            )
+            .to_numpy(dtype=np.float64)
+            .reshape(shape),
+            frame,
+            specification,
+            rebuilt,
+        )
+        training_column = training_columns.get(name)
+        if training_column is not None:
+            training_column[:] = lane
+            lane = training_column
+        values[name] = lane
+    return values
+
+
 def _kept_columns(columns: Mapping[str, FloatArray], kept: set[str]) -> Mapping[str, FloatArray]:
     """The kept history's columns, refused unless they are exactly the capture's."""
     expected = {
@@ -1453,74 +1528,71 @@ def _read_workspace_component_inputs(
                 "close_raw": ohlcv["close"].reshape(-1),
                 "volume_raw": ohlcv["volume"].reshape(-1),
             }
-            with span("features", "extension_formulas"):
-                specifications = tuple(extension[name] for name in formula_ids if name in extension)
-                cold_training = training_factor_ids and restored is None and len(listings) > 1
-                admission = (
-                    execution_port().kept_worker_admission()
-                    if specifications
-                    and cold_training
+            specifications = tuple(extension[name] for name in formula_ids if name in extension)
+            if specifications:
+                filled_training_lanes = False
+
+                def compute_extensions() -> dict[str, FloatArray]:
+                    with span("features", "extension_formulas"):
+                        return _extension_columns(
+                            frame_columns,
+                            specifications,
+                            sessions,
+                            listings,
+                            training=bool(training_factor_ids),
+                            training_columns=training_columns,
+                            restored=restored,
+                            rebuilt=rebuilt,
+                        )
+
+                def freeze_extensions() -> tuple[tuple[str, FloatArray], ...]:
+                    nonlocal filled_training_lanes
+                    values = compute_extensions()
+                    filled_training_lanes = True
+                    return tuple(_immutable_arrays(values, {}, "").items())
+
+                if (
+                    training_factor_ids
+                    and restored is None
                     and PER_LISTING_EXTENSIONS.issuperset(selected_extensions)
-                    else None
-                )
-                if admission is not None:
-                    lanes = {
-                        spec.factor_id: (
-                            training_columns[spec.factor_id]
-                            if spec.factor_id in training_columns
-                            else np.empty(shape, dtype=np.float64)
-                        )
-                        for spec in specifications
-                    }
-                    _fill_listing_formulas(
-                        lanes, frame_columns, specifications, sessions, listings, admission
+                ):
+                    # Bind the actual numerical inputs, including a change not described by
+                    # the source revision. A restored prefix keeps its own checked path.
+                    fields = sorted(
+                        {
+                            field
+                            for spec in specifications
+                            for field in spec.required_fields
+                            if field in frame_columns
+                        }
                     )
-                    formula_values.update(lanes)
-                elif specifications:
-                    frame_columns["session_date"] = np.repeat(
-                        np.asarray(sessions, dtype=object), len(listings)
+                    extension_columns = verified_request_value(
+                        (
+                            "workspace-extension-columns",
+                            workspace.resolve(),
+                            catalog.binding.catalog_hash,
+                            expected_source_hash,
+                            formation,
+                            sessions,
+                            listings,
+                            tuple(spec.factor_id for spec in specifications),
+                            tuple(
+                                (field, alpha_model_array_content_hash(frame_columns[field]))
+                                for field in fields
+                            ),
+                        ),
+                        freeze_extensions,
+                        nbytes=lambda values: sum(value.nbytes for _, value in values),
                     )
-                    frame_columns["listing_id"] = np.tile(
-                        np.asarray(listings, dtype=object), len(sessions)
-                    )
-                    for name in formula_ids:
-                        specification = extension.get(name)
-                        if specification is None:
-                            continue
-                        frame = pd.DataFrame(
-                            {
-                                field: frame_columns[field]
-                                for field in (
-                                    "session_date",
-                                    "listing_id",
-                                    *specification.required_fields,
-                                )
-                                if field in frame_columns
-                            }
-                        )
-                        values = _rebuild_listings(
-                            append_session_observation_values(
-                                frame,
-                                specification,
-                                previous=(
-                                    pd.Series(restored["formula::" + name].reshape(-1))
-                                    if restored is not None
-                                    else None
-                                ),
-                                compute=default_extension_kernel_registry().compute,
-                            )
-                            .to_numpy(dtype=np.float64)
-                            .reshape(shape),
-                            frame,
-                            specification,
-                            rebuilt,
-                        )
-                        del frame
-                        training_column = training_columns.get(name)
-                        if training_column is not None:
+                else:
+                    extension_columns = tuple(compute_extensions().items())
+                for name, values in extension_columns:
+                    training_column = training_columns.get(name)
+                    if training_column is not None:
+                        if not filled_training_lanes and values is not training_column:
                             training_column[:] = values
-                            values = training_column
-                        formula_values[name] = values
+                        values = training_column
+                    formula_values[name] = values
             del frame_columns
     # The Sector each session reads, the store's history over these names.
     if sector_history is None or set(listings) - set(sector_history):

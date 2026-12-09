@@ -15,6 +15,7 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.domain_contracts.spans import collect, readout
 from alphalattice.control.product_host.composition import strategy_score_inputs
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     TRAINING_TARGET_METHOD_ID,
@@ -25,6 +26,7 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 )
 from alphalattice.control.task_control.child import child_calls, warm_child_workers
 from alphalattice.control.workspace_runtime import verified_facts
+from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -96,24 +98,81 @@ def _same_source(left, right, publisher):
 
 @pytest.mark.parametrize("with_training", [True])
 def test_prepared_history_keeps_every_cutoff_array_and_observation_hash(
-    input_workspace, input_features, with_training
+    input_workspace, input_features, monkeypatch, with_training
 ):
     """Later captures censor mature outcomes and publish the identical earlier observations."""
     source_hash = workspace_score_source_identity(input_workspace)
-    training_ids = (
-        tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
-        if with_training
-        else ()
+    from alphalattice.control.product_host.research_authoring.model_training import (
+        frozen_training_factor_ids,
     )
-    prepared = prepare_workspace_component_inputs(
-        input_workspace,
-        through=DAYS[-1],
+    from alphalattice.investment.alpha_research.scores import model_renewal
+    from alphalattice.investment.alpha_research.scores.heterogeneous_product import (
+        INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY,
+    )
+
+    training_ids = frozen_training_factor_ids() if with_training else ()
+    binding = dict(
         observed_at=OBSERVED_AT,
         expected_source_hash=source_hash,
         ordered_feature_ids=input_features,
         training_factor_ids=training_ids,
     )
+    with collect() as reuse:
+        with verified_array_read_scope():
+            left, left_training = read_workspace_component_inputs(
+                input_workspace, formation=DAYS[-1], **binding
+            )
+        with verified_array_read_scope():
+            right, right_training = read_workspace_component_inputs(
+                input_workspace, formation=DAYS[-1], **binding
+            )
+        with verified_array_read_scope():
+            prepared = prepare_workspace_component_inputs(
+                input_workspace, through=DAYS[-1], **binding
+            )
+    assert (
+        sum(
+            row["count"]
+            for row in readout(reuse)["spans"]
+            if row.get("detail") == "extension_formulas"
+        )
+        == 1
+    ), "two training reads and a cold capture compute the common extension once"
+
     publisher = AlphaCurrentArtifactStore(input_workspace / "artifacts")
+    _same_source(left, right, publisher)
+    if with_training:
+        assert left_training is not None and right_training is not None
+        preflight = model_renewal.preflight_panel_training_support
+        support_reads = []
+
+        def count_support(training):
+            support_reads.append(training.source_identity_hashes["workspace"])
+            return preflight(training)
+
+        monkeypatch.setattr(model_renewal, "preflight_panel_training_support", count_support)
+        with verified_array_read_scope():
+            support = model_renewal.resolve_panel_training_support(publisher.root, left_training)
+        with verified_array_read_scope():
+            kept_support = model_renewal.resolve_panel_training_support(
+                publisher.root, right_training
+            )
+        assert support_reads == [source_hash], "the second Task reuses only the common support"
+        assert support.training is left_training
+        assert kept_support.training is right_training
+        assert support.preflight == kept_support.preflight
+        np.testing.assert_array_equal(support.common_rows, kept_support.common_rows)
+        with pytest.raises(
+            model_renewal.AlphaLifecycleError,
+            match=r"alpha_research\.training_support_view_mismatch",
+        ):
+            model_renewal.publish_component_training_observations(
+                publisher,
+                component=INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.components[0],
+                source=right,
+                training=right_training,
+                resolved_support=support,
+            )
     hashes = []
     for day in DAYS:
         request = dict(
@@ -288,6 +347,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     seen = []
     reads = journal_scans = 0
     admission_scans = []
+    extension_reads = []
+    training_ids = tuple(sorted(("gap", input_features[0].split("::")[1], "session_dollar_volume")))
     whole_read = data_update.read_input_status
     fingerprint = MarketDataRepository.maintenance_revision_fingerprint
 
@@ -303,6 +364,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
 
     def read_component(*args, training_factor_ids, **kwargs):
         admission_scans.append(journal_scans)
+        if moves_revision:
+            kwargs["training_factor_ids"] = training_ids
         read_workspace_component_inputs(*args, **kwargs)
         assert kwargs["inputs"].writer_revision is not None
         assert journal_scans == admission_scans[-1]
@@ -317,13 +380,23 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
     monkeypatch.setattr(model_training, "read_workspace_component_inputs", read_component)
 
     def prepare():
-        model_training.prepare_component_training_inputs(
-            workspace=workspace,
-            input_binding_hash=bundle.binding_hash,
-            components=(component,),
-            observed_at=OBSERVED_AT,
-            lifecycle="LIGHT",
-        )
+        try:
+            with collect() as current, verified_array_read_scope():
+                model_training.prepare_component_training_inputs(
+                    workspace=workspace,
+                    input_binding_hash=bundle.binding_hash,
+                    components=(component,),
+                    observed_at=OBSERVED_AT,
+                    lifecycle="LIGHT",
+                )
+        finally:
+            extension_reads.append(
+                sum(
+                    row["count"]
+                    for row in readout(current)["spans"]
+                    if row.get("detail") == "extension_formulas"
+                )
+            )
 
     if moves_revision:
         for expected_scans in (1, 0):
@@ -332,6 +405,7 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
                 prepare()
             assert admission_scans[-1] - before_task == expected_scans
         assert seen[0] == seen[1]
+        assert extension_reads == [1, 0]
         market = MarketDataRepository(workspace)
         ready = market.readiness.load("us-current-index-research")
         manifest = market.load_universe_manifest(ready.active_manifest_id)
@@ -362,6 +436,8 @@ def _training_status_after_writer(workspace, input_features, monkeypatch, *, mov
         prepare()
     assert reads == 2
     assert len(set(seen)) == (2 if moves_revision else 1)
+    if moves_revision:
+        assert extension_reads == [1, 0, 1]
 
 
 @pytest.mark.proves("product_host.input_status_is_read_whole_once_per_stage")

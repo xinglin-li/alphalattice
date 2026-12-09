@@ -51,6 +51,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_proof,
+    verified_request_value,
     verified_source_value,
     verify_source_checks,
 )
@@ -72,6 +73,7 @@ from alphalattice.investment.alpha_research.inputs.panel_feature_materialization
     preflight_panel_training_support,
 )
 from alphalattice.investment.alpha_research.inputs.panel_feature_views import (
+    PanelFeaturePreflight,
     PanelFeatureSourceArrays,
 )
 from alphalattice.investment.alpha_research.publication.artifacts import AlphaCurrentArtifactStore
@@ -380,12 +382,63 @@ def _training_observations(
     return value
 
 
+@dataclass(frozen=True, slots=True)
+class ResolvedPanelTrainingSupport:
+    """Common support and row mask for one resolved immutable training view."""
+
+    training: PanelFeatureSourceArrays
+    preflight: PanelFeaturePreflight
+    common_rows: npt.NDArray[np.bool_]
+
+
+def resolve_panel_training_support(
+    root: Path, training: PanelFeatureSourceArrays
+) -> ResolvedPanelTrainingSupport:
+    """Resolve the common support using the exact training view's numerical inputs."""
+    # The common support reads this exact training view, independently of the
+    # component's target method and its subsequent price-volume feature axis.
+    arrays = (
+        *np.moveaxis(training.raw_formula_values, -1, 0),
+        training.total_return_target_z,
+        training.raw_log_execution_returns,
+        training.raw_simple_execution_returns,
+        training.sector_context_values,
+        training.market_context_values,
+    )
+    preflight, common_rows = verified_request_value(
+        (
+            "common-panel-training-support",
+            root,
+            tuple(sorted(training.source_identity_hashes.items())),
+            training.formation_sessions,
+            training.holding_end_sessions,
+            training.ordered_listing_ids,
+            training.ordered_factor_ids,
+            training.absolute_state_factor_ids,
+            training.ordered_sector_ids,
+            tuple(sorted(training.sector_by_listing_id.items())),
+            getattr(training.sector_by_listing_id, "reclassifications", ()),
+            tuple(alpha_model_array_content_hash(value) for value in arrays),
+            (
+                None
+                if training.reference_eligible is None
+                else alpha_model_array_content_hash(training.reference_eligible)
+            ),
+        ),
+        lambda: preflight_panel_training_support(training),
+        nbytes=lambda val: val[1].nbytes + len(val[0].model_dump_json()),
+        copy_mutable=True,
+    )
+    return ResolvedPanelTrainingSupport(training, preflight, common_rows)
+
+
 def publish_component_training_observations(
     store: AlphaCurrentArtifactStore,
     *,
     component: HeterogeneousAlphaComponentRecipe,
     source: FrozenPriceVolumeInputs,
     training: PanelFeatureSourceArrays,
+    resolved_support: ResolvedPanelTrainingSupport | None = None,
     compiled: tuple[FloatArray, tuple[date | None, ...]] | None = None,
     predecessor: str | None = None,
 ) -> AlphaTrainingObservations:
@@ -411,7 +464,11 @@ def publish_component_training_observations(
         )
     ):
         raise AlphaLifecycleError("alpha_research.training_source_axes_disagree")
-    support, common_rows = preflight_panel_training_support(training)
+    if resolved_support is None:
+        resolved_support = resolve_panel_training_support(store.root, training)
+    elif resolved_support.training is not training:
+        raise AlphaLifecycleError("alpha_research.training_support_view_mismatch")
+    support, common_rows = resolved_support.preflight, resolved_support.common_rows
     # The caller's targets, when it compiled the component's own method over these inputs.
     values, ends = compiled or compile_frozen_component_training_targets(
         source=source,
