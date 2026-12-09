@@ -59,6 +59,8 @@ def log_failure(log: Path) -> str:
         r"^\w+(?:Error|Exception):\s*([a-z][a-z0-9_]*\.[a-z][a-z0-9_:-]*)(?=\s|$)", tail, re.M
     )
     named = [reason for code in codes if (reason := product_reason(code))]
+    # The native leg's own refusal, raised by name (SystemExit "native_leg.<name>: ..."), ends it.
+    named += re.findall(r"^(native_leg\.[a-z][a-z0-9_]*)(?=:|\s*$)", tail, re.M)[-1:]
     errors = re.findall(r"^(\w+(?:Error|Exception))\b", tail, re.M)
     return (
         named[-1]
