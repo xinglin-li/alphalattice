@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,7 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import LogicalS
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
     recorded_counts,
+    recorded_deferred_by_capacity,
 )
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
     RecordedEvidenceDocument,
@@ -22,8 +24,18 @@ from alphalattice.evidence.alternative_evidence.sources.recorded import (
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/runtime/task_adapter.py"
 NOW = datetime(2026, 12, 7, 21, tzinfo=UTC)
-READ = {name: "blake3:" + digit * 64 for name, digit in (("a1", "a"), ("b1", "b"), ("c1", "c"))}
-"""What earlier analyses read: every filing but B's new one."""
+EARLIER = NOW - timedelta(days=3)
+READ = {
+    name: "blake3:" + "a" * 64
+    for name in ("a1", "b1", "c1", "d1", "d2", "d3", "e1", "e2", "e3", "f1", "f2", "f3")
+}
+"""What earlier analyses read at EARLIER: A, B, C and F whole; D and E up to the capacity."""
+NEW = {"b2", "e6", "f9"}
+"""Filed since EARLIER; every other unread filing was deferred by the capacity then."""
+
+
+FORMS = {"f1": "10-K", "f2": "10-Q", "f3": "10-K/A"}
+"""F's read baselines, which the recorded selection takes ahead of its new 8-K."""
 
 
 def _filing(entity: str, revision: str, days: int) -> RecordedEvidenceDocument:
@@ -32,7 +44,7 @@ def _filing(entity: str, revision: str, days: int) -> RecordedEvidenceDocument:
         entity_id=entity,
         source_right="USER_PROVIDED_FOR_LOCAL_RESEARCH",
         evidence_class=AlternativeEvidenceClass.SEC_FILING,
-        document_type="8-K",
+        document_type=FORMS.get(revision, "8-K"),
         revision=revision,
         published_at=at,
         captured_at=at,
@@ -43,25 +55,48 @@ def _filing(entity: str, revision: str, days: int) -> RecordedEvidenceDocument:
 
 
 _LIVE_COUNTS = AlternativeEvidenceDocumentTaskAdapter.logical_source_counts
+_DEFERRED = AlternativeEvidenceDocumentTaskAdapter._deferred_by_capacity
 """The live count alone: the adapter's other paths read stores no unit test opens."""
-FILED = {"A": ("a1",), "B": ("b1", "b2"), "C": ("c1",)}
-"""Each issuer's filings in the window: B has one new since the earlier pass."""
+FILED = {
+    "A": ("a1",),
+    "B": ("b1", "b2"),
+    "C": ("c1",),
+    "D": ("d1", "d2", "d3", "d4", "d5"),
+    "E": ("e1", "e2", "e3", "e4", "e5", "e6"),
+    "F": ("f1", "f2", "f3", "f9"),
+}
+"""Each issuer's filings in the window, the newest first after any new one."""
 
 
 def _read(entity: str) -> dict[str, str]:
     return {name: digest for name, digest in READ.items() if name[0] == entity.lower()}
 
 
-def _recorded(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
-    documents = tuple(
-        _filing(entity, name, 1 if name == "b2" else 5)
-        for entity, names in FILED.items()
-        for name in names
+DOCUMENTS = tuple(
+    _filing(entity, name, 1 if name in NEW else 10 if name[1] in "45" else 5)
+    for entity, names in FILED.items()
+    for name in names
+)
+SEC = frozenset({AlternativeEvidenceClass.SEC_FILING})
+
+
+def _deferred(entity: str, budget: int = 3) -> bool:
+    return recorded_deferred_by_capacity(
+        entity,
+        documents=DOCUMENTS,
+        readings=frozenset(_read(entity)),
+        cutoff=EARLIER,
+        evidence_as_of=NOW,
+        evidence_classes=SEC,
+        policy_budget=budget,
     )
+
+
+def _recorded(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
     return recorded_counts(
         lambda read_by: RecordedEvidenceSource.logical_counts(
             entities=tuple(FILED),
-            documents=documents,
+            documents=DOCUMENTS,
             evidence_as_of=NOW,
             evidence_classes=frozenset({AlternativeEvidenceClass.SEC_FILING}),
             policy_budget=3,
@@ -69,23 +104,33 @@ def _recorded(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
         ),
         read_by=_read,
         carry_only=carry_only,
+        deferred_by_capacity=_deferred,
     )
 
 
 def _live(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
-    def inventory(entity: str, **_: object) -> SimpleNamespace:
-        names = FILED[entity]
-        events = tuple(SimpleNamespace(accession=name) for name in names if name not in READ)
-        earlier = tuple(
-            SimpleNamespace(accession=name, reason="READ_EARLIER") for name in names if name in READ
+    def inventory(entity: str, *, evidence_as_of: datetime, **_: object) -> SimpleNamespace:
+        names = [name for name in FILED[entity] if evidence_as_of == NOW or name not in NEW]
+        read, unread = (
+            [SimpleNamespace(accession=name) for name in names if (name in READ) is flag]
+            for flag in (True, False)
         )
-        plan = SimpleNamespace(events=events, deferred=earlier)
+        if evidence_as_of == EARLIER:  # the read filings selected; the rest beyond the capacity
+            deferred = [
+                SimpleNamespace(accession=v.accession, reason="BEYOND_CAPACITY") for v in unread
+            ]
+            return SimpleNamespace(plan=SimpleNamespace(events=read, deferred=deferred))
+        deferred = [SimpleNamespace(accession=v.accession, reason="READ_EARLIER") for v in read]
+        plan = SimpleNamespace(events=unread, deferred=deferred)
         return SimpleNamespace(plan=plan, nothing_filed=False)
 
-    readings = SimpleNamespace(read_by=lambda entity, **_: _read(entity))
+    readings = SimpleNamespace(
+        read_by=lambda entity, **_: _read(entity), read_at=lambda entity, **_: EARLIER
+    )
     adapter = SimpleNamespace(
         _inventory_read=inventory, runtime=SimpleNamespace(sealed_readings=readings)
     )
+    adapter._deferred_by_capacity = partial(_DEFERRED, adapter)  # the comparison under test
     return _LIVE_COUNTS(
         adapter,  # the filing index and sealed reads alone
         entities=tuple(FILED),
@@ -103,8 +148,20 @@ def _live(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
 @pytest.mark.parametrize(
     ("carry_only", "carried", "reused", "counts"),
     [
-        pytest.param(None, {"A", "C"}, {"A", "B", "C"}, {"A": 0, "B": 1, "C": 0}, id="any-review"),
-        pytest.param({"A", "B"}, {"A"}, {"A"}, {"A": 0, "B": 2, "C": 1}, id="a-later-pass"),
+        pytest.param(
+            None,
+            {"A", "C"},
+            {"A", "B", "C", "D", "E", "F"},
+            {"A": 0, "B": 1, "C": 0, "D": 2, "E": 3, "F": 1},
+            id="any-review",
+        ),
+        pytest.param(
+            {"A", "B", "D", "E", "F"},
+            {"A", "D"},
+            {"A", "D"},
+            {"A": 0, "B": 2, "C": 1, "D": 0, "E": 3, "F": 3},
+            id="a-later-pass",
+        ),
     ],
 )
 def test_a_later_pass_reuses_an_issuers_reads_only_whole_and_on_its_listings(
@@ -114,8 +171,11 @@ def test_a_later_pass_reuses_an_issuers_reads_only_whole_and_on_its_listings(
     reused: set[str],
     counts: dict[str, int],
 ) -> None:
-    """A partial carry (B, one new filing) or another listing (C) reads its whole set again."""
+    """A partial carry (B, E and F, one new filing) or another listing (C) reads its whole set
+    again, F's new 8-K behind its read baselines too; an issuer read up to its capacity with
+    nothing new (D) stays carried, and under another capacity it proves no deferral."""
     counted = count(None if carry_only is None else frozenset(carry_only))
     assert counted.carried == frozenset(carried)
     assert {filing.entity_id for filing in counted.read_filings} == reused
     assert dict(counted.counts) == counts
+    assert not _deferred("D", budget=2), "a changed capacity proves no earlier deferral"

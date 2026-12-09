@@ -557,12 +557,16 @@ def recorded_counts(
     *,
     read_by: Callable[[str], dict[str, str]],
     carry_only: frozenset[str] | None,
+    deferred_by_capacity: Callable[[str], bool],
 ) -> LogicalSourceCounts:
     """Count a recorded library's sources by `count`, an issuer reusing earlier reads only whole.
 
     With `carry_only`, an issuer outside it reads nothing earlier, and one whose readings
     still leave a document to read (a new filing) is counted again with none: a partial or
-    changed carry reads the issuer's whole set again. The library's own count is unchanged.
+    changed carry reads the issuer's whole set again. An issuer whose every unread document the
+    capacity deferred when it was last read (`deferred_by_capacity`,
+    `recorded_deferred_by_capacity`) is carried whole, those documents left unread. The
+    library's own count is unchanged.
     """
 
     def counted(dropped: frozenset[str]) -> LogicalSourceCounts:
@@ -575,10 +579,60 @@ def recorded_counts(
     first = counted(frozenset())
     if carry_only is None:
         return first
-    partial = frozenset(
-        read.entity_id for read in first.read_filings if first.counts[read.entity_id]
+    left = frozenset(read.entity_id for read in first.read_filings if first.counts[read.entity_id])
+    whole = frozenset(entity for entity in left if deferred_by_capacity(entity))
+    final = counted(left - whole) if left - whole else first
+    if not whole:
+        return final
+    return replace(
+        final,
+        counts={**final.counts, **dict.fromkeys(whole, 0)},
+        carried=final.carried | whole,
+        basis={
+            **final.basis,
+            **{
+                entity: f"recorded library: 0 cutoff-valid document(s) selected, "
+                f"{len(read_by(entity))} read earlier"
+                for entity in whole
+            },
+        },
     )
-    return counted(partial) if partial else first
+
+
+def recorded_deferred_by_capacity(
+    entity: str,
+    *,
+    documents: tuple[RecordedEvidenceDocument, ...],
+    readings: frozenset[str],
+    cutoff: datetime | None,
+    evidence_as_of: datetime,
+    evidence_classes: frozenset[AlternativeEvidenceClass],
+    policy_budget: int,
+) -> bool:
+    """Whether every recorded document the issuer has not read was deferred by the capacity
+    when it was last read (`cutoff`), under today's budget: the library's selection then, with
+    nothing read, is exactly what was read, and defers each document still unread. A document
+    made since is in no deferral then, and a changed budget selects another set, so either
+    reads the issuer whole again, as live acquisition does from its sealed index."""
+    if cutoff is None:
+        return False
+
+    def select(at: datetime) -> tuple[frozenset[str], frozenset[str]]:
+        chosen, deferred = RecordedEvidenceSource.logical_selection(
+            entity_id=entity,
+            documents=documents,
+            evidence_as_of=at,
+            evidence_classes=evidence_classes,
+            policy_budget=policy_budget,
+        )
+        return (
+            frozenset(value.revision for _, value in chosen),
+            frozenset(value.revision for _, value in deferred),
+        )
+
+    read_then, deferred_then = select(cutoff)
+    unread = frozenset().union(*select(evidence_as_of)) - readings
+    return read_then == readings and unread <= deferred_then
 
 
 def in_campaign_turn[**P, T](
@@ -1202,6 +1256,21 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 ),
                 carry_only=carry_only,
+                deferred_by_capacity=lambda entity: recorded_deferred_by_capacity(
+                    entity,
+                    documents=self.resources.recorded_documents,
+                    readings=frozenset(
+                        self.runtime.sealed_readings.read_by(
+                            entity, evidence_as_of=evidence_as_of, window_days=window_days
+                        )
+                    ),
+                    cutoff=self.runtime.sealed_readings.read_at(
+                        entity, evidence_as_of=evidence_as_of, window_days=window_days
+                    ),
+                    evidence_as_of=evidence_as_of,
+                    evidence_classes=frozenset(evidence_classes),
+                    policy_budget=policy_budget,
+                ),
             )
         counts: dict[str, int] = {}
         basis: dict[str, str] = {}
@@ -1229,11 +1298,23 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 )
                 earlier = sorted(accession for accession in window if accession in readings)
-                if (
+                left = frozenset(window) - frozenset(earlier)
+                whole = (
                     carry_only is not None
-                    and earlier
-                    and (entity not in carry_only or len(earlier) < len(window))
-                ):
+                    and bool(earlier)
+                    and entity in carry_only
+                    and (
+                        not left
+                        or self._deferred_by_capacity(
+                            entity,
+                            left,
+                            evidence_as_of=evidence_as_of,
+                            window_days=window_days,
+                            policy_budget=policy_budget,
+                        )
+                    )
+                )
+                if carry_only is not None and earlier and not whole:
                     earlier = []  # a partial or changed carry reads the whole set again
                 read_filings.extend(
                     AlternativeEvidenceReadFiling(
@@ -1241,7 +1322,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     )
                     for accession in earlier
                 )
-                unread = len(window) - len(earlier)
+                unread = 0 if whole else len(window) - len(earlier)
                 capacity = min(policy_budget, ADMITTED_DOCUMENT_CAPACITY)
                 counts[entity] = min(capacity, unread)
                 if read.nothing_filed:
@@ -1253,8 +1334,12 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 elif not unread:
                     carried.add(entity)
                     basis[entity] = (
-                        f"filing index read at the cutoff: {len(window)} filing(s) in the last "
-                        f"{window_days} days, every one read earlier; no new filing"
+                        f"filing index read at the cutoff: 0 new filing(s) in the last "
+                        f"{window_days} days, {len(earlier)} read earlier, {len(left)} beyond "
+                        f"the capacity"
+                        if left  # only a whole carry leaves its capacity-deferred filings
+                        else f"filing index read at the cutoff: {len(window)} filing(s) in the "
+                        f"last {window_days} days, every one read earlier; no new filing"
                     )
                 else:
                     beyond = max(0, unread - capacity)
@@ -1381,6 +1466,33 @@ class AlternativeEvidenceDocumentTaskAdapter:
             )
             self.runtime.artifacts.publish("sec-inventory-reads", read.read_hash, read)
         return failures
+
+    def _deferred_by_capacity(
+        self,
+        entity: str,
+        left: frozenset[str],
+        *,
+        evidence_as_of: datetime,
+        window_days: int,
+        policy_budget: int,
+    ) -> bool:
+        """Whether every filing still unread (`left`) was deferred by the capacity when the
+        issuer was last read: the filing index sealed at that cutoff, under today's budget and
+        capacity, names each `BEYOND_CAPACITY`. A filing made since is not in it, and a changed
+        capacity seals no index under today's key, so either reads the issuer whole again."""
+        cutoff = self.runtime.sealed_readings.read_at(
+            entity, evidence_as_of=evidence_as_of, window_days=window_days
+        )
+        then = (
+            None
+            if cutoff is None
+            else self._inventory_read(
+                entity, evidence_as_of=cutoff, window_days=window_days, policy_budget=policy_budget
+            )
+        )
+        return then is not None and left <= {
+            value.accession for value in then.plan.deferred if value.reason == "BEYOND_CAPACITY"
+        }
 
     def _inventory_read(
         self, entity: str, *, evidence_as_of: datetime, window_days: int, policy_budget: int

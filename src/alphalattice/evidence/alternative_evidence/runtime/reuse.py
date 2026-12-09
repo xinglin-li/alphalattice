@@ -921,6 +921,19 @@ class SealedReadings:
         cutoff. A later reading cannot displace it, even when two books were
         prepared together. Include a filing dated on the window's first day.
         """
+        first = self._first(entity_id, evidence_as_of=evidence_as_of, window_days=window_days)
+        return {accession: value.publication_hash for accession, value in first.items()}
+
+    def read_at(
+        self, entity_id: str, *, evidence_as_of: datetime, window_days: int
+    ) -> datetime | None:
+        """The latest cutoff the issuer's eligible readings (`read_by`) were read at, if any."""
+        first = self._first(entity_id, evidence_as_of=evidence_as_of, window_days=window_days)
+        return max((value.read_as_of for value in first.values()), default=None)
+
+    def _first(
+        self, entity_id: str, *, evidence_as_of: datetime, window_days: int
+    ) -> dict[str, _Reading]:
         since = evidence_as_of - timedelta(days=window_days + 1)
         first: dict[str, _Reading] = {}
         for value in self._index(since).get(entity_id, ()):
@@ -932,7 +945,7 @@ class SealedReadings:
                 held.publication_hash,
             ):
                 first[value.accession] = value
-        return {accession: value.publication_hash for accession, value in first.items()}
+        return first
 
 
 def sealed_field(
