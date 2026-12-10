@@ -165,6 +165,7 @@ def write_surface_chunks(
     chunks: Sequence[tuple[str, Any]],
     *,
     capacity: Callable[[int], None] | None = None,
+    held_hashes: set[str] | None = None,
 ) -> list[str]:
     """Admit sealed chunks' rows, each `(content_hash, table)`, through the Host's StorePort in
     one commit, each held by its workspace; the artifact naming each, in order.
@@ -173,9 +174,13 @@ def write_surface_chunks(
     every hold only once its rows are committed (`StorePort.after_commit`): a refusal before
     that, by the disk floor, by `capacity` (which admits the staged bytes) or by the commit,
     leaves nothing named or held, so a later read or write admits the chunk again.
+    When supplied, held_hashes receives the identities whose existing rows were held.
     """
     return _write_surface_chunks(
-        kind, [(content_hash, table, {}) for content_hash, table in chunks], capacity=capacity
+        kind,
+        [(content_hash, table, {}) for content_hash, table in chunks],
+        capacity=capacity,
+        held_hashes=held_hashes,
     )
 
 
@@ -232,6 +237,7 @@ def _write_surface_chunks(
     chunks: Sequence[tuple[str, Any, dict[str, Any]]],
     *,
     capacity: Callable[[int], None] | None,
+    held_hashes: set[str] | None = None,
 ) -> list[str]:
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
@@ -243,7 +249,7 @@ def _write_surface_chunks(
         _tables(port)
         _register(log, kind)
         named: dict[str, str] = {}
-        held: list[str] = []  # artifacts another store or workspace named: their rows are in
+        held: dict[str, str] = {}  # artifacts another store or workspace already named
         minted: list[tuple[str, str, Any, dict[str, Any]]] = []
         for content_hash, table, descriptor in chunks:
             if content_hash in named:
@@ -259,7 +265,7 @@ def _write_surface_chunks(
                         f"the {kind} seal changed", code="data_layer.surface_incomplete"
                     )
                 named[content_hash] = str(profile[0])
-                held.append(str(profile[0]))
+                held[content_hash] = str(profile[0])
                 continue
             named[content_hash] = uuid7()
             minted.append((named[content_hash], content_hash, table, descriptor))
@@ -283,7 +289,7 @@ def _write_surface_chunks(
                     port.commit(staged)
 
         def publish() -> None:
-            for artifact in held:
+            for artifact in held.values():
                 _hold_existing_result(log, artifact)
             if not minted:
                 return
@@ -314,6 +320,8 @@ def _write_surface_chunks(
                 _record_result_count(log, artifact, table.num_rows)
 
         port.after_commit(publish)
+        if held_hashes is not None:
+            held_hashes.update(held)
         return [named[content_hash] for content_hash, _table, _descriptor in chunks]
 
 

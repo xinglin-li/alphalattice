@@ -22,9 +22,6 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import RebalanceC
 from alphalattice.capabilities.portfolio_inputs.session_marks import (
     resolve_session_mark_availability,
 )
-from alphalattice.capabilities.portfolio_inputs.tradability.readback import (
-    read_tradability_matrices,
-)
 from alphalattice.capabilities.portfolio_inputs.tradability.surface import (
     HistoricalTradabilityBuilder,
     PortfolioTradabilityMarketInputs,
@@ -778,20 +775,17 @@ def prepare_portfolio_market_inputs(
         market_store=market, artifact_root=output, capacity=capacity
     )
     try:
-        published = builder.build(market_inputs=inputs, should_cancel=cancellation)
+        published = builder.build(
+            market_inputs=inputs, should_cancel=cancellation, carry_matrices=True
+        )
     except TradabilityBuildCancelled as error:
         # The builder stops between immutable chunks, the same safe boundary
         # the authored experiment reports to Task Control as cancellation.
         raise PortfolioExperimentCancelled(
             "portfolio_research.market_preparation_cancelled"
         ) from error
-    decision, execution, adv = read_tradability_matrices(
-        store=builder.artifacts,
-        decision=published.decision,
-        execution=published.execution,
-        sessions=sessions,
-        listings=listings,
-    )
+    assert published.matrices is not None
+    decision, execution, adv = published.matrices
     membership = market.membership_schedule(
         manifest.profile.market_profile_id,
         sessions=sessions,

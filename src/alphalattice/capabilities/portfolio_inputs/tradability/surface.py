@@ -7,7 +7,7 @@ import math
 import os
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Literal, cast
@@ -23,7 +23,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     utf8_value_hashes,
 )
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
-from alphalattice.capabilities.domain_contracts.spans import spanned
+from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactDescriptor,
@@ -57,6 +57,13 @@ from .contracts import (
     TradabilitySurfaceChunk,
     seal_tradability_contract,
     tradability_chunk_identity,
+)
+
+type TradabilityMatrices = tuple[NDArray[np.bool_], NDArray[np.bool_], NDArray[np.float64]]
+
+_ELIGIBLE_EXECUTION = (
+    ExecutionSessionStatus.ASSUMED_ELIGIBLE_FROM_DAILY_BAR.value,
+    ExecutionSessionStatus.VERIFIED_ELIGIBLE.value,
 )
 
 _PREFIX = "playpen://data-operations/tradability/"
@@ -101,6 +108,60 @@ def _execution_schema() -> pa.Schema:
     )
 
 
+def ordered_tradability_rows(
+    table: pa.Table,
+    *,
+    sessions: tuple[date, ...],
+    listings: tuple[str, ...],
+    kind: str,
+) -> pa.Table:
+    """Validate and order the full rectangular slice an input names."""
+    ordered = table.combine_chunks().sort_by(
+        [("formation_session", "ascending"), ("listing_id", "ascending")]
+    )
+    # The exact rectangular axis, compared column against column: every row
+    # at its position carries the session and listing that position names.
+    expected_sessions = pa.array(
+        np.repeat(np.asarray(sessions, dtype="datetime64[D]"), len(listings)), pa.date32()
+    )
+    expected_listings = pa.array(np.tile(np.asarray(listings, dtype=object), len(sessions)))
+    if (
+        ordered.num_rows != len(expected_sessions)
+        or not pc.all(pc.equal(ordered["formation_session"], expected_sessions)).as_py()
+        or not pc.all(pc.equal(ordered["listing_id"], expected_listings)).as_py()
+    ):
+        raise ValueError(f"data_tradability.{kind}_readback_axis_invalid")
+    return ordered
+
+
+def tradability_matrix_values(
+    decision_table: pa.Table, execution_table: pa.Table, shape: tuple[int, int]
+) -> TradabilityMatrices:
+    """Project formation-major rows on already aligned decision and execution axes."""
+    decision_values: NDArray[np.bool_] = np.asarray(
+        pc.equal(
+            decision_table["decision_status"],
+            DecisionTradabilityStatus.PLANNED_ORDER_ELIGIBLE.value,
+        ).to_numpy(zero_copy_only=False),
+        dtype=np.bool_,
+    ).reshape(shape)
+    execution_values: NDArray[np.bool_] = np.asarray(
+        pc.is_in(
+            execution_table["execution_status"],
+            value_set=pa.array(_ELIGIBLE_EXECUTION, pa.string()),
+        ).to_numpy(zero_copy_only=False),
+        dtype=np.bool_,
+    ).reshape(shape)
+    adv20: NDArray[np.float64] = np.asarray(
+        decision_table["causal_adv20"].to_numpy(zero_copy_only=False),
+        dtype=np.float64,
+    ).reshape(shape)
+    decision_values.setflags(write=False)
+    execution_values.setflags(write=False)
+    adv20.setflags(write=False)
+    return decision_values, execution_values, adv20
+
+
 class TradabilitySurfaceError(ValueError):
     """Stable Data-owned failure at the tradability authority boundary."""
 
@@ -120,6 +181,7 @@ class PublishedTradabilitySurfaces:
         execution_artifact: Published execution manifest descriptor.
         bundle: Sealed linkage of the two manifests.
         bundle_artifact: Published bundle descriptor.
+        matrices: Optional in-memory numerical values on the two published axes.
     """
 
     decision: HistoricalDecisionTradabilitySurface
@@ -128,6 +190,7 @@ class PublishedTradabilitySurfaces:
     execution_artifact: ArtifactDescriptor
     bundle: HistoricalTradabilityBundle
     bundle_artifact: ArtifactDescriptor
+    matrices: TradabilityMatrices | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,7 +365,11 @@ class TradabilityArtifactStore:
         return self.publish_chunks(surface_kind=surface_kind, tables=(table,))[0]
 
     def publish_chunks(
-        self, *, surface_kind: Literal["DECISION", "EXECUTION"], tables: Sequence[pa.Table]
+        self,
+        *,
+        surface_kind: Literal["DECISION", "EXECUTION"],
+        tables: Sequence[pa.Table],
+        held_hashes: set[str] | None = None,
     ) -> tuple[TradabilitySurfaceChunk, ...]:
         """Seal each table as `publish_chunk` does and admit the run in one catalog commit."""
         schema = _decision_schema() if surface_kind == "DECISION" else _execution_schema()
@@ -318,6 +385,7 @@ class TradabilityArtifactStore:
             _KINDS[surface_kind],
             [(content_hash, ordered) for ordered, *_, content_hash in sealed],
             capacity=self._capacity,
+            held_hashes=held_hashes,
         )
         return tuple(
             TradabilitySurfaceChunk(
@@ -511,6 +579,7 @@ class HistoricalTradabilityBuilder:
         risk_inputs: PortfolioTradabilityRiskInputs | None = None,
         market_inputs: PortfolioTradabilityMarketInputs | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        carry_matrices: bool = False,
     ) -> PublishedTradabilitySurfaces:
         """Build planned eligibility and observed execution availability from one authority.
 
@@ -524,6 +593,7 @@ class HistoricalTradabilityBuilder:
             risk_inputs: Optional resolved Risk return/covariance input authority.
             market_inputs: Optional market-only authority for a policy consuming no covariance.
             should_cancel: Optional cancellation predicate checked between chunk publications.
+            carry_matrices: Include the numerical values for this build's exact axes.
 
         Returns:
             Published decision/execution manifests, their bundle and artifact descriptors.
@@ -548,16 +618,6 @@ class HistoricalTradabilityBuilder:
         decisions: list[pa.Table] = []
         executions: list[pa.Table] = []
 
-        def publish() -> None:
-            decision_chunks.extend(
-                self.artifacts.publish_chunks(surface_kind="DECISION", tables=decisions)
-            )
-            execution_chunks.extend(
-                self.artifacts.publish_chunks(surface_kind="EXECUTION", tables=executions)
-            )
-            decisions.clear()
-            executions.clear()
-
         decision_counts: Counter[str] = Counter()
         execution_counts: Counter[str] = Counter()
         chunks = tuple(formations[index : index + 21] for index in range(0, len(formations), 21))
@@ -573,6 +633,62 @@ class HistoricalTradabilityBuilder:
                 dict.fromkeys(listing_ids, axis[0]), through=axis[-1]
             ).items()
         }
+        matrices: TradabilityMatrices | None = None
+        if carry_matrices:
+            shape = (len(formations), len(listing_ids))
+            matrices = (
+                np.empty(shape, dtype=np.bool_),
+                np.empty(shape, dtype=np.bool_),
+                np.empty(shape, dtype=np.float64),
+            )
+        matrix_rows = 0
+
+        def rows_for(
+            chunk: TradabilitySurfaceChunk, table: pa.Table, held_hashes: set[str]
+        ) -> pa.Table:
+            if chunk.content_hash not in held_hashes:
+                return table
+            with span("read", "tradability"):
+                return ordered_tradability_rows(
+                    self.artifacts.read_chunk(chunk),
+                    sessions=chunk.formation_sessions,
+                    listings=listing_ids,
+                    kind=chunk.surface_kind.lower(),
+                )
+
+        def publish() -> None:
+            nonlocal matrix_rows
+            held_decisions: set[str] = set()
+            held_executions: set[str] = set()
+            decision_run = self.artifacts.publish_chunks(
+                surface_kind="DECISION",
+                tables=decisions,
+                held_hashes=held_decisions if matrices is not None else None,
+            )
+            execution_run = self.artifacts.publish_chunks(
+                surface_kind="EXECUTION",
+                tables=executions,
+                held_hashes=held_executions if matrices is not None else None,
+            )
+            if matrices is not None:
+                for decision_chunk, execution_chunk, decision_rows, execution_rows in zip(
+                    decision_run, execution_run, decisions, executions, strict=True
+                ):
+                    height = len(decision_chunk.formation_sessions)
+                    values = tradability_matrix_values(
+                        rows_for(decision_chunk, decision_rows, held_decisions),
+                        rows_for(execution_chunk, execution_rows, held_executions),
+                        (height, len(listing_ids)),
+                    )
+                    end = matrix_rows + height
+                    for destination, value in zip(matrices, values, strict=True):
+                        destination[matrix_rows:end] = value
+                    matrix_rows = end
+            decision_chunks.extend(decision_run)
+            execution_chunks.extend(execution_run)
+            decisions.clear()
+            executions.clear()
+
         for chunk_index, chunk_formations in enumerate(chunks, start=1):
             if should_cancel is not None and should_cancel():
                 raise TradabilityBuildCancelled
@@ -691,6 +807,9 @@ class HistoricalTradabilityBuilder:
             current_item=None,
             status="SUCCEEDED",
         )
+        if matrices is not None:
+            for values in matrices:
+                values.setflags(write=False)
         return PublishedTradabilitySurfaces(
             decision=decision,
             decision_artifact=decision_artifact,
@@ -698,6 +817,7 @@ class HistoricalTradabilityBuilder:
             execution_artifact=execution_artifact,
             bundle=bundle,
             bundle_artifact=bundle_artifact,
+            matrices=matrices,
         )
 
     def _prepare_inputs(
