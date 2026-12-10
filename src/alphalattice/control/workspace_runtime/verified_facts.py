@@ -126,6 +126,17 @@ _BODY_PROOFS: ContextVar[BoundedMemo[_BodyKey, _BodyEntry] | None] = ContextVar(
 )
 _BODY_PROOF_BYTES = 20 * 1024 * 1024
 """Room for one maximum admitted Evidence body and its legacy encoded stream."""
+_MODEL_BYTES = 64 * 1024 * 1024
+"""The run's validated models, by their files' bytes: a model is about the size of its JSON."""
+_VERIFIED_MODELS: ContextVar[BoundedMemo[tuple[object, ...], object] | None] = ContextVar(
+    "verified_models", default=None
+)
+
+
+def _model_memo() -> BoundedMemo[tuple[object, ...], object]:
+    return BoundedMemo(
+        byte_capacity=_MODEL_BYTES, retained_size_estimate=lambda key, _: cast(Stamp, key[1])[2]
+    )
 
 
 def _body_proof_size(key: _BodyKey, value: _BodyEntry) -> int:
@@ -735,44 +746,93 @@ def _content_shared(kind: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class VerifiedRun:
     """What a run's Tasks share of the center's proofs (1125-L-9, 1129-L-18): settled file
-    observations and published bodies' proofs, each keyed by the file's identity and stamp, so a
-    file whose identity, size or times moved, or whose stamp is unsettled, is proved again. Body
-    proofs, keyed by the bytes object a phase holds, stay with the phase."""
+    observations, published bodies' proofs and validated models (``run_model``), each keyed by
+    the file's identity and stamp, so a file whose identity, size or times moved, or whose stamp
+    is unsettled, is proved again; a published body or model is never rewritten in place, so
+    its stamp need not have settled. Body proofs, keyed by the bytes object a phase holds, stay
+    with the phase."""
 
     observations: BoundedMemo[str, Stamp] = field(default_factory=BoundedMemo)
     published: BoundedMemo[object, PublishedProof] = field(default_factory=BoundedMemo)
+    models: BoundedMemo[tuple[object, ...], object] = field(default_factory=_model_memo)
 
     def close(self) -> None:
-        """Return the run's memos when the session that owns the run ends."""
+        """Return the run's observations and published proofs when the session that owns the run
+        lends or ends its writer. Its validated models stay, within their bound, until the run is
+        dropped: each answer is keyed by its file's identity and stamp, observed again at each
+        answer, so a lend's next writer, which places a file by rename, never meets a kept one."""
         self.published.close()
         self.observations.close()
 
 
 @contextmanager
-def verified_file_scope(*, fresh: bool = False, run: VerifiedRun | None = None) -> Iterator[None]:
+def verified_file_scope(
+    *, fresh: bool = False, run: VerifiedRun | None = None, models_of: VerifiedRun | None = None
+) -> Iterator[None]:
     """Keep settled file observations for one served request or Task phase; inside a `run`, its
-    observations and published bodies' proofs are the run's, shared by its Tasks."""
+    observations and published bodies' proofs are the run's, shared by its Tasks. A served
+    request of a session passes the session's run as `models_of`: it shares the run's validated
+    models (``run_model``) with the session's Tasks, and keeps its own observations."""
     if not fresh and _FILE_OBSERVATIONS.get() is not None:
         yield
         return
     observations = BoundedMemo[str, Stamp]() if run is None else run.observations
     published = BoundedMemo[object, PublishedProof]() if run is None else run.published
+    owner = run or models_of
+    models = _model_memo() if owner is None else owner.models
     bodies: BoundedMemo[_BodyKey, _BodyEntry] = BoundedMemo(
         capacity=64, byte_capacity=_BODY_PROOF_BYTES, retained_size_estimate=_body_proof_size
     )
     token = _FILE_OBSERVATIONS.set(observations)
     published_token = _PUBLISHED_BODIES.set(published)
     body_token = _BODY_PROOFS.set(bodies)
+    model_token = _VERIFIED_MODELS.set(models)
     try:
         yield
     finally:
+        _VERIFIED_MODELS.reset(model_token)
         _BODY_PROOFS.reset(body_token)
         _PUBLISHED_BODIES.reset(published_token)
         _FILE_OBSERVATIONS.reset(token)
         bodies.close()
+        if owner is None:
+            models.close()
         if run is None:
             published.close()
             observations.close()
+
+
+def run_model[T](
+    path: Path, key: tuple[object, ...], load: Callable[[], T], *, shared: Callable[[T], bool]
+) -> T:
+    """The model ``load`` validates from the file at ``path``, once per file version in this run
+    or request. The file owner names the version: the file for its lifetime (``identity``: a
+    reused inode is another file) and its native change stamp (``version``: a rewrite in place
+    moves the change clock, even when the modification time is put back), whichever spelling of
+    its path a caller holds. A file whose version the owner cannot name, or that moved during
+    the load, is never kept, and a value ``shared`` refuses (one a caller could change) is never
+    kept: each caller loads its own. Full proof, or trust switched off, loads every time."""
+    models = _VERIFIED_MODELS.get()
+    if models is None or full_proof() or not file_trust():
+        return load()
+    entry = _model_version(path)
+    if entry is None:
+        return load()  # the reader verifies a version the owner cannot name
+    entry += key
+    held = models.get(entry)
+    if held is not None:
+        return cast(T, held)
+    value = load()
+    if shared(value) and _model_version(path) == entry[:2]:
+        models[entry] = value
+    return value
+
+
+def _model_version(path: Path) -> tuple[object, Stamp] | None:
+    """The file now at ``path`` and its change stamp, as the file owner names them, or None."""
+    identity = FileDigestTrust.identity(path)
+    _, stamp = FileDigestTrust.version(path)
+    return None if identity is None or stamp is None else (identity, stamp)
 
 
 @contextmanager

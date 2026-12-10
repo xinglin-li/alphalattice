@@ -5086,7 +5086,7 @@
       "seconds": 1
     },
     "workspace_runtime.a_runs_tasks_share_the_centers_proofs": {
-      "description": "If the verification center's proofs ended with each Task phase, a run's next Task would prove an unchanged published body again; a file whose identity or stamp moved, or whose stamp is unsettled, is still proved again.",
+      "description": "If the verification center's proofs ended with each Task phase, a run's next Task would prove an unchanged published body or load an unchanged model again, though a moved or unsettled file is still proved.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1

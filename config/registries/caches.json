@@ -78,6 +78,25 @@
       },
       "description": "Keeps a published body's first proof within its request or Task stage, so its links and rereads there take it."
     },
+    "src/alphalattice/control/workspace_runtime/verified_facts.py::<module>._VERIFIED_MODELS::run-verified-models": {
+      "owner": "alphalattice.control.workspace_runtime",
+      "defined_by": [
+        "src/alphalattice/control/workspace_runtime/verified_facts.py::_VERIFIED_MODELS"
+      ],
+      "definition_line": 131,
+      "key": "the file owner's identity of a store artifact (Linux file handle with generation, or device, file ID and creation time) and its native change stamp, whichever spelling of its path a caller holds, with its content identity, contract, identity field and seal mode, within one request, Task stage or run",
+      "dependency_coverage": "The owner's identity separates a reused inode; its change stamp moves on a rewrite in place even when the modification time is put back; the file is observed again after the load, and a version the owner cannot name is never kept",
+      "invalidation_rule": "the artifact's identity or change stamp changes, or the scope ends; full proof and trust off answer nothing",
+      "size_bound": "BoundedMemo owner capacity, 64 MiB of model file bytes",
+      "bound_scope": "request",
+      "eviction": "LRU at capacity; a request's scope exit, or a session run's drop (a writer lend keeps it)",
+      "safe_to_drop": "Yes: the next load reads and validates the file once more",
+      "location": {
+        "scope": "request",
+        "path_expression": "In-memory _VERIFIED_MODELS in its owner"
+      },
+      "description": "Keeps a deeply immutable model validated from a store artifact, so a run's Tasks and a request's rereads of the unchanged file take it with no read."
+    },
     "src/alphalattice/interface/local_application/thin_cli.py::_build::process-host-build": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [

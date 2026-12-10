@@ -518,10 +518,21 @@ def test_a_published_body_edited_in_place_is_proved_cold(tmp_path: Path, monkeyp
 def test_a_runs_tasks_share_the_centers_proofs_until_a_file_moves(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """A published body proved in one Task is not proved again in the run's next Task; once
-    edited in place it is proved again, and a file whose stamp is unsettled is proved at each
-    read. Without the run each phase proves its body afresh (1125-L-9, 1129-L-18)."""
+    """A run's next Task neither proves a published body nor loads a model again until its file
+    moves, and full proof loads every model (1125-L-9, 1129-L-18)."""
+    from pydantic import BaseModel, ConfigDict
+
     from alphalattice.control.workspace_runtime import verified_facts as facts
+
+    class _Plan(BaseModel):
+        model_config = ConfigDict(frozen=True)
+        content_hash: str
+
+    loaded: list[object] = []  # each body the store reads and validates, never a cache entry
+    validate = _Plan.model_validate_json
+    monkeypatch.setattr(
+        _Plan, "model_validate_json", lambda b, **k: (loaded.append(b), validate(b, **k))[1]
+    )
 
     facts.keep_file_facts(tmp_path)
     run = facts.VerifiedRun()
@@ -545,6 +556,44 @@ def test_a_runs_tasks_share_the_centers_proofs_until_a_file_moves(
             with facts.verified_file_scope(fresh=True, run=run):
                 facts.verified_file_digest(plain)
         assert len(hashed) == 4
+        store = content_store.ContentAddressedStore(tmp_path / "store", uri_prefix="artifact://qa")
+        plan = _Plan(content_hash=_named(b"plan"))
+        store.publish_model(category="plans", value=plan, identity_field="content_hash")
+        model_file = store.artifact_path(category="plans", content_hash=plan.content_hash)
+        other_name = tmp_path / "elsewhere.json"  # the same file under another path
+        os.link(model_file, other_name)  # before any read: a new link moves the change clock
+        read = lambda: store.load_model(
+            category="plans",
+            content_hash=plan.content_hash,
+            model=_Plan,
+            identity_field="content_hash",
+        )
+        for _ in range(2):  # two Tasks, each reading it twice: one load
+            with facts.verified_file_scope(fresh=True, run=run):
+                assert read() == plan and read() is read()
+        with facts.verified_file_scope(fresh=True, models_of=run):  # the session's request
+            assert read() == plan
+        run.close()  # the session lends its writer, then takes it back
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert read() == plan
+            key = (plan.content_hash, _Plan, "content_hash", False)
+            assert facts.run_model(other_name, key, lambda: None, shared=bool) == plan
+        assert len(loaded) == 1
+        stat, sealed = model_file.stat(), model_file.read_bytes()
+        digit = b"1" if sealed[-3:-2] == b"0" else b"0"  # the hash's last digit, before '"}'
+        model_file.write_bytes(sealed[:-3] + digit + sealed[-2:])  # tampered in place, same size
+        os.utime(model_file, ns=(stat.st_atime_ns, stat.st_mtime_ns))  # its time put back
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert read() == plan  # an ordinary read keeps the proved bytes at the same file
+            refused = pytest.raises(content_store.ContentAddressedStoreError, match="tampered")
+            with refused, facts.full_content_proof():
+                read()  # full proof reads the current bytes and refuses them
+        assert len(loaded) == 2  # the ordinary read checked no body; full proof checked one
+        model_file.unlink()
+        model_file.write_bytes(sealed)  # another file at the name
+        with facts.verified_file_scope(fresh=True, run=run):
+            assert read() == plan
+        assert len(loaded) == 3  # the replacement is read and validated
     finally:
         run.close()
         facts.release_file_facts(tmp_path)

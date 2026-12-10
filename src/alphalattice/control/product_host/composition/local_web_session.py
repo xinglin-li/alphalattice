@@ -1153,6 +1153,7 @@ class LocalPortfolioWebSession:
             clock=self.clock,
             stop_requested=lambda: self.stop_requested(),
             workers=lambda: running_places(read_queue_setting(self.workspace / "runtime"))[0],
+            verified_run=session.verified_run,
         )
         session.task_control_registry.overlapping = runs_beside_others
         session.task_control_registry.beside = lambda task, other: runs_beside(

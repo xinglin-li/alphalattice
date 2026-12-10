@@ -60,6 +60,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     record_file_fact,
     record_model_file_seal,
     record_sealed_file,
+    run_model,
     verified_bytes,
     verified_model_file_seal,
     write_sealed_file,
@@ -1210,9 +1211,38 @@ class ContentAddressedStore:
         Raises:
             ContentAddressedStoreError: The artifact is missing, invalid, or inconsistent with its
                 address.
+
+        A model this run or request already loaded from the same unchanged file is answered by
+        the verification center (``run_model``), with no read: only a load is a store's work.
         """
         self.require_hash(content_hash)
         target = self.artifact_path(category=category, content_hash=content_hash)
+
+        def load() -> ContractT:
+            return self._load_model(
+                target=target,
+                content_hash=content_hash,
+                model=model,
+                identity_field=identity_field,
+                record_seal=record_seal,
+                category=category,
+            )
+
+        key = (content_hash, model, identity_field, record_seal)
+        value: ContractT = run_model(target, key, load, shared=_deeply_immutable_model)
+        return value
+
+    def _load_model[ContractT: BaseModel](
+        self,
+        *,
+        target: Path,
+        category: str,
+        content_hash: str,
+        model: type[ContractT],
+        identity_field: str,
+        record_seal: bool,
+    ) -> ContractT:
+        """Read and validate the model at ``target``, its store address: ``load_model``'s load."""
         nested = not record_seal and _VERIFIED_SOURCE_BUILD.get()
         payload_size = 0
 

@@ -55,7 +55,7 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_scope
+from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import (
@@ -284,6 +284,10 @@ class LocalBackgroundDispatcher:
     workers: Callable[[], int] = lambda: 1
     """How many Tasks may run at once, read at each start: one worker each."""
 
+    verified_run: VerifiedRun | None = None
+    """The session's run: its served requests and commands share its validated models with
+    its Tasks."""
+
     _threads: ExecutionPool | None = field(default=None, init=False, repr=False)
     _pending: int = field(default=0, init=False, repr=False)
     _lanes: dict[UUID, ExecutionLane] = field(default_factory=dict, init=False, repr=False)
@@ -354,7 +358,11 @@ class LocalBackgroundDispatcher:
                 self._resume_if_suspended()
             self._serving += 1
         try:
-            with stage_digests(), verified_array_read_scope(), verified_file_scope():
+            with (
+                stage_digests(),
+                verified_array_read_scope(),
+                verified_file_scope(models_of=self.verified_run),
+            ):
                 yield
         finally:
             with self._lock:
@@ -1084,7 +1092,7 @@ class LocalBackgroundDispatcher:
                 # once, as a served request does.
                 stage_digests(),
                 source_role_acquisition(),
-                verified_file_scope(),
+                verified_file_scope(models_of=self.verified_run),
             ):
                 seen = self._stamp()
                 try:
