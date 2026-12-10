@@ -92,7 +92,9 @@ as `alphalattice-mcp`. It starts where AlphaLattice is installed as a tool
 (`uv tool install`, as [Upgrading](upgrading.md) shows) or its scripts are
 otherwise on the path Claude Code runs with; a release run through uvx in its
 isolated mode puts nothing on that path, so Claude Code reports the server as failed and its
-agents use the CLI as before. Its tools are a first use's own requests, each
+agents use the CLI as before. AlphaLattice's specialist subagents always send their
+routes through the CLI: a subagent working in the background cannot ask you to approve
+an MCP tool, so its call would be refused. The server's tools are a first use's own requests, each
 named by its command (`workspace show` is `workspace_show`, `road run` is
 `road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
 commands the client composes stay the CLI's: those that send several requests
