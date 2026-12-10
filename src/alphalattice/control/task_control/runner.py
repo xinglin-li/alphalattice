@@ -66,6 +66,7 @@ from .child import (
 )
 from .contracts import (
     FAILURE_CODE_MAX_LENGTH,
+    START_REFUSALS,
     StageFailureCause,
     TaskEvidence,
     TaskExecution,
@@ -76,8 +77,10 @@ from .contracts import (
     TaskRecord,
     TaskSafeProjection,
     TaskStageReceipt,
+    TaskStartRefused,
     WorkItemDefinition,
     WorkItemLifecycle,
+    failure_code_from,
     task_last_seen,
 )
 from .registry import DuckDbTaskControlRegistry, TaskTransitionRejected
@@ -505,6 +508,13 @@ class TaskHeartbeatReader:
             raise _StoreUnreadable("task_control.heartbeat_signal_invalid") from error
 
 
+def refused_for_good(error: BaseException) -> str | None:
+    """The code of a start its owner refused for good (`TaskStartRefused` with a code listed in
+    `START_REFUSALS`), which ends the queued Task; None for any other error, which may pass."""
+    code = failure_code_from(error)
+    return code if isinstance(error, TaskStartRefused) and code in START_REFUSALS else None
+
+
 class TaskControlRunner:
     """Execute the next admitted task; DuckDB remains the business authority."""
 
@@ -597,8 +607,21 @@ class TaskControlRunner:
             raise ValueError("task_control.queued_task_identity_mismatch")
         adapter = self._adapter(queued)
         with self.task_scope(queued) if self.task_scope else nullcontext():
+            try:
+                compatibility = adapter.compatibility(queued)
+            except ValueError as error:
+                if (code := refused_for_good(error)) is None:
+                    raise  # it may pass: left queued for the worker's retry
+                # Its owner refuses this start for good: the Task ends BLOCKED with the code,
+                # and whatever waits on it is answered at that end, not left on a queued Task.
+                return self.registry.refuse_start(
+                    task_id=queued.task_id,
+                    expected_task_hash=expected_task_hash or queued.record_hash,
+                    failure_code=code,
+                    observed_at=self._now(),
+                )
             started = self.registry.start_next(
-                compatibility=adapter.compatibility(queued),
+                compatibility=compatibility,
                 worker_instance_id=self.worker_instance_id,
                 observed_at=self._now(),
                 expected_task_id=queued.task_id,

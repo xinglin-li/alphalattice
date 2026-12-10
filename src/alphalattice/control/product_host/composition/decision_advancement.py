@@ -105,6 +105,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.storage.inventory import require_storage_capacity
 from alphalattice.control.task_control.carried import carried_by
 from alphalattice.control.task_control.contracts import (
+    START_REFUSALS,
     ResearchGoal,
     ResearchPlan,
     TaskEvidence,
@@ -114,6 +115,7 @@ from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
     TaskReplan,
+    TaskStartRefused,
     WorkItemDefinition,
     WorkItemLifecycle,
     failure_code_from,
@@ -211,6 +213,16 @@ review binding, a model's training inputs) leaves a planned update startable."""
 _IMPLEMENTATION_ROLE = "product_host.conditional_decision_advancement"
 RESUMED_OWN_MOVE = "research_update.resumed_own_move"
 _COMPLETED_OWN_MOVE = "completed_data_update"
+
+
+def start_refusal(task: TaskRecord, error: ValueError) -> ValueError:
+    """The update's start check's refusal as its start meets it: a queued Task's refusal in
+    START_REFUSALS ends it there (`TaskStartRefused`); any other, and one owed its recovery,
+    stands as raised."""
+    refused: ValueError = error
+    if task.lifecycle is TaskLifecycle.QUEUED and str(error) in START_REFUSALS:
+        refused = TaskStartRefused(str(error))
+    return refused
 
 
 def latest_per_recipe(
@@ -970,7 +982,12 @@ class DecisionAdvancementApplication:
         if (task.input, task.goal, task.plan) != task_contract(plan):
             raise ValueError("research_update.task_contract_invalid")
         if current:
-            self._require(plan)
+            try:
+                self._require(plan)
+            except ValueError as error:
+                if (refused := start_refusal(task, error)) is error:
+                    raise
+                raise refused from error
         return cast(DecisionAdvancementPlan, plan)
 
     def replan_request(self, task: TaskRecord) -> dict[str, object]:
@@ -1197,7 +1214,9 @@ class DecisionAdvancementApplication:
             expected_task_hash: Optional optimistic task identity required by execution.
         """
         task = self.session.task_control_registry.task(task_id)
-        self._plan_of(task)
+        # A queued Task's binding is checked at its start (`compatibility`), which ends it on a
+        # moved binding; checked here, the refusal would leave it queued with nothing to run.
+        self._plan_of(task, current=task.lifecycle is not TaskLifecycle.QUEUED)
         # Its stages take the market snapshot it sealed once verified, and run as one request:
         # each frozen observation block it decoded, proved or wrote is held in the request's
         # verified values, which its source checks share, within that holder's bound, until

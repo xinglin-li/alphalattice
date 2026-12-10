@@ -12102,7 +12102,7 @@
     "name": "detail",
     "kind": "string",
     "required": false,
-    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none."
+    "meaning": "What that next action asks, the same as `checkpoint.detail`; absent where the checkpoint gives none. At a `REFUSED_AT_START` end, why the Task cannot run, its replan, and which start refusals are permanent."
    },
    {
     "name": "checkpoint",
@@ -12126,7 +12126,7 @@
     "name": "failure_code",
     "kind": "string",
     "required": false,
-    "meaning": "A refusal's code, with the step's own answer under `checkpoint`."
+    "meaning": "A refusal's code, with the step's own answer under `checkpoint`; at a `REFUSED_AT_START` end, the code its Task was refused with at its start (`research_update.binding_changed`)."
    },
    {
     "name": "running_task_id",
@@ -12144,7 +12144,7 @@
     "name": "outcome",
     "kind": "string",
     "required": false,
-    "meaning": "An ended road's end: `ENDED` or `CANCELLED`."
+    "meaning": "An ended road's end: `ENDED`, `CANCELLED`, or `REFUSED_AT_START` where a Task the road was given was refused at its start for good and will never run; that end names the refusal's `failure_code` and the caller's way on outside the road in `next_requests` (`replan`)."
    }
   ]
  },

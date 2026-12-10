@@ -36,6 +36,7 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskSafeProjection,
     TaskStageReceipt,
+    TaskStartRefused,
     WorkItemLifecycle,
     WorkItemState,
     failure_code_from,
@@ -1860,6 +1861,32 @@ def test_a_held_recovery_reads_as_queued_and_a_stopped_admission_never_as_runnin
             dispatcher.close()
 
 
+class _SessionCommand:
+    """One Task admitted and run through the session, as its owner's request does."""
+
+    command_kind = "factor_research"
+
+    def __init__(self, session, salt, adapter, now, finished=None) -> None:
+        self.session, self.salt, self.adapter, self.now = session, salt, adapter, now
+        self.finished = [] if finished is None else finished
+
+    def admit(self) -> CommandAdmission:
+        envelope, goal, plan = task_contract(salt=self.salt)
+        registry = self.session.task_control_registry
+        task = registry.admit(
+            input_envelope=envelope, goal=goal, plan=plan, observed_at=self.now
+        ).record
+        return CommandAdmission(task.task_id, task.lifecycle.value)
+
+    def execute(self, task_id, *, expected_task_hash=None):
+        task = self.session.task_control_registry.task(task_id)
+        ended = self.session.execute_admitted(
+            task, self.adapter, lambda: self.now, expected_task_hash
+        )
+        if ended is not None and ended.lifecycle is TaskLifecycle.SUCCEEDED:
+            self.finished.append(self.salt)
+
+
 @pytest.mark.parametrize("frees", ["RESUMED", "CANCELLED"])
 def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order(
     tmp_path: Path, frees: str
@@ -1872,27 +1899,10 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
         registry = session.task_control_registry
         finished: list[str] = []
 
-        class Command:
-            command_kind = "factor_research"
+        def command(salt: str, adapter: _FixtureTaskAdapter) -> _SessionCommand:
+            return _SessionCommand(session, salt, adapter, now, finished)
 
-            def __init__(self, salt: str, adapter: _FixtureTaskAdapter) -> None:
-                self.salt, self.adapter = salt, adapter
-
-            def admit(self) -> CommandAdmission:
-                envelope, goal, plan = task_contract(salt=self.salt)
-                task = registry.admit(
-                    input_envelope=envelope, goal=goal, plan=plan, observed_at=now
-                ).record
-                return CommandAdmission(task.task_id, task.lifecycle.value)
-
-            def execute(self, task_id, *, expected_task_hash=None):
-                ended = session.execute_admitted(
-                    registry.task(task_id), self.adapter, lambda: now, expected_task_hash
-                )
-                if ended is not None and ended.lifecycle is TaskLifecycle.SUCCEEDED:
-                    finished.append(self.salt)
-
-        deferring = Command("deferred", _FixtureTaskAdapter(defer_once=True))
+        deferring = command("deferred", _FixtureTaskAdapter(defer_once=True))
 
         def recovery_commands():
             assert registry.tasks(), "recovery commands opened without a Task to own"
@@ -1905,7 +1915,7 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
             dispatcher.drain_for_tests()
             assert registry.task(held).lifecycle is TaskLifecycle.DEFERRED
             behind = {
-                salt: dispatcher.submit(Command(salt, _FixtureTaskAdapter())).task_id
+                salt: dispatcher.submit(command(salt, _FixtureTaskAdapter())).task_id
                 for salt in ("second", "third")
             }
             dispatcher.drain_for_tests()
@@ -1931,6 +1941,48 @@ def test_tasks_admitted_behind_a_deferral_start_once_it_frees_in_admission_order
                 assert registry.task(task_id).lifecycle is TaskLifecycle.SUCCEEDED
                 assert dispatcher.failure(task_id) is None
                 assert not dispatcher.command_running(task_id)
+        finally:
+            dispatcher.close()
+
+
+@pytest.mark.proves("task_control.a_start_refused_for_good_ends_its_task")
+def test_a_start_refused_for_good_ends_its_task_and_the_next_one_starts(tmp_path: Path) -> None:
+    """A start refused for good ends its queued Task BLOCKED, and the one behind it runs."""
+    now = datetime.now(UTC)
+    set_tasks_waiting(tmp_path, 2, now)
+    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+        registry = session.task_control_registry
+
+        class Refusing(_FixtureTaskAdapter):
+            def compatibility(self, task):
+                raise TaskStartRefused("research_update.binding_changed")
+
+        dispatcher = LocalBackgroundDispatcher(registry, version_moved_error=TaskTransitionRejected)
+        sent = lambda salt, adapter: dispatcher.submit(_SessionCommand(session, salt, adapter, now))
+        try:
+            refused, behind = (
+                sent(*each).task_id
+                for each in [("refused", Refusing()), ("behind", _FixtureTaskAdapter())]
+            )
+            dispatcher.drain_for_tests()
+            task = registry.task(refused)
+            ended = (task.lifecycle, task.failure_code, task.started_at, task.latest_execution_id)
+            assert ended == (
+                TaskLifecycle.BLOCKED,
+                "research_update.binding_changed",
+                None,
+                None,
+            ), task
+            assert dispatcher.failure(refused) is None and not dispatcher.command_running(refused)
+            done = registry.task(behind)
+            assert done.lifecycle is TaskLifecycle.SUCCEEDED
+            later = {
+                "expected_task_hash": done.record_hash,
+                "failure_code": "x",
+                "observed_at": now,
+            }
+            with pytest.raises(TaskTransitionRejected, match="start_refused_task_not_queued"):
+                registry.refuse_start(task_id=behind, **later)  # a Task no longer queued stays
         finally:
             dispatcher.close()
 

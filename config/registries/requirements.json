@@ -3940,6 +3940,13 @@
       "seconds": 10,
       "lower_layer": "It needs the real CLI over the Host's HTTP door, the road's walk, its Tasks and the sub-agents' submissions together, which no unit holds."
     },
+    "product_host.a_moved_update_binding_refuses_its_start_for_good": {
+      "description": "If a queued update whose sealed binding moved were refused before Task Control's start, it would sit queued forever with nothing to run or end it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the refusal is the decision-advancement owner's own start check."
+    },
     "product_host.a_narrative_wait_answers_when_its_goal_moves": {
       "description": "A goal's narrative read with wait_seconds answers at once when its mark moved from the reader's, on the next row its goal keeps or its Tasks' next event, and unchanged at its bound otherwise.",
       "owner": "alphalattice.control.product_host",
@@ -3988,6 +3995,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It needs the Host's road ledger, its log and the owner's wake together, which no unit holds."
+    },
+    "product_host.a_road_ends_where_its_given_task_was_refused_at_start": {
+      "description": "If a road kept waiting on a Task it was given that was refused at its start, its agent would wait forever instead of replanning at its next answer.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the real road owner, its ledger and log and the first use's walk together, which no unit holds."
     },
     "product_host.a_road_is_keyed_by_its_name_version_and_inputs": {
       "description": "If a road's key followed anything but its name, version and bound inputs, a second approval of the same road would start a second walk, or a changed input would join the old one.",
@@ -4607,6 +4621,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "task_control.a_start_refused_for_good_ends_its_task": {
+      "description": "If a start its owner refused for good left the Task queued, nothing would run or end it, and whatever waited on it would wait forever.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It needs the dispatcher's worker, the runner's start and the registry's queue together, which no unit holds."
+    },
     "task_control.a_stop_reaches_a_kept_workers_operation_when_accepted": {
       "description": "A Task's accepted stop interrupts a kept worker's running operation through the call's flag and the worker's bell, with no period on either side.",
       "owner": "alphalattice.control.task_control",
@@ -4704,6 +4725,12 @@
       "owner": "alphalattice.control.task_control",
       "layer": "integration",
       "seconds": 30
+    },
+    "task_control.only_a_start_refused_for_good_ends_its_task": {
+      "description": "If the runner ended a queued Task at any error from its start, a refusal that may pass would end work its next start could still run.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.recovery_names_its_verifiers_refusal": {
       "description": "A recovery whose verifier refuses a verified stage stops with the stage and the verifier's own refusal, its owner code or else its type, in the Task's code.",

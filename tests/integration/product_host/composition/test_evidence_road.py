@@ -37,6 +37,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
+    validate_request_document,
 )
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
@@ -1491,6 +1492,8 @@ class _ScriptedHost:
             "update_task_id": {issuer: [moved.get(issuer, f"L-{issuer}")] for issuer in date},
         }
         self.states = {self.book: "SUCCEEDED", self.update: "RUNNING"}
+        self.started: dict[str, str | None] = dict.fromkeys(self.states, "2026-12-07T20:00:00Z")
+        self.stops: dict[str, dict[str, Any]] = {}  # a stopped Task's own words and way on
         self.dispatcher = SimpleNamespace(
             status=lambda task: SimpleNamespace(lifecycle=TaskLifecycle(self.states[str(task)]))
         )
@@ -1535,7 +1538,10 @@ class _ScriptedHost:
         match operation:
             case "STATUS":
                 task = str(request.task_id)
-                return {"status": "TASK", "task_id": task, "lifecycle": self.states[task]}
+                body = {"status": "TASK", "task_id": task, "lifecycle": self.states[task]}
+                return {**body, "running_since": self.started[task], **self.stops.get(task, {})}
+            case "RESEARCH_UPDATE_PLAN":
+                return {"status": "PLANNED"}
             case "RESULTS":
                 return {"results": [{"task_id": self.book, "result_hash": "blake3:" + "b" * 64}]}
             case "RESEARCH_UPDATE_READBACK" if self.unread:
@@ -1628,7 +1634,7 @@ class _ScriptedHost:
 @pytest.fixture
 def scripted(tmp_path: Path) -> Iterator[Any]:
     """The real Roads owner over a scripted Host, its walks on threads of their own as the
-    activity's wake thread runs them."""
+    activity's wake thread runs them, each joined before the Host's log closes."""
     from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
     from alphalattice.control.product_host.composition.roads import RoadLedger
     from alphalattice.foundation.data_layer import create_data_root
@@ -1643,18 +1649,21 @@ def scripted(tmp_path: Path) -> Iterator[Any]:
         host = _ScriptedHost(tmp_path / "ws", book, date, moved or {}, filed or set())
         roads = Roads(host, (EVIDENCE_REVIEW,), frozenset({TaskLifecycle.RUNNING}))
         roads.ledger = RoadLedger("ws", log=lambda: log)
-        host.observer = SimpleNamespace(
-            queue_road_advance=lambda road: threading.Thread(
-                target=roads.advance, args=(road,)
-            ).start(),
-            queue_road_wake=lambda *_: None,
-        )
+
+        def advance(road: str) -> None:
+            walks.append(threading.Thread(target=roads.advance, args=(road,)))
+            walks[-1].start()
+
+        host.observer = SimpleNamespace(queue_road_advance=advance, queue_road_wake=lambda *_: None)
         return host, roads
 
+    walks: list[threading.Thread] = []
     (tmp_path / "ws").mkdir()
     create_data_root(tmp_path / "root")
     with HostLog.open(tmp_path / "root") as log:
         yield start
+        for walk in walks:
+            walk.join(30)
 
 
 def _read_and_send(roads: Roads, answer: dict[str, Any]) -> None:
@@ -1761,6 +1770,51 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     assert answer["checkpoint"]["publication"]["subject"] == host.dated  # its publication too
     assert [unit for subject, unit in host.briefed if subject == "update_task_id"] == rebriefed
     assert not host.partial  # no holding is briefed on an earlier read it reuses
+
+
+_MOVED: Final = "research_update.binding_changed"
+_REPLAN: Final = {"operation": "RESEARCH_UPDATE_PLAN", "strategy_package_id": "BAL"}
+
+
+@pytest.mark.proves("product_host.a_road_ends_where_its_given_task_was_refused_at_start")
+@pytest.mark.parametrize("when", ["refused-at-its-start", "blocked-after-it-ran", "rebuilt"])
+def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
+    scripted: Any, tmp_path: Path, when: str
+) -> None:
+    """A follower sending only offered requests meets its update's refused start and replans."""
+    host, roads = scripted({"u01", "u02", "u03"}, {"u01", "u02", "u03"})
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book)  # the book's briefs
+    assert roads.given(answer["road_id"], {"update_task_id": host.update}) is None
+
+    host.states[host.update] = "BLOCKED"  # Task Control's end, as the worker met its start
+    host.started[host.update] = None if when != "blocked-after-it-ran" else "2026-12-07T20:01:00Z"
+    code = "task_control.ledger_rebuilt" if when == "rebuilt" else _MOVED  # rebuilt: never ran
+    way = {"replan": _REPLAN, "recovery": {"operation": "TASK_RECOVERY"}}  # as STATUS offers
+    host.stops[host.update] = {"failure_code": code, "latest_failure_code": code}
+    host.stops[host.update]["next_requests"] = way
+    host.unread = when != "refused-at-its-start"  # it published nothing: its readback refuses
+    for _turn in range(4):
+        if answer["status"] != "JUDGEMENT":
+            break
+        _read_and_send(roads, answer)
+        run = answer["next_requests"]["run"]
+        answer = roads.run(
+            road=None, given=None, road_id=run["road_id"], decision=None,
+            checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
+            caller="EXTERNAL_AUTOMATION",
+        )  # fmt: skip
+    if when != "refused-at-its-start":  # the readback's own refusal, as before
+        assert (answer["status"], answer["step"]) == ("REFUSED", "date"), answer
+        assert answer["failure_code"] != _MOVED, answer
+        assert roads.ledger.read(answer["road_id"]).ended is None  # its caller's step moves it
+        return
+    ended = (answer["status"], answer["outcome"], answer["failure_code"])
+    assert ended == ("ENDED", "REFUSED_AT_START", _MOVED), answer  # as answers.json names it
+    assert answer["next_requests"] == {"replan": _REPLAN}, answer  # the update's own way on
+    assert _MOVED in answer["detail"], answer  # its words name the refusals that are permanent
+    (request,) = answer["next_requests"].values()  # the follower sends what it was offered
+    sent = host.execute(validate_request_document(request).to_operation_request())
+    assert sent == {"status": "PLANNED"}, sent
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")

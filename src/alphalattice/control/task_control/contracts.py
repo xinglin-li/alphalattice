@@ -67,6 +67,19 @@ def failure_code_from(error: BaseException) -> str:
     return text[:FAILURE_CODE_MAX_LENGTH]
 
 
+class TaskStartRefused(ValueError):
+    """A queued Task's owner refusing its start for good: what its sealed plan binds has moved,
+    so no later start could run it, and only a new plan does the work. The runner ends the Task
+    BLOCKED with this code (`refuse_start`); any other error at a start leaves it queued for the
+    worker's retry. Its text is the code, so a reader of a ValueError reads it unchanged."""
+
+
+START_REFUSALS = frozenset({"research_update.binding_changed"})
+"""Each owner's code that refuses a queued start for good (`TaskStartRefused`): the runner ends a
+Task only with one of these, and a reader tells that end by it from any other Task that is
+BLOCKED and never ran (a lost store's Task listed again, `task_control.ledger_rebuilt`)."""
+
+
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -1068,6 +1081,7 @@ class TaskReplan(ContractModel):
 
 __all__ = [
     "FAILURE_CODE_MAX_LENGTH",
+    "START_REFUSALS",
     "ResearchGoal",
     "ResearchPlan",
     "StageFailureCause",

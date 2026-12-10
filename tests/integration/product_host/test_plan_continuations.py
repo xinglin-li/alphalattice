@@ -1,6 +1,7 @@
 """Verified expired plans offer their exact next declaration, never a default."""
 
 import json
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -29,7 +30,11 @@ from alphalattice.control.product_host.research_authoring.frozen_portfolio impor
 )
 from alphalattice.control.product_host.research_authoring.input_revisions import ResearchInputSource
 from alphalattice.control.product_host.storage.plan_previews import PreviewRegistry
-from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.contracts import (
+    TaskLifecycle,
+    TaskRecord,
+    TaskStartRefused,
+)
 from alphalattice.interface.local_application.answers import continuation_problem
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.client import continued
@@ -125,7 +130,7 @@ def _exercise_replan(tmp_path, monkeypatch, owner, plan, make_app, expected, tam
     _assert_request(restarted.replan_request(task), expected_request)
 
 
-def _stopped_task(contract):
+def _stopped_task(contract, lifecycle=TaskLifecycle.BLOCKED):
     """A validated sealed Task retained after its ledger was rebuilt; no numerical run."""
     envelope, goal, workflow = contract
     now = datetime(2026, 10, 2, tzinfo=UTC)
@@ -135,7 +140,7 @@ def _stopped_task(contract):
         input=envelope,
         goal=goal,
         plan=workflow,
-        lifecycle=TaskLifecycle.BLOCKED,
+        lifecycle=lifecycle,
         active_work_item_id=None,
         latest_execution_id=None,
         admitted_at=now,
@@ -546,6 +551,55 @@ def test_a_planned_research_update_holds_across_an_evidence_binding_until_a_fiel
     updates.manifest = updates.manifest.with_bindings(data_decision_rule=rule)  # a field it reads
     with pytest.raises(ValueError, match=r"research_update\.binding_changed"):
         app._require(plan)
+
+
+_MOVED = "research_update.binding_changed"
+
+
+@pytest.mark.proves("product_host.a_moved_update_binding_refuses_its_start_for_good")
+@pytest.mark.parametrize(
+    ("lifecycle", "code", "for_good"),
+    [
+        ("QUEUED", _MOVED, True),
+        ("QUEUED", "research_update.source_changed_before_admission", False),
+        ("RECOVERY_REQUIRED", _MOVED, False),
+    ],
+    ids=["queued-moved", "queued-other", "recovering"],
+)
+def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
+    tmp_path, lifecycle, code, for_good
+):
+    """A queued update's moved binding ends it at Task Control's start, its call unchecked."""
+    from alphalattice.control.product_host.composition.research_workspace import (
+        initialize_research_workspace,
+        read_research_workspace_manifest,
+    )
+
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    owner = SimpleNamespace(session=SimpleNamespace(workspace=tmp_path), clock=None)
+    owner.calibration = SimpleNamespace(scoring=SimpleNamespace())
+    app = decision_advancement.DecisionAdvancementApplication(owner, SimpleNamespace())
+    task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle(lifecycle))
+    refused = decision_advancement.start_refusal(task, ValueError(code))
+    assert (type(refused) is TaskStartRefused, str(refused)) == (for_good, code)
+    if code == _MOVED:  # the real start check: the workspace's bound fields moved since the plan
+        initialize_research_workspace(tmp_path)
+        manifest = read_research_workspace_manifest(tmp_path)
+        owner.manifest, owner._checkpoint = manifest, lambda *_a, **_k: None
+        with pytest.raises(ValueError, match=_MOVED) as met:
+            app.compatibility(task)
+        assert (type(met.value) is TaskStartRefused) is for_good
+    started = []
+    app.session = SimpleNamespace(
+        workspace=tmp_path,
+        task_control_registry=SimpleNamespace(task=lambda _id: task),
+        execute_admitted=lambda admitted, *_: started.append(admitted.task_id),
+    )
+    app.ledger = SimpleNamespace(task_observation_reads=nullcontext)
+    owner.store = SimpleNamespace(task_observation_reads=lambda **_: nullcontext())
+    if lifecycle == "QUEUED":  # handed to the start, whose compatibility checks the binding
+        app.execute(task.task_id)
+        assert started == [task.task_id]
 
 
 @pytest.mark.parametrize("preprocess", [False, True])

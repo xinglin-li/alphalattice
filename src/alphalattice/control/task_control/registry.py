@@ -1425,6 +1425,49 @@ class DuckDbTaskControlRegistry:
 
         return self._write(operation)
 
+    def refuse_start(
+        self,
+        *,
+        task_id: UUID,
+        expected_task_hash: str,
+        failure_code: str,
+        observed_at: datetime,
+    ) -> TaskRecord:
+        """End a queued Task its owner refused to start for good: BLOCKED with the refusal's
+        code, never started, nothing run. Only the exact queued version is ended.
+
+        Raises:
+            TaskVersionStale: The confirmed task version changed.
+            TaskTransitionRejected: The Task is no longer queued.
+        """
+        self._db_time(observed_at)
+
+        def operation(connection):
+            current = self._task_row(connection, task_id)
+            if current.record_hash != expected_task_hash:
+                raise TaskVersionStale("task_control.start_version_stale")
+            if current.lifecycle is not TaskLifecycle.QUEUED:
+                raise TaskTransitionRejected("task_control.start_refused_task_not_queued")
+            task = self._replace_task(
+                current,
+                observed_at=observed_at,
+                lifecycle=TaskLifecycle.BLOCKED,
+                active_work_item_id=None,
+                failure_code=failure_code,
+            )
+            self._save_task(connection, task)
+            self._event(
+                connection,
+                task_id=task_id,
+                execution_id=None,
+                kind="task.start_refused",
+                details={"failure_code": failure_code},
+                observed_at=observed_at,
+            )
+            return task
+
+        return self._write(operation)
+
     def request_cancel(
         self,
         *,

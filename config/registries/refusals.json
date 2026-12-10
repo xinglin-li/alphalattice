@@ -18867,6 +18867,10 @@
 "owner": "task_control",
 "category": "INVALID_ARGUMENT"
 },
+"task_control.start_refused_task_not_queued": {
+"owner": "task_control",
+"category": "FAILED_PRECONDITION"
+},
 "task_control.start_version_stale": {
 "owner": "task_control",
 "category": "ABORTED"

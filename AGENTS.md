@@ -363,15 +363,16 @@ each command answers at the next one:
   `READ_EACH_BUNDLE_HERE`, read each whole bundle here. Submit each answer by its route and
   follow corrections. Send `run` when the answers are in. `road.caller_step_owed` names
   missing `answer_<n>` steps.
-  For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`, in the foreground
-  on Claude Code. Send `run` after its answer.
+  For `DISPATCH_CRO`, start the CRO likewise with `checkpoint.cro_bundle`, then
+  send `run`.
 - `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay
   the person's exact answer by `next_requests.relay`, then send `run`.
-- `REFUSED`: follow `failure_code` and `detail`. Without installed Evidence it offers the
-  install ready (`install`): send it as it stands, once, then run the first command
+- `REFUSED`: follow `failure_code` and `detail`. Without installed Evidence it offers
+  `install`: send it as it stands, once, then run the first command
   again. An install whose issuers all filed nothing offers the next eight. Owed
   corrections are in `checkpoint.corrections`: send them back, then the run request.
-- `ENDED`: the published review. Follow `checkpoint.next_action`.
+- `ENDED`: the published review. Follow `checkpoint.next_action`. Outcome
+  `REFUSED_AT_START` published nothing: send `replan`.
 
 On Claude Code run each in the foreground with `--max-wait 540`, acting on its
 answer; on Codex add `--notify codex-queue` and run the line the Host queues at the next checkpoint.

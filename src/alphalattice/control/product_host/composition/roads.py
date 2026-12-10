@@ -41,7 +41,7 @@ from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.contracts import START_REFUSALS, TaskLifecycle
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
@@ -78,7 +78,20 @@ walks the refused step again, and once that run meets the same refusal, the reme
 names (its `next_action`). The Host: a walk or a Task runs, or every answer a held
 checkpoint awaits is in for its walk to file. Nobody: the road ended. A road call waits only
 where the Host moves next (`next_mover`), and each answer's next requests are the owed step this
-table names, then the run (`_next_requests`)."""
+table names, then the run (`_next_requests`). A road that ended REFUSED_AT_START is moved by
+nobody, and its answer names its caller's way on outside it (`_ended`)."""
+REFUSED_AT_START: Final = "REFUSED_AT_START"
+"""A road's end where a Task it was given was refused at its start for good (`_failed`)."""
+REFUSED_AT_START_DETAIL: Final = (
+    "The Task this road was given was refused at its start and will never run: what it was "
+    "planned against changed before it could start. The road has ended here. Plan the work "
+    "again with `replan`, which starts a new Task, and review that one. A start refusal ends a "
+    "Task only where its owner names it permanent: a research update's "
+    "research_update.binding_changed. Any other start refusal leaves the Task queued for the "
+    "worker's retry."
+)
+"""The words of that end: why the Task cannot run, the caller's way on, and which start refusals
+are permanent."""
 _STALLED: Final = "road.caller_step_owed"
 """A call naming the checkpoint it holds while the road still waits on that caller's own step:
 answered at once with the step, never held for a move only the caller can make."""
@@ -1092,7 +1105,9 @@ class Roads:
     ) -> dict[str, Any] | None:
         """A Task the road waited on that ended without succeeding, answered as its step's stop
         (None once it succeeded): a blocked install's remedy is its caller's step, so the road
-        never walks that step again on its own wake, which would admit the Task again."""
+        never walks that step again on its own wake, which would admit the Task again. A Task the
+        road was given that was refused at its start ends the road: no walk of it moves that
+        Task, and the road takes no other in its place."""
         if self.operations.dispatcher.status(UUID(task)).lifecycle is TaskLifecycle.SUCCEEDED:
             return None
         walk = RoadWalk(
@@ -1102,6 +1117,10 @@ class Roads:
         ended = walk.chain.send(step + "_task", {"operation": "STATUS", "task_id": task})
         final = walk.chain.stop(step, ended)
         kind, code = answer_of(final)
+        if task in state.inputs.values() and refused_at_start(ended):
+            replan = (ended.get("next_requests") or {}).get("replan")
+            owed = {"replan": replan} if isinstance(replan, dict) else {}
+            return self._answered(state, "ENDED", code, final, walk, spec, refused=owed)
         return self._answered(state, kind, code, final, walk, spec)
 
     def _answered(
@@ -1112,10 +1131,15 @@ class Roads:
         final: dict[str, Any],
         walk: RoadWalk,
         spec: RoadSpec,
+        *,
+        refused: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Commit this walk's answer and wake the agent once."""
+        """Commit this walk's answer and wake the agent once. With `refused`, the road ends
+        REFUSED_AT_START, owing its caller those requests (`_ended`)."""
         step = str(walk.state["step"])
         refs = {**spec.refs(final), **({"failure_code": code} if code else {})}
+        if refused is not None:
+            refs["next_requests"] = dict(refused)
         held_at = state.checkpoint
         checkpoint = None
         with self._lock:
@@ -1130,16 +1154,17 @@ class Roads:
                     self.ledger.settled(state.road_id)
                 return _answer(state, held_at, spec)
             if kind == "ENDED":
-                self.ledger.ended(state.road_id, "ENDED", {"step": step, **refs})
+                outcome = "ENDED" if refused is None else REFUSED_AT_START
+                self.ledger.ended(state.road_id, outcome, {"step": step, **refs})
             else:
                 seq = self.ledger.checkpoint(state.road_id, kind, step, refs)
                 checkpoint = (seq, kind, step, refs)
-        answer = None if checkpoint is None else _answer(state, checkpoint, spec)
+        if checkpoint is not None:
+            answer = _answer(state, checkpoint, spec)
+        else:
+            answer = self._ended(self.ledger.read(state.road_id) or state)
         self._wake(state, kind, answer)
-        if answer is not None:
-            return answer
-        ended = self.ledger.read(state.road_id)
-        return self._ended(ended or state)
+        return answer
 
     def _decide(
         self,
@@ -1277,7 +1302,17 @@ class Roads:
             f"The road {state.road} reached {kind}. "
             f"Read it with: alphalattice road run --road-id {state.road_id}"
         )
-        if kind == "REFUSED" and answer is not None:
+        if answer is not None and answer.get("outcome") == REFUSED_AT_START:
+            owed = [
+                command(request, prefix=("alphalattice",))
+                for request in answer["next_requests"].values()
+            ]
+            line = (
+                f"The road {state.road} ended {REFUSED_AT_START} ({answer['failure_code']}): the "
+                "Task it was given was refused at its start and will never run."
+                + (f" Send: {'; '.join(owed)}." if owed else "")
+            )
+        elif kind == "REFUSED" and answer is not None:
             owed = [
                 command(request, prefix=("alphalattice",))
                 for name, request in answer["next_requests"].items()
@@ -1322,13 +1357,33 @@ class Roads:
         }
 
     def _ended(self, state: RoadState) -> dict[str, Any]:
-        return {
+        refs = state.ended_refs or {}
+        answer: dict[str, Any] = {
             "status": "ENDED",
             "road_id": state.road_id,
             "road": state.road,
             "outcome": state.ended,
-            "checkpoint": state.ended_refs or {},
+            "checkpoint": refs,
         }
+        if state.ended == REFUSED_AT_START:  # its caller's way on, outside the road
+            answer |= {
+                "failure_code": refs.get("failure_code"),
+                "detail": REFUSED_AT_START_DETAIL,
+                "next_requests": dict(refs.get("next_requests") or {}),
+            }
+        return answer
+
+
+def refused_at_start(status: Mapping[str, Any]) -> bool:
+    """Whether a Task's STATUS answer names one refused at its start for good: BLOCKED, it never
+    ran (`running_since`), and its owner's code is one that ends a start (`START_REFUSALS`). A
+    lost store's Task listed again is BLOCKED and never ran too, and keeps its own way on."""
+    return (
+        status.get("lifecycle") == TaskLifecycle.BLOCKED.value
+        and "running_since" in status
+        and status["running_since"] is None
+        and status.get("latest_failure_code") in START_REFUSALS
+    )
 
 
 def _blocked(held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
