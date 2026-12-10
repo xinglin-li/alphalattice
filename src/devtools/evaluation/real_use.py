@@ -212,16 +212,65 @@ def repeated(rows: Iterable[Mapping[str, Any]], stop_after: int) -> str | None:
 
 
 def day_date(
-    out: Path, days: Sequence[Mapping[str, Any]], step: str, today: date, after: Callable
+    out: Path, days: Sequence[Mapping[str, Any]], step: str, first: date, after: Callable
 ) -> date:
-    """The date a day's words name: the first day's is today (Eastern); a later day's is the
-    market session after the day before it ran, by the product's own calendar (`after`), so
-    the next day's Daily names the next session even when the first day ends before midnight."""
+    """The date a day's words name: the first day's is `first` (a dated leg's `as_of`, else today
+    in Eastern time); a later day's is the market session after the day before it ran, by the
+    product's own calendar (`after`), so the next day's Daily names the next session even when
+    the first day ends before midnight."""
     names = [d["day"] for d in days]
     if names.index(step) == 0:
-        return today
+        return first
     previous = out / names[names.index(step) - 1] / "session.json"
     return after(date.fromisoformat(json.loads(previous.read_bytes())["date"]))
+
+
+def turn_words(settings: Mapping[str, Any], step: str, when: str, *, dated: bool) -> list[str]:
+    """A day's turns as the person says them, `{date}` its date and each of the scenario's
+    `day_words` (`{day}`, `{same_day}`) the day they ask about: today for an undated leg (a later
+    day's as the scenario words it), the settled session by its date for a dated one, so its
+    first use and Daily run as of it."""
+    names = [d["day"] for d in settings["days"]]
+    key = "dated" if dated else ("first" if names.index(step) == 0 else "later")
+    words = (settings.get("day_words") or {}).items()
+    values = {"date": when} | {name: said[key].format(date=when) for name, said in words}
+    return [text.format(**values) for text in settings["days"][names.index(step)]["turns"]]
+
+
+def leg_date(
+    given: str | None,
+    days: int,
+    probe: Callable[[date, datetime], dict[str, Any]],
+    settled: Callable[[datetime], list[str] | None],
+    now: datetime | None = None,
+) -> str:
+    """A native leg's date: with none given, the latest settled first use (`settled`); a given
+    one as it is, but a real use with a later day (`days` > 1) is refused unless its first use
+    and that day's Daily both stand on closes settled by `now` (`probe`, the preflight's
+    `probe_dates`), so its Daily runs at once."""
+    now = now or datetime.now(UTC)
+    if given is None:
+        found = (settled(now) or [None])[0]
+        if found is None:
+            raise ValueError("real_use.date_unsettled: no settled session; pass --date")
+        return found
+    if days > 1 and (dates := probe(date.fromisoformat(given), now))["status"] == "RED":
+        pair = dates["observed"]["settled"]
+        raise ValueError(
+            f"real_use.as_of_unsettled: {given}'s Daily ({dates['observed']['daily']}) has not"
+            f" settled; pass a date whose next session has, such as {pair[0] if pair else '-'}"
+        )
+    return given
+
+
+def plan_words(plan: Mapping[str, Any], step: str, when: str) -> list[str]:
+    """`turn_words` for a leg's real-use plan: its scenario, dated when the leg has `as_of`."""
+    return turn_words(scenario(plan["scenario"]), step, when, dated=as_of(plan) is not None)
+
+
+def as_of(plan: Mapping[str, Any]) -> date | None:
+    """A dated leg's settled session, the date its first use is asked for; None when undated."""
+    return date.fromisoformat(plan["as_of"]) if plan.get("as_of") else None
 
 
 def step_bounds(settings: Mapping[str, Any]) -> dict[str, int]:

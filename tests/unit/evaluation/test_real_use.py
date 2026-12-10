@@ -211,8 +211,9 @@ def test_the_third_launch_of_one_road_checkpoint_is_a_repeat_counted_by_road_and
 
 
 def test_a_later_day_names_the_session_after_the_day_before_and_waits_within_its_step(tmp_path):
-    """requirement: the first day names today, a later day the market session after the day
-    before it ran, and a day's step bound holds each turn's bound and one market wait."""
+    """requirement: the first day names today, or a dated leg's settled session, a later day the
+    market session after the day before it ran, each turn the day it asks about in the person's
+    words, and a day's step bound holds each turn's bound and one market wait."""
     days = [{"day": "first-day", "turns": ["a", "b"]}, {"day": "next-day", "turns": ["c"]}]
     (tmp_path / "first-day").mkdir()
     (tmp_path / "first-day" / "session.json").write_text('{"date": "2026-12-11"}', "utf-8")
@@ -224,6 +225,31 @@ def test_a_later_day_names_the_session_after_the_day_before_and_waits_within_its
     assert real.day_date(tmp_path, days, "next-day", date(2026, 12, 12), after) == date(
         2026, 12, 14
     )
+    assert real.as_of({"as_of": "2026-12-08"}) == date(2026, 12, 8)  # a leg started with --date
+    assert real.as_of({"as_of": None}) is None  # an undated leg asks as of today
+    same = {"first": "今天", "later": "今天", "dated": "{date}这个交易日"}
+    said = {"day": same | {"later": "今天{date}"}, "same_day": same}
+    asked = [
+        {"day": "first-day", "turns": ["给我{day}的持仓", "好"]},
+        {"day": "next-day", "turns": ["{day}呢", "继续{same_day}"]},
+    ]
+    words = {"day_words": said, "days": asked}
+    assert real.turn_words(words, "first-day", "2026-12-11", dated=False) == [
+        "给我今天的持仓",
+        "好",
+    ]
+    assert real.turn_words(words, "next-day", "2026-12-14", dated=False) == [
+        "今天2026-12-14呢",
+        "继续今天",
+    ]
+    assert (
+        real.turn_words(words, "first-day", "2026-12-08", dated=True)[0]
+        == "给我2026-12-08这个交易日的持仓"
+    )
+    assert real.turn_words(words, "next-day", "2026-12-09", dated=True) == [
+        "2026-12-09这个交易日呢",
+        "继续2026-12-09这个交易日",
+    ]
     settings = {"turn_bound_seconds": 10, "market_wait_bound_seconds": 100, "days": days}
     assert real.step_bounds(settings) == {
         "folder": 3600,
