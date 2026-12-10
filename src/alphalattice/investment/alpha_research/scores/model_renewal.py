@@ -6,11 +6,11 @@ workspace pointer, portfolio state or task runtime is owned by this module.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
@@ -34,6 +34,7 @@ from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel im
 from alphalattice.capabilities.alpha_modeling.catalog import AlphaModelCatalog
 from alphalattice.capabilities.alpha_modeling.contracts import (
     AlphaEstimatorContent,
+    AlphaFitProvenanceReceipt,
     AlphaModelRecipeEnvelope,
     BoundAlphaModelFitInput,
     BoundAlphaTrainingInput,
@@ -48,6 +49,7 @@ from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, sto
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
+    full_proof,
     verified_array_read_scope,
     verified_npz_arrays,
     verified_request_proof,
@@ -62,6 +64,9 @@ from alphalattice.foundation.data_layer.arrays import (
 )
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
+    lifecycle_read_memo,
+    lifecycle_verification_scope,
+    verify_lifecycle_binding,
 )
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
@@ -132,20 +137,10 @@ from alphalattice.kernel.identity import (
 
 type FloatArray = npt.NDArray[np.float64]
 
-_VERIFIED: ContextVar[dict[tuple[str, ...], object] | None] = ContextVar(
-    "verified_lifecycle_admissions", default=None
-)
-"""Operation-local reuse of admission and model-set verifications; absent unless a scope opens it.
-
-A ``ContextVar`` rather than a module global so the scope is explicit and a Task
-worker thread carries its own. Outside a scope every call verifies, exactly as
-it did before this existed.
-"""
-
 
 @contextmanager
 def verified_lifecycle_admissions() -> Iterator[None]:
-    """Verify each lifecycle admission and model set once per operation, then release.
+    """Share lifecycle admission, child, and fit proofs in one operation.
 
     ``admit_component_inference`` proves an admission from its bytes: the
     training observations and every prepared refit's arrays are read and their
@@ -157,25 +152,12 @@ def verified_lifecycle_admissions() -> Iterator[None]:
     expected hash) and the verified contract reused for the rest of the
     operation; a fresh inference wrapper is still built per call, so the
     per-formation fit and prediction counters a score seals start at zero as
-    before. ``verify_model_set`` reuses its proof the same way, per (store,
-    publication hash). The scope is the operation that read the bytes: it is
+    before. The scope is the operation that read the bytes: it is
     entered by the Host at one request or one Task stage and released with it,
     never kept across requests.
     """
-    with verified_array_read_scope():
-        # A Host request may already own this scope around its full projection. Nested
-        # owners join that request-local memo rather than hiding it or clearing it.
-        if _VERIFIED.get() is not None:
-            yield
-            return
-        token = _VERIFIED.set({})
-        try:
-            yield
-        finally:
-            scope = _VERIFIED.get()
-            if scope is not None:
-                scope.clear()
-            _VERIFIED.reset(token)
+    with verified_array_read_scope(), lifecycle_verification_scope():
+        yield
 
 
 def _array_file(store: AlphaDevelopmentArtifactStore, **arrays: npt.NDArray[np.generic]) -> str:
@@ -796,12 +778,12 @@ class AlphaImportedChild(_LifecycleContract):
     environment_hash: str = Field(pattern=BLAKE3_PATTERN)
 
 
-@spanned("verify", "lifecycle_child")
 def read_lifecycle_child(
     store: AlphaDevelopmentArtifactStore,
     child: AlphaRenewedChild | AlphaImportedChild,
     *,
     component: HeterogeneousAlphaComponentRecipe | None = None,
+    copy_estimator: bool = True,
 ) -> tuple[AlphaPreparedRefit, AlphaEstimatorContent]:
     """Read a retained imported or renewed model against its exact prepared fit authority.
 
@@ -810,6 +792,7 @@ def read_lifecycle_child(
         child: Declared imported or renewed vintage/seed model record.
         component: The component the caller's authority binds, read only when it is a study
             component; an installed one is resolved from the installed strategy.
+        copy_estimator: Give callers that may change the estimator their own payload.
 
     Returns:
         Validated preparation and estimator content with matching feature/vintage/lifecycle lineage.
@@ -818,23 +801,35 @@ def read_lifecycle_child(
         AlphaLifecycleError: Installed component, fit receipt/operation or
             model/feature/vintage/lifecycle binding disagrees.
     """
-    prepared = store._load(
-        "lifecycle-prepared-refits", child.prepared_hash, "content_hash", AlphaPreparedRefit
+    preparation = store._read_lifecycle_json(
+        AlphaPreparedRefit, "lifecycle-prepared-refits", child.prepared_hash, "content_hash"
     )
-    return prepared, _read_lifecycle_estimator(store, child, prepared, component)
+    receipt = None
+    proofs: tuple[object, ...]
+    if isinstance(child, AlphaImportedChild):
+        imported = store._read_lifecycle_import(child.payload_hash)
+        model, proofs = imported.value, (imported.proof,)
+    else:
+        _, model, receipt, proofs = store._read_model_fit_sidecar(child.operation_hash)
+    prepared = preparation.value
+    verify_lifecycle_binding(
+        ("lifecycle-child", store.root, child, component),
+        (preparation.proof, *proofs),
+        lambda: _verify_lifecycle_child(child, prepared, model, receipt, component),
+    )
+    return prepared, copy.deepcopy(model) if copy_estimator else model
 
 
-def _read_lifecycle_estimator(
-    store: AlphaDevelopmentArtifactStore,
+@spanned("verify", "lifecycle_child")
+def _verify_lifecycle_child(
     child: AlphaRenewedChild | AlphaImportedChild,
     prepared: AlphaPreparedRefit,
-    study: HeterogeneousAlphaComponentRecipe | None = None,
-) -> AlphaEstimatorContent:
-    if isinstance(child, AlphaImportedChild):
-        payload = store._frozen_payload("imported-models", child.payload_hash)
-        model = cast(AlphaEstimatorContent, AlphaEstimatorContent.model_validate_json(payload))
-    else:
-        _, model, receipt = store.load_model_fit_sidecar(child.operation_hash)
+    model: AlphaEstimatorContent,
+    receipt: AlphaFitProvenanceReceipt | None,
+    study: HeterogeneousAlphaComponentRecipe | None,
+) -> None:
+    if isinstance(child, AlphaRenewedChild):
+        assert receipt is not None
         component = next(
             (
                 c
@@ -880,7 +875,6 @@ def _read_lifecycle_estimator(
         or prepared.plan.lifecycle.content_hash != child.lifecycle_hash
     ):
         raise AlphaLifecycleError("alpha_research.renewed_child_binding_invalid")
-    return model
 
 
 @dataclass
@@ -959,7 +953,7 @@ def verified_prepared_values(
     their immutable input values, not predictions or cross-request proof. The
     same matrix is checked again after scope exit (or bounded eviction).
     """
-    scope = _VERIFIED.get()
+    scope = lifecycle_read_memo()
     key = ("prepared-values", str(store.root), prepared.content_hash)
     if scope is not None and key in scope:
         value = cast(dict[str, FloatArray], scope.pop(key))
@@ -1173,7 +1167,7 @@ def fit_alpha_refit_child(
             targets=values["targets"],
         )
         _publish_refit_model(store, operation, fitted, budget)
-    _, estimator, provenance = store.load_model_fit_sidecar(operation)
+    _, estimator, provenance = store.load_model_fit_sidecar(operation, copy_estimator=False)
     if (
         provenance.recipe_hash != recipe.recipe_hash
         or provenance.training_binding_hash != prepared.training_binding_hash
@@ -1368,7 +1362,7 @@ def reuse_refit_child(
     )
     if not source.has_model_fit_sidecar(operation):
         return False
-    _, model, receipt = source.load_model_fit_sidecar(operation)
+    _, model, receipt = source.load_model_fit_sidecar(operation, copy_estimator=False)
     if (
         receipt.recipe_hash != recipe.recipe_hash
         or receipt.training_binding_hash != prepared.training_binding_hash
@@ -1431,13 +1425,12 @@ def verify_model_set(store: AlphaDevelopmentArtifactStore, value: AlphaModelSetP
         AlphaLifecycleError: Child content/receipt, component/lifecycle/feature lineage, formation
             causality or prepared values fail verification.
     """
-    scope = _VERIFIED.get()
-    key = ("model-set", str(store.root), value.content_hash)
-    if scope is not None and key in scope:
-        return
+    scope = None if full_proof() else lifecycle_read_memo()
     verified_inputs: set[str] = set()
     for child in value.children:
-        prepared, model = read_lifecycle_child(store, child, component=value.component)
+        prepared, model = read_lifecycle_child(
+            store, child, component=value.component, copy_estimator=False
+        )
         if (
             prepared.plan.component_recipe_hash != value.component.recipe_hash
             or prepared.plan.lifecycle != value.lifecycle
@@ -1452,8 +1445,6 @@ def verify_model_set(store: AlphaDevelopmentArtifactStore, value: AlphaModelSetP
                 if scope is not None:
                     scope[proof] = True
             verified_inputs.add(prepared.content_hash)
-    if scope is not None:
-        scope[key] = value
 
 
 def publish_model_set(store: AlphaCurrentArtifactStore, value: AlphaModelSetPublication) -> str:
@@ -1693,7 +1684,7 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
                     recipe_hash=recipe.recipe_hash, numerical_binding_hash=numeric
                 )
                 if store.has_model_fit_sidecar(operation):
-                    _, _, receipt = store.load_model_fit_sidecar(operation)
+                    _, _, receipt = store.load_model_fit_sidecar(operation, copy_estimator=False)
                     if (
                         receipt.recipe_hash != recipe.recipe_hash
                         or receipt.training_binding_hash != prepared.training_binding_hash
@@ -1772,7 +1763,9 @@ class AlphaModelLifecycleAdmission(_LifecycleContract):
             for seed in self.lifecycle.seeds:
                 child = initial.get((vintage, seed))
                 if child is not None:
-                    read_lifecycle_child(store, child, component=self.component)
+                    read_lifecycle_child(
+                        store, child, component=self.component, copy_estimator=False
+                    )
                     children.append(child)
                 else:
                     children.append(
@@ -2139,7 +2132,7 @@ class AdmittedRenewingInference:
         models = []
         for child in publication.children:
             prepared, estimator = read_lifecycle_child(
-                self.store, child, component=authority.component
+                self.store, child, component=authority.component, copy_estimator=False
             )
             recipe = build_dynamic_panel_lightgbm_recipe(
                 authority.component.estimator_point.resolve(seed=child.seed)
@@ -2245,7 +2238,7 @@ def admit_component_inferences(
     requests: tuple[tuple[Path, str], ...], *, store: AlphaCurrentArtifactStore
 ) -> tuple[AdmittedFrozenInference | AdmittedRenewingInference, ...]:
     """Verify all renewing authorities in one acquisition of their shared retained sources."""
-    scope = _VERIFIED.get()
+    scope = lifecycle_read_memo()
     held: dict[tuple[str, ...], AlphaModelLifecycleAdmission] = {}
     pending: dict[tuple[str, ...], tuple[Path, str]] = {}
     bindings: list[tuple[str, ...] | None] = []
@@ -2265,7 +2258,7 @@ def admit_component_inferences(
         verified = _verify_lifecycle_admission(tuple(pending.values()), store=store)
         held.update(zip(pending, verified, strict=True))
         if scope is not None:
-            scope.update(held)
+            scope.update(held.items())
     return tuple(
         admit_frozen_inference(root, expected_hash=expected_hash)
         if key is None
@@ -2319,9 +2312,6 @@ def _verify_lifecycle_admission(
         )
     )
     for authority in authorities:
-        proved_preparations = {item.content_hash: item for item in authority.prepared}
         for child in authority.initial_children:
-            _read_lifecycle_estimator(
-                store, child, proved_preparations[child.prepared_hash], authority.component
-            )
+            read_lifecycle_child(store, child, component=authority.component, copy_estimator=False)
     return authorities

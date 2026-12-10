@@ -706,10 +706,13 @@ def test_goal_development_adapter_matches_frozen_linear_state(tmp_path: Path) ->
 def test_a_formation_scope_verifies_each_sidecar_once_and_copies_the_estimator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """requirement: one formation verifies a sidecar once, not once a use."""
+    """requirement: one Task verifies a sidecar once and gives mutation its own estimator."""
+    from alphalattice.capabilities.domain_contracts.spans import collect
     from alphalattice.investment.alpha_research.experiments.development_artifacts import (
-        model_fit_sidecar_scope,
+        AlphaDevelopmentArtifactReadbackError,
     )
+    from alphalattice.investment.alpha_research.scores import model_renewal
+    from alphalattice.kernel.identity import file_facts
 
     plan, workspace = _plan_and_workspace()
     program = _program(plan.foundation, plan)
@@ -728,26 +731,62 @@ def test_a_formation_scope_verifies_each_sidecar_once_and_copies_the_estimator(
     operation = numerical.execution_binding_hash
     fresh = store.load_model_fit_sidecar(operation)
     pointer = store._model_fit_sidecar_path(operation)
-    reads = 0
-    read_text = Path.read_text
+    paths = (
+        pointer,
+        store._path("current/model-estimator-content", fresh[0].estimator_content_hash, "json"),
+        store._path("current/model-fit-provenance", fresh[0].fit_provenance_hash, "json"),
+    )
+    reads = dict.fromkeys(paths, 0)
+    open_path = Path.open
 
     def counted(path, *args, **kwargs):
-        nonlocal reads
-        if path == pointer:
-            reads += 1
-        return read_text(path, *args, **kwargs)
+        mode = args[0] if args else kwargs.get("mode", "r")
+        if path in reads and mode in ("r", "rb"):
+            reads[path] += 1
+        return open_path(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", counted)
-    with model_fit_sidecar_scope():
+    monkeypatch.setattr(Path, "open", counted)
+    with (
+        monkeypatch.context() as patch,
+        model_renewal.verified_lifecycle_admissions(),
+        collect() as recent,
+    ):
+        patch.setattr(file_facts, "RACY_SECONDS", 3600.0)
+        store.load_model_fit_sidecar(operation)
+        assert reads == dict.fromkeys(paths, 1)
+        store.load_model_fit_sidecar(operation)
+        assert reads == dict.fromkeys(paths, 2)
+        assert (
+            sum(row["count"] for row in recent.rows() if row["detail"] == "model_fit_sidecar") == 1
+        )
+
+    reads = dict.fromkeys(paths, 0)
+    monkeypatch.setattr(file_facts, "RACY_SECONDS", 0.0)
+    with collect() as ledger, model_renewal.verified_lifecycle_admissions():
         loads = [store.load_model_fit_sidecar(operation) for _ in range(3)]
         loads[0][1].payload["mutated"] = True
-        after = store.load_model_fit_sidecar(operation)
-    assert reads == 1
+        borrowed = store.load_model_fit_sidecar(operation, copy_estimator=False)
+        with model_renewal.verified_lifecycle_admissions():
+            after = store.load_model_fit_sidecar(operation, copy_estimator=False)
+        assert after[1] is borrowed[1]
+    assert reads == dict.fromkeys(paths, 1)
+    assert sum(row["count"] for row in ledger.rows() if row["detail"] == "model_fit_sidecar") == 1
     assert all(load[0] == fresh[0] and load[2] == fresh[2] for load in loads)
     assert loads[1][1] == fresh[1] and loads[1][1] is not loads[2][1]
     assert "mutated" not in after[1].payload
     store.load_model_fit_sidecar(operation)
-    assert reads == 2  # nothing survives the scope
+    assert reads[pointer] == 2  # the scoped pointer proof did not survive the scope
+
+    with model_renewal.verified_lifecycle_admissions():
+        store.load_model_fit_sidecar(operation)
+        changed = type(fresh[0]).create(
+            operation_binding_hash=fresh[0].estimator_content_hash,
+            estimator_content_hash=fresh[0].estimator_content_hash,
+            fit_provenance_hash=fresh[0].fit_provenance_hash,
+        )
+        pointer.write_text(changed.model_dump_json(), encoding="utf-8")
+        with pytest.raises(AlphaDevelopmentArtifactReadbackError, match="operation changed"):
+            store.load_model_fit_sidecar(operation)
 
 
 @pytest.mark.parametrize("mutation", ("missing", "operation_mismatch"))

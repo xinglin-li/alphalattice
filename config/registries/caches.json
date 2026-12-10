@@ -2155,25 +2155,25 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Keeps each development chunk's content hash by its file's SHA-256 and identity hash, deriving and verifying a chunk again after an eviction."
     },
-    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::<module>._SIDECAR_SCOPE::alpha-model-fit-sidecar-operation-scope": {
+    "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::<module>._LIFECYCLE_READS::alpha-lifecycle-admission-verification-scope": {
       "owner": "alphalattice.investment.alpha_research",
       "defined_by": [
-        "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::_SIDECAR_SCOPE"
+        "src/alphalattice/investment/alpha_research/experiments/development_artifacts.py::_LIFECYCLE_READS"
       ],
-      "definition_line": 278,
-      "key": "store,operation/sidecar identity; receipts/leases checked",
-      "dependency_coverage": "Scoped exact verified sidecar",
-      "invalidation_rule": "formation/block scope exit",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "scope exit",
-      "safe_to_drop": "Yes, reverify; fresh estimator copy",
+      "definition_line": 282,
+      "key": "Store and admission, preparation, child or fit evidence identity",
+      "dependency_coverage": "Child and fit entries bind every source version and retain the byte proof for recent stamps",
+      "invalidation_rule": "A changed or unreadable source invalidates its value. The outer Task or request clears all entries on exit.",
+      "size_bound": "BoundedMemo default capacity of 1024 entries per logical CPU",
+      "bound_scope": "outer Task or request",
+      "eviction": "Least recently used at capacity. Close releases every entry.",
+      "safe_to_drop": "Yes, prove the sources again",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory _SIDECAR_SCOPE in its module, instance, or call namespace"
+        "path_expression": "In-memory _LIFECYCLE_READS in its Task or request scope"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches verified model-fit sidecars by store and operation binding until the formation or block scope exits."
+      "description": "Shares Alpha lifecycle admission, preparation, child and fit verification within one Task or request."
     },
     "src/alphalattice/investment/alpha_research/experiments/dynamic_panel_artifacts.py::DynamicPanelArtifactStore.__init__.self._surface_cache::alpha-dynamicpanel-surface-manifest-memo": {
       "owner": "alphalattice.investment.alpha_research",
@@ -2294,26 +2294,6 @@
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches heterogeneous component feature matrices by component and vintage until the admitted evidence object is discarded."
-    },
-    "src/alphalattice/investment/alpha_research/scores/model_renewal.py::<module>._VERIFIED::alpha-lifecycle-admission-verification-scope": {
-      "owner": "alphalattice.investment.alpha_research",
-      "defined_by": [
-        "src/alphalattice/investment/alpha_research/scores/model_renewal.py::_VERIFIED"
-      ],
-      "definition_line": 101,
-      "key": "store,path,expected hash / model-set publication hash",
-      "dependency_coverage": "Yes within one verification scope",
-      "invalidation_rule": "operation/stage scope exit",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "scope exit",
-      "safe_to_drop": "Yes, full verification",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory _VERIFIED in its module, instance, or call namespace"
-      },
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches Alpha lifecycle admission and model-set verification results by exact artifact identities until the outer operation scope exits."
     },
     "src/alphalattice/investment/alpha_research/experiments/panel_alpha_fold_execution.py::_compute_fold.provider.role_cache::alpha-fold-materialization-role-memo": {
       "owner": "alphalattice.investment.alpha_research",

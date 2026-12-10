@@ -36,7 +36,8 @@ from alphalattice.capabilities.causal_inputs.contracts import (
     SessionAnchor,
 )
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_blake3_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_blake3_digest
+from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -47,12 +48,14 @@ from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
     ContentAddressedStoreError,
+    full_content_proof,
     full_proof,
     staging_directory,
     verified_npz_arrays,
     verified_request_value,
     verified_source_value,
 )
+from alphalattice.control.workspace_runtime.verified_facts import file_proof_observation
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
 from alphalattice.foundation.data_layer.history_alpha_arrays import keep_packed_alpha_part
@@ -276,30 +279,95 @@ puts the cast in one place instead.
 """
 
 
-_SIDECAR_SCOPE: ContextVar[dict[tuple[str, str], tuple[Any, Any, Any]] | None] = ContextVar(
-    "alpha_model_fit_sidecar_scope", default=None
+_LIFECYCLE_READS: ContextVar[tuple[bool, BoundedMemo[tuple[object, ...], object]] | None] = (
+    ContextVar("alpha_lifecycle_reads", default=None)
 )
-"""Each model-fit sidecar one formation has verified; absent unless a scope opens it."""
+
+
+def _scoped_lifecycle_memo() -> BoundedMemo[tuple[object, ...], object] | None:
+    held = _LIFECYCLE_READS.get()
+    return held[1] if held is not None and held[0] == full_proof() else None
+
+
+def lifecycle_read_memo() -> BoundedMemo[tuple[object, ...], object] | None:
+    """The existing lifecycle memo for the current Task or request."""
+    return None if full_proof() else _scoped_lifecycle_memo()
 
 
 @contextmanager
-def model_fit_sidecar_scope() -> Iterator[None]:
-    """Verify each model-fit sidecar once for the block, then release.
-
-    One lifecycle formation reads every child's sidecar three or four times: the planned-refit
-    check, the child's renewal, the model set's verification and the score. The first read in
-    the block runs every check its proof mode asks for; a later read of the same operation in
-    the same store gets the verified sidecar and receipt and its own copy of the estimator.
-    Nothing survives the block, so each formation verifies every child again.
-    """
-    token = _SIDECAR_SCOPE.set({})
+def lifecycle_verification_scope() -> Iterator[None]:
+    """Share lifecycle reads in the owning Task, including nested readers."""
+    if _scoped_lifecycle_memo() is not None:
+        yield
+        return
+    values: BoundedMemo[tuple[object, ...], object] = BoundedMemo()
+    token = _LIFECYCLE_READS.set((full_proof(), values))
     try:
         yield
     finally:
-        scope = _SIDECAR_SCOPE.get()
-        if scope is not None:
-            scope.clear()
-        _SIDECAR_SCOPE.reset(token)
+        _LIFECYCLE_READS.reset(token)
+        values.close()
+
+
+type _FileSnapshot = tuple[bytes, os.stat_result, os.stat_result]
+
+
+@dataclass(frozen=True, slots=True)
+class _LifecycleSource[T]:
+    value: T
+    proof: object = data_field(default_factory=object)
+
+
+def _lifecycle_file_memo() -> BoundedMemo[tuple[object, ...], object] | None:
+    return _scoped_lifecycle_memo() if file_trust() else None
+
+
+def _verified_lifecycle_source[S, T](
+    key: tuple[object, ...],
+    path: Path,
+    read: Callable[[], S],
+    verify: Callable[[S], T],
+    digest: Callable[[S], str],
+) -> _LifecycleSource[T]:
+    """A recent file proves its bytes from the same read that supplies validation."""
+    values = _lifecycle_file_memo()
+    assert values is not None
+    _, version, settled = file_proof_observation(path)
+    key = ("source", path, *key)
+    if version is None:
+        values.pop(key, None)
+        return _LifecycleSource(verify(read()))
+    held = cast(
+        tuple[tuple[int, int, int, int, int], str | None, _LifecycleSource[T]] | None,
+        values.get(key),
+    )
+    if held is not None and held[0] == version and settled:
+        return held[2]
+    raw = read()
+    checked_digest = None
+    if not settled:
+        with span("verify", "file_stamp_unsettled"):
+            checked_digest = digest(raw)
+    if held is not None and held[:2] == (version, checked_digest):
+        checked = held[2]
+    else:
+        checked = _LifecycleSource(verify(raw))
+    if file_proof_observation(path)[1] != version:
+        raise AlphaDevelopmentArtifactReadbackError("Alpha lifecycle source changed during read")
+    values[key] = version, checked_digest, checked
+    return checked
+
+
+def verify_lifecycle_binding(
+    key: tuple[object, ...], proofs: tuple[object, ...], verify: Callable[[], None]
+) -> None:
+    """Reuse a binding only for the particular source proofs it checked."""
+    values = _lifecycle_file_memo()
+    if values is not None and values.get(key) == proofs:
+        return
+    verify()
+    if values is not None:
+        values[key] = proofs
 
 
 class AlphaDevelopmentArtifactReadbackError(ValueError):
@@ -791,16 +859,7 @@ class AlphaDevelopmentArtifactStore:
         )
         return cast(dict[str, object], json.loads(raw)), file_identity
 
-    def _verified_identity_json(
-        self,
-        *,
-        uri: str,
-        category: str,
-        identity_field: str,
-    ) -> tuple[bytes, tuple[str, ...]]:
-        """The exact verified bytes of one JSON file snapshot and its descriptor identity."""
-
-        content_hash = self._hash_from_uri(uri, category)
+    def _identity_json_source(self, category: str, content_hash: str) -> tuple[Path, Path]:
         target = self.root / category / f"{blake3_filename(content_hash)}.json"
         resolved = target.resolve()
         if not resolved.is_relative_to(self.root.parent):
@@ -811,11 +870,28 @@ class AlphaDevelopmentArtifactStore:
             resolved = target.resolve()
             if resolved != target or not resolved.is_relative_to(staged[0].folder):
                 raise AlphaDevelopmentArtifactReadbackError("Alpha JSON artifact is outside root")
+        return target, resolved
+
+    def _verified_identity_json(
+        self,
+        *,
+        uri: str,
+        category: str,
+        identity_field: str,
+        snapshot: _FileSnapshot | None = None,
+    ) -> tuple[bytes, tuple[str, ...]]:
+        """The exact verified bytes of one JSON file snapshot and its descriptor identity."""
+
+        content_hash = self._hash_from_uri(uri, category)
+        target, resolved = self._identity_json_source(category, content_hash)
 
         def verify() -> tuple[bytes, tuple[str, ...]]:
             try:
-                with span("read", "alpha_json"):
-                    raw, before, after = FileDigestTrust.read_snapshot(target)
+                if snapshot is None:
+                    with span("read", "alpha_json"):
+                        raw, before, after = FileDigestTrust.read_snapshot(target)
+                else:
+                    raw, before, after = snapshot
                 current = target.stat()
             except FileNotFoundError as error:
                 raise FileNotFoundError("Alpha JSON artifact is missing") from error
@@ -861,6 +937,8 @@ class AlphaDevelopmentArtifactStore:
             )
             return raw, file_identity
 
+        if snapshot is not None:
+            return verify()
         return verified_source_value(
             ("alpha-identity-json", str(self.root), category, content_hash, identity_field),
             (target,),
@@ -876,6 +954,7 @@ class AlphaDevelopmentArtifactStore:
         content_hash: str,
         identity_field: str,
         copy_mutable: bool = False,
+        snapshot: _FileSnapshot | None = None,
     ) -> tuple[_ModelT, tuple[str, ...]]:
         """Reuse complete immutable Python-mode validation of exact verified bytes.
 
@@ -890,11 +969,14 @@ class AlphaDevelopmentArtifactStore:
             uri=self.uri(category, content_hash),
             category=category,
             identity_field=identity_field,
+            snapshot=snapshot,
         )
 
         def verify() -> tuple[_ModelT, tuple[str, ...]]:
             return cast(_ModelT, model.model_validate(json.loads(raw))), file_identity
 
+        if snapshot is not None:
+            return verify()
         return verified_request_value(
             (
                 "alpha-identity-model-python",
@@ -908,6 +990,74 @@ class AlphaDevelopmentArtifactStore:
             nbytes=int(file_identity[3]),
             copy_mutable=copy_mutable,
             file_snapshot=file_identity,
+        )
+
+    def _read_lifecycle_json(
+        self,
+        model: type[_ModelT],
+        category: str,
+        content_hash: str,
+        identity_field: str,
+    ) -> _LifecycleSource[_ModelT]:
+        category = f"current/{category}"
+        if _lifecycle_file_memo() is None:
+            return _LifecycleSource(
+                self._read_identity_json(
+                    model,
+                    category=category,
+                    content_hash=content_hash,
+                    identity_field=identity_field,
+                )
+            )
+        path, resolved = self._identity_json_source(category, content_hash)
+
+        def read() -> _FileSnapshot:
+            try:
+                with span("read", "alpha_json"):
+                    return FileDigestTrust.read_snapshot(path)
+            except FileNotFoundError as error:
+                raise FileNotFoundError("Alpha JSON artifact is missing") from error
+
+        def verify(snapshot: _FileSnapshot) -> _ModelT:
+            with full_content_proof():
+                value, _ = self._read_identity_json_with_identity(
+                    model,
+                    category=category,
+                    content_hash=content_hash,
+                    identity_field=identity_field,
+                    snapshot=snapshot,
+                )
+            return value
+
+        return _verified_lifecycle_source(
+            (self.root, resolved, category, content_hash, identity_field, model),
+            path,
+            read,
+            verify,
+            lambda snapshot: tagged_blake3(integrity_blake3(snapshot[0])),
+        )
+
+    def _read_lifecycle_import(self, content_hash: str) -> _LifecycleSource[AlphaEstimatorContent]:
+        def verify(payload: bytes | memoryview) -> AlphaEstimatorContent:
+            return cast(AlphaEstimatorContent, AlphaEstimatorContent.model_validate_json(payload))
+
+        def read() -> bytes | memoryview:
+            with full_content_proof():
+                return self._frozen_payload("imported-models", content_hash)
+
+        if _lifecycle_file_memo() is None:
+            payload = (
+                self._frozen_payload("imported-models", content_hash) if file_trust() else read()
+            )
+            return _LifecycleSource(verify(payload))
+
+        return _verified_lifecycle_source(
+            (self.root, "imported-models", content_hash),
+            self._packed_source_path("imported-models", content_hash),
+            read,
+            verify,
+            # The packed reader has already proved its content address.
+            lambda _: content_hash,
         )
 
     def _publish(self, category: str, value: BaseModel, identity_field: str) -> str:
@@ -1869,44 +2019,92 @@ class AlphaDevelopmentArtifactStore:
             self._write_document(pointer, self._json_bytes(payload))
         return sidecar
 
-    @spanned("verify", "model_fit_sidecar")
     def load_model_fit_sidecar(
         self,
         operation_binding_hash: str,
+        *,
+        copy_estimator: bool = True,
     ) -> tuple[AlphaModelFitSidecar, AlphaEstimatorContent, AlphaFitProvenanceReceipt]:
-        """Verify the model fit sidecar and the two artifacts it binds."""
-        scope = _SIDECAR_SCOPE.get()
-        key = (str(self.root), operation_binding_hash)
-        if scope is not None and key in scope:
-            kept_sidecar, kept_estimator, kept_provenance = scope[key]
-            return kept_sidecar, copy.deepcopy(kept_estimator), kept_provenance
+        """Verify the fit evidence. Callers borrowing the estimator must leave it unchanged."""
+        sidecar, estimator, provenance, _ = self._read_model_fit_sidecar(operation_binding_hash)
+        if copy_estimator and _lifecycle_file_memo() is not None:
+            estimator = copy.deepcopy(estimator)
+        return sidecar, estimator, provenance
+
+    def _read_model_fit_sidecar(
+        self,
+        operation_binding_hash: str,
+    ) -> tuple[
+        AlphaModelFitSidecar, AlphaEstimatorContent, AlphaFitProvenanceReceipt, tuple[object, ...]
+    ]:
         pointer = self._model_fit_sidecar_path(operation_binding_hash)
-        if not pointer.is_file():
-            raise AlphaDevelopmentArtifactReadbackError("model fit sidecar is unavailable")
-        payload = json.loads(pointer.read_text(encoding="utf-8"))
-        sidecar = AlphaModelFitSidecar.model_validate(payload)
-        if sidecar.operation_binding_hash != operation_binding_hash:
-            raise AlphaDevelopmentArtifactReadbackError("model fit sidecar operation changed")
-        # Its payload is a plain dict, so the verified estimator is kept once and each load
-        # gets its own copy (5 us) instead of re-validating about 750 KB of model text.
-        estimator, _ = self._read_identity_json_with_identity(
+        key = (self.root, operation_binding_hash)
+
+        def parse(raw: str | bytes) -> AlphaModelFitSidecar:
+            payload = json.loads(raw)
+            sidecar = cast(AlphaModelFitSidecar, AlphaModelFitSidecar.model_validate(payload))
+            if sidecar.operation_binding_hash != operation_binding_hash:
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar operation changed")
+            return sidecar
+
+        def snapshot() -> _FileSnapshot:
+            if not pointer.is_file():
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar is unavailable")
+            return FileDigestTrust.read_snapshot(pointer)
+
+        def verify(raw: _FileSnapshot) -> AlphaModelFitSidecar:
+            payload, before, after = raw
+            if len(payload) != before.st_size or (
+                before.st_dev,
+                before.st_ino,
+                before.st_size,
+                before.st_mtime_ns,
+                before.st_ctime_ns,
+            ) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar changed during read")
+            return parse(payload.decode("utf-8"))
+
+        if _lifecycle_file_memo() is None:
+            if not pointer.is_file():
+                raise AlphaDevelopmentArtifactReadbackError("model fit sidecar is unavailable")
+            bound = _LifecycleSource(parse(pointer.read_text(encoding="utf-8")))
+        else:
+            bound = _verified_lifecycle_source(
+                ("fit-pointer", *key),
+                pointer,
+                snapshot,
+                verify,
+                lambda raw: tagged_blake3(integrity_blake3(raw[0])),
+            )
+        sidecar = bound.value
+        estimator = self._read_lifecycle_json(
             AlphaEstimatorContent,
-            category="current/model-estimator-content",
-            content_hash=sidecar.estimator_content_hash,
-            identity_field="content_hash",
-            copy_mutable=True,
+            "model-estimator-content",
+            sidecar.estimator_content_hash,
+            "content_hash",
         )
-        provenance = self._load(
+        provenance = self._read_lifecycle_json(
+            AlphaFitProvenanceReceipt,
             "model-fit-provenance",
             sidecar.fit_provenance_hash,
             "provenance_hash",
-            AlphaFitProvenanceReceipt,
         )
+        proofs = bound.proof, estimator.proof, provenance.proof
+        verify_lifecycle_binding(
+            ("fit-sidecar", *key, sidecar.sidecar_hash),
+            proofs,
+            lambda: self._verify_model_fit_sidecar(estimator.value, provenance.value),
+        )
+        return sidecar, estimator.value, provenance.value, proofs
+
+    @spanned("verify", "model_fit_sidecar")
+    def _verify_model_fit_sidecar(
+        self,
+        estimator: AlphaEstimatorContent,
+        provenance: AlphaFitProvenanceReceipt,
+    ) -> None:
         if provenance.estimator_content_hash != estimator.content_hash:
             raise AlphaDevelopmentArtifactReadbackError("model fit sidecar content changed")
-        if scope is not None:
-            scope[key] = (sidecar, copy.deepcopy(estimator), provenance)
-        return sidecar, estimator, provenance
 
     def publish_surface(self, value: AlphaDevelopmentSurfaceManifest) -> str:
         return self._publish("development-surfaces", value, "surface_hash")
@@ -2895,6 +3093,7 @@ class AlphaDevelopmentArtifactStore:
         self,
         value: str,
     ) -> AlphaDevelopmentEstimatorState:
+        """Read an estimator state and verify the evidence that binds its fit."""
         result = self._load(
             "development-estimator-states",
             value,
@@ -2935,7 +3134,7 @@ class AlphaDevelopmentArtifactStore:
                     "Alpha development fit evidence binding changed"
                 )
             sidecar, estimator, provenance = self.load_model_fit_sidecar(
-                evidence.execution_binding_hash
+                evidence.execution_binding_hash, copy_estimator=False
             )
             if (
                 sidecar.estimator_content_hash != evidence.estimator_content_hash

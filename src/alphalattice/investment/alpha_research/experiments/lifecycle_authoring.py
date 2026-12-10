@@ -18,7 +18,6 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
     AlphaDevelopmentArtifactStore,
-    model_fit_sidecar_scope,
 )
 from alphalattice.investment.alpha_research.experiments.development_execution import (
     AlphaDevelopmentCancelled,
@@ -413,22 +412,21 @@ class AlphaLifecycleExperiment:
                             )
                         position = source_positions[day]
                         inference = AdmittedRenewingInference(store.root.parent, admitted)
-                        with model_fit_sidecar_scope():
-                            view, inputs = inference.prepare_score(
-                                formation=day,
-                                listing_ids=original.ordered_listing_ids,
-                                eligible=(
-                                    np.ones(len(original.ordered_listing_ids), dtype=np.bool_)
-                                    if original.reference_eligible is None
-                                    else original.reference_eligible[position]
-                                ),
-                                surfaces=inference.features(original, day, history=history),
-                                raw_12_1_momentum=(
-                                    original.formula_values["mom_252_21"][position]
-                                    if "mom_252_21" in original.formula_values
-                                    else None
-                                ),
-                            )
+                        view, inputs = inference.prepare_score(
+                            formation=day,
+                            listing_ids=original.ordered_listing_ids,
+                            eligible=(
+                                np.ones(len(original.ordered_listing_ids), dtype=np.bool_)
+                                if original.reference_eligible is None
+                                else original.reference_eligible[position]
+                            ),
+                            surfaces=inference.features(original, day, history=history),
+                            raw_12_1_momentum=(
+                                original.formula_values["mom_252_21"][position]
+                                if "mom_252_21" in original.formula_values
+                                else None
+                            ),
+                        )
                         plan = scopes.enter_context(
                             closing(
                                 prepare_heterogeneous_projection(

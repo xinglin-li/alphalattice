@@ -190,8 +190,10 @@ def retained_lifecycle_admission(tmp_path):
 def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
     retained_lifecycle_admission, monkeypatch
 ):
+    from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
     from alphalattice.investment.alpha_research.scores import product_lifecycle
+    from alphalattice.investment.alpha_research.scores.model_renewal import AlphaImportedChild
 
     store, root, authority, observations = retained_lifecycle_admission
     prepared_digests = Counter()
@@ -303,6 +305,50 @@ def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
         "lifecycle-prepared-refits",
         "frozen-observation-snapshots",
     }
+
+    prepared = authority.prepared[-1]
+    estimator = AlphaEstimatorContent.create(
+        adapter_id="fixture",
+        content_format_id="fixture-v1",
+        ordered_feature_ids=prepared.plan.ordered_feature_ids,
+        payload={"coefficient": 1},
+    )
+    wire = estimator.model_dump_json(indent=2).encode()
+    payload_hash = store._publish_packed_bytes(category="current/imported-models", payload=wire)
+    child = AlphaImportedChild.create(
+        prepared_hash=prepared.content_hash,
+        lifecycle_hash=authority.lifecycle.content_hash,
+        vintage=prepared.plan.vintage,
+        seed=1729,
+        estimator_hash=estimator.content_hash,
+        payload_hash=payload_hash,
+        source_index_hash=fixture_digest("f"),
+        environment_hash=authority.environment_hash,
+    )
+    imported = AlphaModelLifecycleAdmission.create(
+        **(authority.model_dump(exclude={"content_hash"}) | {"initial_children": (child,)})
+    )
+    (root / "model-lifecycle-admission.json").write_text(
+        imported.model_dump_json(), encoding="utf-8"
+    )
+    monkeypatch.setenv("ALPHALATTICE_FILE_TRUST", "0")
+    with verified_lifecycle_admissions():
+        assert (
+            admit_component_inference(
+                root, store=store, expected_hash=imported.content_hash
+            ).authority
+            == imported
+        )
+
+    changed = wire.replace(b"\n", b"\t", 1)
+    assert blake3_digest(changed) != payload_hash
+    assert AlphaEstimatorContent.model_validate_json(changed) == estimator
+    store._packed_source_path("imported-models", payload_hash).write_bytes(changed)
+    with (
+        verified_lifecycle_admissions(),
+        pytest.raises(ValueError, match="frozen_input_content_invalid"),
+    ):
+        admit_component_inference(root, store=store, expected_hash=imported.content_hash)
 
 
 @pytest.mark.parametrize(
@@ -615,12 +661,18 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
 ):
     """Control: Monthly yaml runs and replays through existing workflow, for an installed
     component and for a promoted study's own model."""
+    from alphalattice.capabilities.domain_contracts.spans import collect
+    from alphalattice.control.product_host.composition import research_authoring
+    from alphalattice.control.product_host.composition.research_experiments import (
+        verify_task_evidence,
+    )
     from alphalattice.control.research_program.authoring.dispatcher import (
         ResearchExperimentDispatcher,
     )
     from alphalattice.control.research_program.authoring.document import load_authoring_document
     from alphalattice.control.research_program.authoring.workflow import ResearchProgramWorkflow
     from alphalattice.control.task_control.child import child_calls
+    from alphalattice.foundation.data_layer import history
     from alphalattice.investment.alpha_research.experiments.lifecycle_authoring import (
         AlphaLifecycleExperiment,
     )
@@ -632,6 +684,8 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
     )
     from alphalattice.investment.alpha_research.scores.model_renewal import (
         AlphaModelLifecycleAdmission,
+        AlphaModelSetPublication,
+        read_lifecycle_child,
     )
     from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
     from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
@@ -664,9 +718,9 @@ def test_monthly_yaml_runs_and_replays_through_the_existing_workflow(
         prepared=(),
         initial_children=(),
         formation_start=date(2025, 7, 2),
-        formation_end=date(2025, 7, 2),
+        formation_end=date(2025, 8, 1),
         maximum_fit_attempts=6,
-        fit_vintages=("2025-07",),
+        fit_vintages=("2025-06", "2025-07", "2025-08"),
         environment_hash=AlphaRuntimeHeterogeneousPredictionOwner(
             component_ids=(component.component_id,), studies=(component,) if own else ()
         ).environment_hash,
@@ -679,8 +733,8 @@ experiment:
   schema_id: research-experiment-envelope
   data_snapshot_handle: component-training.{component.component_id.lower()}
   universe_handle: us-current-index-research
-  sessions: {{start: 2025-07-02, end: 2025-07-02,
-             as_of: {{session: 2025-07-02, phase: OFFICIAL_CLOSE}}}}
+  sessions: {{start: 2025-07-02, end: 2025-08-01,
+             as_of: {{session: 2025-08-01, phase: OFFICIAL_CLOSE}}}}
   budget: {{maximum_candidates: 20, maximum_numerical_calls: 100}}
   determinism: {{seed: 1729, thread_limit: 1, network_disabled: true}}
   output_workspace: output
@@ -688,7 +742,7 @@ alpha:
   methodology_id: MODEL_LIFECYCLE_REPLAY
   component_recipe_id: {component.component_id}
   lifecycle: {{month_interval: 1, training_window_sessions: 50, seeds: {seeds},
-              vintage_weights: [1]}}
+              vintage_weights: [1, 1]}}
 """)
 
     class Authority:
@@ -702,19 +756,20 @@ alpha:
                 ),
                 universe_revision_sha256=canonical_hash(source.ordered_listing_ids),
                 ordered_listing_ids=source.ordered_listing_ids,
-                sessions=(date(2025, 7, 2),),
+                sessions=(date(2025, 7, 2), date(2025, 8, 1)),
                 source_watermark_hash=obs.snapshot_hash,
             )
 
+    dispatcher = ResearchExperimentDispatcher(compilers=(method,), authority=Authority())
     workflow = ResearchProgramWorkflow(
-        dispatcher=ResearchExperimentDispatcher(compilers=(method,), authority=Authority()),
+        dispatcher=dispatcher,
         executors=(method,),
         verifiers=(AlphaEvidenceVerifier(),),
         workspace_root=tmp_path,
         source_workspace=tmp_path / "source",
     )
     actor = {"actor_kind": ActorKind.HUMAN, "actor_id": "researcher"}
-    sealed, _ = workflow.preflight(document, **actor)
+    sealed, binding = workflow.preflight(document, **actor)
     denied = AlphaLifecycleExperiment(
         store,
         type(admission).create(
@@ -759,8 +814,8 @@ alpha:
         evidence, _ = workflow.run_sealed(document, **actor)
     assert set(kept_call_widths) == ({2} if own else set())
     assert evidence.program_hash == sealed.program_hash
-    # One fit and one score per seed. The promoted study exercises both workers.
-    assert evidence.numerical_call_count == 2 * len(seeds)
+    # Three fit vintages, with July scored in both formations.
+    assert evidence.numerical_call_count == 7 * len(seeds)
     assert written  # The counter observed the producer before checking replay.
     written.clear()
     replay, _ = workflow.replay(document, **actor)
@@ -784,6 +839,72 @@ alpha:
     output_store = AlphaCurrentArtifactStore(tmp_path / "output/alpha-lifecycle")
     identity = output_store._hash_from_uri(evidence.artifact_uris[0], "current/" + CATEGORY)
     receipt = output_store._load(CATEGORY, identity, "content_hash", AlphaLifecycleResearchReceipt)
+    assert len(set(receipt.model_sets)) == 2
+    model_set = output_store._load(
+        "lifecycle-model-sets", receipt.model_sets[0], "content_hash", AlphaModelSetPublication
+    )
+    next_set = output_store._load(
+        "lifecycle-model-sets", receipt.model_sets[1], "content_hash", AlphaModelSetPublication
+    )
+    shared_children = {child.content_hash for child in model_set.children} & {
+        child.content_hash for child in next_set.children
+    }
+    assert len(shared_children) == len(seeds)
+    authority = dispatcher.seal(document, **actor).authority
+    history.keep_research_input(
+        binding.binding_hash,
+        [
+            (
+                f"{blake3_filename(binding.binding_hash)}/source/observations.json",
+                store._path("current/lifecycle-training-observations", labels.content_hash, "json"),
+            )
+        ],
+    )
+    with verified_lifecycle_admissions(), monkeypatch.context() as patch:
+        for retained in (*model_set.children, *next_set.children):
+            read_lifecycle_child(output_store, retained, component=component, copy_estimator=False)
+        patch.setattr(research_authoring, "build_research_program_workflow", lambda **_: workflow)
+        with collect() as worker_census:
+            checked, _ = verify_task_evidence(
+                workspace=tmp_path,
+                binding_hash=binding.binding_hash,
+                kind="alpha.model-development",
+                document=document,
+                program_hash=sealed.program_hash,
+                actor=binding,
+                authority=authority,
+                cancelled=lambda: False,
+            )
+    assert checked.artifact_uris == evidence.artifact_uris
+    assert {
+        row["detail"]: row["count"]
+        for row in worker_census.rows()
+        if row["detail"] in {"lifecycle_child", "model_fit_sidecar"}
+    } == {"lifecycle_child": 3 * len(seeds), "model_fit_sidecar": 3 * len(seeds)}
+    child = model_set.children[0]
+    prepared_path = output_store._path(
+        "current/lifecycle-prepared-refits", child.prepared_hash, "json"
+    )
+    original_prepared = prepared_path.read_bytes()
+    with collect() as ledger, verified_lifecycle_admissions():
+        _, first = read_lifecycle_child(
+            output_store, child, component=component, copy_estimator=False
+        )
+        _, again = read_lifecycle_child(
+            output_store, child, component=component, copy_estimator=False
+        )
+        assert sum(row["count"] for row in ledger.rows() if row["detail"] == "lifecycle_child") == 1
+        assert first is again
+        prepared_path.write_bytes(
+            original_prepared.replace(
+                child.prepared_hash.encode(), child.estimator_hash.encode(), 1
+            )
+        )
+        try:
+            with pytest.raises(ValueError, match="Alpha JSON requested identity is invalid"):
+                read_lifecycle_child(output_store, child, component=component, copy_estimator=False)
+        finally:
+            prepared_path.write_bytes(original_prepared)
     path = output_store._packed_source_path("lifecycle-arrays", receipt.projection_files[0])
     assert opened[path] >= 1  # the run and its replay read the array in full
     original = path.read_bytes()

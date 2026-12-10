@@ -129,7 +129,7 @@ CLASSIFIED: dict[str, str] = {
     "AlphaModelLifecycleAdmission.validate_admission": SELF,
     "investment/alpha_research/scores/model_renewal.py::fit_alpha_refit_child": WORKSPACE,
     "investment/alpha_research/scores/model_renewal.py::_refit_binding": WORKSPACE,
-    "investment/alpha_research/scores/model_renewal.py::_read_lifecycle_estimator": NOT_MOVED,
+    "investment/alpha_research/scores/model_renewal.py::_verify_lifecycle_child": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::reuse_refit_child": NOT_MOVED,
     "investment/alpha_research/scores/model_renewal.py::verify_model_set": WORKSPACE,
     "investment/alpha_research/scores/product_replay.py::"
