@@ -4514,6 +4514,29 @@ MEMBER_MAX_WAIT: Final = 540
 same wait again when the cap comes first, returns inside the call."""
 
 
+def offers_task_wait(
+    operation: str | None,
+    outcome: str,
+    body: dict[str, Any],
+    args: argparse.Namespace,
+    *,
+    member: bool,
+) -> bool:
+    """Whether an answer offers its Task's `activity wait`: a write still pending, or a read of
+    a Task still running, whose next move is that wait; never beside `--wait`, a decision, a
+    recovery or a deferral (`WAIT_EXITS`), nor in place of a committee member's own wait.
+    ``args`` are the command's own: the client's agent verbs have no `--wait`."""
+    state = task_state(body)
+    return bool(
+        isinstance(body.get("task_id"), str)
+        and operation
+        and (operation not in READ_OPERATIONS or (state is not None and not member))
+        and not getattr(args, "wait", False)
+        and outcome == "PENDING"
+        and state not in WAIT_EXITS
+    )
+
+
 def _member_wait(
     args: argparse.Namespace,
     document: Mapping[str, Any],
@@ -4669,18 +4692,13 @@ def run(
             sent = ("request", "--file", str(saved_declaration[0].resolve()))
             commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
         task_id = body.get("task_id")
-        operation = document.get("operation")
-        if (
-            isinstance(task_id, str)
-            and operation
-            and operation not in READ_OPERATIONS
-            and not args.wait
-            and outcome == "PENDING"
-            and task_state(body) not in WAIT_EXITS
+        member_wait = _member_wait(args, document, body)
+        if isinstance(task_id, str) and offers_task_wait(
+            document.get("operation"), outcome, body, args, member=bool(member_wait)
         ):
             wait = (*entry(client.workspace, options), "activity", "wait", "--task", task_id)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
-        if member_wait := _member_wait(args, document, body):
+        if member_wait:
             wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
         templates = _next_commands(

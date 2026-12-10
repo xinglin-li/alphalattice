@@ -241,8 +241,10 @@ profile. Missing observations stay unobserved; unattributed elapsed time is not
 agent time, and incomplete clocks do not establish a critical path. The
 [0.2.3 release notes](release-notes.md#023) describe the scope of these diagnostics.
 Reads accept `summary`, `compact` and `full`. `summary` keeps the complete envelope
-within 32 KiB, with whole offers and a `full_answer` pointer; full stdout from
-`--view full` is deprecated in favour of the summary and a saved answer
+within 32 KiB, with whole offers, a `full_answer` pointer and `omitted_sections`
+naming each part of `data` it leaves out, read with `--section <path>` (`omitted_left`
+counts any more; `next_page` counts the offers left and gives the option that lists
+them); full stdout from `--view full` is deprecated in favour of the summary and a saved answer
 ([0.2.4 notes](release-notes.md#024)).
 
 ## Inspect and reclaim storage

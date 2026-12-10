@@ -112,6 +112,7 @@ def summary_display(
         "message_id": "read.summary",
         "summary_detail": str(contract.worded("read.summary")).format(pointer="full_answer"),
         "full_answer": pointer,
+        "omitted_sections": [],
     }
     views = ("next_requests", "next_commands", "next_templates")
     skip = (*views, "data", *shown)
@@ -126,28 +127,49 @@ def summary_display(
     first = ("representation", "message_id", "summary_detail", "full_answer", *contract.STEP_FIELDS)
     shown = {**{key: shown[key] for key in (*first, *views) if key in shown}, **shown}
 
+    measured: dict[int, int] = {}  # each part's bytes, measured once per answer
+
+    def part_size(value: object) -> int:
+        if id(value) not in measured:
+            measured[id(value)] = size(value)
+        return measured[id(value)]
+
     def fill(items: dict[str, Any], first: tuple[str, ...] = ()) -> None:
+        def rank(item: tuple[str, Any]) -> tuple[bool | int, ...]:
+            key = item[0]
+            leads = (
+                key not in first,
+                key != "person_questions",
+                key not in contract.STEP_FIELDS,
+                key not in client._IMPORTANT,
+            )
+            # What leads keeps the answer's own order; the rest goes smallest first, so the most
+            # parts fit whole and those left out are the largest, each named in omitted_sections.
+            return (*leads, part_size(item[1]) if all(leads) else 0)
+
         shown["data"] = {}
-        for key, value in sorted(
-            items.items(),
-            key=lambda item: (
-                item[0] not in first,
-                item[0] != "person_questions",
-                item[0] not in contract.STEP_FIELDS,
-                item[0] not in client._IMPORTANT,
-            ),
-        ):
+        for key, value in sorted(items.items(), key=rank):
             candidate = {**shown["data"], key: value}
             if (
                 key not in views
-                and size({**shown, "data": candidate}) < client.COMPACT_ANSWER_BYTES
+                # A part larger than the whole bound never fits: no need to draw it.
+                and part_size(value) < client.COMPACT_ANSWER_BYTES
+                and size({**shown, "data": candidate}) < room
             ):
                 shown["data"] = candidate
 
     # What the next move reads leads, whole (`client.step_payload`); the rest fills after it.
     # The floor's original messages stay where they fit beside the other selected parts; their
     # reduced drawing only where they do not.
-    payload, _marks = client.step_payload(data, client.COMPACT_ANSWER_BYTES)
+    payload, marks = client.step_payload(data, client.COMPACT_ANSWER_BYTES)
+    # The omission names' room, held back from the fill so naming a part never costs one it kept:
+    # the names of every part that may be left out, within their eighth of the bound, and a count.
+    held = min(size([*data, *marks]), client.COMPACT_ANSWER_BYTES // 8)
+    room = client.COMPACT_ANSWER_BYTES - held - size({"omitted_left": len(data) + len(marks)})
+    digest = data.get("summary")
+    if isinstance(digest, dict) and "positions_count" in digest:
+        # A positions readback: the rows its report to the person reads lead after its digest.
+        payload |= {key: data[key] for key in POSITION_TABLES if key in data}
     original = {**payload, **{key: data[key] for key in ("messages",) if key in payload}}
     fill({**data, **original}, first=tuple(original))
     if not set(payload) <= set(shown["data"]):
@@ -160,4 +182,45 @@ def summary_display(
             {**data, **payload, "error_info": client.bounded_error_info(info)},
             first=("error_info", *payload),
         )
-    return shown
+    return _name_omissions(shown, data, marks, size, client.COMPACT_ANSWER_BYTES)
+
+
+POSITION_TABLES = ("position_rows", "exit_rows")
+"""A positions readback's tables, which its report to the person reads row by row."""
+
+
+def _name_omissions(
+    shown: dict[str, Any],
+    data: dict[str, Any],
+    marks: list[str],
+    size: Callable[[object], int],
+    budget: int,
+) -> dict[str, Any]:
+    """``shown`` naming in `omitted_sections` each part of ``data`` it leaves out, as a
+    --section path, the names within an eighth of ``budget`` (as the pointer's) and any past
+    it counted in `omitted_left`; the fill held back their room within ``budget``."""
+    kept: dict[str, Any] = shown["data"]
+    left = [key for key in data if key not in kept]
+    # A part shown in its reduced drawing (the floor's messages) names what that drawing omits.
+    left += [
+        mark
+        for mark in marks
+        if (root := mark.split(".")[0]) in kept and kept[root] is not data.get(root)
+    ]
+    names: list[str] = []
+    uncounted = 0
+
+    def omit(part: str) -> None:
+        nonlocal uncounted
+        if size([*names, part]) <= budget // 8:
+            names.append(part)
+        else:
+            uncounted += 1
+
+    def drawn() -> dict[str, Any]:
+        counted = {"omitted_left": uncounted} if uncounted else {}
+        return {**shown, "data": kept, "omitted_sections": names, **counted}
+
+    for part in left:
+        omit(part)
+    return drawn()

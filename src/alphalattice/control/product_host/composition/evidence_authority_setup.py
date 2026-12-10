@@ -2030,7 +2030,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     arguments.command_line = tuple([*_setup_entry(), *(sys.argv[1:] if argv is None else argv)])
     if (arguments.view or arguments.output) and not arguments.preflight:
-        parser.error(str(worded("read.summary")).format(pointer="--preflight"))
+        parser.error(str(worded("read.summary_only")).format(pointer="--preflight"))
     try:
         result = materialize(arguments)
     except Exception as error:

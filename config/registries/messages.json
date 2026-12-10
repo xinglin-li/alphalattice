@@ -1310,6 +1310,17 @@
         "pointer"
       ],
       "words": {
+        "en": "omitted_sections names each part of data this summary leaves out to stay within 32 KiB, omitted_left counts any more, next_page counts the offers left and gives the option that lists them, and error_info.field_violations_left counts the violations not shown. Read a part with --section <path>, or the complete answer at {pointer}.",
+        "zh-CN": "omitted_sections 列出本摘要为保持在 32 KiB 以内而省略的 data 各部分，omitted_left 计数其余未列出的部分，next_page 计数其余的下一步并给出列出它们的选项，error_info.field_violations_left 计数未显示的字段违规。用 --section <路径> 读取其中一部分，或在 {pointer} 读取完整答复。"
+      }
+    },
+    "read.summary_only": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "pointer"
+      ],
+      "words": {
         "en": "Summary only. Read the complete answer at {pointer}.",
         "zh-CN": "这里只显示摘要。完整答复请读取 {pointer}。"
       }

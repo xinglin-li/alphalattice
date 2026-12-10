@@ -214,7 +214,8 @@ each command, with nothing to approve. Use the **alphalattice-research** Skill
 ## Run the first use from the person's sentence
 
 Reads accept `summary`, `compact` and `full`; on both hosts use `--view summary`.
-Its complete envelope fits 32 KiB with whole offers and a `full_answer` pointer.
+Its complete envelope fits 32 KiB with whole offers and a `full_answer` pointer; its
+`summary_detail` names what it leaves out and how to read it.
 Save exact owner bytes with `--output "<workspace>/output/<session>/answer.json"` for any answer you
 continue, cite or hand on, independently of summary. In summary mode give
 `--output` before reading stdin or sending a write. Goal-profile displays stay
@@ -357,10 +358,11 @@ Evidence and writes every Analyst bundle. The Host runs every step between check
 each command answers at the next one:
 
 - `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, give each whole
-  bundle in `checkpoint.analyst_bundles` to a fresh Analyst in order. Keep at most three
-  active and start the next as one finishes. For `READ_EACH_BUNDLE_HERE`, read each whole
-  bundle here. Submit each answer by its route and follow corrections. Send `run` when
-  the answers are in. `road.caller_step_owed` names missing `answer_<n>` steps.
+  bundle in `checkpoint.analyst_bundles` to a fresh Analyst in order, in the foreground on
+  Claude Code. Keep at most three active and start the next as one finishes. For
+  `READ_EACH_BUNDLE_HERE`, read each whole bundle here. Submit each answer by its route and
+  follow corrections. Send `run` when the answers are in. `road.caller_step_owed` names
+  missing `answer_<n>` steps.
   For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`, in the foreground
   on Claude Code. Send `run` after its answer.
 - `PERSON_DECISION`: the Analyst reading choice. Ask `ask_now`'s question as worded, relay

@@ -2668,6 +2668,12 @@
       "layer": "integration",
       "seconds": 2
     },
+    "local_application.a_read_of_a_running_task_offers_its_wait": {
+      "description": "A pending write, or a read finding its Task still running, offers that Task's wait, beside no other wait.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_recall_query_and_limit_are_bounded_before_a_model_runs": {
       "description": "If a recall's empty, over-long or out-of-range query or limit reached a model, the model would embed or rank an unbounded request before the Host named the error.",
       "owner": "alphalattice.interface.local_application",
@@ -2686,6 +2692,12 @@
         "why": "The goal's Proof requires one unit test per bounded runtime loop; net source is negative because the card deletes the uncalled PreFactorWorkspaceHost.run.",
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
+    },
+    "local_application.a_summary_names_each_part_it_leaves_out": {
+      "description": "A summary keeps the most parts whole within its bound, a readback's tables first, and names each part it leaves out.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.agent_calls_count_as_the_full_cli": {
       "description": "If an agent session's call took the thin path without its session, or its Host counted the launch outside the caller's temporary folder, an agent would read a launch count or an answer the full CLI never gives.",

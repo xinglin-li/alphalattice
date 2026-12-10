@@ -323,6 +323,12 @@
 "message_id": {
 "const": "read.summary"
 },
+"omitted_sections": {
+"type": "array"
+},
+"omitted_left": {
+"type": "integer"
+},
 "full_answer": {
 "type": "object"
 },

@@ -28,3 +28,5 @@ def test_analyst_dispatch_reads_one_whole_bundle_per_fresh_context(count: int) -
         assert "at most 3" in detail and "as one finishes" in detail
         assert "analyst_bundles" in detail and "read its whole bundle" in detail
         assert "submit its answer" in detail and "by its route" in detail
+        # Started in the foreground, so no turn ends only to say the review still runs.
+        assert "in the foreground" in detail and "run_in_background" in detail
