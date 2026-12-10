@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d67db9e3f456bc900c55e9c30203038aede73c651b2e2f0b77d8be2360310712",
+   "successor": "blake3:52e92ae35d73bfdf00e43fbcf673b68a1e676fb84a146b53fd8f8ce685f7d763",
+   "change": "Binding research inputs checks each copied file once",
+   "reason": "Input digests, staged copies and full document proofs take their proof from the verification center instead of hashing the same file again; every stored result reads the same, a changed file is still proved again, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:1e9b1eb13f149d97ad5861a220288806578dda656b995eb366eb1ce054844bf8",
+   "successor": "blake3:ad9ea6b0e45238dc34f329045e1131691de998a6bb2b2898efaf68f081fc9820",
+   "change": "Binding research inputs checks each copied file once",
+   "reason": "Input digests, staged copies and full document proofs take their proof from the verification center instead of hashing the same file again; every stored result reads the same, a changed file is still proved again, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5c8dec388739eda9f0f93e50b9939695a26de1531668eceae21a75b03c9ba453",
+   "successor": "blake3:e8bf1deb7b1fc628476fb73fe075d94e85395e49721cd90ee561a60c7c61a859",
+   "change": "Binding research inputs checks each copied file once",
+   "reason": "Input digests, staged copies and full document proofs take their proof from the verification center instead of hashing the same file again; every stored result reads the same, a changed file is still proved again, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:bdf377cc0a1b68b850657ff9fac1fab1a9595129afc7b8bafc9c040970831269",
+   "successor": "blake3:68d9d428c6abcd92116e71b20041f8e96680afd2a0abbe3abbe66cb83c85ffab",
+   "change": "Binding research inputs checks each copied file once",
+   "reason": "Input digests, staged copies and full document proofs take their proof from the verification center instead of hashing the same file again; every stored result reads the same, a changed file is still proved again, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:591672526f2a0655908bb86f0d32833e85945244a564f1f44f32e13ecb9a7c00",
+   "successor": "blake3:8f707c916e507d9d3246b58e8bda4e03fa7e62309beb385b7dcccdffaae659e3",
+   "change": "Binding research inputs checks each copied file once",
+   "reason": "Input digests, staged copies and full document proofs take their proof from the verification center instead of hashing the same file again; every stored result reads the same, a changed file is still proved again, and results recorded before the change stay current"
+  }
+ ]
+}

@@ -1644,12 +1644,6 @@
       "size": "medium"
     },
     {
-      "pattern": "tests/unit/data_layer/test_inputs.py::test_a_files_seal_is_the_blake3_of_its_bytes_and_a_binding_lists_relative_paths[[]multiple-mappings[]]",
-      "owner": "tests",
-      "size": "medium",
-      "reason": "Crossing the 64 MiB production mapping window used 67,108,869 temporary bytes and took 0.176 seconds in Windows Workshop."
-    },
-    {
       "pattern": "tests/integration/product_host/test_native_session_binding.py::test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said[[]*",
       "owner": "tests.portfolio_strategy_lab",
       "size": "medium",

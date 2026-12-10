@@ -59,6 +59,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     named_digest,
     record_file_fact,
     record_model_file_seal,
+    record_sealed_file,
     verified_bytes,
     verified_model_file_seal,
     write_sealed_file,
@@ -72,7 +73,7 @@ from alphalattice.kernel.identity import (
     integrity_blake3,
     is_blake3,
     publish_keyed_file,
-    record_sealed,
+    seal_bytes,
     tagged_blake3,
 )
 from alphalattice.kernel.resources import worker_width
@@ -1047,12 +1048,18 @@ class ContentAddressedStore:
         if self.capacity is not None:
             self.capacity(len(content))
 
-    def atomic_write(self, path: Path, content: bytes) -> None:
+    def atomic_write(self, path: Path, content: bytes, *, digest: str | None = None) -> None:
         """Check capacity and atomically replace the target with exact content bytes.
+
+        The bytes are sealed as they are written (one hash of the bytes in hand, none when the
+        caller names their `digest`) and the file is recorded a published body: placed by rename,
+        never rewritten in place, so a later read in this scope takes that digest with no hash,
+        even inside the racy tick. A later rename places a new file, which is proved cold.
 
         Args:
             path: Physical file path owned by the caller.
             content: Exact bytes to publish through a same-directory temporary file.
+            digest: The tagged BLAKE3 of `content` when the caller already holds it.
         Raises:
             ContentAddressedStoreError: A path component contains a colon.
         """
@@ -1060,9 +1067,12 @@ class ContentAddressedStore:
         with span("write", "content_store"):
             path.parent.mkdir(parents=True, exist_ok=True)
             staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-            staged.write_bytes(content)
-            replace_with_retry(staged, path)
-            staged.unlink(missing_ok=True)
+            try:
+                sealed = seal_bytes(staged, content, digest)
+                replace_with_retry(staged, path)
+            finally:
+                staged.unlink(missing_ok=True)
+        record_sealed_file(path, sealed, published=True)
 
     def publish_keyed_file(self, path: Path, content: bytes) -> None:
         """Place a lookup-key body with its byte proof after checking store capacity."""
@@ -1092,7 +1102,7 @@ class ContentAddressedStore:
         self._admit_write(target, content)
         with span("write", "content_store"):
             target.parent.mkdir(parents=True, exist_ok=True)
-            write_sealed_file(target, content, model_seal=model_seal)
+            write_sealed_file(target, content, model_seal=model_seal, published=True)
         return True
 
     def publish_named(self, target: Path, content: bytes, *, category: str) -> None:
@@ -1387,27 +1397,25 @@ class ContentAddressedStore:
         if target.is_file() and target.read_bytes() != payload:
             raise ContentAddressedStoreError("content_store.identity_reused")
         if not target.is_file():
-            self.atomic_write(target, payload)
-            record_sealed(target, content_hash)  # the digest of the very bytes it placed
+            self.atomic_write(target, payload, digest=content_hash)  # the very bytes' digest
         return content_hash
 
     def load_document(self, *, category: str, content_hash: str, extension: str) -> bytes:
-        """Read one document and verify its identity in full proof."""
+        """Read one document; in full proof, read it through the verification center, which
+        hashes the very bytes returned, and refuse bytes whose digest is not its identity."""
         target = self.artifact_path(
             category=category, content_hash=content_hash, extension=extension
         )
+        full = _FULL_PROOF.get() is not None
         try:
             with span("read", "document"):
-                payload = target.read_bytes()
+                payload, digest = verified_bytes(target) if full else (target.read_bytes(), None)
         except FileNotFoundError as error:
             raise ContentAddressedStoreError(
                 f"content_store.artifact_missing:{content_hash}"
             ) from error
-        if _FULL_PROOF.get() is None:
-            return payload
-        with span("hash", "document"):
-            if tagged_blake3(integrity_blake3(payload)) != content_hash:
-                raise ContentAddressedStoreError("content_store.artifact_tampered")
+        if full and digest != content_hash:
+            raise ContentAddressedStoreError("content_store.artifact_tampered")
         return payload
 
 

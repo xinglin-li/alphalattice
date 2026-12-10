@@ -4006,6 +4006,13 @@
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
     },
+    "product_host.a_staged_input_copy_is_proved_once": {
+      "description": "If the keeper proved the binding's own staged copies again, every factor input binding would hash its copied database and the publisher's new documents twice, inside their racy tick; a linked input, which shares its source, is still proved again.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The unit layer may not import product_host.research_authoring (testing.layer_contract), and file_digests is that module's own binding helper.",
+      "seconds": 1
+    },
     "product_host.a_trusted_call_requires_the_verified_entry": {
       "description": "The built-in pool refuses an unregistered callable, a missing registration or changed closure by name before starting a worker.",
       "owner": "alphalattice.control.product_host",

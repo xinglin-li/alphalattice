@@ -720,6 +720,23 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         [],
         {},
     ),
+    "the-content-stores-own-atomic-write-records-its-seal": (
+        "alphalattice.control.workspace_runtime.content_store",
+        _RECORDS + "class Store:\n    def put(self, path, body):\n"
+        "        self.atomic_write(path, body)\n        return blake3_digest(body)\n",
+        [],
+        {},
+    ),
+    "another-receivers-atomic-write-needs-its-record": (
+        _STORE,
+        _RECORDS + "def put(store, path, body):\n    store.atomic_write(path, body)\n"
+        "    return blake3_digest(body)\n",
+        [
+            f"{_STORE}:3: owner-bypass unrecorded-seal put; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
     "one-seal-covers-only-its-own-placement": (
         _STORE,
         _RECORDS + "import os\ndef put(a, b, first, second, body):\n    os.replace(a, first)\n"

@@ -834,11 +834,12 @@ def record_sealed_file(
     )
 
 
-def published_body(path: Path) -> None:
+def published_body(path: Path, digest: str | None = None, *, stamp: Stamp | None = None) -> None:
     """Name the file now at `path`, placed or named again by the data layer's publish or link path
     (whose law forbids an in-place rewrite), a published body for this file scope: its first proof
-    answers every later read of it while its size and modification time hold, with no hash."""
-    _DIGEST_TRUST.published_body(path)
+    answers every later read of it while its size and modification time hold, with no hash. A
+    caller that just proved it passes that `digest` with the `stamp` it was read under: no open."""
+    _DIGEST_TRUST.published_body(path, digest, stamp=stamp)
 
 
 def write_sealed_file(
@@ -847,12 +848,14 @@ def write_sealed_file(
     *,
     digest: str | None = None,
     model_seal: tuple[type, str, str] | None = None,
+    published: bool = False,
 ) -> str:
     """Write `path` through a private sibling that hashes each byte as it is written (bytes in
     hand, or a writer given the stream), publish it durably and record its digest, with the
     verified model seal (model, field, identity) it contains when given: one hash, no read. A
     writer that already hashed its bytes in hand names their `digest`, and they are not hashed
-    again."""
+    again. A `published` body (one its owner never rewrites in place) answers later reads in this
+    scope with that digest, even inside the racy tick (``published_body``)."""
     staged = path.with_name(f".{path.name}.{uuid4().hex}.partial")
     try:
         if callable(body):
@@ -866,7 +869,7 @@ def write_sealed_file(
         staged.unlink(missing_ok=True)
         raise
     kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
-    return _DIGEST_TRUST.written(path, sealed, model_seal=kind)
+    return _DIGEST_TRUST.written(path, sealed, model_seal=kind, published=published)
 
 
 class FileTrustScrub:

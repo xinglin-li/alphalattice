@@ -1317,10 +1317,6 @@
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/control/workspace_runtime/content_store.py::ContentAddressedStore.load_document::file-verification": {
-      "count": 1,
-      "reason": "a document read by its content name and proved in full against it, the store's full proof (EV2)"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
@@ -1332,10 +1328,6 @@
     "src/alphalattice/foundation/data_layer/arrays.py::_prove::file-verification": {
       "count": 1,
       "reason": "an array's identity is the digest of its decoded column buffers, not of its file's bytes"
-    },
-    "src/alphalattice/foundation/data_layer/inputs.py::file_digest::stored-digest": {
-      "count": 1,
-      "reason": "mints a staged input's first digest as it is kept; its four proving callers are to prove through the verification center, which retires this row"
     },
     "src/alphalattice/foundation/data_layer/inputs.py::view::unrecorded-seal": {
       "count": 2,

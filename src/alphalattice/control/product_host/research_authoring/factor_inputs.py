@@ -44,6 +44,7 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_fact,
     full_proof,
+    published_body,
     record_file_fact,
     verified_bytes,
     verified_file_digest,
@@ -316,14 +317,23 @@ def _proved_digests(proofs: Mapping[Path, _FileProof | None]) -> dict[Path, str]
     return digests
 
 
-def file_digests(paths: Iterable[Path]) -> dict[Path, str]:
-    """Return each digest only after every path still matches its worker's proof."""
+def file_digests(paths: Iterable[Path], *, staged: bool = False) -> dict[Path, str]:
+    """Return each digest only after every path still matches its worker's proof.
+
+    `staged`: the paths are the binding's own private staged files, which the keeper links and
+    nothing rewrites in place, so each proof names its file a published body for the scope and the
+    keeper's read answers from it with no second hash, even inside the stamp's racy tick."""
     ordered = tuple(dict.fromkeys(paths))
     with storage.outside(*ordered):
         proofs = _read_file_proofs(ordered)
         if not _file_proofs_match_paths(proofs):
             raise AuthoringError("research_experiment.input_file_replaced_during_verification")
-    return _proved_digests(proofs)
+    digests = _proved_digests(proofs)
+    if staged:
+        for path, proof in proofs.items():
+            if proof is not None:
+                published_body(path, proof[0], stamp=proof[1])
+    return digests
 
 
 def _closed_files(root: Path) -> set[str]:
@@ -691,17 +701,19 @@ def _held_market_index(source: Path, snapshot: int) -> tuple[str, str] | None:
     return original.market_index_hash, seal
 
 
-def _copy_input(workspace: Path, source: Path, target: Path) -> None:
-    """Stage a local immutable Parquet by link where possible; copy mutable and remote inputs."""
+def _copy_input(workspace: Path, source: Path, target: Path) -> bool:
+    """Stage a local immutable Parquet by link where possible; copy mutable and remote inputs.
+    True when the target is the binding's own private copy; a link shares its source's file."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
         try:
             os.link(source, target)
-            return
+            return False
         except OSError:  # another volume, or no links: a copy
             pass
     _copy_input_bytes(workspace, source, target)
+    return True
 
 
 def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
@@ -1236,8 +1248,8 @@ def _seal_factor_inputs(
                 if panel_document:
                     sealed_documents[target] = _stage_panel_document(src, target, expected)
                     continue
-                _copy_input(workspace, src, target)
-                if file_digest(target) != expected:
+                copied = _copy_input(workspace, src, target)
+                if file_digests((target,), staged=copied)[target] != expected:
                     raise AuthoringError("research_experiment.source_changed_during_binding")
             if include_alpha_handoff:
                 owner = logical_panel_owner(staged / "source")
@@ -1257,7 +1269,9 @@ def _seal_factor_inputs(
                         if name not in verified_names
                     )
                 )
-                added_digests = file_digests(confined(staged / "source", name) for name in added)
+                added_digests = file_digests(
+                    (confined(staged / "source", name) for name in added), staged=True
+                )
                 files_with_logical = tuple(
                     sorted(
                         (
@@ -1389,7 +1403,7 @@ def _reads_equal(
     kept = inputs.members(root, read, binding_hash, holder, generation=generation)
     copy = dict(files)
     return [relative for relative, _ in kept] == sorted(copy) and all(
-        inputs.file_digest(body) == inputs.file_digest(copy[relative]) for relative, body in kept
+        file_digest(body) == file_digest(copy[relative]) for relative, body in kept
     )
 
 

@@ -2512,8 +2512,9 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     handle an ``open`` bound (``read``, ``readinto`` into its buffer), an ``mmap`` mapping, a hasher
     fed them, or the opened handle itself. ``unrecorded-seal``: a
     function that takes a byte digest or a digest filename and places a file (``os.replace``, a
-    one-argument ``replace`` or ``rename``, or the store's ``atomic_write``) without recording its
-    seal. ``catalog-write``: an SQL text that
+    one-argument ``replace`` or ``rename``, or a store's ``atomic_write``) without recording its
+    seal; the content store's own ``self.atomic_write`` records its seal itself.
+    ``catalog-write``: an SQL text that
     inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
     ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
     ROLLBACK: a string, an f-string or concatenation with that literal head, either branch of a
@@ -3006,7 +3007,7 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
             key=lambda c: (c.lineno, c.col_offset),  # write order
         )
         for n in calls:
-            destination = _placed(n, resolved)
+            destination = _placed(n, resolved, module)
             if destination is not None:
                 open_.setdefault(ast.unparse(destination), []).append(n)
             elif (path := _argument(n, 0, "path")) is not None and (
@@ -3140,17 +3141,31 @@ _OWNER_REPLACES = frozenset(
 call."""
 
 
-def _placed(call: ast.Call, resolved: Callable[[ast.Call], str]) -> ast.AST | None:
+_SEALING_WRITER = "alphalattice.control.workspace_runtime.content_store"
+"""The module whose ``ContentAddressedStore.atomic_write`` seals the bytes it writes and records
+them, so its own ``self.atomic_write`` places a sealed file."""
+
+
+def _placed(
+    call: ast.Call, resolved: Callable[[ast.Call], str], module: str = ""
+) -> ast.AST | None:
     """The destination a call places a file at: ``os.replace``'s second argument, a files
-    owner replace's target, the store's ``atomic_write`` path, or a one-argument path
-    ``replace`` or ``rename``'s target."""
+    owner replace's target, a store's ``atomic_write`` path, or a one-argument path ``replace``
+    or ``rename``'s target. The content store's own ``self.atomic_write`` places none: it seals
+    and records what it writes; any other receiver's ``atomic_write`` still needs its record."""
     if resolved(call) == "os.replace":
         return _argument(call, 1, "dst")
     func = call.func
     if resolved(call) in _OWNER_REPLACES:
         return _argument(call, 1, "target")
     if (getattr(func, "attr", None) or getattr(func, "id", None)) == "atomic_write":
-        return _argument(call, 0, "path")
+        sealing = (
+            module == _SEALING_WRITER
+            and isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and func.value.id == "self"
+        )
+        return None if sealing else _argument(call, 0, "path")
     if (
         isinstance(func, ast.Attribute)
         and func.attr in {"replace", "rename"}

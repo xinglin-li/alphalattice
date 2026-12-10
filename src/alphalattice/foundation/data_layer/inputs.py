@@ -24,7 +24,6 @@ backed up; a copy's binding and workspace are read from that place as they were 
 from __future__ import annotations
 
 import json
-import mmap
 import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -42,8 +41,8 @@ from alphalattice.capabilities.domain_contracts.persistence import (
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
-    held_digest,
     sealed_file_holds,
+    verified_file_digest,
 )
 from alphalattice.foundation.data_layer.arrays import STAGED, _settled, _unplaced, _writing
 from alphalattice.foundation.data_layer.chain import canonical
@@ -99,26 +98,6 @@ _MEANING: Final = {
     INPUT: "One file of a bound Factor input, kept once by its bytes.",
     BINDING: "A bound Factor input: its binding hash and its manifest's digest.",
 }
-
-_FILE_DIGEST_WINDOW_BYTES = 67_108_864
-
-
-def file_digest(path: Path) -> str:
-    """Prove every file byte with one BLAKE3 stream and one read-only mapping at a time."""
-    digest = integrity_blake3(threaded=True)
-    granularity = mmap.ALLOCATIONGRANULARITY
-    window = max(granularity, _FILE_DIGEST_WINDOW_BYTES // granularity * granularity)
-    with path.open("rb") as stream:
-        length = os.fstat(stream.fileno()).st_size
-        for offset in range(0, length, window):
-            with mmap.mmap(
-                stream.fileno(),
-                min(window, length - offset),
-                access=mmap.ACCESS_READ,
-                offset=offset,
-            ) as mapped:
-                digest.update(mapped)
-    return tagged_blake3(digest)
 
 
 def _confined(relative: str) -> str:
@@ -176,11 +155,7 @@ def keep_binding(
         private = None if sealed_files is None else sealed_files.get(path)
         if private is not None and FileDigestTrust.stamp(path) != private.stamp:
             private = _check_private_input(path, private.digest)
-        digest = (
-            private.digest
-            if private is not None
-            else (held_digest(path, whole_file=True) or file_digest(path))
-        )
+        digest = private.digest if private is not None else verified_file_digest(path)
         digest = _keep(root, log, INPUT, path.stat().st_size, digest, path, place, private=private)
         listed.append([relative, digest])
     manifest = canonical(listed)
@@ -191,7 +166,8 @@ def keep_binding(
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_bytes(manifest)
     try:
-        sealed = _keep(root, log, INPUT, len(manifest), file_digest(staged), staged, place)
+        minted = tagged_blake3(integrity_blake3(manifest))  # the bytes just written, in hand
+        sealed = _keep(root, log, INPUT, len(manifest), minted, staged, place)
     finally:
         staged.unlink(missing_ok=True)
     binding_document = next(
@@ -434,7 +410,7 @@ def import_carried(
                     code="data_layer.input_invalid",
                 )
             body = carried / digest.partition(":")[2]
-            if file_digest(body) != digest:
+            if verified_file_digest(body) != digest:
                 raise DataError(
                     f"a carried file of the research input {binding_hash} is not its bytes",
                     code="data_layer.input_invalid",
