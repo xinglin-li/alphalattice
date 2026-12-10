@@ -170,6 +170,9 @@ class RoadWalk:
     """Each received answer's submitting Session, by folder, as its request declared it."""
     take: Callable[[str], Any] | None = None
     """The owner's read of a late input at the moment a step takes it."""
+    filed: dict[str, str] = field(default_factory=dict)
+    """Each answer this Host's walks of the road filed, its folder to the digest it filed: kept
+    in memory only, so a restarted Host files them again, as its start replay does."""
 
     def late(self, key: str) -> Any:
         """A late input as the road holds it now, taken: the owner refuses another value until
@@ -634,6 +637,8 @@ class Roads:
         """Each road's last ticket an answered walk covers: a walk that started after a ticket
         was issued read that call's write, so its answer is that call's answer."""
         self._taken: dict[str, dict[str, int]] = {}
+        self._filed: dict[str, dict[str, str]] = {}
+        """Each road's answers its walks filed (`RoadWalk.filed`)."""
         self._cancel_after: set[str] = set()
         """Each road whose cancel waits for the walk that holds it to let go."""
         """Each road's late inputs its walk took, each with the checkpoint it took it after."""
@@ -1064,6 +1069,7 @@ class Roads:
                 inbox=state.inbox,
                 submitters=state.submitters,
                 take=lambda key: self.take(road_id, key),
+                filed=self._filed.setdefault(road_id, {}),
             )
             token = ROAD_STEP.set(RoadStepContext(road_id, state.analyst_reads))
             try:

@@ -241,7 +241,7 @@ def _received(walk: RoadWalk, folders: list[str]) -> dict[Path, dict[str, Any]] 
     own send. These exact answers are the ones the road files."""
     answers: dict[Path, dict[str, Any]] = {}
     for folder in folders:
-        digest = walk.inbox.get(os.path.normcase(os.path.abspath(folder)))
+        digest = walk.inbox.get(_inbox_key(folder))
         if digest is None or (now := folder_answer(folder)) is None or now[1] != digest:
             return None
         answers[Path(folder)] = now[0]
@@ -273,31 +273,55 @@ def _analyst_answers(
     walk: RoadWalk, bundles: list[dict[str, Any]]
 ) -> tuple[dict[Path, dict[str, Any]] | None, dict[str, Any] | None]:
     """Read the inbox, stop on a terminal part, and combine only complete units."""
+    checked, failed = _checked_parts(walk, bundles)
+    if failed is not None:
+        return None, failed
+    return _combined(walk, bundles, checked)
+
+
+def _checked_parts(
+    walk: RoadWalk, bundles: list[dict[str, Any]]
+) -> tuple[dict[Path, tuple[AgentBundleRecord, str]], dict[str, Any] | None]:
+    """Each received part's bundle and settled answer record, read once; the refusal of a part
+    whose corrections are spent, or whose settled answer is not the one received."""
+    checked: dict[Path, tuple[AgentBundleRecord, str]] = {}
+    received = [
+        Path(b["bundle_directory"])
+        for b in bundles
+        if b.get("analyst_parent") and walk.inbox.get(bundle_directory_key(b["bundle_directory"]))
+    ]
+    if not received:
+        return checked, None
+    owner = EvidenceReviewBundles(walk.chain.operations.review)
+    for folder in received:
+        digest = walk.inbox.get(bundle_directory_key(str(folder)))
+        part = owner.agent_bundle(str(folder))
+        answer = None if part is None else owner.settled_analyst_part(part)
+        if part is None or answer is None or answer.answer_digest != digest:
+            return checked, refused("agent_bundle.analyst_parts_invalid")
+        if answer.verdict is AnswerVerdict.DONE:
+            return checked, refused("agent_bundle.analyst_part_corrections_spent")
+        checked[folder] = part, answer.record_hash
+    return checked, None
+
+
+def _combined(
+    walk: RoadWalk,
+    bundles: list[dict[str, Any]],
+    checked: Mapping[Path, tuple[AgentBundleRecord, str]],
+) -> tuple[dict[Path, dict[str, Any]] | None, dict[str, Any] | None]:
+    """These bundles' answers, read once, each multipart unit combined from its checked parts;
+    None until every one is the answer the road received."""
     folders = [str(bundle["bundle_directory"]) for bundle in bundles]
     partitions: dict[str, list[Path]] = {}
     for bundle in bundles:
         if parent := bundle.get("analyst_parent"):
             partitions.setdefault(parent, []).append(Path(bundle["bundle_directory"]))
-    if not partitions:
-        return _received(walk, folders), None
-    owner = EvidenceReviewBundles(walk.chain.operations.review)
-    checked: dict[Path, tuple[AgentBundleRecord, str]] = {}
-    invalid = "agent_bundle.analyst_parts_invalid"
-    for part_folders in partitions.values():
-        for folder in part_folders:
-            digest = walk.inbox.get(bundle_directory_key(str(folder)))
-            if digest is None:
-                continue
-            part = owner.agent_bundle(str(folder))
-            answer = None if part is None else owner.settled_analyst_part(part)
-            if part is None or answer is None or answer.answer_digest != digest:
-                return None, refused(invalid)
-            if answer.verdict is AnswerVerdict.DONE:
-                return None, refused("agent_bundle.analyst_part_corrections_spent")
-            checked[folder] = part, answer.record_hash
     answers = _received(walk, folders)
-    if answers is None:
-        return None, None
+    if answers is None or not partitions:
+        return answers, None
+    owner = EvidenceReviewBundles(walk.chain.operations.review)
+    invalid = "agent_bundle.analyst_parts_invalid"
     combined = {}
     proofs = {}
     for bundle in bundles:
@@ -334,21 +358,63 @@ def _analyst_answers(
 def _analyses(walk: RoadWalk) -> dict[str, Any] | None:
     """Once each Analyst's answer is in, file them in order and follow them to the CRO's
     bundle; until then the road holds at the Analysts' briefs. A first use's book: filed only,
-    then the road goes on to the date's positions."""
+    each unit as its answers complete, then the road goes on to the date's positions."""
     bundles = walk.held.get("analyst_bundles") or []
     if not bundles:
         return None if _first_use(walk) else {"status": WAITING}
+    if _first_use(walk):
+        return _book_filed(walk, bundles)
     answers, failed = _analyst_answers(walk, bundles)
     if answers is None:
         return failed if failed is not None else {"status": WAITING}
-    if _first_use(walk):
-        filed = _filed(walk, answers)
-        if filed is None:
-            return None
-        if filed.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":
-            filed["analyst_bundles"] = bundles
-        return filed
     return _continued_analyses(walk, _root(walk), bundles, answers)
+
+
+def _book_filed(walk: RoadWalk, bundles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A first use's book answers filed unit by unit, each once all its parts are in and not as
+    this Host filed it already, so the walk at the last answer files that unit alone and the
+    date's preparation follows at once; None once every unit is filed. A part whose corrections
+    are spent stops the walk at once, its unit complete or not."""
+    checked, failed = _checked_parts(walk, bundles)
+    if failed is not None:
+        return failed
+    units: dict[str, list[dict[str, Any]]] = {}
+    for bundle in bundles:
+        units.setdefault(bundle.get("analyst_parent") or bundle["bundle_directory"], []).append(
+            bundle
+        )
+    digests = {
+        key: walk.inbox.get(key)
+        for key in (_inbox_key(str(b["bundle_directory"])) for b in bundles)
+    }
+    complete = [unit for unit in units.values() if all(digests[_bundle_key(b)] for b in unit)]
+    fresh = [
+        b
+        for unit in complete
+        if any(walk.filed.get(_bundle_key(b)) != digests[_bundle_key(b)] for b in unit)
+        for b in unit
+    ]
+    if fresh:
+        answers, failed = _combined(walk, fresh, checked)
+        if answers is None:
+            return failed if failed is not None else {"status": WAITING}
+        filed = _filed(walk, answers)
+        if filed is not None:
+            if filed.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":
+                book = walk.held.get("book_listings")
+                filed |= {"analyst_bundles": bundles, "book_listings": book}
+            return filed
+        walk.filed.update({_bundle_key(b): cast(str, digests[_bundle_key(b)]) for b in fresh})
+    return None if len(complete) == len(units) else {"status": WAITING}
+
+
+def _inbox_key(folder: str) -> str:
+    """One spelling of an answer folder, as the road's inbox keys it."""
+    return os.path.normcase(os.path.abspath(folder))
+
+
+def _bundle_key(bundle: Mapping[str, Any]) -> str:
+    return _inbox_key(str(bundle["bundle_directory"]))
 
 
 def _filed(walk: RoadWalk, answers: dict[Path, dict[str, Any]]) -> dict[str, Any] | None:
@@ -525,11 +591,17 @@ def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
 
 
 def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
-    """The book's Analyst briefs; a first use's book with nothing to read goes on to the date."""
+    """The book's Analyst briefs; a first use's book with nothing to read goes on to the date.
+    A first use's briefs keep the listings the book's preview names, which the date reads
+    (`_book_listings`)."""
     final = _prepared(walk, _root(walk))
-    if _first_use(walk) and final.get("next_action") == "READ_EVIDENCE":
+    if not _first_use(walk):
+        return final
+    if final.get("next_action") == "READ_EVIDENCE":
         return None
-    return final
+    ready: ReviewPreparation = walk.state["ready"]
+    listings = _issuer_listings(ready.preview).values()
+    return {**final, "book_listings": sorted({one for held in listings for one in held})}
 
 
 def _date(walk: RoadWalk) -> dict[str, Any] | None:
@@ -584,8 +656,12 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
 
 
 def _book_listings(walk: RoadWalk) -> frozenset[str] | dict[str, Any]:
-    """The listings the activated book held, as its Evidence preview names them; the answer that
-    stops the walk when it cannot be read."""
+    """The listings the activated book held, as its Evidence preview names them: as the briefs
+    kept them, else read again (a book with nothing to brief goes on in the walk that read it, a
+    checkpoint kept before the briefs kept them); the answer that stops the walk when it cannot
+    be read."""
+    if (kept := walk.held.get("book_listings")) is not None:
+        return frozenset(kept)
     book = book_of(walk.chain, str(walk.inputs["book_task_id"]))
     if isinstance(book, dict):
         return book
@@ -708,6 +784,8 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
             if key in cro
         }
         refs["answer_folders"] = [str(cro.get("bundle_directory"))]
+    if (listings := final.get("book_listings")) is not None:
+        refs["book_listings"] = list(listings)
     if receipts := final.get("receipts"):
         refs["receipts"] = list(receipts)
     if corrections := final.get("corrections"):

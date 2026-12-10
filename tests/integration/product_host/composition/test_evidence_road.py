@@ -47,6 +47,7 @@ from alphalattice.interface.local_application.questions import (
     PersonConfirmation,
 )
 from alphalattice.kernel.door.decisions import question_key
+from alphalattice.protocols.actor_execution.bundles import bundle_directory_key
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
 from tests.alternative_evidence_desk.review_http_support import (
@@ -534,6 +535,94 @@ def _exhausted_analyst_part(service: Any) -> None:
     ), refused
     assert not other.exists()
     assert {task.task_id for task in service.registry.tasks()} == tasks
+
+
+@pytest.mark.proves("product_host.a_first_use_filing_stops_at_a_spent_part")
+def test_a_first_use_filing_stops_at_a_spent_part_before_its_unit_completes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part whose corrections are spent stops a first use's filing at once, while its sibling
+    part and the other unit still read; once every unit is in, each part's settled answer is
+    read once and each answer once, as the filing sends it."""
+    from alphalattice.control.product_host.composition import evidence_road
+    from alphalattice.control.product_host.composition.roads import RoadWalk
+    from alphalattice.protocols.actor_execution.answers import AnswerVerdict
+
+    parent = tmp_path / "analyst-u01"
+    parts = [parent / "part-01", parent / "part-02"]
+    bundles: list[dict[str, Any]] = [
+        {"unit": "u01", "bundle_directory": str(part), "analyst_parent": str(parent)}
+        for part in parts
+    ]
+    bundles.append({"unit": "u02", "bundle_directory": str(tmp_path / "analyst-u02")})
+    spent = SimpleNamespace(verdict=AnswerVerdict.DONE, answer_digest="d", record_hash="r")
+
+    settled: list[Any] = []
+
+    class _Parts:  # the owner's read of a part and its settled answer
+        def __init__(self, _review: Any) -> None:
+            pass
+
+        def agent_bundle(self, _folder: str) -> Any:
+            keys = tuple(bundle_directory_key(str(part)) for part in parts)
+            return SimpleNamespace(submission="s", analyst_issuers=("A",), analyst_parts=keys)
+
+        def settled_analyst_part(self, part: Any) -> Any:
+            settled.append(part)
+            return spent
+
+    class _Filing:  # the road's chain as a filing meets it: each answer accepted
+        def __init__(self) -> None:
+            self.operations = SimpleNamespace(review=None)
+            self.sent: list[str] = []
+
+        def send(self, _step: str, document: dict[str, Any]) -> dict[str, Any]:
+            self.sent.append(str(document["bundle_directory"]))
+            book = {"operation": "EVIDENCE_CRO"}
+            return {"status": "ACCEPTED", "agent_role": "ANALYST", "next_requests": {"book": book}}
+
+        def followed(self, _step: str, _body: Any) -> None:
+            return None
+
+        def offered(self, body: dict[str, Any], name: str) -> Any:
+            return body["next_requests"].get(name)
+
+    monkeypatch.setattr(evidence_road, "EvidenceReviewBundles", _Parts)
+    chain = _Filing()
+    walk = RoadWalk(
+        {"book_task_id": "book"},
+        chain,
+        held={"analyst_bundles": bundles},
+        inbox={bundle_directory_key(str(parts[0])): "d"},
+    )
+    stopped = evidence_road._analyses(walk)
+    assert stopped is not None and stopped["failure_code"] == (
+        "agent_bundle.analyst_part_corrections_spent"
+    ), stopped
+
+    inbox = {}
+    for bundle in bundles:  # every unit in, each part's answer settled
+        folder = Path(bundle["bundle_directory"])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+        digest = folder_answer(str(folder))
+        assert digest is not None
+        inbox[bundle_directory_key(str(folder))] = digest[1]
+    spent = SimpleNamespace(
+        verdict=AnswerVerdict.ACCEPTED, answer_digest=digest[1], record_hash="r"
+    )
+    read_bytes, reads = Path.read_bytes, []
+
+    def counted(path: Path) -> bytes:
+        reads.extend([str(path.parent)] if path.name == "answer.json" else [])
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", counted)
+    settled.clear()
+    assert evidence_road._analyses(dataclasses.replace(walk, inbox=inbox)) is None
+    assert len(settled) == len(parts)  # each part's settled answer read once
+    assert sorted(reads) == sorted(b["bundle_directory"] for b in bundles)  # each answer once
+    assert sorted(chain.sent) == sorted([str(parent), str(tmp_path / "analyst-u02")])
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -1556,6 +1645,7 @@ class _ScriptedHost:
         self.briefed: list[tuple[str, str]] = []  # (subject, issuer) per Analyst bundle
         self.folders: dict[str, tuple[dict[str, str], str]] = {}
         self.sent: list[str] = []
+        self.previewed: list[str] = []  # each Evidence preview's subject kind
         self.observer: Any = None
         self.unread = False  # the update's readback refused
 
@@ -1620,6 +1710,7 @@ class _ScriptedHost:
                 }
             case "EVIDENCE_PREVIEW":
                 subject = self._subject(request)
+                self.previewed.append(next(iter(subject)))
                 prepare = {"operation": "EVIDENCE_PREPARE", **subject}
                 kind = next(iter(subject))
                 packing = {
@@ -1719,17 +1810,22 @@ def scripted(tmp_path: Path) -> Iterator[Any]:
             walk.join(30)
 
 
-def _read_and_send(roads: Roads, answer: dict[str, Any]) -> None:
+def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None = None) -> None:
     """Each brief's reader writes its answer and sends it into the road, as `bundle submit`
-    does for a road's folder."""
+    does for a road's folder; with `filed`, the units the Host filed, each answer is filed
+    alone before the next is sent."""
     held = answer["checkpoint"]
     folders = [b["bundle_directory"] for b in held.get("analyst_bundles") or []]
     folders = folders or [held["cro_bundle"]["bundle_directory"]]
-    for folder in folders:
+    for count, folder in enumerate(folders, 1):
         (Path(folder) / "answer.json").write_text(json.dumps({"read": folder}), encoding="utf-8")
         digest = folder_answer(folder)
         assert digest is not None
         assert roads.receive(answer["road_id"], answer["checkpoint_seq"], folder, digest[1], {})
+        deadline = time.monotonic() + 20
+        while filed is not None and len(filed) < count:
+            assert time.monotonic() < deadline, (count, filed)  # filed as its unit completes
+            time.sleep(0.05)
 
 
 def _approve(roads: Roads, folder: Path, book: str) -> dict[str, Any]:
@@ -1787,7 +1883,7 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
             seq = roads.ledger.checkpoint(answer["road_id"], answer["status"], answer["step"], refs)
             run = {**answer["next_requests"]["run"], "road_checkpoint": seq}
             answer = {**answer, "checkpoint_seq": seq, "next_requests": {"run": run}}
-        _read_and_send(roads, answer)
+        _read_and_send(roads, answer, host.read if seen == ["briefs"] else None)
         run = answer["next_requests"]["run"]
         if seen == ["briefs"]:  # its answers filed, the road waits on the update's publication
             deadline = time.monotonic() + 20
@@ -1823,6 +1919,7 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     assert answer["checkpoint"]["publication"]["subject"] == host.dated  # its publication too
     assert [unit for subject, unit in host.briefed if subject == "update_task_id"] == rebriefed
     assert not host.partial  # no holding is briefed on an earlier read it reuses
+    assert host.previewed.count("result_hash") == 1  # the date reads the listings the briefs kept
 
 
 _MOVED: Final = "research_update.binding_changed"
