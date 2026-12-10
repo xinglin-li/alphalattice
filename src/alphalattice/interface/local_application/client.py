@@ -2555,6 +2555,7 @@ def _follow(
     # Say once: this call is the wait, never poll.
     receipt(client, body, document)
     delay, last, current, began, moved = 0.25, None, body, 0.0, False
+    parts: frozenset[str] | None = None  # the parts of the preview last said
     # The Host answers a wait at once when the Task already offers the awaited request.
     awaited = {} if trial or until_offer is None else {"awaited_request": until_offer}
     # An incident open when the follow began is not news; a new one wakes it (GY2, WK).
@@ -2562,7 +2563,7 @@ def _follow(
 
     def follow_once() -> dict[str, Any] | None:
         """One read and its verdict: the follow's last answer, or None while it goes on."""
-        nonlocal client, current, last, began, moved
+        nonlocal client, current, last, began, moved, parts
         # A Task's status waits on the Host for the Task to move on (N8); a trial is polled.
         remaining = deadline - time.monotonic()
         request = (
@@ -2606,6 +2607,13 @@ def _follow(
             except LocalResearchClientError as error:
                 if str(error) not in RECONNECT:
                     raise  # a lost Host is the next status read's to ride out
+            # Said again only once it shows a part it lacked (the market view after the
+            # universe): a chunk that only adds listings says its count, so the follow's
+            # answer stays one an agent reads whole.
+            data = shown.get("data")
+            data = data if isinstance(data, dict) else {}
+            shows = frozenset(k for k, v in data.items() if v not in (None, [], {}))
+            shown, parts = (None, parts) if shows and shows == parts else (shown, shows)
         moved, last = _said(document, state, stage, last, shown), (state, stage)
         # A review to decide, a Task to recover or a deferral waits on a request, not on this
         # waiter.
@@ -3946,6 +3954,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         root = getattr(args, "bundle_root", None)
         package = getattr(args, "strategy_package_id", None)  # the road's own, across a wake
         chosen = [i for i in forwards if package in (None, i.get("strategy_package_id"))]
+        if package is None and len(chosen) > 1:  # a rerun's road: the one package past its book
+            chosen = [i for i in chosen if i.get("status") != "NO_BOOK_YET"]
         if root is not None and note is None and client.goal and len(chosen) == 1:
             # Named the review's folder, the goal delegates the road: it goes on to the review
             # the Host starts on the date's update, its bundles in that folder. Without it, a
@@ -4078,8 +4088,9 @@ def _forward(
     on with the first use's book it names (else the first it lists) and names it from then on
     (`--package` in a Codex wake's rerun, beside `--update`), so a rerun resumes the same package;
     the answer names the others (`others`, or the build's) with their book requests, to offer the
-    person once the first use is done. None where the road holds nothing this call takes: a strategy
-    already running forward with no update named.
+    person once the first use is done. A rerun past an activation its wait outlived joins the
+    review road the Host approved there. None where the road holds nothing this call takes: a
+    strategy already running forward with no update named and no such road.
     """
     package = forward.get("strategy_package_id")
     status = forward.get("status") or (forward.get("activation") or {}).get("status")
@@ -4098,6 +4109,23 @@ def _forward(
     if ended is None or not later:
         return ended
     return {**ended, chain.name: {**(ended.get(chain.name) or {}), "other_packages": later}}
+
+
+def _activated_review(
+    chain: _Chain, package: str, root: Path, book: object, wake: str | None
+) -> dict[str, Any] | None:
+    """The review road the Host approved at `package`'s activation on its book in `root`, still
+    unended, joined to its next checkpoint, as the activation's own answer joins it; None where
+    there is none (the network not allowed, or the review ended)."""
+    if not book:
+        return None
+    review = first_use_review(package, str(root), book=str(book))
+    locate = {**review, "operation": "ROAD_PROPOSE"}  # a read: it approves nothing
+    located = chain.client.request(locate, timeout=_flow_allowance(chain.deadline, locate))
+    if outcome_of(located) != "OK" or not located.get("road_id"):
+        return None
+    joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
+    return road_run(chain.client, joined, chain.deadline, wake_thread=wake)
 
 
 def _booked(
@@ -4122,8 +4150,8 @@ def _booked(
             joined = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
             return road_run(chain.client, joined, chain.deadline, wake_thread=wake)
     if update is None:
-        _bundle_output(root, {})  # a folder the review cannot take is refused before activation
         if status == "NO_BOOK_YET":
+            _bundle_output(root, {})  # a folder the review cannot take is refused before the book
             book = {"operation": "RUN", "spec": {"strategy_package_id": package}}
             if (ended := chain.followed("book", chain.send("book", book))) is not None:
                 return ended
@@ -4131,8 +4159,11 @@ def _booked(
             "activation", {"operation": "CONTROLS", "strategy_package_id": package}
         )
         activation = controls.get("activation") or {}
-        if activation.get("status") == "ACTIVE":
-            return None
+        if activation.get("status") == "ACTIVE":  # a rerun past an activation its wait outlived:
+            # its road may have written its briefs in the folder already
+            return _activated_review(chain, package, root, activation.get("book_task_id"), wake)
+        if status != "NO_BOOK_YET":
+            _bundle_output(root, {})  # a folder the review cannot take is refused before activation
         activate = chain.offered(activation, "activate")
         if activate is None:
             return chain.stop("activation", controls)

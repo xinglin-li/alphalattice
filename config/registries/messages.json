@@ -550,8 +550,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "This message's positions do not fit the agenda of {subject} points. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
-        "zh-CN": "此消息的立场不符合包含 {subject} 个议题的议程。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
+        "en": "This message names {subject}, which the agenda does not hold. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
+        "zh-CN": "此消息指明了议程中没有的 {subject}。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
       }
     },
     "committee.daily": {

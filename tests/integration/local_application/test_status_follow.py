@@ -482,8 +482,8 @@ def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypat
 
 def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys) -> None:
     """A wait on each stage returns as a stage is verified; a preparation's listings are said
-    as each chunk lands, each with its preview as read then, and never end the wait. A Host
-    lost at that read leaves the preview's request, and the next status read rides it out."""
+    as each chunk lands, its preview only once it shows a part the last one said lacked, and a
+    Host lost at that read leaves the preview's request for the next status read to ride out."""
 
     task_id = str(uuid4())
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task_id}
@@ -511,6 +511,12 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys
                 "verified_stage_count": 1,
                 "progress": {"candidates": 100, "raw_ready": 50},
             },
+            {**seen, "state": "50 of 100 listings loaded; preliminary"},
+            {
+                **loading,
+                "verified_stage_count": 1,
+                "progress": {"candidates": 100, "raw_ready": 75},
+            },
             lost,
             {**running, "verified_stage_count": 2, "total_stage_count": 5},
             {**running, "verified_stage_count": 3, "total_stage_count": 5},
@@ -528,6 +534,8 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys
         "STATUS",
         "PREPARATION_PREVIEW",
         "STATUS",
+        "PREPARATION_PREVIEW",
+        "STATUS",
         "STATUS",
     ]
     said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
@@ -535,9 +543,11 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys
     assert [line["listings_loaded"] for line in chunks] == [
         "25 of 100 listings loaded; preliminary",
         "50 of 100 listings loaded; preliminary",
+        "75 of 100 listings loaded; preliminary",
     ]
     assert all(line["current_stage"] == "prepare_data" for line in chunks)
-    assert [line["preview"] for line in chunks] == [client_module.compact_display(seen), preview]
+    shown = [line.get("preview") for line in chunks]
+    assert shown == [client_module.compact_display(seen), None, preview]
     assert all("preview" not in line for line in said if line not in chunks)
     ended = {"status": "SUCCEEDED", "lifecycle": "SUCCEEDED", "task_id": task_id}
     stub = _Stub([{**ended, "verified_stage_count": 5, "total_stage_count": 5}])
@@ -2314,6 +2324,7 @@ class _RoadHost(_FirstUseHost):
         self.held = False
         self.road = True  # the Host starts the review road on the activated book
         self.asks_analysts = False  # the road stops at its own question on who reads
+        self.active = False  # the book's activation ended after the call's wait
         self.packages = ["pkg"]
         self.first_use: str | None = None  # the package the installation names for a first use
         self.evidence_stops: list[dict[str, Any]] = []
@@ -2346,6 +2357,8 @@ class _RoadHost(_FirstUseHost):
             case "RUN":
                 assert document["spec"] == {"strategy_package_id": "pkg"}
                 answer = {**task, "task_id": "t-book"}
+            case "CONTROLS" if self.active:
+                answer = {"activation": {"status": "ACTIVE", "book_task_id": "t-book"}}
             case "CONTROLS":
                 activate = {"operation": "STRATEGY_ACTIVATE", "task_id": "t-book"}
                 answer = {
@@ -2466,6 +2479,27 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert [d.get("road_inputs", {}).get("update_task_id") for d in joined] == ["v"], joined
     assert any(d.get("task_id") == "v" for d in host.sent[sent_before:])
     assert woken["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
+    # The same command again after a wait that ended inside the activation names neither package
+    # nor update: it takes the one package past its book and joins the review road the
+    # activation approved on that book in its folder, booking and activating nothing again.
+    host.active, sent_before = True, len(host.sent)
+    brief = tmp_path / "analysts" / "analyst-u01" / "README.md"  # the road's briefs, written
+    brief.parent.mkdir(parents=True)
+    brief.write_bytes(b"brief")
+    resumed = _first_use(host, bundle_root=tmp_path / "analysts")
+    assert (resumed["status"], resumed["road_id"]) == ("JUDGEMENT", "r-1"), resumed
+    again = host.sent[sent_before:]
+    proposed = [d["road_inputs"] for d in again if d["operation"] == "ROAD_PROPOSE"]
+    assert proposed == [client_module.first_use_review("pkg", named, book="t-book")["road_inputs"]]
+    assert not {d["operation"] for d in again} & {"RUN", "STRATEGY_ACTIVATE"}, again
+    host.active = False
+    # A fresh start still refuses a folder holding files the review did not write, before its book.
+    fresh = _RoadHost(tmp_path / "workspace-8")
+    (tmp_path / "analysts-8").mkdir()
+    (tmp_path / "analysts-8" / "notes.txt").write_bytes(b"mine")
+    with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
+        _first_use(fresh, bundle_root=tmp_path / "analysts-8")
+    assert not any(d["operation"] == "RUN" for d in fresh.sent)
 
     # Without --dir the first use ends at its prepared data, as it always has; a held update
     # still joins the road on the book, which reads it while the update waits for its data.

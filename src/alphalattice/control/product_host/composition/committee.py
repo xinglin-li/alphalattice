@@ -1108,7 +1108,7 @@ def submit(
         fits = target is not None and answers in {"ANY", target["kind"], target.get("outcome")}
         ruled = _ruled(floor, message)
         spoken = sum(m["kind"] not in {"STANCE", "PASS"} for m in mine)
-        named = (*message.targets, *message.positions, *ALIAS.findall(message.text))
+        named = _aliases_named(message)
         agenda_points = _agenda_points(floor, role, message)
         typed = any(c.isnumeric() for c in ALIAS.sub("", message.text))
         for rule, broken in (
@@ -1128,7 +1128,7 @@ def submit(
             # A stance or reply keeps its author's prose, including figures.
             ("NUMBER", message.kind not in {"PERSON_ANSWER", "STANCE", "REPLY"} and typed),
             ("FACTS", _unsourced(floor, role, message)),
-            ("AGENDA", _outside_agenda(message, named, agenda_points)),
+            ("AGENDA", bool(_off_agenda(message, named, agenda_points))),
         ):
             if broken:
                 raise ValueError(f"committee.message_refused:{rule}")
@@ -1160,16 +1160,23 @@ def _turn_refused(mine: Sequence[dict[str, Any]], message: CommitteeMessage) -> 
     )
 
 
-def _outside_agenda(
+def _aliases_named(message: CommitteeMessage) -> tuple[str, ...]:
+    """Every alias a message names: its targets, its positions' keys and its text's."""
+    return (*message.targets, *message.positions, *ALIAS.findall(message.text))
+
+
+def _off_agenda(
     message: CommitteeMessage, named: Sequence[str], points: set[str] | None
-) -> bool:
-    """No message names an unraised point, and a stance judges only agenda or raised points,
-    beside any holding it objects to or supports by its own alias (a suggestion's source)."""
+) -> list[str]:
+    """The points a message names off the agenda, in alias order: no message names an unraised
+    point, and a stance judges only agenda or raised points, beside any holding it objects to or
+    supports by its own alias (a suggestion's source)."""
+    if points is None:
+        return []
     judged = {a for a in message.positions if not a.startswith("H")}
-    return points is not None and (
-        any(a.startswith("T") and a not in points for a in named)
-        or (message.kind == "STANCE" and not judged <= points)
-    )
+    off = {a for a in named if a.startswith("T") and a not in points}
+    off |= judged - points if message.kind == "STANCE" else set()
+    return sorted(off, key=lambda a: (a[0], int(a[1:] or 0) if a[1:].isdigit() else 0, a))
 
 
 def _agenda_points(floor: Floor, role: str | None, message: CommitteeMessage) -> set[str] | None:
@@ -1454,15 +1461,26 @@ def misshapen(message: CommitteeMessage) -> bool:
 
 
 def _rule_words(
-    floor: Floor | None, message: CommitteeMessage | None, rule: str, corrected: bool
+    floor: Floor | None,
+    message: CommitteeMessage | None,
+    rule: str,
+    corrected: bool,
+    role: str | None = None,
 ) -> dict[str, Any]:
-    """The rule's words name its figures, agenda size and any text the author must revise."""
+    """The rule's words name its figures, the points named off the agenda and any text the
+    author must revise."""
     size = len(getattr(floor, "opened", {}).get("agenda", {}).get("aliases", ()))
-    subject = str(size) if rule == "AGENDA" else ", ".join(_typed(floor, message)[0])
+    off = (
+        _off_agenda(message, _aliases_named(message), _agenda_points(floor, role, message))
+        if rule == "AGENDA" and floor is not None and message is not None
+        else []
+    )
+    subject = ", ".join(off) if rule == "AGENDA" else ", ".join(_typed(floor, message)[0])
     words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
     if rule == "AGENDA":
         bounded = agenda_view(floor)["agenda"] if floor else {"aliases": [], "raised": []}
         words |= {"agenda_size": size, "agenda_points": [*bounded["aliases"], *bounded["raised"]]}
+        words["off_agenda"] = off
         if not corrected:
             words["author_revision_fields"] = ["committee_message.text"]
     if rule in {"NUMBER", "TARGET"} and floor is not None:  # what may be named, by alias
@@ -1491,7 +1509,7 @@ def _corrected(
     floor_read = {"floor": {"operation": "COMMITTEE_READ", **member}}
     message, floor = request.committee_message, floor_of(store, str(request.update_task_id))
     owed = _owed(floor, request, member, rule, now)
-    words = _rule_words(floor, message, rule, "corrected" in owed)
+    words = _rule_words(floor, message, rule, "corrected" in owed, request.committee_role)
     words |= _may_send(floor, rule, request.committee_role, now)
     lead = {"MEMBER": "START_THE_MEMBER", "CLOSED": "EXPORT_THE_REPORT"}.get(
         rule, "SEND_THE_CORRECTED_MESSAGE" if "corrected" in owed else "READ_THE_FLOOR"
