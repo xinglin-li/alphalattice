@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
-from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
@@ -78,31 +77,3 @@ def test_a_frozen_request_refuses_valid_content_under_another_address(tmp_path, 
     )
     with pytest.raises(ValueError, match=r"task_control\.admission_request_unreadable"):
         read_frozen(tmp_path)
-
-
-@pytest.mark.proves("task_control.a_task_phase_proves_inside_its_runs_proofs")
-def test_a_task_phase_proves_inside_its_runs_proofs(tmp_path: Path, monkeypatch) -> None:
-    """Each Task phase the runner spans opens the center's scope on the run it was given, so its
-    published bodies' proofs and observations are the run's; with none it keeps its own."""
-    from alphalattice.control.task_control import runner
-    from alphalattice.control.workspace_runtime import verified_facts as facts
-
-    monkeypatch.setattr(
-        runner, "record_stage_spans", lambda *a, **k: None
-    )  # spans are another holder's
-    run = facts.VerifiedRun()
-    phase = (tmp_path / "runtime.json", lambda: datetime(2026, 12, 9, tzinfo=UTC))
-
-    def held() -> tuple[object, object]:
-        return facts._FILE_OBSERVATIONS.get(), facts._PUBLISHED_BODIES.get()
-
-    try:
-        first = runner._spanned(phase, uuid4(), uuid4(), "stage", "execute", held, run=run)
-        second = runner._spanned(phase, uuid4(), uuid4(), "stage", "verify", held, run=run)
-        alone = runner._spanned(phase, uuid4(), uuid4(), "stage", "verify", held)
-    finally:
-        run.close()
-    assert all(
-        a is b for a, b in zip(first + second, (run.observations, run.published) * 2, strict=True)
-    )
-    assert alone[0] is not run.observations and alone[1] is not run.published

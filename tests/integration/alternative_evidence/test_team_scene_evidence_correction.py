@@ -750,8 +750,15 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     assert (offered["operation"], offered["agent_answer"]) == ("AGENT_ANSWER_SUBMIT", None)
     assert Path(offered["bundle_directory"]) == Path(cro["bundle_directory"])
     command = shlex.split(cro["submit_command"])
-    # The installed command, as every printed command starts, then its arguments.
-    assert command == [*command_prefix(), *cro["submit_arguments"]]
+    # The installed command, as every printed command starts, then its arguments: a subagent's
+    # command names each path in its absolute forward-slash form, which Bash and PowerShell take.
+    arguments = cro["submit_arguments"]
+    paths = {"--workspace", "--dir", "--file"}
+    posix = [
+        Path(word).as_posix() if flag in paths else word
+        for flag, word in zip(["", *arguments], arguments, strict=False)
+    ]
+    assert command == [*command_prefix(), *posix]
     dossier = service.review._resolve_review_dossier(service.review._review_selector(None))
     view = render_review_bundle(
         dossier, task_procedure=skill("chief-risk-officer/review-portfolio-evidence")
