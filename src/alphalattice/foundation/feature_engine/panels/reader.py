@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any, cast
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     BoundedMemo,
@@ -182,6 +183,16 @@ class FeaturePanelReader:
     def _unique_axis_values(column: pa.Array) -> list[Any]:
         """Convert only the distinct axis values to the caller's set or tuple."""
         return column.unique().to_pylist()
+
+    @staticmethod
+    def axis_positions(
+        batch: pa.RecordBatch, sessions: pa.Array, listings: pa.Array
+    ) -> tuple[pa.Array, pa.Array]:
+        """Locate cells on the consumer's axes, leaving keys outside either axis null."""
+        return (
+            pc.index_in(batch["session_date"], value_set=sessions),
+            pc.index_in(batch["listing_id"], value_set=listings),
+        )
 
     def batches(self, request: FeaturePanelReadRequest) -> Iterator[pa.RecordBatch]:
         """Yield verified rows for the requested factor and session selection.

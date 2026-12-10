@@ -3903,17 +3903,15 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::adv::21": {
+"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::complete::21": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Require the full 21-session dollar-volume window for a listing to rank as a leader."
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::adv_sessions::25": {
+"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::history::25": {
 "class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::adv_sessions::4": {
-"class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Start the dollar-volume window 25 sessions before the scoring date."
 },
 "src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::leader_count::0.2": {
 "class": "METHOD",
@@ -3923,9 +3921,10 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::leader_formation::5": {
+"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::measured::21": {
 "class": "METHOD",
-"count": 1
+"count": 1,
+"description": "Gather each complete listing's 21 dollar-volume observations in session order."
 },
 "src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::minimum_observations::26": {
 "class": "LIMIT",
@@ -3946,6 +3945,16 @@
 "src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::sector_leader_lag_5::25": {
 "class": "METHOD",
 "count": 1
+},
+"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::sector_leader_lag_5::26": {
+"class": "LIMIT",
+"count": 1,
+"description": "Require 26 distinct sessions before scoring the first date."
+},
+"src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::start::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Read formation membership and the starting price five sessions before the scoring date."
 },
 "src/alphalattice/foundation/feature_engine/producers/factors/leader_lag.py::window_sessions::25": {
 "class": "METHOD",
@@ -6428,6 +6437,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Require the rolling source to have exactly two axes for sessions and listings."
+},
+"src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::_sector_recovery::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Pair each finite wealth segment's start and end positions."
 },
 "src/alphalattice/investment/alpha_research/inputs/frozen_price_volume.py::alpha::2.0": {
 "class": "METHOD",

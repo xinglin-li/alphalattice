@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:2ddadb8e78832af21ccc4f985720b833570a568ba1074c85f57b5e35c6223c4a",
+   "successor": "blake3:ac6667f44d469d87b5a46bec62c945318636188782ddd1f9072ce00da4346832",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:760aae4fa3a6cdedfa3613d16df666d58b60fd3c9217ac49b4c6a35b7d4efa17",
+   "successor": "blake3:94c3c2eb9e8f8abd307dc09d5843d410ff8904fb95695a413ff518640406ac22",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:38490f5f5633041cbbd79c405395e8a120f966bc04f6b6cfd4a2a441f7669905",
+   "successor": "blake3:1cba6cb9fde19c467db269ef2f335dcf6b248d5c4f409221b2778ab037a98d2b",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "feature_engine.factor_value.SECTOR_LEADER_LAG",
+   "predecessor": "blake3:1b859f1c9fef1d8ca0c4f4dfc5e56517b230b017213133d235884532baa25dde",
+   "successor": "blake3:38a74f6b5ae8d33ec8e2f52bfc69a67e99c37975035f45dbbe0baa067eb7c5a4",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:204e8c043a67d932f964fe2745630a9d1ee7918ab9a37b1923f25332e5d2c157",
+   "successor": "blake3:6cb32d7f0dfa327f49e5a3352916448f8d73689ca5a5fb5e4b40e0d99b70258b",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a76431dd7e08cc8114493502bf4c7801b2f3b8c2e20088c5b1df9d5d39757372",
+   "successor": "blake3:4913b790449997b87ab240330d2b0d912ce654f00abb1bcacb0306d1761d13da",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d4457de73918afeb3aa614c8dba3d724d5708f6d04366ca8db1fa0842ab60697",
+   "successor": "blake3:0348507e362f2f912f5437446808190919ed13e048d452d4afc07a89d2fbea53",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:9ed8964f663dcacb6008b5c9ad2ec30c44df79dbacb444cdf6926ea63554ebca",
+   "successor": "blake3:b02c96cc3c4e281597ae293305890d08644304df83ca4665b82185b706aaae98",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:73cb4e142622977bab3522c15d3920486ac029cdd7dffbfcb7073f63608b0b8c",
+   "successor": "blake3:9bbbc6bd3948a30a663e98b5b341ab1c273eaaa91927c4b93da6838d1f7f9053",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:9d51079fab5e2f82deb623faa48b4a4845c6068ff6caa7660529009f2b0a38cd",
+   "successor": "blake3:0eb76487972e10dd54cf2782dcb72197a390b49d5702159e73cc18ee99bec22f",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:7e4018464ee4356175f57a974680e1a1e6e8c7ab1ca304032f55b6c6684cc129",
+   "successor": "blake3:105804981abeb1deadef81dd341dc630d6ae8bc14f9735c0a76f0ccf0a9c81c8",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5008674679e545602bad366542ce92f9f0a23f2538ee3a0e24709d81ae2e8925",
+   "successor": "blake3:5529f41a1d99149fa3dbcb07714fbc6c084d84e4f817a9514172c9a5cb1f55fd",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:2f2c6e6d7673e702efdc949b09fb60694c2c1fe51f5ee3a3bccc4528518457e6",
+   "successor": "blake3:75e7a67b5b41ad904c716c0d8797e96fc261e0c0c7c4dd76f4ebf5c5755ae4f2",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:63ccc54e711fa054f73e5a6b31cdf60dd8855affc2dec3d9313b225fba81e9bc",
+   "successor": "blake3:c97fa1685c8e5d22c0fe9fbdd468ed92df9e6f245879b9ec3b4b5b5ca7027ece",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:db6b959e65fb6ff128dc6b3349dd1034ad43767989341af045745968ccfdfc96",
+   "successor": "blake3:5e509b4735ea50cb9956ed6e3a1a2c650535654abddb540ac5fbb664ca0bf9aa",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:d6c0e4b7f03ec88c5664971ac5afa8f2aab665bb994b9056838392550a88a288",
+   "successor": "blake3:1ea51029fc6da7d402d9a5602f6be83b25695474ceaee591423e72c58aba6fab",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:38e237b8a932ba0acd8514eb091bdf55910d33ad55d9d6f4c58c2a23b95ab080",
+   "successor": "blake3:3372a857183b2750c6433f34721bf997c10f7d6dec58a8f7a165b27645a541fb",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:38e237b8a932ba0acd8514eb091bdf55910d33ad55d9d6f4c58c2a23b95ab080",
+   "successor": "blake3:3372a857183b2750c6433f34721bf997c10f7d6dec58a8f7a165b27645a541fb",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:bd62a0a28d1bcfb6b9f9bfd9ce3b39316349b313d9d57fc77e082a431ac796a6",
+   "successor": "blake3:804c7fc2648eefdeadf7f7bbd0199734c417c6f9e1efdcddaa627f9016e74927",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:3f93893295f083dd335978c1eeb5543985ac7f41f5a06b35fa28faa0fe875ca7",
+   "successor": "blake3:60c8bd50d0e0e0ce618f2956c06ccc84fc080ea9676496c5629c84ce1f0c9868",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:70d8baf5fa2e096b6d451c93b80934e6a604cc743a177308ab74c6b893ab5c9d",
+   "successor": "blake3:852299d4e49646fd7f6b16541b595e8bab58bc396ae697c64de922d6cf1b7f11",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:9083f063fa1cdbbe83a5cefce7e5cfe6dff8d9bfbf241bc2e5eb0d8348a7988f",
+   "successor": "blake3:1ce90d3b31c2f152cb630fe6a8f022ff27afbac4afbb366707c4c0efd748246a",
+   "change": "Use array operations in Feature and Alpha preparation",
+   "reason": "Feature and Alpha compute take their array forms; results equal, bitwise where the contract is bitwise"
+  }
+ ]
+}

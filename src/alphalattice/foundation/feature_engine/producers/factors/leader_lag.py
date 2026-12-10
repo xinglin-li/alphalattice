@@ -74,73 +74,105 @@ def sector_leader_lag_5(source: pd.DataFrame, specification: FactorSpec) -> pd.S
     """Calculate the cross-sectional method when historical membership is supplied."""
     import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
 
-    frame = source.assign(_position=np.arange(len(source), dtype=int)).copy()
+    frame = source[[*SECTOR_LEADER_LAG_REQUIRED_FIELDS, "session_date", "listing_id"]].assign(
+        _position=np.arange(len(source), dtype=int)
+    )
     frame["session_date"] = pd.to_datetime(frame["session_date"])
     frame = frame.sort_values(["session_date", "listing_id"], kind="mergesort")
-    sessions = tuple(sorted(frame["session_date"].unique()))
+    sessions = np.sort(frame["session_date"].unique())
+    if len(sessions) < 26:
+        return pd.Series(np.nan, index=source.index, dtype=float)
+
+    prices = frame.pivot(
+        index="session_date", columns="listing_id", values="provider_adjusted_close"
+    )
+    positions = prices.columns.get_indexer(frame["listing_id"])
+    boundaries = np.searchsorted(frame["session_date"].to_numpy(), np.asarray(sessions))
+    ends = np.r_[boundaries[1:], len(frame)]
     output = pd.Series(np.nan, index=frame.index.unique(), dtype=float)
-    for session_position in range(25, len(sessions)):
-        t = sessions[session_position]
-        leader_formation = sessions[session_position - 5]
-        adv_sessions = set(sessions[session_position - 25 : session_position - 4])
-        current = frame.loc[frame["session_date"] == t]
-        formation = frame.loc[frame["session_date"] == leader_formation]
-        memberships = formation.set_index("listing_id")["sector_membership_asof"].astype(str)
-        history = frame.loc[frame["session_date"].isin(adv_sessions)].copy()
-        history["dollar_volume"] = pd.to_numeric(
-            history["close_raw"], errors="coerce"
-        ) * pd.to_numeric(history["volume_raw"], errors="coerce")
-        adv = history.groupby("listing_id", sort=False)["dollar_volume"].agg(
-            lambda values: (
-                float(np.mean(values))
-                if len(values) == 21 and np.isfinite(values.to_numpy(float)).all()
-                else np.nan
-            )
-        )
-        prices = frame.pivot(
-            index="session_date", columns="listing_id", values="provider_adjusted_close"
-        )
-        start = pd.to_numeric(prices.loc[leader_formation], errors="coerce")
-        end = pd.to_numeric(prices.loc[t], errors="coerce")
-        returns = np.log((end / start).where((start > 0.0) & (end > 0.0)))
-        for sector in sorted(set(memberships.dropna())):
-            members = sorted(
-                listing
-                for listing, value in memberships.items()
-                if value == sector and listing in adv
-            )
+    for session in range(25, len(sessions)):
+        start = session - 5
+        first, last = boundaries[start], ends[start]
+        history = slice(boundaries[session - 25], last)
+        adv = _average_dollar_volume(frame, positions, history, len(prices.columns))
+        formation = frame["sector_membership_asof"].iloc[first:last].astype(str).to_numpy()
+        formation_listings = positions[first:last]
+        current = frame.iloc[boundaries[session] : ends[session]]
+        current_listings = positions[boundaries[session] : ends[session]]
+        start_prices = pd.to_numeric(prices.loc[sessions[start]], errors="coerce")
+        end_prices = pd.to_numeric(prices.loc[sessions[session]], errors="coerce")
+        for sector in np.unique(formation):
+            members = formation_listings[formation == sector]
             if len(members) < 10:
                 continue
             leader_count = max(2, ceil(0.20 * len(members)))
-            ranked = sorted(members, key=lambda listing: (-float(adv[listing]), str(listing)))
-            leaders = tuple(listing for listing in ranked if np.isfinite(adv[listing]))[
-                :leader_count
-            ]
-            leader_returns = returns.reindex(leaders).to_numpy(float)
-            if len(leaders) < 2 or not np.isfinite(leader_returns).all():
+            # Keep the earlier sort's ordering even when an incomplete ADV is NaN.
+            ranked = np.asarray(
+                sorted(members, key=lambda i: (-float(adv[i]), str(prices.columns[i]))),
+                dtype=np.intp,
+            )
+            leaders = ranked[np.isfinite(adv[ranked])][:leader_count]
+            if len(leaders) < 2:
                 continue
-            # The off-diagonal rows keep the original order of each leader's peers.
+
+            current_rows = current.loc[np.isin(current_listings, members), "listing_id"]
+            cells = prices.columns.get_indexer(current_rows.astype(str))
+            eligible = np.union1d(leaders, cells[cells >= 0])
+            prior = start_prices.iloc[eligible]
+            now = end_prices.iloc[eligible]
+            returns = np.log((now / prior).where((prior > 0.0) & (now > 0.0))).to_numpy(float)
+            leader_returns = returns[np.searchsorted(eligible, leaders)]
+            if not np.isfinite(leader_returns).all():
+                continue
+
+            # Keep the original reduction order of each leader's peers.
             others = ~np.eye(len(leaders), dtype=bool)
             peer_means = (
                 np.broadcast_to(leader_returns, others.shape)[others]
                 .reshape(len(leaders), len(leaders) - 1)
                 .mean(axis=1)
             )
-            member_rows = current.loc[current["listing_id"].isin(members), "listing_id"]
-            listing_ids = member_rows.astype(str)
-            own = returns.reindex(listing_ids).to_numpy(float)
+            present = cells >= 0
+            own = returns[np.searchsorted(eligible, cells[present])]
             peers = (
                 pd.Series(peer_means, index=leaders)
-                .reindex(listing_ids, fill_value=float(np.mean(leader_returns)))
+                .reindex(cells[present], fill_value=float(np.mean(leader_returns)))
                 .to_numpy(float)
             )
-            present = np.isfinite(own)
-            values = pd.Series(peers[present] - own[present], index=member_rows.index[present])
+            finite = np.isfinite(own)
+            values = pd.Series(
+                peers[finite] - own[finite], index=current_rows.index[present][finite]
+            )
             values = values.loc[~values.index.duplicated(keep="last")]
             output.loc[values.index] = values.to_numpy()
-    frame["_value"] = output.reindex(frame.index).to_numpy()
-    restored = frame.sort_values("_position", kind="mergesort")
-    return pd.Series(restored["_value"].to_numpy(dtype=float), index=source.index)
+    restored = output.reindex(frame.index).to_numpy(dtype=float)
+    result = np.empty(len(source), dtype=float)
+    result[frame["_position"].to_numpy()] = restored
+    return pd.Series(result, index=source.index)
+
+
+def _average_dollar_volume(
+    frame: pd.DataFrame, positions: np.ndarray, window: slice, width: int
+) -> np.ndarray:
+    """Reduce complete 21-session listing runs with each listing's original session order."""
+    import pandas as pd  # lazy: pandas loads where it is used, not at the Host's start
+
+    values = pd.to_numeric(frame["close_raw"].iloc[window], errors="coerce") * pd.to_numeric(
+        frame["volume_raw"].iloc[window], errors="coerce"
+    )
+    dtype = np.dtype(getattr(values.dtype, "numpy_dtype", values.dtype))
+    # pandas uses float64 for the mean of integer observations.
+    volume = values.to_numpy(dtype=dtype if dtype.kind == "f" else np.float64, na_value=np.nan)
+    listing = positions[window]
+    counts = np.bincount(listing, minlength=width)
+    complete = counts == 21
+    starts = np.cumsum(counts) - counts
+    order = np.argsort(listing, kind="stable")
+    measured = volume[order[starts[complete, None] + np.arange(21)]]
+    mean = measured.mean(axis=1)
+    adv = np.full(width, np.nan)
+    adv[complete] = np.where(np.isfinite(measured).all(axis=1), mean, np.nan)
+    return adv
 
 
 __all__ = [

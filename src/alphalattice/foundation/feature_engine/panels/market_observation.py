@@ -100,7 +100,7 @@ def sessions_without_a_bar(axis: Sequence[date], bars: pa.Table) -> dict[str, tu
     if bars.num_rows == 0:
         return {}
     ordered = np.asarray(axis, dtype="datetime64[D]")
-    listings = bars.column("listing_id").to_numpy(zero_copy_only=False)
+    listings = bars.column("listing_id")
     positions = np.searchsorted(ordered, bars.column("session_date").to_numpy(zero_copy_only=False))
     spans = (
         pa.table({"listing_id": bars.column("listing_id"), "position": positions})
@@ -113,19 +113,27 @@ def sessions_without_a_bar(axis: Sequence[date], bars: pa.Table) -> dict[str, tu
             pc.add(pc.subtract(spans["position_max"], spans["position_min"]), 1),
         )
     )
+    if gapped.num_rows == 0:
+        return {}
+    group = pc.index_in(listings, value_set=gapped["listing_id"])
+    kept = pc.is_valid(group)
+    grouped = (
+        pa.table(
+            {"group": pc.filter(group, kept), "position": pc.filter(pa.array(positions), kept)}
+        )
+        .group_by("group")
+        .aggregate([("position", "list")])
+        .sort_by([("group", "ascending")])
+    )
+    names = gapped["listing_id"].to_numpy()
+    spans_start = gapped["position_min"].to_numpy()
+    spans_end = gapped["position_max"].to_numpy()
     absent: dict[str, tuple[date, ...]] = {}
-    for listing_id, first, last in sorted(
-        zip(
-            gapped["listing_id"].to_pylist(),
-            gapped["position_min"].to_pylist(),
-            gapped["position_max"].to_pylist(),
-            strict=True,
-        )
-    ):
-        held = set(positions[listings == listing_id].tolist())
-        absent[str(listing_id)] = tuple(
-            axis[index] for index in range(first, last + 1) if index not in held
-        )
+    for i in np.argsort(names, kind="stable"):
+        held = grouped["position_list"][int(i)].values.to_numpy()
+        full_span = np.arange(spans_start[i], spans_end[i] + 1)
+        missing = np.setdiff1d(full_span, held)
+        absent[str(names[i])] = tuple(axis[index] for index in missing)
     return absent
 
 

@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import date
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.panels.reader import (
@@ -68,8 +70,8 @@ def materialize_simple_score(
     if len(ordered_listing_ids) < MINIMUM_FINITE_LISTINGS:
         raise SimpleSignalError("alpha_research.simple_signal_axis_invalid")
 
-    row_at = {value: index for index, value in enumerate(ordered_formation_sessions)}
-    column_at = {value: index for index, value in enumerate(ordered_listing_ids)}
+    sessions = pa.array(ordered_formation_sessions, type=pa.date32())
+    listings = pa.array(ordered_listing_ids, type=pa.string())
     raw: FloatArray = np.full(
         (len(ordered_formation_sessions), len(ordered_listing_ids)), np.nan, dtype=np.float64
     )
@@ -80,16 +82,14 @@ def materialize_simple_score(
         factor_columns=(feature_id,),
         exact_sessions=ordered_formation_sessions,
     )
-    for batch in FeaturePanelReader(resolver).batches(request):
-        sessions = batch.column("session_date").to_pylist()
-        listings = batch.column("listing_id").to_pylist()
-        values = batch.column(feature_id).to_pylist()
-        for session, listing, value in zip(sessions, listings, values, strict=True):
-            row = row_at.get(session)
-            column = column_at.get(listing)
-            if row is None or column is None or value is None:
-                continue
-            raw[row, column] = float(value)
+    reader = FeaturePanelReader(resolver)
+    for batch in reader.batches(request):
+        row, column = reader.axis_positions(batch, sessions, listings)
+        values = batch[feature_id]
+        if row.null_count or column.null_count or values.null_count:
+            present = pc.and_(pc.and_(pc.is_valid(row), pc.is_valid(column)), pc.is_valid(values))
+            row, column, values = (pc.filter(array, present) for array in (row, column, values))
+        raw[row.to_numpy(), column.to_numpy()] = values.to_numpy(zero_copy_only=False)
 
     standardized = standardize_cross_section(raw)
     counts = finite_listing_counts(standardized)

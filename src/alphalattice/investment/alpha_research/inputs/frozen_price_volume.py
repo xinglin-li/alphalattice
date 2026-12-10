@@ -519,19 +519,18 @@ def _sector_recovery(source: FrozenPriceVolumeInputs, returns: FloatArray) -> Fl
                 means[days, column] = _sector_observation_mean(
                     np.ascontiguousarray(returns[np.ix_(days, members)])
                 )
-    logs: FloatArray = np.full(means.shape, np.nan, dtype=np.float64)
     valid = np.isfinite(means) & (means > -1.0)
-    logs[valid] = np.log1p(means[valid])
-    wealth: FloatArray = np.full(logs.shape, np.nan, dtype=np.float64)
-    for column in range(logs.shape[1]):
-        state = 0.0
-        for row in range(len(logs)):
-            if np.isfinite(logs[row, column]):
-                state += logs[row, column]
-                wealth[row, column] = np.exp(state)
-            else:
-                state = 0.0
-    count = len(wealth)
+    np.log1p(means, out=means, where=valid)
+    means[~valid] = np.nan
+    for column in means.T:
+        boundaries = np.flatnonzero(np.diff(np.isfinite(column), prepend=False, append=False))
+        for start, end in boundaries.reshape(-1, 2):
+            segment = column[start:end]
+            # A fresh segment starts at +0. Cumulative sum keeps its left-to-right order.
+            segment[0] = 0.0 + segment[0]
+            np.cumsum(segment, out=segment)
+            np.exp(segment, out=segment)
+    count = len(means)
     codes = sector_codes(
         source.sector_by_listing_id,
         source.formation_sessions[:count],
@@ -539,7 +538,8 @@ def _sector_recovery(source: FrozenPriceVolumeInputs, returns: FloatArray) -> Fl
         sectors,
     )
     rows_index: IntArray = np.arange(count, dtype=np.int64)[:, None]
-    mapped = _recovery(wealth, 21)[rows_index, codes][:, :, None]
+    mapped = _recovery(means, 21)[rows_index, codes][:, :, None]
+    del codes  # The listing index is no longer needed during scaling.
     return scale_mapped_sector_context_by_listing_session(
         mapped, reference_eligible=source.reference_eligible
     ).values

@@ -1312,3 +1312,83 @@ def test_no_production_site_spells_the_task_database_as_a_literal() -> None:
         and f'"{TASK_CONTROL_DATABASE_FILENAME}"' in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
+
+
+_COMPUTE_ARRAY_OWNERS = (
+    "foundation/feature_engine/producers/factors/leader_lag.py",
+    "foundation/feature_engine/panels/market_observation.py",
+    "investment/alpha_research/simple_signal/materialization.py",
+    "investment/alpha_research/inputs/frozen_price_volume.py",
+)
+
+
+def _array_row_sites(function: ast.FunctionDef) -> list[tuple[int, str]]:
+    nodes = tuple(ast.walk(function))
+    annotations = ("Array", "ndarray", "DataFrame", "Table", "RecordBatch")
+    typed: list[ast.arg | ast.AnnAssign] = [
+        *function.args.posonlyargs,
+        *function.args.args,
+        *function.args.kwonlyargs,
+    ]
+    typed += [node for node in nodes if isinstance(node, ast.AnnAssign)]
+    arrays = {
+        node.arg if isinstance(node, ast.arg) else ast.unparse(node.target)
+        for node in typed
+        if node.annotation and any(kind in ast.unparse(node.annotation) for kind in annotations)
+    }
+    builders = {"array", "asarray", "empty", "full", "table", "to_numpy", "zeros"}
+    for node in nodes:
+        match node:
+            case ast.Assign(targets=targets, value=ast.Call(func=ast.Attribute(attr=method))):
+                if method in builders:
+                    arrays.update(ast.unparse(target) for target in targets)
+
+    def row_axis(node: ast.expr) -> bool:
+        match node:
+            case ast.Name(id=name):
+                return name in arrays
+            case ast.Call(func=ast.Name(id=method), args=args):
+                wrappers = {"enumerate", "iter", "len", "list", "range", "tuple", "zip"}
+                return method in wrappers and any(row_axis(arg) for arg in args)
+            case ast.Call(func=ast.Attribute(value=owner, attr="to_numpy" | "rows")):
+                return row_axis(owner)
+            case ast.Attribute(value=owner, attr="index" | "num_rows" | "values"):
+                return row_axis(owner)
+            case ast.Subscript(value=ast.Attribute(value=owner, attr="shape"), slice=axis):
+                return isinstance(axis, ast.Constant) and axis.value == 0 and row_axis(owner)
+            case ast.Subscript(value=owner):
+                return row_axis(owner)
+        return False
+
+    findings = []
+    for node in nodes:
+        match node:
+            case ast.Call(
+                func=ast.Attribute(attr="to_pylist" | "as_py" | "iterrows" | "itertuples" as method)
+            ):
+                findings.append((node.lineno, f".{method}"))
+            case ast.For(iter=axis) | ast.comprehension(iter=axis):
+                loop = ast.unparse(axis)
+                # The EMA advances one vector of all listings per time step.
+                if row_axis(axis) and (function.name, loop) != ("_ema", "enumerate(values)"):
+                    findings.append((axis.lineno, f"Python row iteration over {loop}"))
+                for call in ast.walk(node):
+                    match call:
+                        case ast.Call(func=ast.Attribute(attr="pivot")):
+                            findings.append((call.lineno, "pivot in the loop"))
+    return findings
+
+
+@pytest.mark.proves("testing.compute_array_owners_use_array_operations")
+def test_the_compute_array_owners_refuse_python_row_work() -> None:
+    """Listing ranks, sector groups, NaN segments and final missing dates are bounded."""
+    root = SCRIPT.parents[1] / "src/alphalattice"
+    findings = []
+    for owner in _COMPUTE_ARRAY_OWNERS:
+        for function in ast.walk(ast.parse((root / owner).read_text(encoding="utf-8"))):
+            if isinstance(function, ast.FunctionDef):
+                findings.extend(
+                    f"{owner}:{line}: {function.name}: {work}"
+                    for line, work in _array_row_sites(function)
+                )
+    assert not findings, "\n".join(sorted(set(findings)))
