@@ -188,6 +188,26 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
+def test_a_review_sent_in_another_folder_joins_the_books_walking_road(
+    host: Any, admitted: list[str]
+) -> None:
+    """A review of a book whose review road walks, sent with another folder (an agent's own
+    `strategy-book review --dir` beside the Host's first-use road), joins that road and names its
+    folder: one book run and one preparation. A review on another Evidence cutoff is not it."""
+    service = host()
+    _sub_agents_read(service)
+    first = _run(service, **_inputs(service, "first-use"))
+    assert (first["status"], first["step"]) == ("JUDGEMENT", "briefs"), first.get("failure_code")
+    joined = _run(service, **_inputs(service, "agent-review"))
+    assert (joined["road_id"], joined["step"]) == (first["road_id"], "briefs")
+    assert joined["road_inputs"]["bundle_directory"] == str(service.tmp_path / "first-use")
+    assert admitted == [_BOOK, _PREPARATION]
+    cutoff = (_NOW - timedelta(hours=1)).isoformat()
+    other = _run(service, wait_seconds=1, **_inputs(service, "dated", evidence_as_of=cutoff))
+    assert other["road_id"] != first["road_id"], other
+
+
+@pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
 def test_two_decisions_sent_at_once_for_one_checkpoint_bind_one(host: Any) -> None:
     """Of two decisions sent at once for one checkpoint, one binds and the other is refused."""
     service = host()

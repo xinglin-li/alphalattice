@@ -205,6 +205,10 @@ class RoadSpec:
     """Inputs late only on a road that binds another input, each with that input and the step
     that first reads it: the Host alone hands one over (`Roads.given`). On any other road the
     input is bound, as any other."""
+    selectors: tuple[str, ...] = ()
+    """Inputs that name what the road works on: an approval by name whose every given selector is
+    an unended road's own joins that road, whatever its other inputs (a folder) say, so one
+    subject is never walked twice at once. None: only equal inputs join."""
     asked: Callable[[Any, Mapping[str, Any]], dict[str, Any]] | None = None
     """What the person reads beside a PERSON_DECISION's question, read from its owners through
     a walk's chain whenever the answer is read (`Roads.asked`): fields added to the checkpoint's
@@ -400,6 +404,26 @@ class RoadLedger:
                     state.road, state.version, state.inputs, spec.late_of(state.inputs)
                 )
                 == identity
+            ),
+            None,
+        )
+
+    def selected(
+        self, spec: RoadSpec, inputs: Mapping[str, Any], requester: Mapping[str, str]
+    ) -> str | None:
+        """The unended road of this road and version that this requester's own Session walks and
+        whose own value of each selector these inputs give is that value (`selectors`): one
+        subject is never walked twice at once for one Session, whatever its folder."""
+        given = {name: inputs[name] for name in spec.selectors if name in inputs}
+        return next(
+            (
+                road_id
+                for road_id in self.unended()
+                if given
+                and (state := self.read(road_id)) is not None
+                and (state.road, state.version) == (spec.name, spec.version)
+                and state.requester == requester
+                and all(state.inputs.get(name) == value for name, value in given.items())
             ),
             None,
         )
@@ -692,7 +716,9 @@ class Roads:
                 inputs = bound_inputs(spec, given)
                 if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
                     return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
-                road_id = self.ledger.joined(spec, inputs)
+                road_id = self.ledger.joined(spec, inputs) or self.ledger.selected(
+                    spec, inputs, requester
+                )
                 if fresh := road_id is None:
                     road_id = self.ledger.approve(
                         spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
@@ -1503,18 +1529,23 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                 )
             case "ROAD_RUN":
                 wake = None if request.wake_thread is None else {"thread": request.wake_thread}
-                return owner.asked(
-                    owner.run(
-                        road=request.road,
-                        given=request.road_inputs,
-                        road_id=request.road_id,
-                        decision=request.road_decision,
-                        checkpoint=request.road_checkpoint,
-                        wake=wake,
-                        wait_seconds=request.wait_seconds,
-                        caller=call.caller,
-                    )
+                answer = owner.run(
+                    road=request.road,
+                    given=request.road_inputs,
+                    road_id=request.road_id,
+                    decision=request.road_decision,
+                    checkpoint=request.road_checkpoint,
+                    wake=wake,
+                    wait_seconds=request.wait_seconds,
+                    caller=call.caller,
                 )
+                given = request.road_inputs or {}
+                road_id = answer.get("road_id")
+                state = None if road_id is None else owner.ledger.read(str(road_id))
+                if state is not None and any(state.inputs.get(k, v) != v for k, v in given.items()):
+                    # A road joined on its selectors: its own inputs (its folder) are the answer's.
+                    answer = {**answer, "road_inputs": dict(state.inputs)}
+                return owner.asked(answer)
             case "ROAD_CANCEL":
                 assert request.road_id is not None
                 return owner.cancel(request.road_id)

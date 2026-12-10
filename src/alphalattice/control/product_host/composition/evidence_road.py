@@ -767,6 +767,12 @@ EVIDENCE_REVIEW = RoadSpec(
     asked=_asked,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     handed={"update_task_id": ("book_task_id", "date")},  # a first use's, from the Host alone
+    selectors=(
+        "strategy_package_id",
+        "update_task_id",
+        "evidence_as_of",
+        "preparation_binding_hash",
+    ),
     owed={  # an install blocked for want of network: the person's allowance, read for its way
         "evidence_review.workspace_network_not_allowed": {
             "network": {"operation": "NETWORK_ACCESS"}
