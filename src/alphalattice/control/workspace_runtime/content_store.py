@@ -1432,10 +1432,22 @@ class ContentAddressedStore:
 
     def load_document(self, *, category: str, content_hash: str, extension: str) -> bytes:
         """Read one document; in full proof, read it through the verification center, which
-        hashes the very bytes returned, and refuse bytes whose digest is not its identity."""
+        hashes the very bytes returned, and refuse bytes whose digest is not its identity.
+
+        A document this run or request already read from the same unchanged file is answered by
+        the verification center (``run_model``), with no read, as ``load_model`` is."""
         target = self.artifact_path(
             category=category, content_hash=content_hash, extension=extension
         )
+        payload: bytes = run_model(
+            target,
+            ("document", content_hash),
+            functools.partial(self._load_document, target=target, content_hash=content_hash),
+            shared=lambda value: isinstance(value, bytes),
+        )
+        return payload
+
+    def _load_document(self, *, target: Path, content_hash: str) -> bytes:
         full = _FULL_PROOF.get() is not None
         try:
             with span("read", "document"):

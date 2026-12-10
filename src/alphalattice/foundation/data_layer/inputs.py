@@ -151,11 +151,17 @@ def keep_binding(
     if door is not None:
         _settle_door(log.read, door / "blobs")
     listed = []
+    document = f"{blake3_filename(binding_hash)}/manifest.json"
     for relative, path in laid_out:
         private = None if sealed_files is None else sealed_files.get(path)
         if private is not None and FileDigestTrust.stamp(path) != private.stamp:
             private = _check_private_input(path, private.digest)
-        digest = private.digest if private is not None else verified_file_digest(path)
+        if private is not None:
+            digest = private.digest
+        elif relative == document:
+            digest = _binding_document_digest(path, binding_hash)
+        else:
+            digest = verified_file_digest(path)
         digest = _keep(root, log, INPUT, path.stat().st_size, digest, path, place, private=private)
         listed.append([relative, digest])
     manifest = canonical(listed)
@@ -167,17 +173,12 @@ def keep_binding(
     staged.write_bytes(manifest)
     try:
         minted = tagged_blake3(integrity_blake3(manifest))  # the bytes just written, in hand
+        # `manifest_held` proves the kept member list by these very bytes: the stage reuses it.
+        stage_digest(("input-members", minted), manifest, lambda _: minted)
         sealed = _keep(root, log, INPUT, len(manifest), minted, staged, place)
     finally:
         staged.unlink(missing_ok=True)
-    binding_document = next(
-        (
-            path
-            for relative, path in laid_out
-            if relative == f"{blake3_filename(binding_hash)}/manifest.json"
-        ),
-        None,
-    )
+    binding_document = next((path for relative, path in laid_out if relative == document), None)
     panel_refs = _panel_refs(binding_document) if binding_document is not None else {}
     _relate(log, binding_hash, sealed, panel_refs)
     if workspace is not None:
@@ -511,6 +512,18 @@ def members(
     place = None if generation is not None else _reading_place(read, binding_hash, holder, door)
     listed = _listed(root, read, binding_hash, place, generation=generation, door=door)
     return [(relative, body) for relative, _digest, body in listed]
+
+
+def _binding_document_digest(path: Path, binding_hash: str) -> str:
+    """The binding document's digest through the trust record, read off one open file: the
+    bytes it names are held in the stage under the slot `manifest_held` proves them by, so the
+    stage's read-back of the binding it just kept hashes nothing again."""
+    kept: list[bytes] = []
+    with path.open("rb") as handle:
+        digest = verified_file_digest(path, handle=handle, kept=kept)
+    if kept:
+        stage_digest(("input-binding", binding_hash), kept[-1], lambda _: digest)
+    return digest
 
 
 def manifest_held(root: Path, read: Any, binding_hash: str, payload: bytes) -> bool:
