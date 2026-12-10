@@ -315,10 +315,16 @@ def rows(path: Path) -> list[dict[str, Any]]:
 
 
 def day_files(
-    stage: Path, folder: Path, words: list[str], began: datetime, samples: Path
-) -> dict[str, Path]:
+    stage: Path,
+    folder: Path,
+    words: list[str],
+    began: datetime,
+    samples: Path,
+    storage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """A day's inputs to its report, written into its stage: the Host Tasks from its start to
-    now and its scripted words, one file per turn."""
+    now and its scripted words, one file per turn; and `storage`, the day's storage audit as the
+    native leg read it after its turns (agreement 1201-L-6), carried as given."""
     stamp = "%Y-%m-%dT%H:%M:%S.%fZ"
     span = began.strftime(stamp), datetime.now(UTC).strftime(stamp)
     lines = task_lines(workspaces(folder), *span)
@@ -326,7 +332,7 @@ def day_files(
     (stage / "words").mkdir(exist_ok=True)
     for n, text in enumerate(words, 1):
         (stage / "words" / f"{n}.txt").write_text(text, encoding="utf-8")
-    return dict(tasks=stage / "tasks.tsv", samples=samples, words=stage / "words")
+    return dict(tasks=stage / "tasks.tsv", samples=samples, words=stage / "words", storage=storage)
 
 
 HOST_MARKS = frozenset({"alphalattice.control.product_host.composition.web_launcher", "serve"})

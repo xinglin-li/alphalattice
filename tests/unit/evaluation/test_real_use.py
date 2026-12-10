@@ -269,12 +269,15 @@ def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
     stage.mkdir()
     began = datetime(2026, 12, 8, 16, 59, tzinfo=UTC)
 
-    files = real.day_files(stage, tmp_path / "folder", ["hello", "yes"], began, tmp_path / "s")
+    audit = {"roots": {"data": {"bytes": 1, "files": 1}}}  # the native leg's, read after its turns
+    folder, samples = tmp_path / "folder", tmp_path / "s"
+    files = real.day_files(stage, folder, ["hello", "yes"], began, samples, audit)
 
     lines = files["tasks"].read_text(encoding="utf-8").splitlines()
     assert [line.split("\t")[2] for line in lines] == ["prepare", "update"]
     assert lines[0].split("\t")[1] == "2026-12-08T17:01:00.000000Z"
     assert sorted(p.name for p in files["words"].iterdir()) == ["1.txt", "2.txt"]
+    assert files["storage"] is audit  # the report carries it as given
 
 
 def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):

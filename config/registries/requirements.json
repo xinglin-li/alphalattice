@@ -2088,6 +2088,13 @@
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
+    "evaluation.a_real_use_day_names_each_copy_of_its_storage_once": {
+      "description": "A real use's day reads one disjoint census of its pinned roots and its folder and names each file or market relation held twice once, declared or undeclared, opening no database outside the run.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The audit's census reads each data root's SQLite catalog through the footprint reader, which the unit layer cannot load."
+    },
     "evaluation.a_real_use_prices_each_kept_child_by_its_role": {
       "description": "The native leg's real-use action reads a Claude Code session and its kept children, or a Codex day's turns and kept rollouts, pricing each child under the role its spawn metadata names.",
       "owner": "devtools.evaluation",

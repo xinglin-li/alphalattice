@@ -2370,6 +2370,11 @@
       "budget": "large:tests/integration/feature_engine/test_local_data_update.py::test_due_raw_and_feature_rechecks_are_both_planned_and_executed*",
       "value": 300,
       "admitted": "2026-12-08: a Medium node moved to the nightly at its measured size keeps the Medium 300 s hang guard it had, so no kill bound rises."
+    },
+    {
+      "budget": "pyramid:evaluation",
+      "value": "31/105 -> 33/108",
+      "admitted": "2026-12-10: admitted, evaluation's integration share rising 31/105 -> 33/108 for the real-use storage audit's two tests, whose footprint reader loads SQLite and DuckDB, with no evaluation integration test able to move down."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",

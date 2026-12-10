@@ -16,7 +16,10 @@ Writes report.json and README.md:
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
 - defects: refusals, stalls with their spans, interventions;
-- the machine's load over the span.
+- the machine's load over the span;
+- the storage after the day, when given (agreement 1201-L-6): each pinned root's bytes and every
+  file or relation held in two places, declared or undeclared, as the day's storage audit
+  reads them.
 """
 
 from __future__ import annotations
@@ -573,9 +576,10 @@ def report(
     samples: Path | None = None,
     words: Path | None = None,
     readings: Sequence[tuple[str, Any]] = (),
+    storage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The real use's report.json from its kept files and each role's usage reading, the lead's
-    first."""
+    first; `storage`, the day's storage audit, is carried as read, or None when not audited."""
     rows = _rows(transcript)
     task_rows = []
     for line in tasks.open(encoding="utf-8"):
@@ -646,8 +650,47 @@ def report(
             "interventions": interventions,
         },
         "load": load(samples, start, stop) if samples is not None else None,
+        "storage": storage,
         "split": stages,
     }
+
+
+def _mb(size: int) -> str:
+    return f"{size / 2**20:,.1f} MB"
+
+
+def storage_lines(audit: dict[str, Any] | None) -> list[str]:
+    """The storage audit in words, beside the stage table: each root's bytes and files, and what
+    it holds twice, undeclared first; a report with no audit says so."""
+    if audit is None:
+        return ["", "Storage: not audited for this report."]
+    copies = audit["copies"]
+    rows = audit["roots"].items()
+    lines = [
+        "",
+        "| Root | Bytes (allocated) | Files |",
+        "|---|---|---|",
+    ]  # report.json keeps its basis
+    lines += [f"| {name} | {_mb(row['bytes'])} | {row['files']} |" for name, row in rows]
+    held = copies["relations"]  # one entry per workspace and the data root holding its copies
+    undeclared = [entry for entry in held if not entry["declared"]]
+    lines += [
+        "",
+        f"Copies: {len(copies['undeclared'])} undeclared ({_mb(copies['undeclared_bytes'])}),"
+        f" {len(copies['declared'])} declared ({_mb(copies['declared_bytes'])});"
+        f" market relations held twice: {sum(len(entry['relations']) for entry in held)}"
+        f" ({sum(len(entry['relations']) for entry in undeclared)} undeclared).",
+    ]
+    lines += [
+        f"- Undeclared: {', '.join(row['files'])} ({_mb(row['bytes'])})"
+        for row in copies["undeclared"]
+    ]
+    lines += [
+        f"- Undeclared relations in {entry['workspace']} against {entry['data_root']}:"
+        f" {', '.join(entry['relations'])}"
+        for entry in undeclared
+    ]
+    return lines
 
 
 def readme(result: dict[str, Any]) -> str:
@@ -687,6 +730,7 @@ def readme(result: dict[str, Any]) -> str:
         )
     lines += ["", "| Stage | Minutes |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in r["stage_minutes"].items()]
+    lines += storage_lines(r.get("storage"))
     return "\n".join(lines) + "\n"
 
 

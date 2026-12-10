@@ -1,6 +1,7 @@
 """A real use's report comes from its kept transcript, Task list and usage readings."""
 
 import json
+import re
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -264,3 +265,55 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
         ["17:00:30", "product", "strategy-book review", "review.not_ready"]
     ]
     assert result["cost"]["subagents_spawned"] == 1
+
+
+def test_the_report_carries_the_days_storage_audit_beside_its_stages(tmp_path):
+    """requirement: agreement 1201-L-6: a real use's report carries its day's storage audit as
+    read and shows each root's bytes and files beside the stage table, with every undeclared copy
+    named; a report with no audit says it was not audited."""
+    transcript = write(tmp_path / "lead.jsonl", day())
+    tasks = tmp_path / "tasks.tsv"
+    tasks.write_text(f"{at(20)}\t{at(40)}\tbuild\n", encoding="utf-8")
+    shared = {"local": 2, "also_in_catalog": 2}  # one workspace, two relations held twice
+    audit = {
+        "basis": "allocated",
+        "roots": {
+            "data": {"path": "d", "bytes": 3 * 2**20, "files": 4},
+            "model store": {"path": "m", "bytes": 2**20, "files": 1},
+        },
+        "data_roots": ["d"],
+        "copies": {
+            "undeclared_bytes": 2**20,
+            "declared_bytes": 2**19,
+            "undeclared": [
+                {"digest": "x", "files": ["data-root/a", "workspace/w/a"], "bytes": 2**20}
+            ],
+            "declared": [
+                {"reasons": ["portable backup generation"], "files": ["b"], "bytes": 2**19}
+            ],
+            "relations": [
+                {
+                    "workspace": "w",
+                    "data_root": "d",
+                    "relations": {"prices": shared, "volumes": shared},
+                    "declared": None,
+                }
+            ],
+        },
+    }
+
+    result = report(transcript=transcript, tasks=tasks, report_turn=1, storage=audit)
+    words = readme(result)
+
+    lines = words.splitlines()
+    roots = lines.index("| Root | Bytes (allocated) | Files |")
+    copies = next(line for line in lines if line.startswith("Copies:"))
+    named = [line for line in lines if line.startswith("- Undeclared")]
+    assert result["storage"] == audit
+    assert lines.index("| Stage | Minutes |") < roots  # beside the stages, after them
+    assert lines[roots + 2 : roots + 4] == ["| data | 3.0 MB | 4 |", "| model store | 1.0 MB | 1 |"]
+    assert re.findall(r"\d+(?:\.\d+)?", copies) == ["1", "1.0", "1", "0.5", "2", "2"]
+    assert [(name in named[0]) for name in ("data-root/a", "workspace/w/a")] == [True, True]
+    assert [(name in named[1]) for name in ("prices", "volumes")] == [True, True]
+    unaudited = readme(report(transcript=transcript, tasks=tasks, report_turn=1))
+    assert "not audited" in unaudited and "| Root |" not in unaudited

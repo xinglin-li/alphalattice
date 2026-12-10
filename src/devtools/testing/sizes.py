@@ -516,6 +516,22 @@ def _dated(decision: Any) -> bool:
         return False
 
 
+PYRAMID_STEP = re.compile(r"(\d+)/(\d+) -> (\d+)/(\d+)")
+"""A pyramid admission's step: the area's integration/total it was decided from -> the share it
+may reach."""
+
+
+def pyramid_step(value: Any) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """A `pyramid:<area>` admission's decided step, or None when its value is not one."""
+    match = PYRAMID_STEP.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    start, start_total, end, end_total = map(int, match.groups())
+    if not (start <= start_total and 0 < end <= end_total):
+        return None
+    return (start, start_total), (end, end_total)
+
+
 def _budget_admissions(policy: dict[str, Any]) -> None:
     """Each budget admission names one current budget, the admitted value and a dated one-line
     decision, as a new Large row's admitted does."""
@@ -528,9 +544,14 @@ def _budget_admissions(policy: dict[str, Any]) -> None:
             isinstance(row, dict)
             and set(row) == {"budget", "value", "admitted"}
             and _dated(row["admitted"])
-            and row["budget"] in current
-            and type(row["value"]) in (int, float)
-            and isfinite(row["value"])
+            and (
+                (
+                    row["budget"] in current
+                    and type(row["value"]) in (int, float)
+                    and isfinite(row["value"])
+                )
+                or (str(row["budget"]).startswith("pyramid:") and pyramid_step(row["value"]))
+            )
         ):
             raise ValueError(
                 "test_size.budget_admission: name one current budget, the admitted value and "

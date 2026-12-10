@@ -30,7 +30,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from alphalattice.kernel.files import replace_with_retry
-from devtools.testing.sizes import hang_guard, load_policy, speed_budget, validate_policy
+from devtools.testing.sizes import (
+    hang_guard,
+    load_policy,
+    pyramid_step,
+    speed_budget,
+    validate_policy,
+)
 
 REGISTRY = Path("config/registries/requirements.json")
 LEGACY_SCHEMA = "alphalattice.tests-unregistered.v1"
@@ -86,6 +92,10 @@ class Index(NamedTuple):
             for key, paths in self.layered.items()
             if len(paths) > max(1, len(prior.get(key, set())))
         }
+
+
+PYRAMID = "pyramid:"
+"""A budget admission naming one decided step of an area's integration share."""
 
 
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -867,6 +877,18 @@ def _correct_prior_layers(
             then[area]["integration"] += 1
 
 
+def pyramid_admissions(
+    policy: Mapping[str, Any],
+) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
+    """Each area's decided step, from its dated `pyramid:<area>` row (`sizes.pyramid_step`)."""
+    rows = policy.get("budget_admissions", [])
+    return {
+        row["budget"].removeprefix(PYRAMID): step
+        for row in rows
+        if row["budget"].startswith(PYRAMID) and (step := pyramid_step(row["value"]))
+    }
+
+
 def pyramid(
     after: Iterable[Holder],
     before: Iterable[Holder] | None,
@@ -876,13 +898,17 @@ def pyramid(
     retired_tests: Mapping[str, str] | None = None,
     removed_sources: set[str] | None = None,
     unit_backends: Iterable[Mapping[str, Any]] = (),
+    admitted: Mapping[str, tuple[tuple[int, int], tuple[int, int]]] | None = None,
 ) -> list[str]:
     """An area's integration share of its test functions may only fall: a change that raises it
-    is refused by name. Correct an unchanged holder's prior label only when its raised registered
-    requirement says why it cannot run in unit; a new area has no prior share to keep. An
-    unchanged area's deleted tests may leave with the exact source they alone import. An area
-    whose whole package `unit_backends` bars from unit cannot lower its share, so it is not held
-    to it; its new rows still say why no lower layer proves them (`lower_layer`)."""
+    is refused by name, unless `admitted` (a dated `pyramid:<area>` budget admission) names this
+    very step: the area's integration/total before is the one it was decided from, and its share
+    after stays within the decided one; every later change meets the ratchet again. Correct an
+    unchanged holder's prior label only when its raised registered requirement says why it
+    cannot run in unit; a new area has no prior share to keep. An unchanged area's deleted tests
+    may leave with the exact source they alone import. An area whose whole package
+    `unit_backends` bars from unit cannot lower its share, so it is not held to it; its new rows
+    still say why no lower layer proves them (`lower_layer`)."""
     barred = {  # an area's own package (alphalattice.<group>.<area>) or its alias, never a part
         row["name"].rpartition(".")[2]
         for row in unit_backends
@@ -903,8 +929,15 @@ def pyramid(
         was = then.get(area, Counter())
         total, prior = sum(counts.values()), sum(was.values())
         if prior and counts["integration"] * prior > was["integration"] * total:
-            if area in barred or _retired_area(
-                area, current, previous, retired_tests, removed_sources
+            step = (admitted or {}).get(area)
+            if (
+                area in barred
+                or (
+                    step is not None
+                    and (was["integration"], prior) == step[0]
+                    and counts["integration"] * step[1][1] <= step[1][0] * total
+                )
+                or _retired_area(area, current, previous, retired_tests, removed_sources)
             ):
                 continue
             found.append(
@@ -1123,5 +1156,6 @@ def guard(
             retired_tests=retired_tests,
             removed_sources=removed_sources,
             unit_backends=load_policy(root).get("unit_backends", []),
+            admitted=pyramid_admissions(load_policy(root)),
         )
     )
