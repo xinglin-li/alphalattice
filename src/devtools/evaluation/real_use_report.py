@@ -46,11 +46,20 @@ PRICES: dict[str, dict[str, float]] = {
         "cache_write": 5.00,
         "cache_write_1h": 8.00,
     },
+    "gpt-6-luna": {
+        "input": 0.10,
+        "output": 0.50,
+        "cache_read": 0.01,
+        "cache_write": 0.125,
+        "cache_write_1h": 0.125,
+    },
 }
 """US dollars per million tokens, the Claude API's list prices (the claude-api skill's model
 table, cached 2026-11-03). A cache write is priced by its recorded duration: the 5-minute TTL at
 1.25x of input, the 1-hour TTL at 2x; Haiku 5.5's cache read is the 0.1x rule. A prompt over 100K
-tokens is priced as written there for Haiku 5.5 (`LONG_PROMPT`)."""
+tokens is priced as written there for Haiku 5.5 (`LONG_PROMPT`). GPT-6 Luna is at OpenAI's API list
+price (its pricing page as reviewed 2026-11-05), whose one cache write is the 30-minute one; a
+prompt over 272K tokens is priced at its long-prompt rates."""
 LONG_PROMPT = {
     "claude-haiku-5-5": (
         100_000,
@@ -61,9 +70,22 @@ LONG_PROMPT = {
             "cache_write": 0.625,
             "cache_write_1h": 1.00,
         },
-    )
+    ),
+    "gpt-6-luna": (
+        272_000,
+        {
+            "input": 0.20,
+            "output": 0.75,
+            "cache_read": 0.02,
+            "cache_write": 0.25,
+            "cache_write_1h": 0.25,
+        },
+    ),
 }
-PRICE_SOURCE = "Claude API list prices, claude-api model table cached 2026-11-03"
+PRICE_SOURCE = (
+    "Claude API list prices, claude-api model table cached 2026-11-03; GPT-6 Luna at OpenAI's"
+    " API list price, its pricing page as reviewed 2026-11-05"
+)
 
 # verb(): the product command a shell command runs, by its first two words
 VALUED = {
@@ -123,7 +145,143 @@ def _hms(seconds: float) -> str:
 
 def _rows(transcript: Path) -> list[dict[str, Any]]:
     rows = [json.loads(line) for line in transcript.open(encoding="utf-8") if line.strip()]
+    if rows and rows[0].get("type") == "session_meta":  # a Codex rollout
+        rows = codex_rows(rows, _child_spans(transcript.parent, rows))
     return sorted((r for r in rows if "timestamp" in r), key=lambda r: r["timestamp"])
+
+
+def _stamp(milliseconds: int) -> str:
+    moment = datetime.fromtimestamp(milliseconds / 1000, UTC)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _text(content: Any) -> str:
+    """The text of a Codex item's content parts."""
+    parts = content if isinstance(content, list) else []
+    return "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+
+
+def _threads(rows: list[dict[str, Any]]) -> list[str]:
+    """The child threads a Codex rollout's `SubAgentActivity` items name, in order."""
+    found = [
+        str(item["agent_thread_id"])
+        for r in rows
+        if r.get("type") == "event_msg"
+        and (payload := r.get("payload") or {}).get("type") == "item_completed"
+        and (item := payload.get("item") or {}).get("type") == "SubAgentActivity"
+        and item.get("agent_thread_id")
+    ]
+    return list(dict.fromkeys(found))
+
+
+def _rollouts(folder: Path, thread: str) -> list[Path]:
+    """The rollouts kept in `folder` for one thread, by name; an unreadable folder raises."""
+    with os.scandir(folder) as entries:
+        named = [e.name for e in entries if e.name.startswith("rollout-") and thread in e.name]
+    return [folder / name for name in sorted(named) if name.endswith(".jsonl")]
+
+
+def _child_spans(folder: Path, rows: list[dict[str, Any]]) -> dict[str, tuple[str, str]]:
+    """Each child thread's first and last record, from its own rollout kept beside the lead's."""
+    spans = {}
+    for thread in _threads(rows):
+        kept = _rollouts(folder, thread)
+        stamps = [
+            json.loads(line).get("timestamp")
+            for line in (kept[0].open(encoding="utf-8") if kept else ())
+            if line.strip()
+        ]
+        stamps = [s for s in stamps if s]
+        if stamps:
+            spans[thread] = (min(stamps), max(stamps))
+    return spans
+
+
+SHELL_FLAGS = {"-command", "-c", "/c"}
+"""The flag a shell takes its command text after: PowerShell's, a POSIX shell's and cmd's."""
+
+
+def _shell_text(command: Any) -> str:
+    """A `CommandExecution`'s shell text: recorded as text, a shell invocation's own text
+    (`[shell, "-Command", text]`, `-c` or `/c`), or any other argv whole, joined."""
+    if not isinstance(command, list):
+        return command if isinstance(command, str) else ""
+    parts = [str(part) for part in command]
+    if len(parts) == 3 and parts[1].lower() in SHELL_FLAGS:
+        return parts[2]
+    return " ".join(parts)
+
+
+def codex_rows(
+    records: list[dict[str, Any]], spans: dict[str, tuple[str, str]] | None = None
+) -> list[dict[str, Any]]:
+    """A Codex rollout as the rows `split` reads, in Claude Code's shapes:
+    - a person message where a turn the person started (its trigger not the Host's `queue`) gives
+      its first `UserMessage`;
+    - each model response, from the record before it to its first `token_usage_record`, once per
+      `response_id` (a later count of it moves no time);
+    - each `CommandExecution` a `Shell` call over its own start and end, its output its result;
+    - the end of a turn the person started at its own `task_complete`, with its last message to
+      the person, as a `turn-end` row (an assistant row would continue the response before it);
+      a Host wake's turn ends nothing, its responses and commands still counted;
+    - each child thread a background subagent over its own rollout's span (`spans`), or from its
+      first to its last `SubAgentActivity` where its rollout is not kept;
+    - the session's end at its last record, so a wake after the person's last turn is measured."""
+    rows: list[dict[str, Any]] = []
+    asked, person, boundary = False, False, None
+    responses: set[str] = set()
+    activity: dict[str, list[str]] = {}
+    for r in records:
+        at, payload = r.get("timestamp"), r.get("payload") or {}
+        kind = (r.get("type"), payload.get("type") if isinstance(payload, dict) else None)
+        if kind == ("event_msg", "task_started"):
+            asked = (payload.get("turn_attribution") or {}).get("turn_trigger") != "queue"
+            person, boundary = asked, at
+        elif kind == ("event_msg", "item_completed"):
+            item = payload.get("item") or {}
+            if item.get("type") == "UserMessage" and asked:
+                rows.append(
+                    {"type": "queue-operation", "operation": "enqueue", "timestamp": boundary}
+                    | {"content": _text(item.get("content"))}
+                )
+                asked = False
+            elif item.get("type") == "CommandExecution":
+                start, end = _stamp(payload["started_at_ms"]), _stamp(payload["completed_at_ms"])
+                call = {"type": "tool_use", "id": item["id"], "name": "Shell"}
+                call["input"] = {"command": _shell_text(item.get("command"))}
+                result = {"type": "tool_result", "tool_use_id": item["id"]}
+                result |= {"content": str(item.get("aggregated_output") or "")}
+                result["is_error"] = item.get("exit_code") not in (0, None)
+                rows.append(
+                    {"type": "assistant", "timestamp": start, "message": {"content": [call]}}
+                )
+                rows.append({"type": "user", "timestamp": end, "message": {"content": [result]}})
+                boundary = end
+            elif item.get("type") == "SubAgentActivity" and item.get("agent_thread_id"):
+                activity.setdefault(str(item["agent_thread_id"]), []).append(at)
+        elif kind == ("token_usage_record", None):
+            if str(payload.get("response_id")) in responses:  # a later count: no new call
+                continue
+            responses.add(str(payload.get("response_id")))
+            rows.append({"type": "api-request", "timestamp": boundary or at})
+            rows.append({"type": "assistant", "timestamp": at, "message": {"content": []}})
+            boundary = at
+        elif kind == ("event_msg", "task_complete") and person:
+            said = {"type": "text", "text": str(payload.get("last_agent_message") or "")}
+            message = {"stop_reason": "end_turn", "content": [said]}
+            rows.append({"type": "turn-end", "timestamp": at, "message": message})
+    for thread in dict.fromkeys([*activity, *(spans or {})]):
+        first, last = (spans or {}).get(thread) or (min(activity[thread]), max(activity[thread]))
+        tid = thread.replace("-", "")
+        spawn = {"type": "tool_use", "id": f"spawn-{tid}", "name": "Agent"}
+        spawn["input"] = {"run_in_background": True}
+        took = {"type": "tool_result", "tool_use_id": f"spawn-{tid}", "content": f"agentId: {tid}"}
+        rows.append({"type": "assistant", "timestamp": first, "message": {"content": [spawn]}})
+        rows.append({"type": "user", "timestamp": first, "message": {"content": [took]}})
+        ended = f"<task-notification><task-id>{tid}</task-id></task-notification>"
+        rows.append({"type": "user", "timestamp": last, "content": ended})
+    stamps = [r["timestamp"] for r in records if r.get("timestamp")]
+    return [*rows, {"type": "session-end", "timestamp": max(stamps)}] if stamps else rows
 
 
 def _person(rows: list[dict[str, Any]]) -> list[tuple[float, str]]:
@@ -163,6 +321,9 @@ def split(
         if typ == "api-request":
             req_start = ts
             continue
+        if typ == "turn-end":  # a Codex turn's own end, apart from any model call
+            turn_ends.append(ts)
+            continue
         msg = r.get("message") or {}
         content = msg.get("content") if isinstance(msg.get("content"), list) else []
         if typ == "assistant":
@@ -193,7 +354,7 @@ def split(
                         if isinstance(part.get("content"), str)
                         else json.dumps(part.get("content"))
                     )
-                    label = verb(cmd) if name in ("Bash", "PowerShell") else None
+                    label = verb(cmd) if name in ("Bash", "PowerShell", "Shell") else None
                     prod = bool(label) and label not in WAITERS
                     code = re.search(r'"failure_code":\s*"([^"]+)"', text or "")
                     if label and re.search(r'"status":\s*"REFUSED"', text or ""):
@@ -308,6 +469,22 @@ def _price(model: str, response: Any) -> float | None:
     ) / 1_000_000
 
 
+def child_rollouts(transcript: Path) -> list[tuple[Path, str]] | None:
+    """A Codex lead rollout's child threads kept beside it, each with the role its spawn names;
+    None when `transcript` is not a Codex rollout."""
+    rows = [json.loads(line) for line in transcript.open(encoding="utf-8") if line.strip()]
+    if not rows or rows[0].get("type") != "session_meta":
+        return None
+    children = []
+    for thread in _threads(rows):
+        for path in _rollouts(transcript.parent, thread)[:1]:
+            with path.open(encoding="utf-8") as stream:
+                source = (json.loads(stream.readline()).get("payload") or {}).get("source") or {}
+            spawn = (source.get("subagent") or {}).get("thread_spawn") or {}
+            children.append((path, str(spawn.get("agent_role") or "subagent")))
+    return children
+
+
 def session_of(transcript: Path) -> str | None:
     """The lead session's id, from its transcript's first record that names one."""
     return next((r["sessionId"] for r in _rows(transcript) if r.get("sessionId")), None)
@@ -401,13 +578,15 @@ def report(
         if line.strip():
             a, b, kind = line.rstrip("\n").split("\t")
             task_rows.append((_t(a), _t(b), kind))
-    ends = [
-        _t(r["timestamp"])
+    ended = [
+        r
         for r in rows
-        if r.get("type") == "assistant"
+        if r.get("type") in ("assistant", "turn-end")
         and (r.get("message") or {}).get("stop_reason") == "end_turn"
     ]
-    stop = _t(end) if end else max(ends)
+    ends = [_t(r["timestamp"]) for r in ended]
+    session = [_t(r["timestamp"]) for r in rows if r.get("type") == "session-end"]
+    stop = _t(end) if end else max([*ends, *session])
     stages = split(rows, task_rows, stop)
     quad = stages["host_agent_quadrants_s"]
     start = _t(stages["start"])
@@ -421,6 +600,15 @@ def report(
             f"real_use_report.report_turn_unfinished: turn {report_turn} has no observed end"
             f" before {stages['end']}; the run stopped before its answer"
         )
+    said = [  # each closing message's text blocks, whole
+        "\n\n".join(
+            str(part.get("text", ""))
+            for part in r["message"].get("content") or []
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+        for r in ended
+        if begun < _t(r["timestamp"]) < after and _t(r["timestamp"]) <= stop
+    ]
     scripted = (
         {p.read_text(encoding="utf-8").strip() for p in words.iterdir() if p.is_file()}
         if words is not None
@@ -443,6 +631,7 @@ def report(
         },
         "stage_minutes": {k: round(v / 60, 2) for k, v in stages["buckets_s"].items()},
         "model_calls": stages["model_calls"],
+        "final_report": said[-1] if said else None,
         "cost": {
             **cost(readings, start, stop),
             "subagents_spawned": stages["subagents_spawned"],
@@ -492,11 +681,16 @@ def readme(result: dict[str, Any]) -> str:
 
 
 def write(out: Path, result: dict[str, Any]) -> Path:
-    """Write report.json and README.md into `out`; return report.json's path. A link, junction or
-    hard link already at either name is refused by name; each file is written new and renamed
-    into place, so no alias can redirect a write outside `out`."""
-    out.mkdir(parents=True, exist_ok=True)
+    """Write report.json and README.md into `out` (`write_files`); return report.json's path."""
     texts = {"report.json": json.dumps(result, indent=1), "README.md": readme(result)}
+    return write_files(out, texts) / "report.json"
+
+
+def write_files(out: Path, texts: dict[str, str]) -> Path:
+    """Write each named text into `out`; return `out`. A link, junction or hard link already at
+    a name is refused by name; each file is written new and renamed into place, so no alias can
+    redirect a write outside `out`."""
+    out.mkdir(parents=True, exist_ok=True)
     for name in texts:
         path = out / name
         if path.is_symlink() or path.is_junction() or (path.exists() and path.stat().st_nlink > 1):
@@ -506,4 +700,4 @@ def write(out: Path, result: dict[str, Any]) -> Path:
         with staged.open("xb") as handle:  # new: an existing name, a link included, is refused
             handle.write(text.encode("utf-8"))
         replace_with_retry(staged, out / name, delays=DURABLE_REPLACE_DELAYS)
-    return out / "report.json"
+    return out

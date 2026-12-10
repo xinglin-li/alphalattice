@@ -35,6 +35,10 @@ def assistant(second, *parts, stop=None):
     return {"type": "assistant", "timestamp": at(second), "sessionId": SESSION, "message": message}
 
 
+def text(words):
+    return {"type": "text", "text": words}
+
+
 def tool_use(use_id, command):
     return {"type": "tool_use", "id": use_id, "name": "Bash", "input": {"command": command}}
 
@@ -54,7 +58,7 @@ def day():
         assistant(10, tool_use("u1", "alphalattice --workspace w strategy build --book b")),
         tool_result(40, "u1"),
         {"type": "api-request", "timestamp": at(40)},
-        assistant(50, stop="end_turn"),
+        assistant(50, *(text("The book"), text("is built.")), stop="end_turn"),
         person(60, "yes"),
         {"type": "api-request", "timestamp": at(60)},
         assistant(65, tool_use("u2", "alphalattice committee show")),
@@ -140,6 +144,7 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
         1,
     )
     assert result["defects"]["interventions"] == ["17:01:00"]
+    assert result["final_report"] == "The book\n\nis built."  # every block of the message
     assert "**0.8**" in readme(result)
     with pytest.raises(ValueError, match="report_turn_absent"):
         report(transcript=transcript, tasks=tasks, report_turn=3)
@@ -155,15 +160,107 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
         pytest.param("claude-haiku-5-5", 150_000, 0, 0, 0.013, id="long-prompt"),
         pytest.param("claude-haiku-5-5", 0, 10_000, 0, 0.00235, id="five-minute-write"),
         pytest.param("claude-haiku-5-5", 0, 10_000, 10_000, 0.0031, id="one-hour-write"),
+        pytest.param("gpt-6-luna", 50_000, 0, 0, 0.0016, id="luna-short-prompt"),
+        pytest.param("gpt-6-luna", 300_000, 0, 0, 0.0077, id="luna-long-prompt"),
         pytest.param("claude-sonnet-unlisted", 50_000, 0, 0, None, id="unpriced"),
     ],
 )
 def test_a_response_is_priced_at_its_models_named_list_price_or_named_unpriced(
     model, cache_read, write, hour, dollars
 ):
-    """requirement: a response is priced at its model's named list price, a long Haiku prompt at
-    its long-prompt rate, each cache write at its recorded duration's rate, and a model with no
-    named price is left unpriced, never estimated."""
+    """requirement: a response is priced at its model's named list price, a long Haiku or Luna
+    prompt at its long-prompt rate, each cache write at its recorded duration's rate, and a
+    model with no named price is left unpriced, never estimated."""
     assert _price(model, response(model, cache_read, write=write, hour=hour)) == (
         None if dollars is None else pytest.approx(dollars)
     )
+
+
+THREAD, CHILD = "lead-thread", "child-thread"
+
+
+def ms(second):
+    return round(ts(second) * 1000)
+
+
+def event(second, kind, **payload):
+    return {"timestamp": at(second), "type": "event_msg", "payload": {"type": kind, **payload}}
+
+
+def item(second, start, body):
+    return event(
+        second, "item_completed", item=body, started_at_ms=ms(start), completed_at_ms=ms(second)
+    )
+
+
+COMMAND = "alphalattice strategy-book review --package p"
+
+
+def rollout(command=COMMAND):
+    """A Codex lead's rollout: the person's turn runs one product command, recorded as `command`,
+    and ends with the report, its first response counted again after the next one; the Host's
+    wake starts a second turn that is no person's message and ends with another."""
+    usage = {"input_tokens": 1_000, "cached_input_tokens": 0, "cache_write_input_tokens": 0}
+    usage |= {"output_tokens": 2_000, "reasoning_output_tokens": 0}
+    tokens = {"type": "token_usage_record", "payload": {"response_id": "r", "usage": usage}}
+    run = {"type": "CommandExecution", "id": "c1", "command": command, "exit_code": 0}
+    run["aggregated_output"] = '{"status": "REFUSED", "failure_code": "review.not_ready"}'
+    started = {"turn_attribution": {"turn_trigger": "exec"}}
+    woken = {"turn_attribution": {"turn_trigger": "queue"}}
+    said = [{"type": "text", "text": "hello", "text_elements": []}]
+    return [
+        {"timestamp": at(0), "type": "session_meta", "payload": {"id": THREAD}},
+        {"timestamp": at(0), "type": "turn_context", "payload": {"model": "gpt-6-luna"}},
+        event(0, "task_started", **started),
+        item(0, 0, {"type": "UserMessage", "id": "u1", "content": said}),
+        tokens | {"timestamp": at(10)},
+        item(30, 10, run),
+        item(31, 31, {"type": "SubAgentActivity", "id": "s1", "agent_thread_id": CHILD}),
+        tokens | {"timestamp": at(40), "payload": {"response_id": "r2", "usage": usage}},
+        tokens | {"timestamp": at(41), "payload": {"response_id": "r", "usage": usage}},
+        event(48, "task_complete", last_agent_message="The report."),
+        event(60, "task_started", **woken),
+        item(60, 60, {"type": "UserMessage", "id": "u2", "content": said}),
+        tokens | {"timestamp": at(65), "payload": {"response_id": "r3", "usage": usage}},
+        event(70, "task_complete", last_agent_message="Noted."),
+    ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        COMMAND,
+        ["powershell.exe", "-Command", COMMAND],
+        COMMAND.split(),
+        ["alphalattice", "strategy-book", "review"],
+    ],
+    ids=["text", "shell", "argv", "argv-of-three"],
+)
+def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
+    """requirement: a Codex rollout reads as the same report: person turns a wake never ends,
+    one call per response, each recorded command form, the final message and each child."""
+    lead = write(tmp_path / f"rollout-2026-12-08T17-00-00-{THREAD}.jsonl", rollout(command))
+    child = {"source": {"subagent": {"thread_spawn": {"agent_role": "evidence_analyst"}}}}
+    first = {"timestamp": at(31), "type": "session_meta", "payload": {"id": CHILD, **child}}
+    write(tmp_path / f"rollout-2026-12-08T17-00-31-{CHILD}.jsonl", [first, {"timestamp": at(46)}])
+    tasks = tmp_path / "tasks.tsv"
+    tasks.write_text("", encoding="utf-8")
+
+    result = report(transcript=lead, tasks=tasks, report_turn=1)
+
+    turns = [["2026-12-08T17:00:00Z", "2026-12-08T17:00:48Z"]]  # its own end; a wake ends none
+    assert result["span"]["turns"] == turns and result["span"]["end"] == "2026-12-08T17:01:10Z"
+    assert (result["minutes_to_report"], result["model_calls"]) == (0.8, 3)
+    assert result["final_report"] == "The report."
+    stages = result["split"]["buckets_s"]
+    assert stages == {
+        "agent:model": 25,
+        "cli:strategy-book review": 20,
+        "person": 17,
+        "subagents": 6,
+        "wait": 2,
+    }
+    assert result["defects"]["refusals"] == [
+        ["17:00:30", "product", "strategy-book review", "review.not_ready"]
+    ]
+    assert result["cost"]["subagents_spawned"] == 1

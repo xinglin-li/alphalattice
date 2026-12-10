@@ -2059,13 +2059,13 @@
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
     "evaluation.a_real_use_prices_each_kept_child_by_its_role": {
-      "description": "The native leg's real-use action reads the lead's transcript and each child Claude Code keeps beside the lead's session, priced under the role its spawn metadata names.",
+      "description": "The native leg's real-use action reads a Claude Code session and its kept children, or a Codex day's turns and kept rollouts, pricing each child under the role its spawn metadata names.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
     },
     "evaluation.a_real_use_report_reads_its_kept_run": {
-      "description": "A real use's report reads its kept transcripts, Task list and words: minutes to the report turn, the stage split, AlphaLattice's share, cost by role at named list prices and its defects.",
+      "description": "A real use's report reads its kept transcripts, a Codex rollout as a Claude Code transcript, Task list and words: minutes to the report turn, the stage split, AlphaLattice's share, cost by role at named list prices and its defects.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -2294,6 +2294,12 @@
     },
     "evaluation.the_path_explorer_follows_a_lost_connection": {
       "description": "If the path explorer resent a request whose connection was lost, cut work could run twice, and a served Host that died would read as a missing Task.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.two_real_uses_compare_blind": {
+      "description": "Two real uses render one blind page of readings by role and both final reports, labelled A or B, with each host named only in its key file.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
