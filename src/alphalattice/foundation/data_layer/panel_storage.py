@@ -783,6 +783,16 @@ def _authorize_panel_catalog_part(
     return binding, body_bytes
 
 
+def _held_admission(
+    workspace: Path, binding: PanelStorageBinding, content_hash: str, input_binding: str | None
+) -> tuple[PanelStorageBinding, int]:
+    """The part's exact active hold, read as `open_panel_catalog_part` reads it first."""
+    from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
+
+    with history_runtime._array_reader() as (_root, read):
+        return _authorize_panel_catalog_part(read, workspace, binding, content_hash, input_binding)
+
+
 def open_panel_catalog_part(
     workspace: Path,
     binding: PanelStorageBinding,
@@ -1037,8 +1047,11 @@ def open_panel_part(
     content_hash: str,
     metadata_hash: str,
     storage: object | None = None,
+    held: PanelPart | None = None,
 ) -> PanelPart:
-    """Bind a semantic part address to its declared Data body."""
+    """Bind a semantic part address to its declared Data body. Every open passes the live
+    admission; a `held` catalog part this address opened before keeps its descriptor, unread
+    again, only while its exact hold still names its binding and body size."""
     if uri != resolver.feature_panel_chunk_uri(content_hash):
         raise ValueError("feature panel chunk URI does not match its content hash")
     bound = _input_panel_binding(resolver.root)
@@ -1066,9 +1079,13 @@ def open_panel_part(
         )
         if expected is not None and expected[3] != binding.artifact_id:
             raise ValueError(f"feature_panel.chunk_commitment_conflict: input part {content_hash}")
-        part = open_panel_catalog_part(
-            resolver.root.parent, binding, content_hash, input_binding=input_binding
-        )
+        if not isinstance(held, PanelCatalogChunk) or _held_admission(
+            resolver.root.parent, binding, content_hash, input_binding
+        ) != (held.binding, held.byte_count):
+            held = open_panel_catalog_part(
+                resolver.root.parent, binding, content_hash, input_binding=input_binding
+            )
+        part = held
     if artifact_metadata_hash(part.schema.metadata or {}) != metadata_hash:
         raise ValueError(f"feature_panel.chunk_commitment_conflict: {content_hash}")
     if (

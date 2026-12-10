@@ -2120,7 +2120,7 @@
       "seconds": 1
     },
     "evaluation.a_stand_in_member_reads_its_printed_route_back": {
-      "description": "A scripted review member reads the submit route its bundle prints, quoted for the served shell, back as the exact arguments the Host joined.",
+      "description": "A scripted review member reads the submit route its bundle prints, in the one form Bash and PowerShell both read, back as the exact arguments the Host rendered, spaced and quoted paths included.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -2430,6 +2430,12 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "It runs real Feature builds over a fixture workspace, two passes in one Market update, against a cold second pass's stored rows."
+    },
+    "feature_engine.a_composition_opens_each_part_once": {
+      "description": "If a day's Panel composition admitted a part again for each read, a reused year would pay its catalog admission three or four times in every Daily; its axis, identity rows and schema share one open.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
     },
     "feature_engine.a_first_use_loads_its_base_part_once": {
       "description": "A first use's Feature build loads its empty base part once: its head moves once from genesis, to the digest of the rows it stored.",

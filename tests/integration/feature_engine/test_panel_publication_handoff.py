@@ -879,6 +879,7 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
         bind_panel_input,
         open_panel_manifest_part,
         open_panel_manifest_parts,
+        open_panel_part,
         panel_storage_facts,
     )
     from alphalattice.kernel.identity import blake3_filename, file_facts
@@ -940,6 +941,13 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
             ValueError, match=f"feature_panel.chunk_unserved: {binding.artifact_id}"
         ):
             open_panel_manifest_part(PanelArtifactResolver(tmp_path / "other" / "artifacts"), chunk)
+        # A part this address opened before is admitted again, never served on its descriptor.
+        claim = {k: v for k, v in original.items() if k != "chunk_hash"} | {"storage": binding}
+        other = PanelArtifactResolver(tmp_path / "other" / "artifacts")
+        with pytest.raises(
+            ValueError, match=f"feature_panel.chunk_unserved: {binding.artifact_id}"
+        ):
+            open_panel_part(other, content_hash=digest, held=part, **claim)
 
         measured = panel_storage_facts(resolver, [chunk])
         assert panel_storage_facts(resolver, [chunk, chunk]) == measured

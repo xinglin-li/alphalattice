@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:0443d1359d81ce7f14ee6f0e6b84b0f59a6b18b2d67ea4e37606d084d932c304",
+   "successor": "blake3:d6c0e4b7f03ec88c5664971ac5afa8f2aab665bb994b9056838392550a88a288",
+   "change": "A daily update reads each stored Panel part's descriptor once",
+   "reason": "A Daily reads each Panel part's descriptor once per composition, with its live admission on every open; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:2ad30e080d4c477c943fa0724646b0e166a52d85a4b11555b414315d3403d689",
+   "successor": "blake3:38e237b8a932ba0acd8514eb091bdf55910d33ad55d9d6f4c58c2a23b95ab080",
+   "change": "A daily update reads each stored Panel part's descriptor once",
+   "reason": "A Daily reads each Panel part's descriptor once per composition, with its live admission on every open; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:2ad30e080d4c477c943fa0724646b0e166a52d85a4b11555b414315d3403d689",
+   "successor": "blake3:38e237b8a932ba0acd8514eb091bdf55910d33ad55d9d6f4c58c2a23b95ab080",
+   "change": "A daily update reads each stored Panel part's descriptor once",
+   "reason": "A Daily reads each Panel part's descriptor once per composition, with its live admission on every open; results unchanged"
+  }
+ ]
+}
