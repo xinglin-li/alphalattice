@@ -386,42 +386,62 @@ class CurrentUniverseMaintenance:
                         listing.listing_id not in self.full_audit_listing_ids,
                     )
                     futures[future] = item, listing, existing, audit_start
-                # One retained instance serves every completed fetch that is
-                # ready to apply and, for the last chunk, the run's close, so a
-                # one-listing run pays one open and one checkpoint after its
-                # fetch. It is taken on a completion, never before one, and
-                # released again whenever the next completion is still in
-                # flight: nothing is held while the Provider is awaited.
                 pending = set(futures)
+                ready: list[_Ready] = []
+                # Start writing halfway through the retained fetch chunk so writes can overlap
+                # its remaining fetches. Apply an already finished chunk together.
+                apply_at = (self.chunk_size + 1) // 2
                 with ExitStack() as retained:
                     held = False
-                    while pending:
-                        # Every fetch completed by now applies as one batch: a replay's whole
-                        # chunk, a network run's arrivals, so writes still overlap the fetches.
-                        done = pool.wait_next(pending)
-                        pending.difference_update(done)
+
+                    def hold_writer() -> None:
+                        nonlocal held
                         if not held:
                             retained.enter_context(self._retained())
                             held = True
-                        ready: list[_Ready] = []
-                        for future in sorted(done, key=lambda each: futures[each][0].listing_id):
-                            item, listing, existing, audit_start = futures[future]
-                            try:
-                                ready.append(
-                                    (item, listing, existing, audit_start, future.result())
-                                )
-                            except ProviderFetchError as exc:
-                                systemic_failure = self._fetch_failed(
-                                    item, exc, observed_at=now, systemic=systemic_failure
-                                )
-                                self._publish_running(current_item=listing.symbol)
+
+                    def apply_ready() -> None:
+                        nonlocal ready, systemic_failure
+                        if not ready:
+                            return
+                        batch, ready = ready, []
+                        hold_writer()
                         with span("write", "listing_maintenance"):
-                            results = self._apply_listings(ready, observed_at=now)
+                            results = self._apply_listings(batch, observed_at=now)
                         for result in results:
                             if result.startswith("DEFERRED:"):
                                 systemic_failure = systemic_failure or result.partition(":")[2]
-                        self._publish_applied(ready, results)
-                        if pending and not any(f.done() for f in pending):
+                        self._publish_applied(batch, results)
+
+                    while pending:
+                        arrivals: list[_Ready] = []
+                        try:
+                            done = pool.wait_next(pending)
+                            pending.difference_update(done)
+                            for future in sorted(
+                                done, key=lambda each: futures[each][0].listing_id
+                            ):
+                                item, listing, existing, audit_start = futures[future]
+                                try:
+                                    arrivals.append(
+                                        (item, listing, existing, audit_start, future.result())
+                                    )
+                                except ProviderFetchError as exc:
+                                    apply_ready()
+                                    hold_writer()
+                                    systemic_failure = self._fetch_failed(
+                                        item, exc, observed_at=now, systemic=systemic_failure
+                                    )
+                                    self._publish_running(current_item=listing.symbol)
+                        except BaseException:
+                            # Earlier waits already delivered these listings. The interrupted
+                            # wait's arrivals still belong to the normal pending/resume path.
+                            apply_ready()
+                            raise
+                        ready.extend(arrivals)
+                        if len(ready) >= apply_at or not pending:
+                            apply_ready()
+                        if held and pending and not any(f.done() for f in pending):
                             retained.close()
                             held = False
                     if after_fetch is not None and (last_chunk or systemic_failure is not None):

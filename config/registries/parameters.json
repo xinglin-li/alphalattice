@@ -4676,6 +4676,11 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::apply_at::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Start applying after half the retained fetch chunk arrives so writes can overlap its remaining fetches."
+},
 "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py::__post_init__::3": {
 "class": "METHOD",
 "count": 1

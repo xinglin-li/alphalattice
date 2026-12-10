@@ -117,7 +117,14 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ProviderAdjustedSeriesRevision,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.execution import EVENTS, EventDeadline, Events, Timers, execution_port
+from alphalattice.kernel.execution import (
+    EVENTS,
+    EventDeadline,
+    Events,
+    ExecutionStopped,
+    Timers,
+    execution_port,
+)
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
@@ -1567,9 +1574,11 @@ def test_baseline_qualification_keeps_an_explicit_cutoff_and_refuses_future_sour
     assert "boundary" not in seen
 
 
+@pytest.mark.parametrize("stopped", [False, True], ids=["arrivals", "stop-between-arrivals"])
 def test_daily_transport_workers_fetch_only_and_main_thread_persists(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, stopped: bool
 ) -> None:
+    """Apply arrivals together on the writer and preserve observed work on stop."""
     manifest, market_data, _, _ = _maintenance_workspace(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
     )
@@ -1632,15 +1641,15 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
     provider = ConcurrentFixtureProvider()
     main_thread = get_ident()
 
-    # Both fetches are complete when the run first waits, as a replay's whole chunk is, so the
-    # two listings apply as one batch, which reads each kind once for both listings.
-    def complete_chunk(futures):
+    def next_arrival(futures):
+        if stopped and len(futures) == 1:
+            raise ExecutionStopped("cancelled")
         done, pending = futures_wait(futures, timeout=10, return_when=ALL_COMPLETED)
         assert not pending
-        return done
+        return {next(iter(done))}
 
     pool = execution_port().process_threads("universe-refresh", workers=2)
-    monkeypatch.setattr(pool, "wait_next", complete_chunk)
+    monkeypatch.setattr(pool, "wait_next", next_arrival)
     reads: list[tuple[str, int]] = []
 
     def counted(name: str):
@@ -1666,6 +1675,16 @@ def test_daily_transport_workers_fetch_only_and_main_thread_persists(
         max_workers=2,
         mutation_gate=WorkspaceMutationGate(),
     )
+    if stopped:
+        with pytest.raises(ExecutionStopped, match="cancelled"):
+            runner.run(observed_at=NOW)
+        documents = market_data.current_universe_maintenance_listings(runner.maintenance_id)
+        assert sorted((row.state, row.attempt_count) for row in documents) == [
+            ("PENDING", 1),
+            ("UPDATED", 1),
+        ]
+        return
+
     outcome = runner.run(observed_at=NOW)
     assert outcome.status is CurrentUniverseMaintenanceStatus.COMPLETED
     # An overlap re-sent unchanged, as providers do daily, changes only the new session.
