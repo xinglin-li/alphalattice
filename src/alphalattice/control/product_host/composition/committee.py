@@ -1059,7 +1059,11 @@ def _opened(floor: Floor, session: tuple[str, str], task: str, now: datetime) ->
     return {
         "status": "COMMITTEE_OPEN",
         "stage": floor.stage(now),
-        **({"pm_key": floor.key("PM"), "pm_route": pm_route(floor)} if mine else {}),
+        **(
+            {"pm_key": floor.key("PM"), "pm_route": pm_route(floor), **pm_citations(floor)}
+            if mine
+            else {}
+        ),
         **{k: v for k, v in step.items() if k != "next_requests"},
         # Once no member's stance can arrive, the PM's own step is its next move, without them.
         "next_requests": {
@@ -2220,6 +2224,27 @@ def route(
         "its shape is wrong, send the corrected message the refusal offers.",
         ROUTE_END,
     )
+
+
+def pm_citations(floor: Floor) -> dict[str, list[dict[str, str]]]:
+    """What the PM's own messages cite, by alias: each fact's words, and each point's with the
+    holdings it targets, written with their names and weights (`render`), so its stance needs
+    no member's bundle."""
+    held = floor.opened["holdings"]
+    return {
+        "facts": [
+            {"alias": f["alias"], "text": render(f["text"], held)}
+            for f in floor.opened.get("facts", ())
+        ],
+        "points": [
+            {
+                "alias": p["alias"],
+                "text": render(p["text"], held),
+                "target_text": render(", ".join(p["targets"]), held),
+            }
+            for p in floor.opened["tension_points"]
+        ],
+    }
 
 
 def pm_route(floor: Floor) -> tuple[str, ...]:

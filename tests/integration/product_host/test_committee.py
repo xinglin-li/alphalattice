@@ -75,6 +75,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
     worded_refusal,
 )
+from alphalattice.interface.local_application.client import compact_display
 from alphalattice.interface.local_application.portfolio_research import CommitteeMessage
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
@@ -517,6 +518,19 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
         now=now[0],
     )
     assert len(floor.opened["tension_points"]) > 12
+    # The PM's open as the CLI prints it (`compact_display`): every point and fact whole, past
+    # the eight a list's preview keeps.
+    opened = committee.operate(
+        store,
+        Request(operation="COMMITTEE_OPEN", update_task_id=UUID(task)),
+        now[0],
+        provenance=RequestProvenance(vendor="claude-code", session="s-1", goal_id=str(UUID(int=7))),
+        dated=lambda: (readback | {"task_id": task}, evidence),
+        file_floor=lambda: None,
+    )
+    printed = compact_display(opened)["data"]
+    assert len(opened["points"]) == len(floor.opened["tension_points"])
+    assert printed["points"] == opened["points"] and printed["facts"] == opened["facts"]
     view = committee.state(floor, "ALPHA", 0, now[0])
     agenda = view["agenda"]
     assert len(agenda["aliases"]) == 12
@@ -917,8 +931,18 @@ def test_the_floor_answers_a_member_only_with_its_own_key(
     assert "together" in route and "--max-wait" in route
     assert "schema show" not in route and "committee show" not in route
     assert committee.ALIAS_RULE in route  # the PM names by alias as its members do (#6)
+    # What the PM cites rides with its route, the holdings named: no member's bundle to read.
+    held = {h["alias"]: h["name"] for h in floor.opened["holdings"]}
+    assert [f["alias"] for f in opened["facts"]] == [f["alias"] for f in floor.opened["facts"]]
+    points = {p["alias"]: p["target_text"] for p in opened["points"]}
+    assert points.keys() == {p["alias"] for p in floor.opened["tension_points"]}
+    named = [p for p in floor.opened["tension_points"] if p["targets"]]
+    assert named and all(  # each holding a point targets is written with its name
+        f"{h} ({held[h]}," in points[p["alias"]] for p in named for h in p["targets"]
+    )
     other = ask("COMMITTEE_OPEN", session="s-2")  # whose route it is, and the floor's read
-    assert not {"pm_key", "pm_route"} & set(other) and other["detail"] == committee.OPENER_WORDS
+    assert not {"pm_key", "pm_route", "facts", "points"} & set(other)
+    assert other["detail"] == committee.OPENER_WORDS
     assert other["next_requests"]["read"] == {"operation": "COMMITTEE_READ", "update_task_id": TASK}
     plain = CommitteeMessage(kind="STANCE", text="Hold H1.")
     codes = [

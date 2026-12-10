@@ -1871,11 +1871,11 @@ _IMPORTANT: Final = frozenset(
 """The fields a compact view always keeps whole: an answer's state, its way on and its limits."""
 
 
-STEP_PAYLOAD: Final = ("checkpoint", "pm_route", "summary", "messages", "facts")
+STEP_PAYLOAD: Final = ("checkpoint", "pm_route", "summary", "messages", "facts", "points")
 """What an answer's next move reads, kept whole in this order (`step_payload`): a road's
 checkpoint (its next action, each Analyst bundle and its route), the PM's route, the owner's own
 digest (a report's positions and the committee's verdict), the floor messages addressed to the
-reader and the floor's citable facts."""
+reader, the floor's citable facts and its points, each with the holdings it targets."""
 
 
 def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], list[str]]:

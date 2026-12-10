@@ -10811,6 +10811,18 @@
     "meaning": "The PM's own route with its key: start the three members together, the message fields and schema, each ruling and the verdict once the wait answers `settled`."
    },
    {
+    "name": "facts",
+    "kind": "array",
+    "required": false,
+    "meaning": "For the session that opened the floor, each fact its messages cite, its floor `alias` and `text`, the holdings it names written with their names and weights: no member's bundle is needed to cite it."
+   },
+   {
+    "name": "points",
+    "kind": "array",
+    "required": false,
+    "meaning": "For the session that opened the floor, each point on the floor, its floor `alias`, `text` and `target_text`, the holdings it targets written with their names and weights, for its stance's positions."
+   },
+   {
     "name": "next_requests",
     "kind": "object",
     "required": true,
