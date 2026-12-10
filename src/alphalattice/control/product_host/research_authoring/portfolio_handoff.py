@@ -161,6 +161,7 @@ class PortfolioMarketContext:
     outcome_snapshot_hash: str
     formation_sessions: tuple[date, ...]
     ordered_listing_ids: tuple[str, ...]
+    panel_sessions: tuple[date, ...]
     clock: RebalanceClock = field(default_factory=EveryFormationClock)
 
 
@@ -744,7 +745,10 @@ def prepare_portfolio_market_inputs(
         raise AuthoringError("portfolio_research.local_qa_outcome_binding_mismatch")
     panel_resolver = ArtifactResolver(artifact_root)
     panel_ref = panel_resolver.feature_panel_manifest_uri(source.panel_snapshot_hash)
-    available = FeaturePanelReader(panel_resolver).available_sessions(panel_ref)
+    if isinstance(source, PortfolioMarketContext):
+        available = source.panel_sessions
+    else:
+        available = FeaturePanelReader(panel_resolver).available_sessions(panel_ref)
     # Include the owner-derived entry/holding-end sessions, not a weekday guess.
     available = tuple(
         sorted(

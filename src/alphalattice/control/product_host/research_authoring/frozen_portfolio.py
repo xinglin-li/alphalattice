@@ -265,7 +265,7 @@ def prepare_frozen_portfolio_authority(
     resolver = ArtifactResolver(artifacts)
     panel_ref = resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
     panel = resolver.load_feature_panel_manifest(panel_ref)
-    listings = tuple(FeaturePanelReader(resolver).listing_ids(panel_ref))
+    panel_sessions, listings = FeaturePanelReader(resolver).coverage_axes(panel_ref)
     recipes: tuple[FrozenHistoricalBookRecipe, ...] = FROZEN_RESEARCH_BOOK_RECIPES
     required_components = {v.component_id for recipe in recipes for v in recipe.components}
     calibrated = {
@@ -389,6 +389,7 @@ def prepare_frozen_portfolio_authority(
         outcome_snapshot_hash=bundle.outcome_snapshot_hash,
         formation_sessions=sessions,
         ordered_listing_ids=listings,
+        panel_sessions=panel_sessions,
     )
     market = prepare_portfolio_market_inputs(
         source=context,
