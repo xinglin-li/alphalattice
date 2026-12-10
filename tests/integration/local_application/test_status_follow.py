@@ -2313,6 +2313,7 @@ class _RoadHost(_FirstUseHost):
         self.review = _ScriptedHost(workspace)
         self.held = False
         self.road = True  # the Host starts the review road on the activated book
+        self.asks_analysts = False  # the road stops at its own question on who reads
         self.packages = ["pkg"]
         self.first_use: str | None = None  # the package the installation names for a first use
         self.evidence_stops: list[dict[str, Any]] = []
@@ -2366,6 +2367,11 @@ class _RoadHost(_FirstUseHost):
                     "analyst_bundles": [{"bundle_directory": "a", "answer_file": "a/answer.json"}],
                 }
                 answer = {"status": "JUDGEMENT", "road_id": "r-1", "checkpoint": checkpoint}
+                if self.asks_analysts:
+                    asked = {"question": "This review has 1 Analyst bundle.", "question_id": "q"}
+                    relay = {"operation": "ANALYST_READS_SET", "person_confirmation": asked}
+                    answer = {"status": "PERSON_DECISION", "road_id": "r-1"}
+                    answer["next_requests"] = {"relay": relay}
             case "RESEARCH_UPDATE_READBACK" | "ANALYST_READS" | "AGENT_BUNDLE_PREPARE":
                 answer = self.review.request(document, timeout)
             case operation if operation.startswith("EVIDENCE_"):
@@ -2423,6 +2429,8 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert activated["bundle_directory"] == named
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
+    codes = [q["code"] for q in answer["first_use"]["person_questions"]]
+    assert codes == ["network.daily_updates", "review.analyst_reads"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
@@ -2490,6 +2498,16 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     held = _first_use(host, bundle_root=tmp_path / "analysts-6")
     assert held["first_use"]["stopped_at"] == "activate"
     assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
+    # A road stopped at its own question on who reads is the one asked: the first use's own
+    # leaves the answer, so the person's answer is relayed in that question's words alone.
+    host = _RoadHost(tmp_path / "workspace-7")
+    host.asks_analysts = True
+    asked = _first_use(host, bundle_root=tmp_path / "analysts-7")
+    assert asked["status"] == "PERSON_DECISION", asked
+    assert [q["code"] for q in asked["first_use"]["person_questions"]] == ["network.daily_updates"]
+    said = asked["first_use"]["ask_now"]
+    assert said[0].startswith("You can watch this run in the Workbench") and len(said) > 1, said
+    assert not [line for line in said if "analyst-reads" in line or "Analyst subagent" in line]
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
