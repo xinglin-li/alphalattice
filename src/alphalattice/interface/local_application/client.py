@@ -3040,6 +3040,9 @@ def _rerun(args: argparse.Namespace, *, continuation: dict[str, Any] | None = No
     line = list(verb.words)
     for flag, name in (*verb.fields, ("--max-wait", "max_wait"), ("--notify", "notify")):
         value = (continuation or {}).get(name, getattr(args, name, None))
+        if isinstance(value, bool):  # a switch, named only when on
+            line += [flag] if value else []
+            continue
         for each in value if isinstance(value, list) else [] if value is None else [value]:
             line += [flag, str(Path(each).resolve() if isinstance(each, Path) else each)]
     if args.output:
@@ -3979,6 +3982,15 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if package and forward.get("status") != "NO_BOOK_YET":
             controls = join([*prefix, "strategy-book", "controls", "--package", package], shell())
             answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
+        elif root is None and note is None and client.goal and len(chosen) == 1:
+            # One send takes the rest of the road: this first use again, naming its own review
+            # folder, which the Host's review of the activated book uses too.
+            folder = client.workspace / FIRST_USE_REVIEW
+            again = argparse.Namespace(
+                **{**vars(args), "command": "first-use", "bundle_root": folder}
+            )
+            command = join([*prefix, *_rerun(again)], shell())
+            answer.update(next_action="RUN_THE_FIRST_USE_ROAD", next_command=command)
         else:
             answer["next_action"] = "RUN_THE_BOOK" if package else "BUILD_THE_STRATEGY"
             answer["next_command"] = road[2 if package else 1]["command"].replace(

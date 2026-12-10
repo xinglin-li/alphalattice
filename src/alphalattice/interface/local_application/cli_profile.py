@@ -73,6 +73,7 @@ LOCAL_COMMANDS = (
         fields=(
             ("--sentence", "objective"),
             ("--date", "target_date"),
+            ("--new-research", "new_research"),
             ("--dir", "bundle_root"),
             ("--package", "strategy_package_id"),
             ("--update", "update_task_id"),

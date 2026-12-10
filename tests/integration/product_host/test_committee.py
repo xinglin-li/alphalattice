@@ -591,6 +591,8 @@ def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_pa
             assert refused["agenda_points"] == agenda["aliases"]
             # The refusal names the point off the agenda, so its author changes that key alone.
             assert refused["off_agenda"] == [first] and f"names {first}," in refused["detail"]
+            # It says what the agenda holds, so the resend needs no read of the floor.
+            assert f"it holds {', '.join(agenda['aliases'])}." in refused["detail"]
         else:  # a target or a fact-keyed position the Host drops: the message, ready to send
             assert refused["next_requests"]["corrected"]["committee_message"]["text"]
     # regression (a fresh-folder first use): a point typed by its kind, or a holding by its name,

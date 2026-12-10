@@ -258,12 +258,16 @@ const I18N = (() => {
       'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
-      const slot = id === 'research_workspace.data_root_conflict.detail' ? '{root}' : '{subject}';
-      const parts = words.en.split(slot);
+      // Every slot the sentence names is captured, and each Chinese slot takes its own value.
+      const pieces = words.en.split(/(\{\w+\})/), slots = pieces.filter((_, i) => i % 2);
+      const parts = pieces.filter((_, i) => !(i % 2));
       if (!s.startsWith(parts[0])) continue;
       const pattern = '^' + parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.*?)') + '$';
       const match = s.match(new RegExp(pattern));
-      if (match) { let i = 0; return words['zh-CN'].replaceAll(slot, () => match[++i]); }
+      if (match) {
+        return words['zh-CN'].replace(/\{\w+\}/g,
+          (slot) => slots.includes(slot) ? match[slots.indexOf(slot) + 1] : slot);
+      }
     }
     // The unit's recorded cause and way on follow this registered sentence.
     const unitStop = MESSAGE_WORDS['evidence.unit_stopped'];

@@ -96,6 +96,7 @@
         "zh-CN": "本次更新中退出的上市标的期末权重为零。退出项列出标识、名称、变化和依据。变化以组合权重的基点表示，变化基准中的单位和交易日与持仓采用相同的口径。仅在存在发布记录时提供。"
       }
     },
+    "native_bridge.project_declaration_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No configured AlphaLattice project declares this host for this Session: neither the agent project this command runs from nor a folder above the workspace. Run this answer's `commands` in order: this host's configure of your agent project (the checkout, or the folder the installed product configured), then `serve --no-browser --detach` and `session bind` from it, each naming your workspace, which may be kept anywhere. A workspace or data folder is never the agent project.", "zh-CN": "没有已配置的 AlphaLattice 项目为此会话声明这个宿主：本命令运行所在的代理项目和工作区之上的文件夹都没有。请依次运行此回答的 `commands`：先由这个宿主配置你的代理项目（检出目录，或已安装产品所配置的文件夹），再从该项目运行 `serve --no-browser --detach` 和 `session bind`，各自指明你的工作区，工作区可以放在任何位置。工作区或数据文件夹从来不是代理项目。"}},
     "door.operation_unknown": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Choose a registered operation from operation list.", "zh-CN": "请从操作列表中选择已注册的操作。"}},
     "door.operation_duplicate": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Two families registered the same operation. Repair the Host installation.", "zh-CN": "两个模块组注册了同一操作。请修复 Host 安装。"}},
     "door.operation_unregistered": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host is missing a registered operation. Repair the Host installation.", "zh-CN": "Host 缺少已注册的操作。请修复 Host 安装。"}},
@@ -548,10 +549,10 @@
     "committee.agenda.detail": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
-      "arguments": ["subject"],
+      "arguments": ["subject", "points"],
       "words": {
-        "en": "This message names {subject}, which the agenda does not hold. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
-        "zh-CN": "此消息指明了议程中没有的 {subject}。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
+        "en": "This message names {subject}, which the agenda does not hold; it holds {points}. Use agenda point aliases (T<number>) or holding aliases (H<number>) as keys in committee_message.positions. Cite fact aliases (S<number>) in the text. The PM may raise one below-line point through a REPLY's positions; other messages name only agenda or raised points, which `agenda_points` lists. Send the offered correction, or revise the named text field.",
+        "zh-CN": "此消息指明了议程中没有的 {subject}；议程包含 {points}。`committee_message.positions` 的键应使用议题别名 T<number> 或持仓别名 H<number>。事实别名 S<number> 在正文中引用。PM 可在一条 REPLY 的立场中提请讨论一个议程线以下的议题。其他消息只能指明 `agenda_points` 所列的议题或已提请的议题。请发送提供的更正，或修改所指明的文本字段。"
       }
     },
     "committee.daily": {
@@ -1364,8 +1365,8 @@
         "pointer"
       ],
       "words": {
-        "en": "omitted_sections names each part of data this summary leaves out to stay within 32 KiB, omitted_left counts any more, next_page counts the offers left and gives the option that lists them, and error_info.field_violations_left counts the violations not shown. Read a part with --section <path>, or the complete answer at {pointer}.",
-        "zh-CN": "omitted_sections 列出本摘要为保持在 32 KiB 以内而省略的 data 各部分，omitted_left 计数其余未列出的部分，next_page 计数其余的下一步并给出列出它们的选项，error_info.field_violations_left 计数未显示的字段违规。用 --section <路径> 读取其中一部分，或在 {pointer} 读取完整答复。"
+        "en": "omitted_sections names, by the path --section reads, each part this summary leaves out to stay within 32 KiB, omitted_left counts any more, next_page counts the offers left and gives the option that lists them, and error_info.field_violations_left counts the violations not shown. Read a part with --section <path>, or the complete answer at {pointer}.",
+        "zh-CN": "omitted_sections 按 --section 读取的路径列出本摘要为保持在 32 KiB 以内而省略的各部分，omitted_left 计数其余未列出的部分，next_page 计数其余的下一步并给出列出它们的选项，error_info.field_violations_left 计数未显示的字段违规。用 --section <路径> 读取其中一部分，或在 {pointer} 读取完整答复。"
       }
     },
     "read.summary_only": {

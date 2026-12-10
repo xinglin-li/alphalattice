@@ -43,7 +43,7 @@ from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application import client as client_module
 from alphalattice.interface.local_application import native_bridge, retrieval_environment
-from alphalattice.interface.local_application.cli import main
+from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_HOST_WAITS,
     client_failure,
@@ -2216,11 +2216,17 @@ class _FirstUseHost:
 
 
 def _first_use(
-    host: _FirstUseHost, named: str = "2026-10-12", *, setup_ready: bool = True, **fields: Any
+    host: _FirstUseHost,
+    named: str = "2026-10-12",
+    *,
+    setup_ready: bool = True,
+    offered: str | None = None,
+    **fields: Any,
 ) -> dict[str, Any]:
     """Run the first use; its agent setup counts as filled unless the test reads the real gate
-    (a fresh checkout, as on GitHub's runners, has no installed command or retrieval runtime)."""
-    args = SimpleNamespace(
+    (a fresh checkout, as on GitHub's runners, has no installed command or retrieval runtime).
+    Given ``offered``, a command the product printed, it runs that command as the CLI parses it."""
+    args: Any = SimpleNamespace(
         objective="Positions for Monday.",
         target_date=named,
         max_wait=None,
@@ -2228,6 +2234,9 @@ def _first_use(
         output=None,
         **fields,
     )
+    if offered is not None:
+        words = shlex.split(offered)
+        args = command_parser().parse_args(words[words.index("first-use") :])
     reading = native_bridge.setup_reading
 
     def filled(*where: Any) -> dict[str, Any]:  # the gate's items present, every other item as read
@@ -2501,12 +2510,25 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         _first_use(fresh, bundle_root=tmp_path / "analysts-8")
     assert not any(d["operation"] == "RUN" for d in fresh.sent)
 
-    # Without --dir the first use ends at its prepared data, as it always has; a held update
-    # still joins the road on the book, which reads it while the update waits for its data.
+    # Without --dir the first use ends at its prepared data and offers the one command that takes
+    # the rest of the road, itself naming its own review folder; sent as offered, it reaches the
+    # review. A held update still joins the road on the book while the update waits for data.
     host = _RoadHost(tmp_path / "workspace-2")
     stopped = _first_use(host)
-    assert stopped["next_action"] == "BUILD_THE_STRATEGY"
+    own = host.workspace / client_module.FIRST_USE_REVIEW
+    assert stopped["next_action"] == "RUN_THE_FIRST_USE_ROAD"
+    offered = stopped["next_command"]
+    assert "first-use prepare" in offered and "--dir" in offered and str(own.resolve()) in offered
     assert not any(d["operation"] == "RESEARCH_STRATEGY_CONTROLS" for d in host.sent)
+    road = _first_use(host, offered=offered)
+    assert (road["status"], road["road_id"]) == ("JUDGEMENT", "r-1"), road
+    # Separate research the person asked for stays separate in the command offered.
+    separate = _first_use(_RoadHost(tmp_path / "workspace-2s"), new_research=True)
+    assert (
+        command_parser()
+        .parse_args((words := shlex.split(separate["next_command"]))[words.index("first-use") :])
+        .new_research
+    )
     declaration = host.sent[0]["goal_declaration"]
     assert declaration["objective"] == "Positions for Monday."
     assert declaration["target_date"] == "2026-10-12"

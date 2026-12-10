@@ -162,7 +162,7 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
             "where an entry's workspace ends, never printed"
         ),
         ("interface/local_application/native_bridge.py", "declaration_setup"): (
-            "a missing declaration's bind, the step after its configure"
+            "a missing declaration's serve and bind, the steps after its configure"
         ),
         ("interface/local_application/cli_profile.py", "<module>"): "`session bind`'s help",
         ("interface/local_application/native_setup.py", "main"): "the bridge setup's bind option",

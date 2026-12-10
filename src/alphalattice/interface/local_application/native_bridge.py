@@ -1654,16 +1654,18 @@ def declaration_setup(project: Path, host: str) -> list[str]:
         host: The host whose declaration is missing.
 
     Returns:
-        This host's configure of the project, with the product's own interpreter, then the bind
-        run from it.
+        This host's configure of the project, with the product's own interpreter, then a Host
+        serving the workspace (the bind is sent to one; one already serving answers so), then
+        the bind run from it.
     """
     checkout = resolve_playpen_root(Path(__file__))
     python = checkout / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     python = python if (checkout / "pyproject.toml").is_file() else Path(sys.executable)
     module = "alphalattice.interface.local_application.native_setup"
     configure = [str(python), "-m", module, "--project", str(project), "configure", "--host", host]
-    bind = [*cli_invocation.command_prefix(), "--workspace", "<dir>", "session", "bind"]
-    return [join(configure, shell()), join(bind, shell())]
+    named = [*cli_invocation.command_prefix(), "--workspace", "<dir>"]
+    serve, bind = [*named, "serve", "--no-browser", "--detach"], [*named, "session", "bind"]
+    return [join(configure, shell()), join(serve, shell()), join(bind, shell())]
 
 
 AUTOBIND_ROOT = Path("runtime") / "native-sessions"

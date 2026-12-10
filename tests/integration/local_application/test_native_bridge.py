@@ -500,12 +500,12 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
         )
     entry = _entry()
     monkeypatch.setattr(entry.sys, "argv", ["native", "--project", str(project), "doctor"])
-    assert entry.main() == 2  # not yet configured: both steps offered, ready to run
+    assert entry.main() == 2  # not yet configured: each step offered, ready to run
     preflight = json.loads(capsys.readouterr().out)["attachment_preflight"]
     assert preflight["next_action"] == "CONFIGURE_THE_AGENT_PROJECT_THEN_BIND_FROM_IT"
-    configure, bind = preflight["commands"]
+    configure, serve, bind = preflight["commands"]  # a bind is sent to a serving Host
     assert configure.endswith("configure --host codex") and str(project.resolve()) in configure
-    assert bind.endswith("session bind")
+    assert serve.endswith("serve --no-browser --detach") and bind.endswith("session bind")
     if isinstance(git_checkout, str):
         marker = project / ".codex" / native_bridge.PROJECT_DECLARATION_NAME
         opening = Path.open

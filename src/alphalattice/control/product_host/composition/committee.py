@@ -1479,7 +1479,9 @@ def _rule_words(
     words: dict[str, Any] = {"detail": RULE_WORDS[rule].replace("{subject}", subject), "rule": rule}
     if rule == "AGENDA":
         bounded = agenda_view(floor)["agenda"] if floor else {"aliases": [], "raised": []}
-        words |= {"agenda_size": size, "agenda_points": [*bounded["aliases"], *bounded["raised"]]}
+        points = [*bounded["aliases"], *bounded["raised"]]  # named in the words: no floor read
+        words |= {"agenda_size": size, "agenda_points": points}
+        words["detail"] = words["detail"].replace("{points}", ", ".join(points))
         words["off_agenda"] = off
         if not corrected:
             words["author_revision_fields"] = ["committee_message.text"]
