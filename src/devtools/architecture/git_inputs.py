@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
@@ -210,20 +211,42 @@ def carried(keys: Iterable[str], moves: Moves) -> set[str]:
     return found
 
 
+STAGED_TREE = "ALPHALATTICE_STAGED_TREE"
+"""The staged index's tree, written once by the guard's parent before its parallel children and
+bound to that root and index: `git write-tree` holds index.lock, so two children writing one
+index at once refuse each other ('File exists')."""
+
+
+def staged_tree(root: Path) -> str:
+    """The index's tree at `root`: the one the guard's parent passed for this root and index, or,
+    with none passed for them (a standalone census), written here."""
+    passed = json.loads(os.environ.get(STAGED_TREE) or "{}")
+    if passed.get("at") == _index_at(root):
+        return str(passed["tree"])
+    return spawn.check_output(
+        ["git", "write-tree"],
+        cwd=root,
+        text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).strip()
+
+
+def staged_tree_passed(root: Path) -> dict[str, str]:
+    """The index's tree, written once, as the one variable a staged guard's children inherit."""
+    return {STAGED_TREE: json.dumps({"at": _index_at(root), "tree": staged_tree(root)})}
+
+
+def _index_at(root: Path) -> list[str]:
+    """The root and the index file a tree was written from: a passed tree answers for no other."""
+    return [str(root.resolve()), os.environ.get("GIT_INDEX_FILE", "")]
+
+
 class CensusInputs:
     """One invocation's immutable tree and lazy, revision-keyed Git inputs."""
 
     def __init__(self, root: Path, baseline: str | None, fixed: set[str], seed: set[str]) -> None:
         self.root, self.baseline, self.fixed = root, baseline, fixed
-        self.stage = (
-            spawn.check_output(
-                ["git", "write-tree"],
-                cwd=root,
-                text=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ).strip()
-            + ":"
-        )
+        self.stage = staged_tree(root) + ":"
         self.paths = {path for _, path in self.changes} if baseline is not None else set()
         listing = (
             spawn.check_output(

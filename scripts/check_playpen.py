@@ -19,7 +19,7 @@ import tempfile
 import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date
 from io import TextIOWrapper
 from pathlib import Path
@@ -27,7 +27,7 @@ from time import perf_counter
 from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.kernel.config import Change, maintainer_entry, process_override
+from alphalattice.kernel.config import Change, declare, maintainer_entry, process_override
 
 ROOT = Path(__file__).resolve().parents[1]
 STRICT_MODULES = ROOT / "config" / "mypy-strict-modules.txt"
@@ -316,7 +316,7 @@ def verdict_context(*, staged: bool, base_ref: str, baseline: str | None) -> dic
     public = ledger_records(ROOT)
     return {
         "schema": VERDICT_SCHEMA,
-        "tree": _git_text("write-tree") if staged else _git_text("rev-parse", "HEAD^{tree}"),
+        "tree": _staged_tree() if staged else _git_text("rev-parse", "HEAD^{tree}"),
         "parent": _git_text("rev-parse", f"{'HEAD' if staged else merge_base}^{{tree}}"),
         "tools": {name: installed(name) for name in GATE_TOOLS},
         "target": _git_text("rev-parse", "--verify", f"{base_ref}^{{commit}}"),
@@ -671,6 +671,27 @@ def _git_text(*args: str) -> str:
     return cast(
         str, _quiet_run(("git", *args), cwd=ROOT, capture_output=True, text=True, check=True).stdout
     ).strip()
+
+
+def _staged_tree() -> str:
+    """The index's tree, written once by a staged guard's parent (`git_inputs.staged_tree`)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.git_inputs import staged_tree
+    finally:
+        sys.path.pop(0)
+    return staged_tree(ROOT)
+
+
+def _pass_staged_tree() -> None:
+    """Before the parallel children: one `git write-tree`, its id declared for each of them (spawn
+    passes the kernel config's child environment, never a later os.environ write)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from devtools.architecture.git_inputs import staged_tree_passed
+    finally:
+        sys.path.pop(0)
+    declare(Change("staged-tree", staged_tree_passed(ROOT)), native=True)
 
 
 def _git_lines(*args: str) -> set[str]:
@@ -1354,7 +1375,7 @@ def _develop_conflicts(*, staged: bool, target: str = "develop") -> list[str]:
         if git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
             return []
         head = git("rev-parse", "-q", "--verify", "HEAD").stdout.strip()
-        tree = git("write-tree").stdout.strip()
+        tree = _staged_tree()
         named = ("-c", "user.name=fast-guard", "-c", "user.email=fast-guard@example.invalid")
         written = git(*named, "commit-tree", tree, *(["-p", head] if head else []), "-m", "staged")
         change = written.stdout.strip()
@@ -1932,6 +1953,9 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
             parser.error(f"--only names no step of this gate: {args.only}")
         return 1 if static_refusals(chosen) else 0
     admitted, skipped = admit(steps, at_commit, hook=hook)
+    if args.staged:  # one index, six children: write its tree once, before any of them starts
+        with suppress(subprocess.CalledProcessError):  # an unwritable index: each step names it
+            _pass_staged_tree()
     keys = (
         step_keys(
             (label for label, _ in admitted if not (stage and label in SNAPSHOT_STEPS.values())),

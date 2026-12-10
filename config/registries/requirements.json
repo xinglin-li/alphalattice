@@ -3497,6 +3497,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.a_staged_guard_writes_its_index_tree_once": {
+      "description": "A staged guard writes its index's tree once before its parallel steps start, and each step reads that tree, so no two steps hold one index's lock at once.",
+      "owner": "devtools.pipeline",
+      "layer": "unit",
+      "seconds": 1
+    },
     "pipeline.code_health_reports_every_row": {
       "description": "The daily code-health report reads sizes, boundaries, growers, dead code, dependencies and complexity from the tree, reuses an unchanged tree's rows, and reads a failed row as unmeasured, never zero.",
       "owner": "devtools.pipeline",
