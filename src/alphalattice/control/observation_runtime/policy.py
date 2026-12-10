@@ -335,6 +335,7 @@ PRODUCT_OPERATION_FIELDS = frozenset(
         "offered_requests",
         "latency_milliseconds",
         "request_fields",
+        "spans",
     }
 )
 

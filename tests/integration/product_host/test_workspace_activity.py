@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -731,6 +732,31 @@ def test_native_usage_callback_failure_is_isolated_from_recording_health(
             assert "PRIVATE-NATIVE-CALLBACK-EXCEPTION" not in json.dumps(state)
     finally:
         observer.close()
+
+
+@pytest.mark.proves("composition.records_map_to_spans_and_log_records")
+def test_the_spans_an_operations_own_thread_closes_ride_on_its_return(live, monkeypatch):
+    """Where an operation spent its time (its own thread's spans, largest first) is its RETURNED
+    record's, so a slow request names its parts."""
+    from contextlib import contextmanager
+
+    from alphalattice.capabilities.domain_contracts.spans import span
+    from alphalattice.control.product_host.composition import portfolio_operations_dispatch
+
+    proved = portfolio_operations_dispatch.edge_proof
+
+    @contextmanager
+    def measured(operation: str) -> Any:
+        with proved(operation), span("network", "probe"):
+            time.sleep(0.01)
+            yield
+
+    monkeypatch.setattr(portfolio_operations_dispatch, "edge_proof", measured)
+    _cli(live, "cpu-budget", "set", "--cores", "2")  # a write: a read records no operation
+    (returned,) = _items(_json(live, "/api/activity"), operation="CPU_BUDGET_SET", phase="RETURNED")
+    (row,) = [row for row in returned["payload"]["spans"] if row["detail"] == "probe"]
+    assert (row["category"], row["detail"], row["count"]) == ("network", "probe", 1)
+    assert row["inclusive_seconds"] >= 0.01 and "origin" not in row
 
 
 def _items(page: dict[str, Any], **where: object) -> list[dict[str, Any]]:

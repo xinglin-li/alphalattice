@@ -456,6 +456,8 @@ class OperationSpan:
     request_fields: list[str]
     started: float
     confirmation: PersonConfirmation | None = None
+    spans: list[dict[str, Any]] | None = None
+    """Where the operation's own thread spent its time (`spans.collect`), its return's."""
 
 
 class OperationObserver(Protocol):

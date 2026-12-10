@@ -28,6 +28,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.host_stop import HostStopping
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
+from alphalattice.capabilities.domain_contracts.spans import span as timed
 from alphalattice.control.task_control.contracts import (
     PLAN_WORK_ITEM_LIMIT,
     ResearchGoal,
@@ -1431,7 +1432,8 @@ class AlternativeEvidenceDocumentTaskAdapter:
             return failures
         reader = source.index_reader()
         try:
-            registry = reader.acquire_registry(captured_at=evidence_as_of)
+            with timed("network", "sec_registry"):
+                registry = reader.acquire_registry(captured_at=evidence_as_of)
         except Exception as error:  # named, and the preparation packs on reservations
             reason = f"{type(error).__name__}: {str(error)[:200]}"
             return {entity: reason for entity, _request in pending}
@@ -1439,18 +1441,19 @@ class AlternativeEvidenceDocumentTaskAdapter:
         self._inventory_registry = (evidence_as_of, registry)
         for entity, request in pending:
             try:
-                plan = reader.plan_entity_filings(
-                    request=request,
-                    registry=registry,
-                    entity_id=entity,
-                    read_earlier=frozenset(
-                        self.runtime.sealed_readings.read_by(
-                            entity,
-                            evidence_as_of=evidence_as_of,
-                            window_days=request.source_policy.sec_recent_8k_days,
-                        )
-                    ),
-                )
+                with timed("network", "sec_submissions"):
+                    plan = reader.plan_entity_filings(
+                        request=request,
+                        registry=registry,
+                        entity_id=entity,
+                        read_earlier=frozenset(
+                            self.runtime.sealed_readings.read_by(
+                                entity,
+                                evidence_as_of=evidence_as_of,
+                                window_days=request.source_policy.sec_recent_8k_days,
+                            )
+                        ),
+                    )
             except Exception as error:  # every source failure is named, never swallowed
                 failures[entity] = f"{type(error).__name__}: {str(error)[:200]}"
                 continue

@@ -24,6 +24,7 @@ from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import validate_hash_compatible
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.product_host.composition.answer_turns import ANSWER_FILING
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -1420,7 +1421,8 @@ class EvidenceReviewApplication:
                 ),
             )
         self._unit_obligation_cache.clear()  # a fresh run outdates any view's units
-        counted = self._source_counts(resolved.scope, evidence_as_of=evidence_as_of)
+        with span("compute", "coverage"):
+            counted = self._source_counts(resolved.scope, evidence_as_of=evidence_as_of)
         run = project_coverage_run(
             scope=resolved.scope,
             evidence_as_of=evidence_as_of,
@@ -2385,16 +2387,17 @@ class EvidenceReviewApplication:
             "operation": "EVIDENCE_PREVIEW",
             **chosen.request_fields(),
         }
-        return self._refresh_coverage(
-            dispatcher=dispatcher,
-            coverage=coverage,
-            preparation_binding_hash=preparation_binding_hash,
-            preview=preview,
-            now=now,
-            selector=chosen,
-            caller=caller,
-            explicit=selector is not None,
-        )
+        with span("write", "admission"):
+            return self._refresh_coverage(
+                dispatcher=dispatcher,
+                coverage=coverage,
+                preparation_binding_hash=preparation_binding_hash,
+                preview=preview,
+                now=now,
+                selector=chosen,
+                caller=caller,
+                explicit=selector is not None,
+            )
 
     def _refresh_in_flight(
         self, scope: PortfolioIssuerScope, *, prepare_only: bool

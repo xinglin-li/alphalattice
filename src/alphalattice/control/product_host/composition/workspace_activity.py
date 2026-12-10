@@ -621,6 +621,7 @@ class WorkspaceActivity:
                 subject=subject,
                 read=next_read(span.operation, body),
                 offered_requests=body.get("next_requests") or {},
+                spans=span.spans,
             )
 
         self._isolated(record)
@@ -712,6 +713,7 @@ class WorkspaceActivity:
         subject: dict[str, Any] | None = None,
         read: dict[str, str] | None = None,
         offered_requests: Mapping[str, Any] | None = None,
+        spans: list[dict[str, Any]] | None = None,
     ) -> None:
         payload: dict[str, Any] = {
             "operation": span.operation,
@@ -735,6 +737,8 @@ class WorkspaceActivity:
             payload["task_lifecycle"] = lifecycle
         if read is not None:
             payload["next_read"] = read
+        if spans:
+            payload["spans"] = spans
         if offered_requests is not None:
             payload["offered_requests"] = sorted(
                 name

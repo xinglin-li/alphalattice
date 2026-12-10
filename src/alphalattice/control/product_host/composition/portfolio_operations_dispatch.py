@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from alphalattice.capabilities.domain_contracts import spans
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
 )
@@ -418,6 +419,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     else replace(request, recovery_task_id=None, recovery_task_hash=None)
                 )
                 with (
+                    spans.collect(own_thread=True) as spent,
                     edge_proof(request.operation),
                     source_role_acquisition(fresh=True),
                     verified_model_read_scope(),
@@ -434,6 +436,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                             direct_person=caller == "HUMAN",
                         )
                     )
+                if span is not None and (rows := spans.readout(spent)["spans"]):
+                    span.spans = [  # the largest first, bounded for the return's inline payload
+                        {key: row[key] for key in row if key != "origin"} for row in rows[:8]
+                    ]
                 if recovery is not None:
                     source, declaration, is_preview, normalized = recovery
                     body = (

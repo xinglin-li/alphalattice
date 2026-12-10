@@ -319,10 +319,14 @@ def cpu_seconds_of(process_id: int) -> float | None:
 
 
 @contextmanager
-def collect(scope: tuple[str, str, str] | None = None) -> Iterator[SpanLedger]:
+def collect(
+    scope: tuple[str, str, str] | None = None, *, own_thread: bool = False
+) -> Iterator[SpanLedger]:
     """Open a ledger for the block; ``readout`` reads it, with the process's own resources.
 
     ``scope`` names the Task, stage and phase the block runs, for the work census alone.
+    ``own_thread`` (a request's) counts only the spans its own thread closes: it is never the
+    ledger a thread without one falls back to, and it moves no Task's ledger off that fallback.
 
     The process's CPU seconds and read/write bytes are deltas over the block. They are the
     whole process's, so a ledger that ``overlapped`` another open one shares them with it.
@@ -332,19 +336,21 @@ def collect(scope: tuple[str, str, str] | None = None) -> Iterator[SpanLedger]:
     started_at = utc_now()
     cpu, read, written = _resources()
     started = time.perf_counter()
-    with _OPEN_LOCK:
-        if _OPEN:
-            ledger.overlapped = True
-            for other in _OPEN:
-                other.overlapped = True
-        _OPEN.append(ledger)
+    if not own_thread:
+        with _OPEN_LOCK:
+            if _OPEN:
+                ledger.overlapped = True
+                for other in _OPEN:
+                    other.overlapped = True
+            _OPEN.append(ledger)
     token = _ACTIVE.set(ledger)
     try:
         yield ledger
     finally:
         _ACTIVE.reset(token)
-        with _OPEN_LOCK:
-            _OPEN.remove(ledger)
+        if not own_thread:
+            with _OPEN_LOCK:
+                _OPEN.remove(ledger)
         wall = time.perf_counter() - started
         cpu_after, read_after, written_after = _resources()
         ledger.readout_value = {

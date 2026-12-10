@@ -98,7 +98,8 @@ def test_a_span_counts_its_own_time_apart_from_the_spans_it_holds() -> None:
 
 def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger(caplog) -> None:
     """requirement (A4): a thread an owner starts inherits no context, so its spans count
-    toward the one open ledger; with two open, toward neither, and both say they overlapped."""
+    toward the one open ledger, never a request's own-thread one; with two open, toward
+    neither, and both say they overlapped."""
 
     memo = BoundedMemo(cache_id="threads", retained_size_estimate=lambda k, v: len(v))
     memo["held"] = b"x"
@@ -115,6 +116,15 @@ def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger(caplog) -> N
     assert ("hash", "thread", "host") in _rows(readout(ledger))
     assert readout(ledger)["process"]["overlapped"] is False
     assert readout(ledger)["cache_observations"][0]["hits"] == 1
+
+    # A request's ledger (`own_thread`) counts only its own thread and leaves the fallback.
+    with collect() as stage, collect(own_thread=True) as request, span("network", "own"):
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+    assert set(_rows(readout(request))) == {("network", "own", "host")}
+    assert ("hash", "thread", "host") in _rows(readout(stage))
+    assert not readout(stage)["process"]["overlapped"]
 
     with collect() as first, collect() as second:
         thread = threading.Thread(target=work)
