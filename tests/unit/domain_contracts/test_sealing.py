@@ -130,3 +130,24 @@ def test_a_sealed_record_is_encoded_once_and_checked_again_when_read(monkeypatch
         DuckDbTaskControlRegistry._verified_record(str(stored.task_id), document) for _ in "ab"
     )
     assert first == second == stored and first.input.payload is not second.input.payload
+
+
+@pytest.mark.proves("domain_contracts.a_stage_hashes_a_canonical_value_once")
+def test_large_byte_wires_never_evict_a_canonical_value_from_its_stage(monkeypatch):
+    """requirement: a stage that digests more large BLAKE3 wires than its byte bound holds still
+    hashes a canonical value once."""
+    calls = []
+
+    def counted_hash(payload, **options):
+        calls.append(payload)
+        return canonical_hash(payload, **options)
+
+    monkeypatch.setattr(bounded_memo, "canonical_hash", counted_hash)
+    axis = [f"listing-{number}" for number in range(500)]
+    wire = bytes(bounded_memo.STAGE_WIRE_BYTES - 4)
+    with stage_digests():
+        first = stage_canonical_digest(axis)
+        for number in range(9):  # nine 2 MiB wires pass the stage's 16 MiB bound
+            bounded_memo.stage_blake3_digest(number.to_bytes(4, "little") + wire)
+        assert stage_canonical_digest(axis) == first
+    assert len(calls) == 1

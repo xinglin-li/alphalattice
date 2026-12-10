@@ -224,7 +224,15 @@ class ScopedStageDigests(StageDigests):
         self.task = task
         # The stage holder's close clears these inner stores. They are not
         # open resources of an individual call within the stage.
-        self.canonical = BoundedMemo[str | bytes, str](
+        self.canonical = BoundedMemo[str, str](
+            capacity=self.capacity,
+            retained_size_estimate=lambda key, digest: getsizeof(key) + getsizeof(digest),
+            byte_capacity=_CANONICAL_CONTENT_STAGE_BYTES,
+            owner_lifetime=True,
+        )
+        # Exact BLAKE3 wires (`stage_blake3_digest`) under their own bound: a stage that digests
+        # many large wires evicts only its own, never a canonical fact it then hashes again.
+        self.blake3 = BoundedMemo[bytes, str](
             capacity=self.capacity,
             retained_size_estimate=lambda key, digest: getsizeof(key) + getsizeof(digest),
             byte_capacity=_CANONICAL_CONTENT_STAGE_BYTES,
@@ -245,6 +253,7 @@ class ScopedStageDigests(StageDigests):
         """Release every store when the stage's digest holder is cleared."""
         with self._lock:
             self.canonical.clear()
+            self.blake3.clear()
             self.wires.clear()
             super().clear()
 
@@ -340,7 +349,7 @@ def stage_digest[T](
         if len(inputs) > STAGE_WIRE_BYTES:
             return digest(inputs)
         if isinstance(inputs, bytes):
-            facts = held.canonical
+            facts = held.blake3
             with facts._lock:
                 found = facts.get(inputs)
                 if found is None:

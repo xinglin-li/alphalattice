@@ -1912,6 +1912,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "domain_contracts.a_stage_hashes_a_canonical_value_once": {
+      "description": "If a stage's large BLAKE3 wires shared the canonical facts' byte bound, a stage digesting many of them would evict a small canonical value and hash it again.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.a_wait_ends_by_its_deadline_or_its_stop": {
       "description": "A wait returns its check's first result, or ends by name at its deadline or its stop event, and refuses an unbounded deadline.",
       "owner": "alphalattice.capabilities.domain_contracts",
