@@ -548,6 +548,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "causal_outcomes.a_prefix_proof_at_each_cutoff_is_the_contracts_hash": {
+      "description": "Each cutoff's source prefix hash, joined from one encoding of the widest prefix, equals that cutoff's own prefix contract hash.",
+      "owner": "alphalattice.foundation.causal_outcomes",
+      "layer": "unit",
+      "seconds": 1
+    },
     "causal_outcomes.carried_chunk_is_proved_by_its_identity": {
       "description": "A carried execution-outcome chunk is admitted only when each row's hash is over its values and the chunk's identity over its rows.",
       "owner": "alphalattice.foundation.causal_outcomes",

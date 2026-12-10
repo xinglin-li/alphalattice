@@ -78,6 +78,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     require_proposal_position,
     source_revision_impact,
     transition_decision_checkpoint,
+    verify_issued_continuation,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_package import (
     recipe_hashes_match,
@@ -435,10 +436,26 @@ class PortfolioUpdateApplication:
         """
         if previous is None:
             return current
-        with self.store.decision_observation_reads() as read:
+        with self.store.comparison_reads() as read:
             old = read(previous.source_snapshot_hash)
             raw = self.raw_basis(previous, read=read)
             return continue_issued_observations(old, current, raw_previous=raw)
+
+    def verify_continued_market(
+        self, current: LocalQAMarketSnapshot, previous: PortfolioUpdatePublication | None
+    ) -> None:
+        """Refuse as `continued_market` refuses, without building its continued snapshot.
+
+        Args:
+            current: Current deterministic market snapshot.
+            previous: Optional previous issued publication.
+        """
+        if previous is None:
+            return
+        with self.store.comparison_reads() as read:
+            old = read(previous.source_snapshot_hash)
+            raw = self.raw_basis(previous, read=read)
+            verify_issued_continuation(old, current, raw_previous=raw)
 
     def raw_basis(
         self,
@@ -932,19 +949,22 @@ class PortfolioUpdateApplication:
     ) -> LocalQAMarketSnapshot:
         scope = self.store.decision_observation_reads() if read is None else nullcontext(read)
         with scope as acquire:
-            value = acquire(plan.market_hash)
-            if value.through != plan.observed_through:
-                raise ValueError("portfolio_update.observation_binding_invalid")
             if plan.raw_market_hash is not None:
-                raw = acquire(plan.raw_market_hash)
                 if plan.prior_market_hash is None:
                     raise ValueError("portfolio_update.continuation_parent_missing")
+                # The prior snapshots first: a Task's read holding its last two takes them before
+                # the new ones replace them.
                 old = acquire(plan.prior_market_hash)
                 factual = (
                     None
                     if plan.prior_raw_market_hash is None
                     else acquire(plan.prior_raw_market_hash)
                 )
+            value = acquire(plan.market_hash)
+            if value.through != plan.observed_through:
+                raise ValueError("portfolio_update.observation_binding_invalid")
+            if plan.raw_market_hash is not None:
+                raw = acquire(plan.raw_market_hash)
                 if continue_issued_observations(old, raw, raw_previous=factual) != value:
                     raise ValueError("portfolio_update.continuation_evidence_invalid")
             return value

@@ -1201,8 +1201,13 @@ class DecisionAdvancementApplication:
         # Its stages take the market snapshot it sealed once verified, and run as one request:
         # each frozen observation block it decoded, proved or wrote is held in the request's
         # verified values, which its source checks share, within that holder's bound, until
-        # this run returns.
-        with self.ledger.task_observation_reads(), verified_array_read_scope():
+        # this run returns. The previous publication's issued snapshot and raw basis, proved by
+        # the seal's bridge, are taken again at each book day and at the branch's publication.
+        with (
+            self.ledger.task_observation_reads(),
+            self.updates.store.task_observation_reads(keep=2),
+            verified_array_read_scope(),
+        ):
             self.session.execute_admitted(task, self, self.clock, expected_task_hash)
 
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
@@ -1383,7 +1388,7 @@ class DecisionAdvancementApplication:
             # Verify the as-issued valuation bridge before prediction. Revised
             # inputs still feed new research; old proposals consume their own seal.
             with span("verify", "valuation_bridge"):
-                self.updates.continued_market(snapshot, previous)
+                self.updates.verify_continued_market(snapshot, previous)
             with span("write", "market_inputs"):
                 self._save("market-inputs", snapshot)
             products = [snapshot.content_hash]
@@ -1545,8 +1550,11 @@ class DecisionAdvancementApplication:
                     if held is None and calibrates:
                         if market_rows is None:
                             with span("materialize", "calibration_rows"):
-                                market_rows = PreparedLocalQASnapshotRows(
-                                    market_snapshot,
+                                # Taken as the ledger's identity-checked read gives it (the
+                                # Task's held snapshot), with no second JSON pass over it.
+                                market_rows = PreparedLocalQASnapshotRows.from_source(
+                                    self.ledger.load_decision_observation,
+                                    market_snapshot.content_hash,
                                     artifact_root=self.session.workspace / "artifacts",
                                     capacity=lambda size: require_storage_capacity(
                                         self.session.workspace, additional_bytes=size
@@ -2049,7 +2057,7 @@ class DecisionAdvancementApplication:
         parent = plan.parent_hash
         prior = self._parent(plan)
         checkpoint = self.updates.store.load_decision_checkpoint(self._input(plan))
-        with self.updates.store.decision_observation_reads() as read:
+        with self.updates.store.comparison_reads() as read:
             for value in branch:
                 if (
                     value.parent_hash != parent

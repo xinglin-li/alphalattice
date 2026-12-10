@@ -1,0 +1,132 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:56a28e3809c6a2c9663877589ef4fd6d6d53867d5e9083ace528990e64000170",
+   "successor": "blake3:2ddadb8e78832af21ccc4f985720b833570a568ba1074c85f57b5e35c6223c4a",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:3f57c12cc6e5b0a57160486eb0c968b6a8243b1fa24f71ca55fcc2e4b080eaa9",
+   "successor": "blake3:760aae4fa3a6cdedfa3613d16df666d58b60fd3c9217ac49b4c6a35b7d4efa17",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:b80925de4d65d52e06d4981bdce4338079c276f925fc4acb73126bcc0afb219a",
+   "successor": "blake3:204e8c043a67d932f964fe2745630a9d1ee7918ab9a37b1923f25332e5d2c157",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:615090e2b2de35b7d6a7f69a0375f3711a94ad08d1171080439ea9f80b9098c9",
+   "successor": "blake3:ef07db849e51b6f4e3479f6bdc7b8e686557da4c71bd60defb7caa6c0c838932",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3049eb8ab8ba4d7cbce4037741fcf0ca057bc4162a6ca34cfdf050fa0f2392cc",
+   "successor": "blake3:12973833d1aefd81e1e89150ee06f08d182326a1cebb7b1f3210528abcbe862f",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:ac0faa671fec188e9b0ff3259de21c71e6076e45b8ef36d0f185263944849d1f",
+   "successor": "blake3:9ed8964f663dcacb6008b5c9ad2ec30c44df79dbacb444cdf6926ea63554ebca",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:92523e5224607d0572d9b276bc092ba8d0fa512fb6b6446e022494780e0927bb",
+   "successor": "blake3:9d51079fab5e2f82deb623faa48b4a4845c6068ff6caa7660529009f2b0a38cd",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:e8bf1deb7b1fc628476fb73fe075d94e85395e49721cd90ee561a60c7c61a859",
+   "successor": "blake3:20140fca31843353e761ffd0b686c7def966e0ee5caa65ef3bd3879efed5a398",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d828c7780e2c6f703ec42927d1213c08eb587d0665b5ca063eba7da01f313f49",
+   "successor": "blake3:2f2c6e6d7673e702efdc949b09fb60694c2c1fe51f5ee3a3bccc4528518457e6",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:0ee64fa5dc61e450b88917d85c14bd4040ce743d7afa22808b160cf9650b1c30",
+   "successor": "blake3:8adb62e9a6ad3c19854e4cdb56d9cdb8352bc7303ee86eae1352b8cac01537b9",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:cc80e9e82953f9daa550d133355c6f7ed34a7e97bdb6ac124f9074797ad29cf1",
+   "successor": "blake3:684bd1b7424b3a08549d3fa0c156424b35b6f07ffbbf7b5b4f460262bd6b0425",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:8f707c916e507d9d3246b58e8bda4e03fa7e62309beb385b7dcccdffaae659e3",
+   "successor": "blake3:e53dc439f3d53f961128b6e3c6edad10d9f520b0712e4eca020fe3f429805808",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:6933b30f23fb0fdaa4dbd74256a081a216e2d3f64e3c672ff04f0febff3850d7",
+   "successor": "blake3:b1ca891a4033bf3a0f8259dbba50b6fcccc3417cff3144101bba5bace24e54f3",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:6933b30f23fb0fdaa4dbd74256a081a216e2d3f64e3c672ff04f0febff3850d7",
+   "successor": "blake3:b1ca891a4033bf3a0f8259dbba50b6fcccc3417cff3144101bba5bace24e54f3",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:ceff0e1d72e7d2a623ff4f5e1e3f10f4c8d8df48b1d7ffbc14dbd6b4071b7018",
+   "successor": "blake3:bd62a0a28d1bcfb6b9f9bfd9ce3b39316349b313d9d57fc77e082a431ac796a6",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:a0cb5793ea20ecfe0387b86533dd97896ef874b8ae58d415f8bd5605fb7ef5e7",
+   "successor": "blake3:3f93893295f083dd335978c1eeb5543985ac7f41f5a06b35fa28faa0fe875ca7",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:bc2e77274549845e66867a617588ea178c021d92ee7b41eb1b1e447b06cccc9d",
+   "successor": "blake3:70d8baf5fa2e096b6d451c93b80934e6a604cc743a177308ab74c6b893ab5c9d",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:ae6fdb72ee0eb74a1a72a78c36aa451086fd043cee446d280547dae6f8fcaaa4",
+   "successor": "blake3:a9950055f227a0d4abb29dd4ece1c6fc9ac7a9948f5371891afaadce561ee9de",
+   "change": "The Daily's research update proves its market history once a run",
+   "reason": "The research update proves the as-issued bridge once and carries its prior snapshots across stages to the publication, calibration takes the ledger's checked snapshot, and two prefix proofs share one encoding; every result is unchanged"
+  }
+ ]
+}

@@ -15,7 +15,7 @@ import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
-from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStore
 from alphalattice.foundation.data_layer import history
@@ -322,6 +322,39 @@ class PreparedLocalQASnapshotRows:
         prepared._retain(value, artifact_root=artifact_root, capacity=capacity)
         return prepared
 
+    @classmethod
+    def from_source(
+        cls,
+        read: Callable[[str], LocalQAMarketSnapshot],
+        content_hash: str,
+        *,
+        artifact_root: Path | None = None,
+        capacity: Callable[[int], None] | None = None,
+    ) -> Self:
+        """Prepare from the source owner's own verifying reader, without a second JSON pass.
+
+        The reader rebuilds the record from its stored JSON and checks its identity, as
+        `from_artifact`'s store does, so its immutable values are retained as they are read.
+
+        Args:
+            read: The source owner's identity-checking reader of captured market records.
+            content_hash: Exact captured market identity.
+            artifact_root: Optional existing artifact root for immutable QA preparation.
+            capacity: Existing storage owner's admission callback for durable writes.
+
+        Returns:
+            Preparation retaining the source owner's independently validated immutable values.
+
+        Raises:
+            ValueError: The reader returned another record, or durable output lacks capacity.
+        """
+        value = read(content_hash)
+        if not isinstance(value, LocalQAMarketSnapshot) or value.content_hash != content_hash:
+            raise ValueError("causal_outcomes.qa_market_snapshot_invalid")
+        prepared = object.__new__(cls)
+        prepared._retain(value, artifact_root=artifact_root, capacity=capacity)
+        return prepared
+
     def _retain(
         self,
         value: LocalQAMarketSnapshot,
@@ -376,25 +409,56 @@ def _local_qa_points_hash(points: tuple[CausalExecutionSchedulePoint, ...]) -> s
     return cast(str, canonical_hash(tuple(value.model_dump(mode="json") for value in points)))
 
 
-def _local_qa_source_prefix_hash(
+def local_qa_source_prefix_hashes(
     *,
-    through: date,
+    cutoffs: tuple[date, ...],
     listing_ids: tuple[str, ...],
     schedule: tuple[CausalExecutionSchedulePoint, ...],
     observations: tuple[CapturedMarketBar, ...],
     actions: tuple[CorporateActionEvent, ...],
     recipe_hash: str,
-) -> str:
-    """Commit actual independently verified bounded values, excluding source revisions."""
+) -> tuple[str, ...]:
+    """Commit actual independently verified bounded values, excluding source revisions, at each
+    ascending cutoff.
+
+    Each is the canonical hash of its `LocalQAOutcomePreparationSourcePrefix`. The widest prefix
+    is validated and its bars encoded once: bars are ordered by session, so a narrower prefix's
+    bars are the widest's leading run, its other fields the widest's bounded by its cutoff, and
+    its canonical text is joined from the same pieces (`canonical_json`).
+    """
+    widest = cutoffs[-1]
     prefix = LocalQAOutcomePreparationSourcePrefix(
-        through=through,
+        through=widest,
         listing_ids=listing_ids,
         recipe_hash=recipe_hash,
-        schedule=tuple(value for value in schedule if value.formation_session <= through),
-        bars=tuple(value for value in observations if value.session_date <= through),
-        actions=tuple(value for value in actions if value.effective_date <= through),
+        schedule=tuple(value for value in schedule if value.formation_session <= widest),
+        bars=tuple(value for value in observations if value.session_date <= widest),
+        actions=tuple(value for value in actions if value.effective_date <= widest),
     )
-    return cast(str, canonical_hash(prefix.model_dump(mode="json")))
+    payload = prefix.model_dump(mode="json")
+    bars = payload.pop("bars")
+    pieces: list[str] = []
+    hashes = []
+    start = 0
+    for cutoff in cutoffs:
+        bound = cutoff.isoformat()
+        stop = start
+        while stop < len(bars) and bars[stop]["session_date"] <= bound:
+            stop += 1
+        if stop > start:
+            pieces.append(canonical_json(bars[start:stop])[1:-1])
+        start = stop
+        fields = {
+            **payload,
+            "through": bound,
+            "schedule": [v for v in payload["schedule"] if v["formation_session"] <= bound],
+            "actions": [v for v in payload["actions"] if v["effective_date"] <= bound],
+        }
+        texts = {name: canonical_json(value) for name, value in fields.items()}
+        texts["bars"] = "[" + ",".join(pieces) + "]"
+        text = "{" + ",".join(canonical_json(k) + ":" + texts[k] for k in sorted(texts)) + "}"
+        hashes.append(canonical_hash(text, already_encoded=True))
+    return tuple(hashes)
 
 
 def _axis_digest(axis: tuple[object, ...]) -> str:
@@ -433,6 +497,23 @@ def _local_qa_snapshot_rows(
     completed = None
     completed_count = 0
     durable_previous: LocalQAOutcomePreparationHead | None = None
+    prefix_hashes: dict[date, str] = {}
+
+    def prefix_proof(cutoff: date) -> str:
+        # The kept head's cutoff is hashed with this read's, their bars encoded once.
+        if cutoff not in prefix_hashes:
+            cutoffs = tuple(sorted({cutoff, through}))
+            hashes = local_qa_source_prefix_hashes(
+                cutoffs=cutoffs,
+                listing_ids=listing_ids,
+                schedule=schedule,
+                observations=observations,
+                actions=actions,
+                recipe_hash=method.recipe_hash,
+            )
+            prefix_hashes.update(zip(cutoffs, hashes, strict=True))
+        return prefix_hashes[cutoff]
+
     previous = None if prepared is None else prepared._completed
     if (
         previous is not None
@@ -463,15 +544,7 @@ def _local_qa_snapshot_rows(
                 and len(points) >= head.matured_point_count
                 and _local_qa_points_hash(points[: head.matured_point_count])
                 == head.matured_points_hash
-                and _local_qa_source_prefix_hash(
-                    through=head.through,
-                    listing_ids=listing_ids,
-                    schedule=schedule,
-                    observations=observations,
-                    actions=actions,
-                    recipe_hash=method.recipe_hash,
-                )
-                == head.source_prefix_hash
+                and prefix_proof(head.through) == head.source_prefix_hash
             ):
                 durable_previous = head
                 completed = retained_table
@@ -527,14 +600,7 @@ def _local_qa_snapshot_rows(
                 "requested_axis_hash": _axis_digest(sessions),
                 "matured_point_count": len(points),
                 "matured_points_hash": _local_qa_points_hash(points),
-                "source_prefix_hash": _local_qa_source_prefix_hash(
-                    through=through,
-                    listing_ids=listing_ids,
-                    schedule=schedule,
-                    observations=observations,
-                    actions=actions,
-                    recipe_hash=method.recipe_hash,
-                ),
+                "source_prefix_hash": prefix_proof(through),
                 "through": through,
             },
         )

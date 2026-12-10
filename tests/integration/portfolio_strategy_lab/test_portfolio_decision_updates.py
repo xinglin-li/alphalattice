@@ -39,6 +39,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     require_proposal_position,
     source_revision_impact,
     transition_decision_checkpoint,
+    verify_issued_continuation,
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_authority import (
     FrozenHistoricalBookRecipe,
@@ -265,6 +266,13 @@ def test_two_component_conditional_book_matches_the_existing_merged_walk():
     )
 
 
+class _UnreadBars(tuple):
+    """Bars a check must not read."""
+
+    def __iter__(self):
+        raise AssertionError("the bars were read")
+
+
 def test_corrections_keep_issued_prices_and_verify_split_conversion(
     numerical, tmp_path, live, monkeypatch
 ):
@@ -289,6 +297,9 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
     )
     bridge = continue_issued_observations(old, changed)
     assert tuple(value for value in bridge.bars if value.session_date <= old.through) == old.bars
+    # With no split to convert, verifying the bridge reads none of the current bars.
+    unread = LocalQAMarketSnapshot.model_construct(**{**dict(changed), "bars": _UnreadBars()})
+    verify_issued_continuation(old, unread)
     assert tuple(value for value in bridge.bars if value.session_date > old.through) == tuple(
         value for value in raw.bars if value.session_date > old.through
     )
@@ -354,6 +365,7 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
         ),
     )
     after = continue_issued_observations(carried, revised_split, raw_previous=factual)
+    verify_issued_continuation(carried, revised_split, raw_previous=factual)  # the same bridge
     assert tuple(value for value in after.bars if value.session_date <= old.through) == tuple(
         value for value in adjusted.bars if value.session_date <= old.through
     )
@@ -361,8 +373,9 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
     invalid = LocalQAMarketSnapshot.create(
         **{**raw.model_dump(exclude={"content_hash"}), "actions": (split,)}
     )
-    with pytest.raises(ValueError, match="split_conversion_unverified"):
-        continue_issued_observations(old, invalid)
+    for check in (continue_issued_observations, verify_issued_continuation):
+        with pytest.raises(ValueError, match="split_conversion_unverified"):
+            check(old, invalid)
     # A split reported late on an issued session with no usable ratio, or whose bars before it the
     # provider did not rebase, cannot continue the book.
     late = replace(split, effective_date=old.through)
@@ -373,8 +386,9 @@ def test_corrections_keep_issued_prices_and_verify_split_conversion(
         unprovable = LocalQAMarketSnapshot.create(
             **{**raw.model_dump(exclude={"content_hash"}), "actions": (event,)}
         )
-        with pytest.raises(ValueError, match=refusal):
-            continue_issued_observations(old, unprovable)
+        for check in (continue_issued_observations, verify_issued_continuation):
+            with pytest.raises(ValueError, match=refusal):
+                check(old, unprovable)
     revised_past = LocalQAMarketSnapshot.create(
         **{
             **raw.model_dump(exclude={"content_hash"}),
@@ -901,6 +915,83 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="artifact_missing"):  # released: the next load is cold
         store.load_decision_observation(issued.content_hash)
     removed.write_bytes(body)
+
+    # A Task may hold more than one snapshot on a store (`keep`): the bridge's issued snapshot and
+    # raw basis, proved once at the seal, are taken at each later stage by `comparison_reads`.
+    heads.clear()
+    with store.task_observation_reads(keep=2):
+        for value in (issued, raw):
+            assert store.load_decision_observation(value.content_hash) == value
+        for _ in range(2):
+            with store.comparison_reads() as read:
+                assert read(issued.content_hash) == issued and read(raw.content_hash) == raw
+    assert len(heads) == 2, heads
+    with store.comparison_reads() as read:  # outside a Task: a comparison's own, cold
+        assert read(issued.content_hash) == issued
+    assert len(heads) == 3, heads
+
+    # One Task loads the previous publication's proof once: the seal proves its revised issued
+    # snapshot and raw basis, and the publication's branch takes both again while it verifies the
+    # day's newly written snapshots cold.
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementApplication,
+    )
+
+    today = snapshot_for(numerical, numerical.first + 2)
+    published = continue_issued_observations(issued, today, raw_previous=raw)
+    store.publish_decision_observations(published, today)
+    plans = {
+        "previous": SimpleNamespace(
+            raw_market_hash=raw.content_hash, market_hash=issued.content_hash
+        ),
+        "today": SimpleNamespace(
+            parent_hash="previous",
+            checkpoint_hash="checkpoint",
+            market_hash=published.content_hash,
+            observed_through=published.through,
+            raw_market_hash=today.content_hash,
+            prior_market_hash=issued.content_hash,
+            prior_raw_market_hash=raw.content_hash,
+        ),
+    }
+    previous = SimpleNamespace(
+        content_hash="previous",
+        plan_hash="previous",
+        source_snapshot_hash=issued.content_hash,
+        source_revision=None,
+    )
+    value = SimpleNamespace(
+        content_hash="today",
+        parent_hash="previous",
+        checkpoint_hash="history",
+        html_hash="html",
+        plan_hash="today",
+        source_snapshot_hash=published.content_hash,
+        observed_through=published.through,
+    )
+    app._load_plan = plans.__getitem__
+    monkeypatch.setattr(
+        store,
+        "load_decision_checkpoint",
+        lambda _: SimpleNamespace(history_hash="history", content_hash="checkpoint"),
+        raising=False,
+    )
+    monkeypatch.setattr(store, "load_html", lambda _: None, raising=False)
+    advancement = object.__new__(DecisionAdvancementApplication)
+    advancement.updates = app
+    advancement._load = lambda *_: value
+    advancement._need = lambda *_: SimpleNamespace(products=("today",))
+    advancement._parent = lambda _: previous
+    advancement._input = lambda _: "input"
+    heads.clear()
+    with store.task_observation_reads(keep=2):
+        app.verify_continued_market(today, previous)
+        assert len(heads) == 2, heads
+        branch = advancement._branch(
+            SimpleNamespace(parent_hash="previous", target=published.through)
+        )
+    assert branch == (value,)
+    assert len(heads) == len(set(heads)) == 4, heads
 
 
 @pytest.mark.parametrize("parts", [False, True], ids=["one-model-file", "observation-parts"])
