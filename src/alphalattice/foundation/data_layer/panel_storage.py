@@ -130,6 +130,22 @@ class PanelChunkFile:
             if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
 
+    @contextmanager
+    def digest_reader(self) -> Iterator[tuple[str, Callable[[list[str] | None], pa.Table]]]:
+        """The physical commitment and the body's rows, both of one held mapping: an admitted
+        body's digest is the seal its mapping was just proved against, a legacy body's is taken
+        of the mapping its rows decode."""
+        with self._held_body() as body:
+            digest = (
+                self._admission.body_digest
+                if self._admission is not None
+                else verified_file_digest(self.path, handle=body.handle, mapped=body.view())
+            )
+            stamp = file_value_reuse_stamp(body.handle)
+            yield digest, body.read
+            if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
+                raise ValueError("feature_panel.chunk_commitment_conflict")
+
     def rows(self, columns: list[str] | None = None) -> pa.Table:
         """Read the requested columns from the exact compatibility body that was admitted."""
         with self._held_body() as body:
@@ -654,6 +670,12 @@ class PanelCatalogChunk:
                 return self._rows_on(cursor, columns)
 
             yield (str(self.root), self.binding.artifact_id, self._body_digest), rows
+
+    @contextmanager
+    def digest_reader(self) -> Iterator[tuple[str, Callable[[list[str] | None], pa.Table]]]:
+        """The physical seal and the body's rows, under one check of the catalog body."""
+        with self.value_reader() as ((_root, _artifact, digest), read):
+            yield digest, read
 
     def _rows_on(self, cursor: Any, columns: list[str] | None) -> pa.Table:
         names = self.schema.names if columns is None else columns

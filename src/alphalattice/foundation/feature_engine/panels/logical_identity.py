@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from typing import TypeVar, cast
 
@@ -341,15 +342,18 @@ class PanelLogicalIdentityPublisher:
             parts, factor_ids = (reuse_source or self)._year_parts(
                 year_chunks, factor_summary, factor_ids
             )
-            raw_digests = tuple(part.raw_digest for part in parts)
-            annual_item, observed_listings, observed_sessions = _annual_content(
-                parts,
-                year,
-                published.get(_parts_key(year_chunks, raw_digests)),
-                factor_ids=factor_ids,
-                expected_listing_ids=listing_ids if membership_epochs is None else None,
-                membership_epochs=membership_epochs,
-            )
+            # Each part is checked once: its seal and the rows read below share one check.
+            with ExitStack() as held:
+                readers = [held.enter_context(part.digest_reader()) for part in parts]
+                raw_digests = tuple(digest for digest, _read in readers)
+                annual_item, observed_listings, observed_sessions = _annual_content(
+                    [read for _digest, read in readers],
+                    year,
+                    published.get(_parts_key(year_chunks, raw_digests)),
+                    factor_ids=factor_ids,
+                    expected_listing_ids=listing_ids if membership_epochs is None else None,
+                    membership_epochs=membership_epochs,
+                )
             if listing_ids is None:
                 listing_ids = observed_listings
             axis.update(observed_listings)
@@ -626,7 +630,7 @@ def _membership_epochs(
 
 
 def _annual_content(
-    parts: list[PanelPart],
+    parts: list[Callable[[list[str] | None], pa.Table]],
     year: int,
     published: _Year | None,
     *,
@@ -642,7 +646,7 @@ def _annual_content(
     if published is None or published[0].year != year:
         columns = ["session_date", "listing_id", *factor_ids]
         return _build_annual_logical_content(
-            table=pa.concat_tables(part.rows(columns) for part in parts),
+            table=pa.concat_tables(read(columns) for read in parts),
             year=year,
             factor_ids=factor_ids,
             expected_listing_ids=expected_listing_ids,
@@ -660,8 +664,8 @@ def _annual_content(
     ):
         raise ValueError("feature_panel.logical_content_mismatch")
     axis: set[str] = set()
-    for part in parts:
-        column = part.rows(["listing_id"])["listing_id"]
+    for read in parts:
+        column = read(["listing_id"])["listing_id"]
         axis.update(str(value) for value in pc.unique(column).to_pylist())
     return annual, tuple(sorted(axis)), sessions
 

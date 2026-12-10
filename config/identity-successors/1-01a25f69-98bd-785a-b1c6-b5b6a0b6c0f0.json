@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:20140fca31843353e761ffd0b686c7def966e0ee5caa65ef3bd3879efed5a398",
+   "successor": "blake3:5008674679e545602bad366542ce92f9f0a23f2538ee3a0e24709d81ae2e8925",
+   "change": "Feature snapshots check each stored panel part once instead of twice",
+   "reason": "First use's feature snapshot checks each panel part once instead of twice; every result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:e53dc439f3d53f961128b6e3c6edad10d9f520b0712e4eca020fe3f429805808",
+   "successor": "blake3:0443d1359d81ce7f14ee6f0e6b84b0f59a6b18b2d67ea4e37606d084d932c304",
+   "change": "Feature snapshots check each stored panel part once instead of twice",
+   "reason": "First use's feature snapshot checks each panel part once instead of twice; every result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:b1ca891a4033bf3a0f8259dbba50b6fcccc3417cff3144101bba5bace24e54f3",
+   "successor": "blake3:2ad30e080d4c477c943fa0724646b0e166a52d85a4b11555b414315d3403d689",
+   "change": "Feature snapshots check each stored panel part once instead of twice",
+   "reason": "First use's feature snapshot checks each panel part once instead of twice; every result reads the same, and results recorded before the change stay current"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:b1ca891a4033bf3a0f8259dbba50b6fcccc3417cff3144101bba5bace24e54f3",
+   "successor": "blake3:2ad30e080d4c477c943fa0724646b0e166a52d85a4b11555b414315d3403d689",
+   "change": "Feature snapshots check each stored panel part once instead of twice",
+   "reason": "First use's feature snapshot checks each panel part once instead of twice; every result reads the same, and results recorded before the change stay current"
+  }
+ ]
+}
