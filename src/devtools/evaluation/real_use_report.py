@@ -661,9 +661,12 @@ def _mb(size: int) -> str:
 
 def storage_lines(audit: dict[str, Any] | None) -> list[str]:
     """The storage audit in words, beside the stage table: each root's bytes and files, and what
-    it holds twice, undeclared first; a report with no audit says so."""
+    it holds twice, undeclared first, and each file it could not read; a report with no audit, or
+    an audit that stopped, says so."""
     if audit is None:
         return ["", "Storage: not audited for this report."]
+    if "stopped" in audit:
+        return ["", f"Storage: the audit stopped: {audit['stopped']}"]
     copies = audit["copies"]
     rows = audit["roots"].items()
     lines = [
@@ -689,6 +692,10 @@ def storage_lines(audit: dict[str, Any] | None) -> list[str]:
         f"- Undeclared relations in {entry['workspace']} against {entry['data_root']}:"
         f" {', '.join(entry['relations'])}"
         for entry in undeclared
+    ]
+    lines += [  # held by another process when the day ended: its bytes counted, never digested
+        f"- Unmeasured (unreadable): {row['path']} ({_mb(row['bytes'])}): {row['error']}"
+        for row in audit["unmeasured"]["unreadable"]
     ]
     return lines
 

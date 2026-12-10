@@ -300,6 +300,7 @@ def test_the_report_carries_the_days_storage_audit_beside_its_stages(tmp_path):
                 }
             ],
         },
+        "unmeasured": {"bytes": 0, "unreadable": []},
     }
 
     result = report(transcript=transcript, tasks=tasks, report_turn=1, storage=audit)

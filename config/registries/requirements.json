@@ -2095,6 +2095,13 @@
       "seconds": 5,
       "lower_layer": "The audit's census reads each data root's SQLite catalog through the footprint reader, which the unit layer cannot load."
     },
+    "evaluation.a_real_use_day_reports_whatever_its_audit_finds": {
+      "description": "A real use's day writes its report whatever its storage audit finds: a file another process holds locked is named unreadable with its error and its bytes counted, and an audit that stops is named in the report.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The audit's census stamps each file through the hashing owner, which loads kernel32 on Windows; the unit layer refuses that load."
+    },
     "evaluation.a_real_use_prices_each_kept_child_by_its_role": {
       "description": "The native leg's real-use action reads a Claude Code session and its kept children, or a Codex day's turns and kept rollouts, pricing each child under the role its spawn metadata names.",
       "owner": "devtools.evaluation",
@@ -2331,6 +2338,12 @@
     },
     "evaluation.the_path_explorer_follows_a_lost_connection": {
       "description": "If the path explorer resent a request whose connection was lost, cut work could run twice, and a served Host that died would read as a missing Task.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.the_path_explorer_mutates_a_copy_of_its_request": {
+      "description": "The path explorer's mutations of a recorded request drop a document's required field inside its operation envelope and change an alias inside the member's words, never the recorded request itself.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
