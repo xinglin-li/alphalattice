@@ -315,3 +315,16 @@ def test_the_confined_roots_are_the_isolation_owners_and_a_sample_counts_the_jou
         "procs": 1,
         "sum_rss_mb": 2,
     }
+    # The grant is the journey's Host's own affinity, never the sampler's: none while no Host
+    # runs, the Host's where it states one, all of the machine's where its platform states none.
+    assert (row["processors"], row["granted_processors"]) == (8, None)
+    host = {
+        "exe": "V:/j/tools/python.exe",
+        "cmdline": ["-m", next(iter(real.HOST_MARKS - {"serve"}))],
+    }
+    wide = {**mine, "cpu_affinity": list(range(8))}  # another journey process, not the Host
+    pinned = real.sample_row(
+        Path("V:/j"), [wide, host | {"cpu_affinity": [0, 1, 2, 3]}], 25.0, memory, 8
+    )
+    assert (pinned["processors"], pinned["granted_processors"]) == (8, 4)
+    assert real.sample_row(Path("V:/j"), [host], 25.0, memory, 8)["granted_processors"] == 8

@@ -556,6 +556,10 @@ def load(samples: Path, start: float, end: float) -> dict[str, Any] | None:
             sum(r.get("idle_processors", 0) for r in inside) / len(inside), 1
         ),
         "memory_used_peak_gb": max(r.get("mem_used_gb", 0) for r in inside),
+        "processors": max((r["processors"] for r in inside if "processors" in r), default=None),
+        "granted_processors": min(
+            (r["granted_processors"] for r in inside if r.get("granted_processors")), default=None
+        ),
         "journey_rss_peak_mb": max(r.get("sum_rss_mb", 0) for r in inside),
     }
 
@@ -673,7 +677,13 @@ def readme(result: dict[str, Any]) -> str:
     if load_row:
         lines.append(
             f"- Machine: CPU {load_row['cpu_mean_pct']}% mean, {load_row['cpu_peak_pct']}% peak;"
-            f" the journey's memory peak {load_row['journey_rss_peak_mb']} MB."
+            + (
+                ""
+                if load_row.get("granted_processors") is None
+                else f" the run was granted {load_row['granted_processors']}"
+                f" of {load_row['processors']} processors;"
+            )
+            + f" the journey's memory peak {load_row['journey_rss_peak_mb']} MB."
         )
     lines += ["", "| Stage | Minutes |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in r["stage_minutes"].items()]

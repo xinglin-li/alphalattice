@@ -329,23 +329,41 @@ def day_files(
     return dict(tasks=stage / "tasks.tsv", samples=samples, words=stage / "words")
 
 
+HOST_MARKS = frozenset({"alphalattice.control.product_host.composition.web_launcher", "serve"})
+"""A Host's own command words: a detached Host runs the web launcher module, an attached one
+`alphalattice serve`."""
+
+
 def sample_row(
-    journey: Path, processes: Iterable[Mapping[str, Any]], cpu: float, memory: Any, cores: int
+    journey: Path,
+    processes: Iterable[Mapping[str, Any]],
+    cpu: float,
+    memory: Any,
+    cores: int,
 ) -> dict[str, Any]:
-    """One row of the machine's load as the report reads it: CPU, idle processors, memory, and
-    the count and memory of the processes that name the journey."""
+    """One row of the machine's load as the report reads it: CPU, idle processors, the machine's
+    processors and those the journey's Host (`alphalattice serve`) holds, memory, and the count
+    and memory of the processes that name the journey. The grant is the Host's own affinity,
+    the machine's where the platform states none, and absent while no Host of the journey runs."""
     root = str(journey).lower().replace("\\", "/")
+    named = [
+        (p, f"{p.get('exe') or ''} {' '.join(p.get('cmdline') or [])}".lower().replace("\\", "/"))
+        for p in processes
+    ]
     mine = [
         round(p["memory_info"].rss / 2**20)
-        for p in processes
-        if p.get("memory_info")
-        and root
-        in f"{p.get('exe') or ''} {' '.join(p.get('cmdline') or [])}".lower().replace("\\", "/")
+        for p, line in named
+        if p.get("memory_info") and root in line
+    ]
+    hosts = [
+        p.get("cpu_affinity") for p, line in named if root in line and HOST_MARKS & {*line.split()}
     ]
     return {
         "t": time.strftime("%H:%M:%S"),
         "cpu": cpu,
         "idle_processors": round(cores * (1 - cpu / 100), 1),
+        "processors": cores,
+        "granted_processors": min((len(a) if a else cores for a in hosts), default=None),
         "mem_used_gb": round(memory.used / 2**30, 1),
         "mem_pct": memory.percent,
         "procs": len(mine),
