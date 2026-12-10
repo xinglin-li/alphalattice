@@ -146,6 +146,7 @@ jobs:
         run: |
           npm ci --omit=dev --ignore-scripts --no-audit --no-fund
           if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
             npx --no-install playwright install --with-deps chromium
           else
             npx --no-install playwright install chromium
