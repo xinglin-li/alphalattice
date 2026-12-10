@@ -190,3 +190,44 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
     ]
     with pytest.raises(ValueError, match="no provider mapping"):
         market_data.actions("listing-none")
+
+
+_REGISTRATION = (
+    "market_profile",
+    "universe_manifest",
+    "listing",
+    "provider_symbol_mapping",
+    "data_quality",
+    "universe_manifest_listing",
+)
+
+
+@pytest.mark.proves("market_data_ops.repeat_bootstrap_writes_nothing")
+def test_a_repeat_bootstrap_keeps_its_registration_and_restores_a_removed_row(
+    tmp_path: Path,
+) -> None:
+    """A registered manifest's repeat bootstrap leaves every registration row as it was; a row a
+    writer removed is written again, the others unchanged."""
+    manifest, market_data, _, _ = _maintenance_workspace(
+        tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
+    )
+
+    def registration() -> dict[str, list[tuple[object, ...]]]:
+        with market_data.database.read_transaction() as connection:
+            return {
+                table: sorted(connection.execute(f"SELECT * FROM {table}").fetchall(), key=repr)
+                for table in _REGISTRATION
+            }
+
+    first = registration()
+    assert all(first[table] for table in _REGISTRATION if table != "universe_manifest")
+    market_data.bootstrap(manifest)
+    assert registration() == first
+    with market_data.database.transaction() as connection:
+        connection.execute("DELETE FROM data_quality WHERE listing_id = 'listing-msft'")
+    market_data.bootstrap(manifest)
+    restored = registration()
+    assert [row[0] for row in restored["data_quality"]] == [row[0] for row in first["data_quality"]]
+    assert {table: rows for table, rows in restored.items() if table != "data_quality"} == {
+        table: rows for table, rows in first.items() if table != "data_quality"
+    }

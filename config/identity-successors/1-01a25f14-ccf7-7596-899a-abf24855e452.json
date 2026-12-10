@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:10e84096be6b84d0db363cb3164fedba3244e73d5f6b92cedeb0b6400105fb02",
+   "successor": "blake3:a93db753816b1b8f7e89a6319c5b9e45babb6ed5c42e5f27fe73a1ad61ebabd9",
+   "change": "A repeat market bootstrap skips its unchanged registration, and a frozen index hashes its columns side by side",
+   "reason": "The four roles move through the market store's source fingerprint only; the development replay reads ALL EQUAL over 47,373 records and the frozen index's content hash is byte-equal at base and head on r10's 840 MB index"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:75134f1137367b5d0a00d2181dc78195e8762210573709ba610c8de61d3b9f3a",
+   "successor": "blake3:7e4018464ee4356175f57a974680e1a1e6e8c7ab1ca304032f55b6c6684cc129",
+   "change": "A repeat market bootstrap skips its unchanged registration, and a frozen index hashes its columns side by side",
+   "reason": "The four roles move through the market store's source fingerprint only; the development replay reads ALL EQUAL over 47,373 records and the frozen index's content hash is byte-equal at base and head on r10's 840 MB index"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8adb62e9a6ad3c19854e4cdb56d9cdb8352bc7303ee86eae1352b8cac01537b9",
+   "successor": "blake3:5e75630c3470580a5b0d06e0a3d3be3056ce3c601f79f82a0f1d7dce06ded560",
+   "change": "A repeat market bootstrap skips its unchanged registration, and a frozen index hashes its columns side by side",
+   "reason": "The four roles move through the market store's source fingerprint only; the development replay reads ALL EQUAL over 47,373 records and the frozen index's content hash is byte-equal at base and head on r10's 840 MB index"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:684bd1b7424b3a08549d3fa0c156424b35b6f07ffbbf7b5b4f460262bd6b0425",
+   "successor": "blake3:db6b959e65fb6ff128dc6b3349dd1034ad43767989341af045745968ccfdfc96",
+   "change": "A repeat market bootstrap skips its unchanged registration, and a frozen index hashes its columns side by side",
+   "reason": "The four roles move through the market store's source fingerprint only; the development replay reads ALL EQUAL over 47,373 records and the frozen index's content hash is byte-equal at base and head on r10's 840 MB index"
+  }
+ ]
+}

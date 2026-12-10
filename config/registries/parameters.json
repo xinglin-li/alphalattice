@@ -220,6 +220,11 @@
 "count": 1,
 "description": "The sorted rows a sealed index's content hash holds at once: one record batch of one table, as a power of two."
 },
+"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_DIGEST_THREADS::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The most threads one table's columns are hashed on within the holder's grant; every column's digest is the same bytes whatever thread takes it."
+},
 "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::capacity::4": {
 "class": "LIMIT",
 "count": 1,

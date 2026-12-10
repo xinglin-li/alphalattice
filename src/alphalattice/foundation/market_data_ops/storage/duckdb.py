@@ -211,6 +211,102 @@ def _first_by_key(
     return list(collapsed.values())
 
 
+def _manifest_registered(
+    connection: duckdb.DuckDBPyConnection,
+    manifest: UniverseManifest,
+    *,
+    selected: bool,
+    identities: Sequence[tuple[object, ...]],
+    members: Sequence[object],
+) -> bool:
+    """Whether each of `bootstrap`'s registration statements would write nothing: the profile
+    and manifest rows hold the values their conflict clauses compare, every listing its
+    identity, mapping key and quality row, and every member its manifest row. Each condition is
+    its statement's own, so a false answer runs them and a true one leaves what they would."""
+    profile = manifest.profile
+    values = manifest_values(manifest)
+    with (
+        _staged_rows(
+            connection,
+            "registered_identity_stage",
+            {
+                "listing_id": pa.array([str(row[0]) for row in identities], pa.string()),
+                "display_symbol": pa.array([str(row[1]) for row in identities], pa.string()),
+                "mic": pa.array([str(row[2]) for row in identities], pa.string()),
+                "issuer_external_id": pa.array(
+                    [None if row[3] is None else str(row[3]) for row in identities], pa.string()
+                ),
+            },
+        ) as identity,
+        _staged_rows(
+            connection,
+            "registered_member_stage",
+            {"listing_id": pa.array([str(member) for member in members], pa.string())},
+        ) as member,
+    ):
+        (held,) = storage.first(
+            connection.execute(
+                f"""
+                SELECT EXISTS (
+                    SELECT 1 FROM market_profile WHERE market_profile_id = $profile
+                    AND ROW(display_name, provider, daily_price_basis, data_validity_class)
+                    IS NOT DISTINCT FROM ROW($display_name, $provider, $basis, $validity)
+                ) AND ($selected OR EXISTS (
+                    SELECT 1 FROM universe_manifest WHERE manifest_id = $manifest
+                    AND ROW(
+                        as_of_date, revision_sha256, listing_count, universe_membership_basis,
+                        is_point_in_time_historical, membership_fingerprint,
+                        qualification_policy_hash, universe_policy_type,
+                        universe_components_json, survivorship_bias_warning,
+                        research_use_class, qualification_obligations_json, membership_sha256
+                    ) IS NOT DISTINCT FROM ROW(
+                        $as_of::DATE, $revision, $count, $basis_kind, $point_in_time,
+                        $fingerprint, $qualification, $policy, $components, $survivorship,
+                        $research_use, $obligations, $membership
+                    )
+                )) AND NOT EXISTS (
+                    SELECT 1 FROM {identity} s ANTI JOIN listing l
+                    ON l.listing_id = s.listing_id
+                    AND ROW(l.display_symbol, l.mic, l.issuer_external_id)
+                    IS NOT DISTINCT FROM ROW(s.display_symbol, s.mic, s.issuer_external_id)
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM {member} s ANTI JOIN provider_symbol_mapping m
+                    ON m.listing_id = s.listing_id AND m.provider = $provider
+                    AND m.effective_from = $as_of::DATE
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM {member} s ANTI JOIN data_quality q USING (listing_id)
+                ) AND ($selected OR NOT EXISTS (
+                    SELECT 1 FROM {member} s ANTI JOIN universe_manifest_listing u
+                    ON u.manifest_id = $manifest AND u.listing_id = s.listing_id
+                ))
+                """,
+                {
+                    "profile": profile.market_profile_id,
+                    "display_name": profile.display_name,
+                    "provider": profile.provider,
+                    "basis": profile.daily_price_basis,
+                    "validity": profile.data_validity_class,
+                    "selected": selected,
+                    "manifest": manifest.manifest_id,
+                    "as_of": values[2],
+                    "revision": values[3],
+                    "count": values[5],
+                    "basis_kind": values[6],
+                    "point_in_time": values[7],
+                    "fingerprint": values[8],
+                    "qualification": values[9],
+                    "policy": values[10],
+                    "components": values[11],
+                    "survivorship": values[12],
+                    "research_use": values[13],
+                    "obligations": values[14],
+                    "membership": values[15],
+                },
+            )
+        )
+    return bool(held)
+
+
 MARKET_DELTA: Final = (
     "CREATE SEQUENCE IF NOT EXISTS market_delta_seq",
     """
@@ -2366,9 +2462,50 @@ class MarketDataRepository(WorkspaceRepository):
             with storage.transaction(connection):
                 touched: set[str] = set()
                 selected = world_tables.selected_manifest_matches(connection, manifest)
-                changed = storage.first(
-                    connection.execute(
-                        """
+                # Four inserts per listing became four statements per listing; a
+                # 466-listing manifest issued 1,864 of them, each taking its own
+                # index probe for its conflict clause. The four relations below are
+                # the same rows in the same order, and each keeps its own clause.
+                # `listing` resolves conflicts with DO UPDATE, so a repeated
+                # listing_id must keep the last row exactly as the loop left it;
+                # the DO NOTHING targets keep the first.
+                identity_rows = _last_by_key(
+                    [
+                        (
+                            listing.listing_id,
+                            listing.symbol,
+                            listing.mic,
+                            listing.issuer_external_id,
+                        )
+                        for listing in manifest.listings
+                    ]
+                )
+                mapping_rows = _first_by_key(
+                    [(listing.listing_id, listing.provider_symbol) for listing in manifest.listings]
+                )
+                quality_at = _utc_naive(observation_time())
+                quality_rows = _first_by_key(
+                    [(listing.listing_id, quality_at) for listing in manifest.listings]
+                )
+                membership_rows = _first_by_key(
+                    [(listing.listing_id,) for listing in manifest.listings]
+                )
+                # A repeat bootstrap of a registered manifest writes nothing: each statement
+                # below is then a no-op its conflict clause decides, about 27 ms each on a
+                # full-scale store, so one read settles them all.
+                registered = _manifest_registered(
+                    connection,
+                    manifest,
+                    selected=selected,
+                    identities=identity_rows,
+                    members=[row[0] for row in membership_rows],
+                )
+                changed = (
+                    0
+                    if registered
+                    else storage.first(
+                        connection.execute(
+                            """
                 INSERT INTO market_profile (
                     market_profile_id, display_name, market, currency, calendar_id, provider,
                     daily_price_basis, data_validity_class
@@ -2386,21 +2523,22 @@ class MarketDataRepository(WorkspaceRepository):
                     excluded.daily_price_basis, excluded.data_validity_class
                 )
                 """,
-                        [
-                            profile.market_profile_id,
-                            profile.display_name,
-                            profile.market,
-                            profile.currency,
-                            profile.calendar_id,
-                            profile.provider,
-                            profile.daily_price_basis,
-                            profile.data_validity_class,
-                        ],
-                    )
-                )[0]
+                            [
+                                profile.market_profile_id,
+                                profile.display_name,
+                                profile.market,
+                                profile.currency,
+                                profile.calendar_id,
+                                profile.provider,
+                                profile.daily_price_basis,
+                                profile.data_validity_class,
+                            ],
+                        )
+                    )[0]
+                )
                 changed += (
                     0
-                    if selected
+                    if selected or registered
                     else storage.first(
                         connection.execute(
                             """
@@ -2451,35 +2589,7 @@ class MarketDataRepository(WorkspaceRepository):
                         )
                     )[0]
                 )
-                # Four inserts per listing became four statements per listing; a
-                # 466-listing manifest issued 1,864 of them, each taking its own
-                # index probe for its conflict clause. The four relations below are
-                # the same rows in the same order, and each keeps its own clause.
-                # `listing` resolves conflicts with DO UPDATE, so a repeated
-                # listing_id must keep the last row exactly as the loop left it;
-                # the DO NOTHING targets keep the first.
-                identity_rows = _last_by_key(
-                    [
-                        (
-                            listing.listing_id,
-                            listing.symbol,
-                            listing.mic,
-                            listing.issuer_external_id,
-                        )
-                        for listing in manifest.listings
-                    ]
-                )
-                mapping_rows = _first_by_key(
-                    [(listing.listing_id, listing.provider_symbol) for listing in manifest.listings]
-                )
-                quality_at = _utc_naive(observation_time())
-                quality_rows = _first_by_key(
-                    [(listing.listing_id, quality_at) for listing in manifest.listings]
-                )
-                membership_rows = _first_by_key(
-                    [(listing.listing_id,) for listing in manifest.listings]
-                )
-                if identity_rows:
+                if identity_rows and not registered:
                     with _staged_rows(
                         connection,
                         "listing_identity_stage",

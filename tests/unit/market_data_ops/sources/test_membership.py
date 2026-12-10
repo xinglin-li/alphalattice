@@ -10,6 +10,7 @@ import pytest
 from alphalattice.foundation.market_data_ops.sources.membership import (
     MembershipEpoch,
     MembershipSchedule,
+    membership_effective_session,
     membership_events_for_transition,
 )
 
@@ -62,3 +63,23 @@ def test_transition_events_are_the_exits_then_entries_between_two_sets() -> None
         for rows, columns in schedule.epoch_columns(positions):
             indexed[rows, columns] = True
         assert np.array_equal(indexed, expected)
+
+
+@pytest.mark.proves("market_data_ops.membership_takes_its_observation_close_and_deadline")
+@pytest.mark.parametrize(
+    ("observed", "decided", "expected"),
+    [
+        ("2026-09-04T19:00:00+00:00", "2026-09-05T12:00:00+00:00", "2026-09-04"),
+        ("2026-09-04T21:00:00+00:00", "2026-09-04T22:00:00+00:00", "2026-09-08"),
+        ("2026-11-27T17:59:00+00:00", "2026-11-27T20:00:00+00:00", "2026-11-27"),
+        ("2026-11-27T18:01:00+00:00", "2026-11-27T20:00:00+00:00", "2026-11-30"),
+    ],
+)
+def test_membership_clock_uses_observation_close_and_decision_deadline(
+    observed: str, decided: str, expected: str
+) -> None:
+    assert membership_effective_session(
+        observed_at=datetime.fromisoformat(observed),
+        decided_at=datetime.fromisoformat(decided),
+        not_before=date(2026, 1, 1),  # A historical catch-up target grants no earlier knowledge.
+    ) == date.fromisoformat(expected)

@@ -3210,6 +3210,12 @@
         "decided": "2026-11-27: granted: test support only with no product source change, and one integration test per listed provider case through the real client and cache, so the net source is zero"
       }
     },
+    "market_data_ops.membership_takes_its_observation_close_and_deadline": {
+      "description": "A membership change takes the first session whose close its observation precedes, so one observed after a close, half days included, takes the next session.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
       "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a fetch or approval, while a mismatched rescale still waits for its audit.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -3296,6 +3302,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.repeat_bootstrap_writes_nothing": {
+      "description": "A repeat bootstrap of a registered manifest skips its registration statements, and one whose rows a writer removed runs them again.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The probe is one DuckDB read over the store's own tables; only a real store answers whether each conflict clause would write."
     },
     "market_data_ops.sector_change_mark_preserves_multiplicity": {
       "description": "The World sector change mark preserves every occurrence of a typed row and is independent of the source row order and batch boundaries.",

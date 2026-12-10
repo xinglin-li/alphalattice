@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, wait
 from contextlib import closing, contextmanager
+from contextvars import copy_context
 from datetime import date
 from functools import partial
 from pathlib import Path
@@ -28,6 +30,7 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
+from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import canonical_json, fold_file, identity_blake3, tagged_blake3
 
 RECORD_BATCH_ROWS: Final = 4_096
@@ -410,6 +413,9 @@ digest: its writer records it at the freeze, and a later check reads it while th
 
 _BATCH_ROWS: Final = 1 << 16
 """The sorted rows `content_hash` holds at once: one record batch of one table."""
+_DIGEST_THREADS: Final = 8
+"""The most threads one table's columns are hashed on, within the holder's grant: an execution
+setting, since each column's digest is its own byte stream whatever thread takes it."""
 
 
 def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
@@ -465,16 +471,38 @@ def _table_digests(connection: Any, query: str, rows: int, spill: Path) -> dict[
 
 
 def _streamed_digests(batches: pa.RecordBatchReader, rows: int, spill: Path) -> dict[str, str]:
-    """Each column's digest over one pass of the table's batches (`content_hash`)."""
+    """Each column's digest over one pass of the table's batches (`content_hash`).
+
+    The columns are independent byte streams, so they are hashed side by side: each batch's
+    columns go to the held threads, and the next batch is read once they finish, so a column
+    takes its batches in order and one batch is held at a time, as when they ran in turn. Each
+    call runs in a copy of the caller's context, so its stage digests are the caller's."""
     columns: list[_Column] = []
     try:
         wire_limit = STAGE_WIRE_BYTES // max(1, len(batches.schema))
         for index, field in enumerate(batches.schema):
             columns.append(_Column(field, rows, spill / str(index), wire_limit))
-        for batch in batches:
-            for column, array in zip(columns, batch.columns, strict=True):
-                column.take(array)
-        return {column.name: column.digest() for column in columns}
+        pool = execution_port().held_threads(
+            "content-digest", workers=max(1, min(len(columns), _DIGEST_THREADS))
+        )
+        running: list[Future[None]] = []
+        try:
+            for batch in batches:
+                running = [
+                    pool.submit(copy_context().run, column.take, array)
+                    for column, array in zip(columns, batch.columns, strict=True)
+                ]
+                wait(running)
+                for future in running:
+                    future.result(timeout=0)
+            running = [pool.submit(copy_context().run, column.digest) for column in columns]
+            wait(running)
+            return {
+                column.name: future.result(timeout=0)
+                for column, future in zip(columns, running, strict=True)
+            }
+        finally:
+            wait(running)
     finally:
         for column in columns:
             column.close()
