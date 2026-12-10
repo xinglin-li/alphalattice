@@ -212,6 +212,16 @@ def test_every_specialist_bundle_slice_has_a_named_disposition() -> None:
         ): "full excerpt below",
         ("analyst", "_shingles", "words[index:index + 3]"): "similarity computation",
         ("analyst", "_marked_cuts", "text[:1]"): "first character, read to mark a cut",
+        (
+            "analyst",
+            "_index",
+            "[alias_of[span.span_handle] for span in spans "
+            "if span.entity_id == example_issuer][:2]",
+        ): "answer example; full evidence in the brief's material",
+        ("packer", "split_analyst_bundle", "issuers[:cut]"): "first brief's issuer scope",
+        ("packer", "split_analyst_bundle", "issuers[cut:]"): "remaining issuers in the next brief",
+        ("packer", "split", "scope[:cut]"): "first narrower brief's issuer scope",
+        ("packer", "split", "scope[cut:]"): "remaining issuers in the other narrower brief",
         ("packer", "_fit", "word[:limit]"): "next piece below",
         ("packer", "_fit", "word[limit:]"): "remaining pieces below",
     }

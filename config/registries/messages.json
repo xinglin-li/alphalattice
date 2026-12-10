@@ -2,6 +2,51 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "agent_bundle.analyst_part_corrections_spent": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This part's correction rounds are spent. No analysis was published; tell your lead.",
+        "zh-CN": "这部分的修正次数已用完。分析未发布，请告知你的负责人。"
+      }
+    },
+    "agent_bundle.analyst_part_not_held": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This Analyst part is no longer awaited, or its answer file changed after it was sent. Return to the review's current checkpoint and use its offered route.",
+        "zh-CN": "宿主已不再等待这部分分析师材料，或回答文件在发送后发生了变化。请回到复核的当前检查点，按它提供的方式继续。"
+      }
+    },
+    "agent_bundle.analyst_parts_invalid": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Analyst parts could not be filed as one answer within the review's bounds. No analysis was published; tell your lead which brief stopped.",
+        "zh-CN": "各部分分析师回答未能在复核的限制内合并提交。分析未发布，请告知你的负责人哪份材料停住了。"
+      }
+    },
+    "agent_bundle.analyst_prompt_too_large": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "One issuer's brief exceeds the Analyst prompt limit. Nothing was offered; tell your lead which preparation stopped.",
+        "zh-CN": "有一家发行人的材料超出了分析师提示的长度上限。宿主未提供材料包，请告知你的负责人哪项准备停住了。"
+      }
+    },
+    "agent_bundle.analyst_split_scope_changed": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The evidence packet contains an excerpt outside its issuer list. Nothing was offered; tell your lead which preparation stopped.",
+        "zh-CN": "证据包中有一段摘录不属于发行人清单。宿主未提供材料包，请告知你的负责人哪项准备停住了。"
+      }
+    },
     "workbench.risk.return_preparation": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

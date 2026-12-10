@@ -29,6 +29,11 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
 
+from alphalattice.control.product_host.composition.answer_turns import ANALYST_PART_ANSWERS
+from alphalattice.control.product_host.composition.evidence_review_bundles import (
+    EvidenceReviewBundles,
+)
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.roads import (
     FILING,
     WAITING,
@@ -69,6 +74,12 @@ from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     review_prepared,
 )
+from alphalattice.protocols.actor_execution.answers import AnswerVerdict
+from alphalattice.protocols.actor_execution.bundles import (
+    ANALYST_NOTES_SEPARATOR,
+    AgentBundleRecord,
+    bundle_directory_key,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.client import LocalResearchClient
@@ -93,6 +104,8 @@ class _HostChain(_Chain):
     """Each filed answer's submitting Session, by folder: a filing names its submitter alone."""
     requester: Mapping[str, str] = field(default_factory=dict)
     """The road's requester, by reference: every other request is issued as theirs."""
+    part_answers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """Checked component answer references, by their combined filing's folder."""
 
     def send(self, step: str, document: dict[str, Any]) -> dict[str, Any]:
         """Issue one step's request as the road's approver; a document the Host's contract
@@ -124,9 +137,11 @@ class _HostChain(_Chain):
         Session that ran the road; every other request runs under the road's requester, as the
         requester's own request would (a bundle's prepare opens its thread for that Session and
         goal). A road no Session approved issues them as they are."""
+        parts = ()
         if FILING.get() and document.get("operation") == "AGENT_ANSWER_SUBMIT":
-            folder = os.path.normcase(os.path.abspath(str(document.get("bundle_directory"))))
+            folder = bundle_directory_key(str(document["bundle_directory"]))
             sent = self.submitters.get(folder) or {}
+            parts = self.part_answers.get(folder, ())
         else:
             sent = self.requester
         provenance = (
@@ -139,9 +154,11 @@ class _HostChain(_Chain):
             else None
         )
         token = REQUEST_PROVENANCE.set(provenance)
+        part_token = ANALYST_PART_ANSWERS.set(parts)
         try:
             yield
         finally:
+            ANALYST_PART_ANSWERS.reset(part_token)
             REQUEST_PROVENANCE.reset(token)
 
     def followed(self, step: str, body: dict[str, Any]) -> dict[str, Any] | None:
@@ -251,16 +268,78 @@ def _continued(
         FILING.reset(token)
 
 
+def _analyst_answers(
+    walk: RoadWalk, bundles: list[dict[str, Any]]
+) -> tuple[dict[Path, dict[str, Any]] | None, dict[str, Any] | None]:
+    """Read the inbox, stop on a terminal part, and combine only complete units."""
+    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
+    partitions: dict[str, list[Path]] = {}
+    for bundle in bundles:
+        if parent := bundle.get("analyst_parent"):
+            partitions.setdefault(parent, []).append(Path(bundle["bundle_directory"]))
+    if not partitions:
+        return _received(walk, folders), None
+    owner = EvidenceReviewBundles(walk.chain.operations.review)
+    checked: dict[Path, tuple[AgentBundleRecord, str]] = {}
+    invalid = "agent_bundle.analyst_parts_invalid"
+    for part_folders in partitions.values():
+        for folder in part_folders:
+            digest = walk.inbox.get(bundle_directory_key(str(folder)))
+            if digest is None:
+                continue
+            part = owner.agent_bundle(str(folder))
+            answer = None if part is None else owner.settled_analyst_part(part)
+            if part is None or answer is None or answer.answer_digest != digest:
+                return None, refused(invalid)
+            if answer.verdict is AnswerVerdict.DONE:
+                return None, refused("agent_bundle.analyst_part_corrections_spent")
+            checked[folder] = part, answer.record_hash
+    answers = _received(walk, folders)
+    if answers is None:
+        return None, None
+    combined = {}
+    proofs = {}
+    for bundle in bundles:
+        folder = Path(bundle["bundle_directory"])
+        if parent := bundle.get("analyst_parent"):
+            combined.setdefault(Path(parent), {})
+        else:
+            combined[folder] = answers[folder]
+    for parent, part_folders in partitions.items():
+        held = owner.agent_bundle(parent)
+        if held is None or held.analyst_parts != tuple(
+            bundle_directory_key(str(folder)) for folder in part_folders
+        ):
+            return None, refused(invalid)
+        references, findings, notes = [], [], []
+        for folder in part_folders:
+            part, reference = checked[folder]
+            if part.submission != held.submission or not part.analyst_issuers:
+                return None, refused(invalid)
+            answer = answers[folder]
+            references.append(reference)
+            findings.extend(answer.get("findings") or ())
+            if note := str(answer.get("notes") or "").strip():
+                notes.append(note)
+        combined[Path(parent)] = {
+            "findings": findings,
+            **({"notes": ANALYST_NOTES_SEPARATOR.join(notes)} if notes else {}),
+        }
+        proofs[bundle_directory_key(parent)] = tuple(references)
+    walk.chain.part_answers = proofs
+    return combined, None
+
+
 def _analyses(walk: RoadWalk) -> dict[str, Any] | None:
     """Once each Analyst's answer is in, file them in order and follow them to the CRO's
     bundle; until then the road holds at the Analysts' briefs. A first use's book: filed only,
     then the road goes on to the date's positions."""
     bundles = walk.held.get("analyst_bundles") or []
-    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
-    if _first_use(walk) and not folders:
-        return None
-    if not folders or (answers := _received(walk, folders)) is None:
-        return {"status": WAITING}
+    if not bundles:
+        return None if _first_use(walk) else {"status": WAITING}
+    answers, failed = _analyst_answers(walk, bundles)
+    if answers is None:
+        return failed if failed is not None else {"status": WAITING}
     if _first_use(walk):
         filed = _filed(walk, answers)
         if filed is None:
@@ -525,9 +604,11 @@ def _date_analyses(walk: RoadWalk) -> dict[str, Any] | None:
     if walk.held.get("cro_bundle") and not walk.held.get("analyst_bundles"):
         return _publication(walk)
     bundles = walk.held.get("analyst_bundles") or []
-    folders = [str(bundle["bundle_directory"]) for bundle in bundles]
-    if not folders or (answers := _received(walk, folders)) is None:
+    if not bundles:
         return {"status": WAITING}
+    answers, failed = _analyst_answers(walk, bundles)
+    if answers is None:
+        return failed if failed is not None else {"status": WAITING}
     return _continued_analyses(walk, _date_root(walk), bundles, answers)
 
 
@@ -606,10 +687,16 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         }
     if bundles := final.get("analyst_bundles"):
         refs["analyst_bundles"] = [
-            {key: bundle.get(key) for key in ("unit", "bundle_directory", "answer_file")}
+            {
+                key: bundle[key]
+                for key in ("unit", "bundle_directory", "answer_file", "analyst_parent")
+                if key in bundle
+            }
             for bundle in bundles
         ]
         refs["answer_folders"] = [str(b.get("bundle_directory")) for b in bundles]
+        if parent := next((b["analyst_parent"] for b in bundles if b.get("analyst_parent")), None):
+            refs["analyst_collection"] = str(Path(parent).parent)
     if isinstance(cro := final.get("cro_bundle"), dict):
         refs["cro_bundle"] = {
             key: cro[key]
@@ -758,6 +845,7 @@ EVIDENCE_REVIEW = RoadSpec(
         ),
     ),
     way_on={
+        "agent_bundle.analyst_part_corrections_spent": "STOP",
         "task_control.queue_full": "WAIT_FOR_A_PLACE",
         "agent_bundle.admission_busy": "WAIT_FOR_THE_GATE",
         "alternative_evidence.preparation_superseded": "WALK_AGAIN",

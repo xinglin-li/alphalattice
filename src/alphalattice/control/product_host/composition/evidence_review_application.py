@@ -4128,7 +4128,7 @@ class EvidenceReviewApplication:
 
     def _next_answer(
         self,
-        binding: dict[str, object],
+        binding: dict[str, object] | str,
         raw: object,
         screened: ScreenedAnswer[Any],
         *,
@@ -4144,7 +4144,7 @@ class EvidenceReviewApplication:
         its own record, whose receipt the exact reuse returns. An accepted
         answer closes nothing: another is a review of its own."""
 
-        bundle_key = str(canonical_hash(binding))
+        bundle_key = binding if isinstance(binding, str) else str(canonical_hash(binding))
         digest = answer_digest(raw)
         number, corrections = 1, 0
         while self.artifacts.exists(ANSWER_CATEGORY, answer_slot(bundle_key, number)):

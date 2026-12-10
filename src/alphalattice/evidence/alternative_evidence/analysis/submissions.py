@@ -32,6 +32,7 @@ from alphalattice.protocols.actor_execution.answers import (
     ScreenedAnswer,
     screen_answer,
 )
+from alphalattice.protocols.actor_execution.bundles import AnalystAnswerLimits
 
 from ..contracts import (
     AlternativeEvidenceRequest,
@@ -297,6 +298,7 @@ def screen_analyst_answer(
     *,
     entity_ids: Sequence[str],
     aliases: Mapping[str, AlternativeEvidenceResolvedSpan],
+    limits: AnalystAnswerLimits | None = None,
 ) -> ScreenedAnswer[AlternativeEvidenceAnswerFinding]:
     """Check each written finding on its own against the packet it answers.
 
@@ -331,9 +333,13 @@ def screen_analyst_answer(
         raw,
         items_field="findings",
         item_model=AlternativeEvidenceAnswerFinding,
-        maximum_items=MAXIMUM_ANSWER_FINDINGS,
+        maximum_items=MAXIMUM_ANSWER_FINDINGS if limits is None else limits.findings,
         check_item=check,
-        text_fields=ANALYST_ANSWER_TEXT_FIELDS,
+        text_fields=(
+            ANALYST_ANSWER_TEXT_FIELDS
+            if limits is None
+            else {**ANALYST_ANSWER_TEXT_FIELDS, "notes": limits.notes}
+        ),
     )
 
 

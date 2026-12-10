@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from alphalattice.protocols.actor_execution.bundles import (
     BUNDLE_LINE_CHARACTERS,
     AgentBundle,
+    AnalystAnswerLimits,
     BundleBlock,
     BundleRoute,
     BundleSection,
@@ -131,6 +132,8 @@ def render_analyst_bundle(
     task_procedure: str,
     earlier: Sequence[tuple[str, str]] = (),
     instructions: Sequence[str | BundleRoute] = (),
+    issuers: tuple[str, ...] | None = None,
+    limits: AnalystAnswerLimits | None = None,
 ) -> AgentBundle:
     """The whole view: a task and its evidence in one file.
 
@@ -149,10 +152,20 @@ def render_analyst_bundle(
         value.representative_span_handle: len(value.member_span_handles)
         for value in packet.receipt.span_groups
     }
-    groups = excerpt_groups(packet.spans, entity_ids)
-    common = _common_limitations(packet.spans)
+    spans = (
+        packet.spans
+        if issuers is None
+        else tuple(span for span in packet.spans if span.entity_id in issuers)
+    )
+    groups = excerpt_groups(spans, entity_ids)
+    common = _common_limitations(spans)
     sections = []
-    for entity_id in (*entity_ids, *sorted({s.entity_id for s in packet.spans} - set(entity_ids))):
+    subjects = (
+        (*entity_ids, *sorted({s.entity_id for s in spans} - set(entity_ids)))
+        if issuers is None
+        else issuers
+    )
+    for entity_id in subjects:
         own = [group for group in groups if group.representative.entity_id == entity_id]
         if not own:
             continue
@@ -203,7 +216,17 @@ def render_analyst_bundle(
             BundleSection(key=entity_id, heading=f"## {entity_id}", blocks=tuple(blocks))
         )
     files = pack_sections(sections, stem="material")
-    task = _index(packet, groups, task_procedure, common, earlier)
+    task = _index(
+        packet,
+        groups,
+        task_procedure,
+        common,
+        earlier,
+        issuers=issuers,
+        spans=spans,
+        alias_of=alias_of,
+        limits=limits,
+    )
     return compose_bundle([*task, "", *instructions], files)
 
 
@@ -212,15 +235,30 @@ def _index(
     groups: Sequence[ExcerptGroup],
     task_procedure: str,
     common: Sequence[str],
-    earlier: Sequence[tuple[str, str]] = (),
+    earlier: Sequence[tuple[str, str]],
+    *,
+    issuers: tuple[str, ...] | None,
+    spans: Sequence[AlternativeEvidenceResolvedSpan],
+    alias_of: Mapping[str, str],
+    limits: AnalystAnswerLimits | None,
 ) -> list[str]:
     obligation = packet.obligation
-    entity_ids = packet.request.ordered_entity_ids
+    entity_ids = packet.request.ordered_entity_ids if issuers is None else issuers
     documents = packet.document_set.documents
+    if issuers is not None:
+        documents = tuple(value for value in documents if value.entity_id in issuers)
+        earlier = tuple(value for value in earlier if value[0] in issuers)
     with_documents = {value.entity_id for value in documents}
-    with_excerpts = {value.entity_id for value in packet.spans}
+    with_excerpts = {value.entity_id for value in spans}
     merged = sum(len(group.members) for group in groups)
     example_issuer = next(iter(sorted(with_excerpts)), entity_ids[0])
+    example_cites = (
+        ["S1", "S2"]
+        if issuers is None
+        else [alias_of[span.span_handle] for span in spans if span.entity_id == example_issuer][:2]
+    )
+    findings_limit = MAXIMUM_ANSWER_FINDINGS if limits is None else limits.findings
+    notes_limit = ANALYST_ANSWER_TEXT_FIELDS["notes"] if limits is None else limits.notes
     lines = [
         "# Alternative Evidence: the Analyst's bundle",
         "",
@@ -266,7 +304,7 @@ def _index(
                         "topic": "LEGAL_REGULATORY",
                         "direction": "ADVERSE",
                         "summary": "What the cited excerpts state, in one or two sentences.",
-                        "cite": ["S1", "S2"],
+                        "cite": example_cites,
                     }
                 ],
                 "notes": "Optional: anything the Host should record beside the findings.",
@@ -275,7 +313,7 @@ def _index(
         ).splitlines(),
         "```",
         "",
-        f"- `findings`: the most material first, up to {MAXIMUM_ANSWER_FINDINGS} in one answer; "
+        f"- `findings`: the most material first, up to {findings_limit} in one answer; "
         "the Host reads three an issuer and counts the rest by issuer in your receipt and the "
         "CRO's bundle, so list every material item rather than leave one out.",
         f"- `issuer`: one of {', '.join(entity_ids)}.",
@@ -290,11 +328,11 @@ def _index(
         "- `contrary` (optional): aliases of excerpts that argue against it; never the same "
         "alias in both lists.",
         f"- `lifecycle` (optional): {', '.join(value.value for value in EvidenceLifecycle)}.",
-        f"- `notes` (optional): at most {ANALYST_ANSWER_TEXT_FIELDS['notes']:,} characters.",
+        f"- `notes` (optional): at most {notes_limit:,} characters.",
         "",
         "## Coverage (written by the program)",
         "",
-        f"- {len(documents)} admitted filing(s); {len(packet.spans)} excerpt(s) delivered for "
+        f"- {len(documents)} admitted filing(s); {len(spans)} excerpt(s) delivered for "
         f"{len(with_excerpts & set(entity_ids))} of {len(entity_ids)} issuer(s); "
         f"{merged} near-identical excerpt(s) shown by their differing words "
         f"(`{EXCERPT_GROUP_RULES_ID}`).",

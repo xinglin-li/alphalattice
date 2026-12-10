@@ -2907,15 +2907,49 @@ class _Chain:
         document = _chosen(_request_fields(request, {"bundle_directory": str(directory)}))
         target = _bundle_directory(document)
         body = self.send(step, document)
-        if outcome_of(body) != "OK" or target is None or not body.get("files"):
+        if outcome_of(body) != "OK" or target is None:
             return body
+        if collection is not None and (parts := body.get("parts")):
+            marker = json.dumps({"workspace": str(self.client.workspace.resolve())}) + "\n"
+            folders = [target / f"part-{number:02}" for number in range(1, len(parts) + 1)]
+            if any(
+                Path(part["bundle_directory"]) != folder
+                for part, folder in zip(parts, folders, strict=True)
+            ):
+                raise LocalResearchClientError("local_client.bundle_response_invalid")
+            _bundle_output(target, {BUNDLE_WORKSPACE: marker, **{p.name: None for p in folders}})
+            self._mark_bundle_collection(target)
+            self._mark_bundle_collection(collection)
+            return {
+                "parts": [
+                    {
+                        **self._write_prepared_bundle(folder, part),
+                        "analyst_parent": str(target),
+                    }
+                    for folder, part in zip(folders, parts, strict=True)
+                ]
+            }
+        if not body.get("files"):
+            return body
+        written = self._write_prepared_bundle(target, body, retries=retries)
+        if collection is not None:
+            self._mark_bundle_collection(collection)
+        return written
+
+    def _mark_bundle_collection(self, directory: Path) -> None:
+        marker = directory / BUNDLE_WORKSPACE
+        if not marker.exists():
+            directory.mkdir(parents=True, exist_ok=True)
+            marker.write_bytes(
+                (json.dumps({"workspace": str(self.client.workspace.resolve())}) + "\n").encode()
+            )
+
+    def _write_prepared_bundle(
+        self, target: Path, body: dict[str, Any], *, retries: bool = False
+    ) -> dict[str, Any]:
         written = _write_bundle(
             target, body, self.client.workspace, prefix=_entry_of(self.client), retries=retries
         )
-        if collection is not None and not (collection / BUNDLE_WORKSPACE).exists():
-            (collection / BUNDLE_WORKSPACE).write_bytes(
-                (json.dumps({"workspace": str(self.client.workspace)}) + "\n").encode()
-            )
         keys = ("status", "index", "files", "answer_file", "submit_command", "submit_arguments")
         return {
             **{k: written.get(k) for k in keys},
@@ -2943,7 +2977,7 @@ class _Chain:
         )
         if requests:
             _bundle_output(root, expected)
-        bundles = []
+        bundles: list[dict[str, Any]] = []
         for name, request in requests.items():
             unit = units[name]
             written = self.bundle(
@@ -2952,9 +2986,12 @@ class _Chain:
                 root / ("analyst-" + _UNIT_NAME.sub("-", unit)),
                 collection=root,
             )
-            if "answer_file" not in written:
+            if parts := written.get("parts"):
+                bundles.extend({"unit": unit, **part} for part in parts)
+            elif "answer_file" not in written:
                 return self.stop("analyst_bundle", written)
-            bundles.append({"unit": unit, **written})
+            else:
+                bundles.append({"unit": unit, **written})
         return bundles
 
 
@@ -3516,7 +3553,13 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
             cro_root=None if cro is None else Path(cro).resolve(),
         )
     awaited = [Path(folder) for folder in located.get("answers_awaited") or ()]
-    ready = [p for p in awaited if root in (p, p.parent) and (p / "answer.json").is_file()]
+    collection = located.get("analyst_collection")
+    ready = [
+        p
+        for p in awaited
+        if (root in (p, p.parent) or (collection and root == Path(collection) == p.parent.parent))
+        and (p / "answer.json").is_file()
+    ]
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
     if cro is not None:  # the road writes the CRO's bundle there, unless it already has
         run["road_inputs"] = {"cro_directory": str(Path(cro).resolve())}

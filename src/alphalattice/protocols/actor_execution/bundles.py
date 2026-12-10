@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,6 +47,11 @@ PACKING_RULE = "One Markdown file holds the task and all material."
 READING_RULE = (
     "Read this file in full before you answer. When it gives line ranges, read each range once."
 )
+ANALYST_PROMPT_LIMIT = 100_000
+ANALYST_PROMPT_RESERVE = 72_000
+"""Prompt space outside the rendered brief, based on the retained Daily answer call."""
+ANALYST_NOTES_SEPARATOR = "\n\n"
+
 ANSWER_READ_FIELD = "read"
 """Beside an external answer's own fields: the names of the bundle files its agent read whole,
 this index included. The Host keeps the list with the answer as provenance, reads the answer
@@ -89,6 +94,14 @@ def bundle_slot(directory: str) -> str:
     return str(canonical_hash({"bundle_directory": bundle_directory_key(directory)}))
 
 
+@dataclass(frozen=True, slots=True)
+class AnalystAnswerLimits:
+    """One brief's share of the sealed unit's answer capacity."""
+
+    findings: int
+    notes: int
+
+
 class AgentBundleRecord(BaseModel):  # type: ignore[misc]
     """Record the Host's binding for one prepared bundle.
 
@@ -107,6 +120,13 @@ class AgentBundleRecord(BaseModel):  # type: ignore[misc]
     allowed_references: tuple[str, ...] = Field(default=(), max_length=SPECIALIST_REFERENCE_COUNT)
     """Exact Task/artifact references this generic specialist bundle admits; never client text."""
     record_hash: str = Field(pattern=BLAKE3_PATTERN)
+    analyst_parts: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    """Ordered child directories of a split Analyst unit's submission binding."""
+    analyst_issuers: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    """Issuer scope of one brief of a split Analyst unit."""
+    analyst_limits: AnalystAnswerLimits | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def _slot_matches(self) -> Self:
@@ -233,6 +253,39 @@ class AgentBundle:
             "proxy_tokens": sum(int(str(row["proxy_tokens"])) for row in rows),
             "per_file": rows,
         }
+
+
+def analyst_prompt_estimate(bundle: AgentBundle) -> int:
+    """Estimate the complete Analyst prompt, including space for the native session."""
+    return ANALYST_PROMPT_RESERVE + sum(
+        int(estimate_cl100k_proxy_tokens(body)) for _name, body in bundle.files
+    )
+
+
+def split_analyst_bundle(
+    issuers: tuple[str, ...],
+    render: Callable[[tuple[str, ...], int], AgentBundle],
+) -> tuple[tuple[tuple[str, ...], AgentBundle], ...]:
+    """Cut an oversized Analyst brief on issuer boundaries, in packet order."""
+    parts: list[tuple[tuple[str, ...], AgentBundle]] = []
+
+    def split(scope: tuple[str, ...]) -> None:
+        brief = render(scope, len(parts) + 1)
+        if analyst_prompt_estimate(brief) < ANALYST_PROMPT_LIMIT:
+            parts.append((scope, brief))
+        elif len(scope) > 1:
+            cut = len(scope) // 2
+            split(scope[:cut])
+            split(scope[cut:])
+        else:
+            raise ValueError("agent_bundle.analyst_prompt_too_large")
+
+    cut = len(issuers) // 2
+    if cut == 0:
+        raise ValueError("agent_bundle.analyst_prompt_too_large")
+    split(issuers[:cut])
+    split(issuers[cut:])
+    return tuple(parts)
 
 
 def wrap_text(text: str, limit: int = BUNDLE_LINE_CHARACTERS) -> list[str]:

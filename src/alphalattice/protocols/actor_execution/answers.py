@@ -122,6 +122,8 @@ class AgentAnswerRecord(BaseModel):  # type: ignore[misc]
     """Who made the answer (AU3): absent when the request named no agent session, and on a
     record written before it was kept."""
     record_hash: str = Field(pattern=BLAKE3_PATTERN)
+    analyst_part_answers: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
+    """The checked component records, in packet order, for one combined Analyst answer."""
     accepted_text: str | None = Field(
         default=None, min_length=1, max_length=SPECIALIST_TEXT_CHARACTERS
     )

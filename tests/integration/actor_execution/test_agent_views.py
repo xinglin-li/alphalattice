@@ -30,15 +30,18 @@ from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts impo
     ExposureBand,
 )
 from alphalattice.protocols.actor_execution.bundles import (
+    ANALYST_PROMPT_LIMIT,
     BUNDLE_FILE_BYTES,
     BUNDLE_LINE_CHARACTERS,
     READING_RULE,
     AgentBundle,
     BundleBlock,
     BundleSection,
+    analyst_prompt_estimate,
     answer_read,
     compose_bundle,
     pack_sections,
+    split_analyst_bundle,
     wrap_text,
 )
 from alphalattice.protocols.actor_execution.projections import estimate_cl100k_proxy_tokens
@@ -374,6 +377,20 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
     for alias, span in span_aliases(dense, packet.request.ordered_entity_ids).items():
         (cited_read,) = [read for read in reads if f"#### {alias}\n" in read]
         assert span.excerpt.split()[-1] in cited_read
+
+    issuers = packet.request.ordered_entity_ids
+    parts = split_analyst_bundle(
+        issuers,
+        lambda scope, _part: render_analyst_bundle(packet, task_procedure="", issuers=scope),
+    )
+    assert tuple(scope for scope, _part in parts) == ((issuers[0],), (issuers[1],))
+    for scope, part in parts:
+        assert analyst_prompt_estimate(part) < ANALYST_PROMPT_LIMIT
+        material = "\n".join(_within_bounds(part)).partition("\n## Material\n")[2]
+        material_aliases = re.findall(r"^(?:#### |- )(S[0-9]+)(?:$| )", material, re.MULTILINE)
+        assert sorted(material_aliases) == sorted(
+            alias for alias, span in aliases.items() if span.entity_id in scope
+        )
 
 
 def test_the_review_header_keeps_positions_date_apart_from_evidence_clock(host_local_clock):

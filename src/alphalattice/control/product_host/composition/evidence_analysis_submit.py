@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.answer_turns import (
+    ANALYST_PART_ANSWERS,
     SUBMISSION_DEADLINE,
     bounded_answer_turn,
 )
@@ -71,6 +72,9 @@ def submit_analyst_analysis(
         raise PortfolioEvidenceReviewError("alternative_evidence.external_analysis_binding_changed")
     entity_ids = packet.request.ordered_entity_ids
     screened, unread, left = screened_analysis(answer, packet)
+    parts = ANALYST_PART_ANSWERS.get()
+    if parts and not screened.clean:
+        raise PortfolioEvidenceReviewError("agent_bundle.analyst_parts_invalid")
     view_of = partial(answer_view, left_out=left)
     binding: dict[str, object] = {
         "role": "alternative_evidence.analyst",
@@ -102,8 +106,14 @@ def submit_analyst_analysis(
     )
     with turn:
         record = self._next_answer(
-            binding, answer, screened, read_files=read_files, agent_run=agent_run
+            binding,
+            answer,
+            screened,
+            read_files=read_files,
+            agent_run=agent_run,
         )
+        if parts:
+            record = record.model_copy(update={"analyst_part_answers": parts})
         if record.verdict is AnswerVerdict.CORRECT:
 
             def file_correction() -> dict[str, object]:

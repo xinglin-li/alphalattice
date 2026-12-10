@@ -1075,6 +1075,31 @@
 "owner": "agent_bundle",
 "category": "INVALID_ARGUMENT"
 },
+"agent_bundle.analyst_part_corrections_spent": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The issuer-scoped answer used its available corrections without a valid answer. Its unit cannot publish a partial analysis."
+},
+"agent_bundle.analyst_part_not_held": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The answer does not match the awaited part at the review's current checkpoint."
+},
+"agent_bundle.analyst_parts_invalid": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The original unit accepts only the complete checked partition, within the existing unit's answer bounds."
+},
+"agent_bundle.analyst_prompt_too_large": {
+"owner": "agent_bundle",
+"category": "RESOURCE_EXHAUSTED",
+"classification_note": "One issuer's complete material exceeds the prompt budget and cannot be split on an issuer boundary."
+},
+"agent_bundle.analyst_split_scope_changed": {
+"owner": "agent_bundle",
+"category": "FAILED_PRECONDITION",
+"classification_note": "An excerpt outside the packet's own issuer scope prevents an exact partition."
+},
 "agent_bundle.answer_settled": {
 "owner": "agent_bundle",
 "category": "FAILED_PRECONDITION",

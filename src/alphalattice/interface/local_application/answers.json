@@ -8590,7 +8590,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill; a carried-forward review offers `task` and `book` instead."
+    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead."
    },
    {
     "name": "status",
@@ -8627,6 +8627,12 @@
     "kind": "array",
     "required": false,
     "meaning": "The bundle's files: each by `name` with its `text` from the Host; the CLI writes them and lists `name`, `lines` and `bytes` instead."
+   },
+   {
+    "name": "parts",
+    "kind": "array",
+    "required": false,
+    "meaning": "For an oversized Analyst brief, the issuer-scoped briefs in packet order, each with its own files and submission offer."
    },
    {
     "name": "packing_rule",

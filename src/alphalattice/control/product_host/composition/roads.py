@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
 AnswerKind = Literal["JUDGEMENT", "PERSON_DECISION", "REFUSED", "ENDED", "STILL_RUNNING"]
 StepKind = Literal["task", "read", "judgement", "person", "answers"]
-WayOn = Literal["WAIT_FOR_A_PLACE", "WAIT_FOR_THE_GATE", "WALK_AGAIN"]
+WayOn = Literal["WAIT_FOR_A_PLACE", "WAIT_FOR_THE_GATE", "WALK_AGAIN", "STOP"]
 Mover = Literal["CALLER", "HOST", "NOBODY"]
 Owed = Literal["ANSWERS", "RELAY", "NONE"]
 
@@ -522,16 +522,15 @@ class RoadLedger:
             " ORDER BY e.seq DESC",
             (_SUBJECT, self.workspace_id),
         )
-        found = [
-            str(road_id)
-            for road_id, text in rows
-            if named
-            in {
-                key
-                for each in (json.loads(text) or {}).get("answer_folders") or ()
-                for key in (_folder_key(str(each)), _folder_key(str(Path(str(each)).parent)))
-            }
-        ]
+        found = []
+        for road_id, text in rows:
+            checkpoint = json.loads(text) or {}
+            folders = checkpoint.get("answer_folders") or ()
+            places = {p for folder in folders for p in (Path(folder), Path(folder).parent)}
+            if collection := checkpoint.get("analyst_collection"):
+                places.add(Path(collection))
+            if named in {_folder_key(str(place)) for place in places}:
+                found.append(str(road_id))
         states = [
             state
             for road_id in dict.fromkeys(found)
@@ -652,6 +651,8 @@ class Roads:
                 "step": held_at[2],
                 "answers_awaited": _awaited_folders(state, held_at),
             }
+            if collection := (held_at[3] or {}).get("analyst_collection"):
+                awaited["analyst_collection"] = collection
         return {
             "status": "ROAD_PROPOSED",
             "road": spec.name,
@@ -1032,7 +1033,7 @@ class Roads:
         if spec is None or spec.version != state.version:
             return refused(f"road.version_retired:{state.road}")
         held, start = state.checkpoint, _resumes(spec, state)
-        if held is not None and held[1] in _HELD and start is None:
+        if held is not None and (_stops(spec, held) or (held[1] in _HELD and start is None)):
             return _answer(state, held, spec)  # the agent's decision moves it
         if (
             stopped_at is not None
@@ -1220,7 +1221,9 @@ class Roads:
         """The road waits at its checkpoint for the agent: a decision, or answers to file."""
         held, spec = state.checkpoint, self.specs.get(state.road)
         return held is not None and (
-            held[1] in _HELD or (spec is not None and _resumes(spec, state) is not None)
+            held[1] in _HELD
+            or _stops(spec, held)
+            or (spec is not None and _resumes(spec, state) is not None)
         )
 
     def _owed(
@@ -1280,11 +1283,21 @@ class Roads:
                 for name, request in answer["next_requests"].items()
                 if name != "run"
             ]
-            line = (
-                f"The road {state.road} reached REFUSED ({answer['failure_code']}). "
-                + (f"Send first: {'; '.join(owed)}. " if owed else "")
-                + f"Then try it again: alphalattice road run --road-id {state.road_id}"
-            )
+            if (
+                current is not None
+                and current.checkpoint
+                and _stops(self.specs.get(state.road), current.checkpoint)
+            ):
+                line = (
+                    f"The road {state.road} stopped ({answer['failure_code']}). "
+                    f"Read it with: alphalattice road run --road-id {state.road_id}"
+                )
+            else:
+                line = (
+                    f"The road {state.road} reached REFUSED ({answer['failure_code']}). "
+                    + (f"Send first: {'; '.join(owed)}. " if owed else "")
+                    + f"Then try it again: alphalattice road run --road-id {state.road_id}"
+                )
         observer.queue_road_wake(str(thread), line)
 
     def _still_running(
@@ -1321,6 +1334,12 @@ class Roads:
 def _blocked(held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
     """A checkpoint that answered a Task that blocked, which only its caller's step moves on."""
     return (held[3] or {}).get("lifecycle") == TaskLifecycle.BLOCKED.value
+
+
+def _stops(spec: RoadSpec | None, held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
+    """A terminal refusal stays readable at its checkpoint."""
+    code = (held[3] or {}).get("failure_code")
+    return held[1] == "REFUSED" and spec is not None and spec.way_on.get(code) == "STOP"
 
 
 def _walk_steps(spec: RoadSpec, walk: RoadWalk, start: int = 0) -> dict[str, Any]:

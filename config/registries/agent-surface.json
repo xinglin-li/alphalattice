@@ -2144,6 +2144,14 @@
         "type": "string"
       }
     },
+    "answer:AGENT_BUNDLE_PREPARE.parts": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "items": {},
+        "type": "array"
+      }
+    },
     "answer:AGENT_BUNDLE_PREPARE.review_key": {
       "required": false,
       "schema": {

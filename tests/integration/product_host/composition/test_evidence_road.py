@@ -237,6 +237,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
 
     # The real Analyst offer is needed even for the fixture's single bundle.
     monkeypatch.setattr(evidence_review_bundles, "ANALYST_SESSION_BYTES", 0)
+    # Lower admission's cutoff so this small packet exercises the oversized-unit route.
+    monkeypatch.setattr(evidence_review_bundles, "ANALYST_PROMPT_LIMIT", 72_000)
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
@@ -359,6 +361,8 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         answer.get("checkpoint"),
     )
     assert answer["checkpoint"]["analyst_reads"] == "SUBAGENTS"
+    briefs = answer["checkpoint"]["analyst_bundles"]
+    assert len(briefs) == 2 and len({bundle["analyst_parent"] for bundle in briefs}) == 1
     for bundle in answer["checkpoint"]["analyst_bundles"]:
         reference = bundle_slot(str(bundle["bundle_directory"]))
         thread = committee.thread_of(store, committee.thread_id(reference))
@@ -376,14 +380,32 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
 
     relayed = as_lead()  # red before: the road took the lead's relay of an unaccepted answer
     assert relayed["failure_code"] == "committee.message_refused:MEMBER", relayed
+    _part_bounds(service, folder)
     assert _member_submits(service, folder, "member-thread")["status"] == "ACCEPTED"
     assert _received(service, answer["road_id"]) == 1  # red before: 0, until the lead resent it
+    service.session.activity.drain_wakes()
+    waiting = roads.ledger.read(road_id)
+    assert waiting.checkpoint[:3] == (answer["checkpoint_seq"], "JUDGEMENT", "briefs")
+    premature = _execute(
+        service,
+        "AGENT_ANSWER_SUBMIT",
+        bundle_directory=str(folder.parent),
+        agent_answer={"findings": []},
+    )
+    assert premature["failure_code"] == "agent_bundle.analyst_parts_invalid", premature
     resent = as_lead()  # the thread's accepted answer, resent as `review continue` does
     assert resent["status"] == "ACCEPTED", resent
     assert _received(service, answer["road_id"]) == 1
+    token = REQUEST_PROVENANCE.set(
+        RequestProvenance("codex", "other-lead", goal_id=goal["goal_id"])
+    )
+    try:
+        _exhausted_analyst_part(service)
+    finally:
+        REQUEST_PROVENANCE.reset(token)
     for index, other in enumerate(others, 2):
         assert _member_submits(service, other, f"member-thread-{index}")["status"] == "ACCEPTED"
-    cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent))
+    cro = _lead(service, capsys, "review", "continue", "--dir", str(folder.parent.parent))
     assert (cro["road_id"], cro["step"]) == (road_id, "analyses"), cro
     assert Path(cro["checkpoint"]["cro_bundle"]["bundle_directory"]).is_dir(), cro
     stale = _lead(service, capsys, *relay, exits=None)
@@ -396,6 +418,68 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         },
     }
     assert state.checkpoint[0] == cro["checkpoint_seq"]
+
+
+def _part_bounds(service: Any, folder: Path) -> None:
+    """The part says and enforces its shares of both unit limits."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
+
+    holder = EvidenceReviewBundles(service.review)
+    parent = holder.agent_bundle(str(folder.parent))
+    limits = [holder.agent_bundle(part).analyst_limits for part in parent.analyst_parts]
+    assert sum(limit.findings for limit in limits) == 32
+    assert sum(limit.notes for limit in limits) + 2 * (len(limits) - 1) <= 2_000
+    own = holder.agent_bundle(str(folder)).analyst_limits
+    brief = (folder / "README.md").read_text("utf-8")
+    assert f"up to {own.findings} in one answer" in brief
+    assert f"at most {own.notes:,} characters" in brief
+    path = folder / "answer.json"
+    original = path.read_bytes()
+    finding = json.loads(original)["findings"][0]
+    assert own.findings < 32
+    try:
+        oversized = {
+            "findings": [finding] * own.findings + [None] * (33 - own.findings),
+            "notes": "a" * (own.notes + 1),
+        }
+        path.write_text(json.dumps(oversized), encoding="utf-8")
+        said = _member_submits(service, folder, "member-thread")
+        assert said["status"] == "CORRECT", said
+        problems = [problem["text"] for problem in said["problems"]]
+        assert len(problems) == 2, problems
+        assert any(f"the first {own.findings} are read" in text for text in problems)
+        assert any(f"longer than {own.notes} characters" in text for text in problems)
+    finally:
+        path.write_bytes(original)
+
+
+def _exhausted_analyst_part(service: Any) -> None:
+    """A terminal part stops the unit while the other part still has no answer."""
+    _sub_agents_read(service)
+    begun = _run(service, **_inputs(service, "exhausted-analysts"))
+    first, second = begun["checkpoint"]["analyst_bundles"]
+    folder = Path(first["bundle_directory"])
+    other = Path(second["answer_file"])
+    path = folder / "answer.json"
+    tasks = {task.task_id for task in service.registry.tasks()}
+    for number in range(3):
+        path.write_text(json.dumps({"findings": [number]}), encoding="utf-8")
+        result = _member_submits(service, folder, "exhausted-member")
+        assert result["status"] == ("CORRECT" if number < 2 else "REFUSED"), result
+    assert result["failure_code"] == "agent_bundle.analyst_part_corrections_spent", result
+    # The stored terminal verdict remains enough after the answer file changes.
+    path.write_text('{"findings": []}', encoding="utf-8")
+    service.session.activity.drain_wakes()
+    refused = _run(service, road_id=begun["road_id"])
+    assert (refused["status"], refused.get("step"), refused.get("failure_code")) == (
+        "REFUSED",
+        "analyses",
+        "agent_bundle.analyst_part_corrections_spent",
+    ), refused
+    assert not other.exists()
+    assert {task.task_id for task in service.registry.tasks()} == tasks
 
 
 @pytest.mark.proves("product_host.a_road_admits_each_finished_step_once")
@@ -549,6 +633,9 @@ def test_a_preparation_replaced_outside_the_road_is_read_and_its_held_folder_ref
 
 def _answer_the_briefs(service: Any, held: dict[str, Any]) -> list[Path]:
     """Each Analyst's answer, written to its bundle's answer file by the planted analyst."""
+    from alphalattice.control.product_host.composition.evidence_review_bundles import (
+        EvidenceReviewBundles,
+    )
     from tests.alternative_evidence_desk.planted_corpus import _CitingActor
 
     adapter = service.review.evidence_task_adapter
@@ -559,6 +646,12 @@ def _answer_the_briefs(service: Any, held: dict[str, Any]) -> list[Path]:
         packet = adapter.prepared_packet(task, now=service.review.clock(), unit_id=bundle["unit"])
         folder = Path(bundle["bundle_directory"])
         answer = actor(packet=packet).answer.model_dump(mode="json")
+        if bundle.get("analyst_parent"):
+            brief = EvidenceReviewBundles(service.review).agent_bundle(str(folder))
+            answer["findings"] = [
+                item for item in answer["findings"] if item["issuer"] in brief.analyst_issuers
+            ]
+            answer["read"] = ["README.md"]
         (folder / "answer.json").write_text(json.dumps(answer), encoding="utf-8")
         folders.append(folder)
     return folders

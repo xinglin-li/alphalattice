@@ -9,18 +9,24 @@ surface (card C, 2026-09-25): it reads the application; the application never re
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import fields, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, get_args
+from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from uuid import UUID
 
 from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
+from alphalattice.evidence.alternative_evidence.analysis.contracts import ANALYST_ANSWER_TEXT_FIELDS
 from alphalattice.evidence.alternative_evidence.analysis.read_model import earlier_findings
+from alphalattice.evidence.alternative_evidence.analysis.submissions import (
+    MAXIMUM_ANSWER_FINDINGS,
+    MAXIMUM_ISSUER_FINDINGS,
+)
 from alphalattice.evidence.alternative_evidence.analysis.views import render_analyst_bundle
 from alphalattice.evidence.alternative_evidence.contracts import AlternativeEvidenceRequest
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
@@ -29,7 +35,12 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, join, shell
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    join,
+    refusal_words,
+    shell,
+)
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
@@ -45,29 +56,45 @@ from alphalattice.oversight.chief_risk_officer.decision.views import (
     render_review_bundle,
 )
 from alphalattice.protocols.actor_execution.answers import (
+    MAXIMUM_ANSWER_COUNT,
     SPECIALIST_REFERENCE_CHARACTERS,
     SPECIALIST_REFERENCE_COUNT,
+    AgentAnswerRecord,
+    AnswerVerdict,
+    answer_slot,
 )
 from alphalattice.protocols.actor_execution.bundles import (
+    ANALYST_NOTES_SEPARATOR,
+    ANALYST_PROMPT_LIMIT,
     BUNDLE_INDEX,
     PACKING_RULE,
     AgentBundle,
     AgentBundleRecord,
     AgentRole,
+    AnalystAnswerLimits,
     BundleBlock,
     BundleRoute,
     BundleSection,
+    analyst_prompt_estimate,
     bundle_directory_key,
     bundle_slot,
     compose_bundle,
     pack_sections,
+    split_analyst_bundle,
 )
 
-from .evidence_review_application import BUNDLE_CATEGORY, ReviewOutcome, agent_answer_result
+from .evidence_review_application import (
+    ANSWER_CATEGORY,
+    BUNDLE_CATEGORY,
+    ReviewOutcome,
+    agent_answer_result,
+)
 from .plain_refusals import refused
 from .roads import ROAD_STEP
 
 if TYPE_CHECKING:
+    from alphalattice.evidence.alternative_evidence.analysis.packet import AlternativeEvidencePacket
+
     from .evidence_review_application import EvidenceReviewApplication
 
 TASK_PROCEDURES: dict[str, str] = {
@@ -189,7 +216,11 @@ def agent_bundle_refusal(
 ) -> dict[str, object]:
     """A submission to a bundle refused before any answer was read, its role when known."""
     way: dict[str, object]
-    if code == "agent_bundle.seal_bound_exceeded":
+    message = _BUNDLE_REFUSALS.get(code.partition(":")[0])
+    if message is None:
+        wording = refusal_words(code)
+        message, way = wording["detail"], {"next_action": wording["next_action"]}
+    elif code == "agent_bundle.seal_bound_exceeded":
         way = {"bounds": [dict(value) for value in bounds], "next_action": "TELL_YOUR_LEAD"}
     elif code == "agent_bundle.answer_settled":
         way = {"next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD"}
@@ -201,7 +232,7 @@ def agent_bundle_refusal(
         "status": "REFUSED",
         **({} if role is None else {"agent_role": role}),
         "failure_code": code,
-        "message": _BUNDLE_REFUSALS[code.partition(":")[0]],
+        "message": message,
         **way,
     }
 
@@ -294,6 +325,34 @@ def data_issue_view(task_id: UUID, kind: str, failure: object, issues: Mapping[s
     return json.dumps({"task_id": str(task_id), **shown}, ensure_ascii=False, default=str, indent=2)
 
 
+def _analyst_issuer_answer_limits(
+    packet: AlternativeEvidencePacket,
+) -> dict[str, AnalystAnswerLimits]:
+    """Allocate the unit's capacity before splitting so every partition fits the unit."""
+    issuers = packet.request.ordered_entity_ids
+    counts = Counter(span.entity_id for span in packet.spans)
+    weights = {issuer: max(1, counts[issuer]) for issuer in issuers}
+    total_weight = sum(weights.values())
+    minimum = min(MAXIMUM_ISSUER_FINDINGS, MAXIMUM_ANSWER_FINDINGS // len(issuers))
+    findings = MAXIMUM_ANSWER_FINDINGS - minimum * len(issuers)
+    # At most one nonempty note per issuer, with a separator between successive notes.
+    notes = ANALYST_ANSWER_TEXT_FIELDS["notes"] - len(ANALYST_NOTES_SEPARATOR) * (len(issuers) - 1)
+
+    def apportioned(capacity: int, start: int, stop: int) -> int:
+        half = total_weight // 2
+        return (capacity * stop + half) // total_weight - (capacity * start + half) // total_weight
+
+    used = 0
+    limits = {}
+    for issuer, weight in weights.items():
+        end = used + weight
+        limits[issuer] = AnalystAnswerLimits(
+            minimum + apportioned(findings, used, end), apportioned(notes, used, end)
+        )
+        used = end
+    return limits
+
+
 class EvidenceReviewBundles:
     """Every agent bundle the section hands out, over the application it serves."""
 
@@ -304,6 +363,17 @@ class EvidenceReviewBundles:
             app: Deterministic evidence review application owner.
         """
         self.app = app
+
+    def settled_analyst_part(self, bundle: AgentBundleRecord) -> AgentAnswerRecord | None:
+        """Read the settled answer for this part from the existing answer store."""
+        for number in range(1, MAXIMUM_ANSWER_COUNT + 1):
+            reference = answer_slot(bundle.record_hash, number)
+            if not self.app.artifacts.exists(ANSWER_CATEGORY, reference):
+                return None
+            record = self.app.artifacts.load(ANSWER_CATEGORY, reference, AgentAnswerRecord)
+            if record.verdict is not AnswerVerdict.CORRECT:
+                return record
+        return None
 
     def prepare_agent_bundle(
         self,
@@ -316,6 +386,7 @@ class EvidenceReviewBundles:
         dispatcher: LocalBackgroundDispatcher | None = None,
         view: list[str] | None = None,
         route: tuple[str | BundleRoute, ...] | None = None,
+        part_route: Callable[[str], tuple[str | BundleRoute, ...]] | None = None,
         issue_view: Callable[[], dict[str, object]] | None = None,
     ) -> dict[str, object] | ReviewOutcome:
         """Prepare one exact role-specific agent bundle and retained submission association.
@@ -364,10 +435,11 @@ class EvidenceReviewBundles:
                     + ",".join(unit.unit_id for unit in run.units)
                 )
             packet, context, *_ = self.app._book_packet(chosen, task_id=task_id, unit_id=unit_id)
+            earlier = self._earlier_findings(packet.request)
             bundle = render_analyst_bundle(
                 packet,
                 task_procedure=procedure,
-                earlier=self._earlier_findings(packet.request),
+                earlier=earlier,
                 instructions=route or (),
             )
             submission = self.app._analysis_submission(
@@ -376,6 +448,65 @@ class EvidenceReviewBundles:
                 unit_id=unit_id,
                 context_hash=str(context["analysis_context_hash"]),
             )
+            held = self.agent_bundle(directory) if part_route is not None else None
+            if part_route is not None and (
+                (held is not None and held.analyst_parts)
+                or (held is None and analyst_prompt_estimate(bundle) > ANALYST_PROMPT_LIMIT)
+            ):
+                issuers = packet.request.ordered_entity_ids
+                if {span.entity_id for span in packet.spans}.difference(issuers):
+                    raise ValueError("agent_bundle.analyst_split_scope_changed")
+                issuer_limits = _analyst_issuer_answer_limits(packet)
+
+                def limits(scope: tuple[str, ...]) -> AnalystAnswerLimits:
+                    return AnalystAnswerLimits(
+                        findings=sum(issuer_limits[issuer].findings for issuer in scope),
+                        notes=sum(issuer_limits[issuer].notes for issuer in scope),
+                    )
+
+                def folder(number: int) -> str:
+                    return str(Path(directory) / f"part-{number:02}")
+
+                def render(scope: tuple[str, ...], number: int) -> AgentBundle:
+                    return render_analyst_bundle(
+                        packet,
+                        task_procedure=procedure,
+                        earlier=earlier,
+                        instructions=part_route(folder(number)),
+                        issuers=scope,
+                        limits=limits(scope),
+                    )
+
+                parts = split_analyst_bundle(issuers, render)
+                directories = tuple(folder(i) for i in range(1, len(parts) + 1))
+                self.store_bundle(
+                    role=role,
+                    directory=directory,
+                    bundle=bundle,
+                    submission=submission,
+                    analyst_parts=tuple(map(bundle_directory_key, directories)),
+                )
+                briefs = [
+                    self.store_bundle(
+                        role=role,
+                        directory=path,
+                        bundle=brief,
+                        submission=submission,
+                        analyst_issuers=scope,
+                        analyst_limits=limits(scope),
+                    )
+                    for path, (scope, brief) in zip(directories, parts, strict=True)
+                ]
+                return {
+                    "status": "AGENT_BUNDLE_READY",
+                    "parts": briefs,
+                    "next_requests": {
+                        f"submit_part_{number:02}": cast(
+                            "dict[str, object]", brief["next_requests"]
+                        )["submit"]
+                        for number, brief in enumerate(briefs, 1)
+                    },
+                }
         else:
             # The dossier as read now, and that time sealed with the bundle: its answer
             # meets this dossier, never one read on a later clock.
@@ -547,6 +678,9 @@ class EvidenceReviewBundles:
         bundle: AgentBundle,
         submission: dict[str, str],
         allowed_references: tuple[str, ...] = (),
+        analyst_parts: tuple[str, ...] = (),
+        analyst_issuers: tuple[str, ...] = (),
+        analyst_limits: AnalystAnswerLimits | None = None,
     ) -> dict[str, object]:
         """Keep every role's existing write-once bundle association and public read contract."""
         key = bundle_directory_key(directory)
@@ -556,6 +690,9 @@ class EvidenceReviewBundles:
             submission=submission,
             files=tuple(name for name, _text in bundle.files),
             allowed_references=allowed_references,
+            analyst_parts=analyst_parts,
+            analyst_issuers=analyst_issuers,
+            analyst_limits=analyst_limits,
             record_hash=bundle_slot(key),
         )
         try:
