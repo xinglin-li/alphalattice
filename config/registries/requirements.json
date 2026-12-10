@@ -177,6 +177,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "alternative_evidence.a_briefed_carry_holds_until_its_analysis_reads_otherwise": {
+      "description": "A carry counted on a packet's analysis before it is filed holds while that analysis is unfiled, and after only if it read the filing.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_campaign_ledger_has_one_writer_at_a_time": {
       "description": "A campaign ledger shared by two writers in one process is spent one turn at a time, so its hash chain never breaks.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -210,6 +216,12 @@
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
     },
+    "alternative_evidence.a_preparation_briefs_only_its_prepared_units": {
+      "description": "A preparation's briefed readings come from its prepared units alone, never opening a unit that failed.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_stopped_preparation_starts_fresh": {
       "description": "A preparation whose recovery cannot re-verify its verified prefix is offered a fresh start, never RECOVER again, and a fresh request supersedes it instead of joining it.",
       "lower_layer": "It needs a real coverage run killed in one Host and resumed in a restarted one past its acquisition window, which no single function holds.",
@@ -238,6 +250,12 @@
     },
     "alternative_evidence.availability_names_its_basis": {
       "description": "A document's availability names what it rests on: the official acceptance, a recorded import's capture, or the source's statement.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alternative_evidence.briefed_readings_are_what_a_filed_analysis_reads": {
+      "description": "A packet briefs each immutable filing of an issuer with a delivered excerpt, as of its cutoff, over the filed readings.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "unit",
       "seconds": 1
@@ -3903,6 +3921,13 @@
       "seconds": 1,
       "lower_layer": "The generation is a product-host contract; a unit test may not import product-host storage, and the count is read through its own module's digest."
     },
+    "product_host.a_briefed_answer_is_held_until_its_carry_holds": {
+      "description": "If a briefed preparation's brief were not a held part, a member's keyed answer would admit an analysis before the carry it counts on holds.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It needs the real Host's answer owner, its committee thread, the road's inbox and a prepared Evidence packet together, which no unit holds."
+    },
     "product_host.a_cancelled_road_ends_cancelled": {
       "description": "If cancel did not end the road and ask its running Task to stop, the walk would go on after the agent stopped it, and a road approved again would rebuild its book.",
       "owner": "alphalattice.control.product_host",
@@ -3930,6 +3955,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "It reads an operating-system pipe another thread writes or closes, the launcher's real channel, which a pure unit cannot stand in for."
+    },
+    "product_host.a_first_use_briefs_its_date_beside_its_book": {
+      "description": "If a first use's road did not brief the published date beside the book and read it again when the carry fails, its Analysts would run a second round or reuse unread carries.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the road's walks, its checkpoints, the inbox of received answers and the date's preparation together, which no unit holds."
     },
     "product_host.a_first_use_filing_stops_at_a_spent_part": {
       "description": "If a first use's filing waited for a unit's other parts before reading a part whose corrections are spent, the road would hold at its briefs for answers that can no longer settle that unit.",

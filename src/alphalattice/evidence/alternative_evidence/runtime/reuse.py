@@ -32,12 +32,13 @@ nothing and is recomputed.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from threading import local
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -57,9 +58,11 @@ from ..analysis.contracts import (
     FilingComparisonRecord,
 )
 from ..contracts import (
+    AlternativeEvidenceReadFiling,
     AlternativeEvidenceReadingDepth,
     AlternativeEvidenceRequest,
     AlternativeEvidenceSnapshot,
+    BriefedBy,
 )
 from ..documents.contracts import AlternativeEvidenceDocumentSet
 from ..documents.library import EvidenceDocumentUnverifiable
@@ -811,12 +814,14 @@ class SealedReadings:
         self._program_hash = program_hash
         self._days = days
         self._by_entity: dict[str, list[_Reading]] | None = None
+        self._answered: set[str] = set()
         self._since: datetime | None = None
         self.scanned = 0
 
     def _index(self, since: datetime) -> dict[str, list[_Reading]]:
         if self._by_entity is None or self._since is None or since < self._since:
             index: dict[str, list[_Reading]] = {}
+            answered: set[str] = set()
             for identity in self._days.since(since):
                 try:
                     publication = self._artifacts.load(
@@ -860,7 +865,9 @@ class SealedReadings:
                     continue
                 self.scanned += 1
                 self._add(index, publication, request, documents, brief)
+                answered.add(request.request_hash)
             self._by_entity = index
+            self._answered = answered
             self._since = since
         return self._by_entity
 
@@ -911,6 +918,12 @@ class SealedReadings:
         self._days.note(publication.publication_hash, publication.published_at)
         if self._bindings(publication) == self._expected and self._by_entity is not None:
             self._add(self._by_entity, publication, request, documents, brief)
+            self._answered.add(request.request_hash)
+
+    def answered(self, request_hash: str, *, evidence_as_of: datetime, window_days: int) -> bool:
+        """Whether a current analysis published in the window answered this packet request."""
+        self._index(evidence_as_of - timedelta(days=window_days + 1))
+        return request_hash in self._answered
 
     def read_by(
         self, entity_id: str, *, evidence_as_of: datetime, window_days: int
@@ -946,6 +959,147 @@ class SealedReadings:
             ):
                 first[value.accession] = value
         return first
+
+
+BRIEFED: ContextVar[BriefedReadings | None] = ContextVar("evidence_briefed", default=None)
+"""Inside this scope every read of what earlier analyses read (`SealedReadings.read_by`,
+`read_at`) holds these briefed filings too: a preparation made before the briefed analyses are
+filed reads what it would read once they are."""
+
+
+@dataclass(frozen=True, slots=True)
+class BriefedReadings:
+    """The filings prepared packets hold for analyses not yet filed, by issuer, read as of
+    the packets' cutoff: exactly what `SealedReadings` indexes once those analyses are filed --
+    each document from an immutable source, of an issuer with an excerpt delivered (a delivery
+    fact, whatever the answer says)."""
+
+    read_as_of: datetime
+    accessions: dict[str, frozenset[str]]
+    requests: dict[str, str]
+    """Each briefed issuer's packet request, whose analysis will read its filings."""
+
+    @classmethod
+    def of(
+        cls,
+        packets: Iterable[
+            tuple[
+                AlternativeEvidenceRequest,
+                AlternativeEvidenceDocumentSet,
+                tuple[AlternativeEvidenceResolvedSpan, ...],
+            ]
+        ],
+    ) -> BriefedReadings | None:
+        """The readings of `(request, document set, spans)` packets of one cutoff; None for
+        none, refused for packets of two cutoffs."""
+        cutoffs: set[datetime] = set()
+        found: dict[str, set[str]] = {}
+        requests: dict[str, str] = {}
+        for request, document_set, spans in packets:
+            cutoffs.add(request.evidence_as_of)
+            delivered = {value.entity_id for value in spans}
+            for document in document_set.documents:
+                if document.immutable_source and document.entity_id in delivered:
+                    found.setdefault(document.entity_id, set()).add(document.revision_label)
+                    requests[document.entity_id] = request.request_hash
+        if len(cutoffs) > 1:
+            raise ValueError("alternative_evidence.briefed_cutoffs_differ")
+        if not cutoffs:
+            return None
+        return cls(cutoffs.pop(), {key: frozenset(value) for key, value in found.items()}, requests)
+
+    def over(self, sealed: Readings) -> BriefedOver:
+        """These readings over the filed ones: a briefed filing names its packet's request."""
+        return BriefedOver(self, sealed)
+
+
+@dataclass(frozen=True, slots=True)
+class BriefedOver:
+    """`SealedReadings`' reads with briefed filings in them, so a count made before the briefing
+    analyses are filed reads the filings it would read once they are."""
+
+    briefed: BriefedReadings
+    sealed: Readings
+
+    def read_by(
+        self, entity_id: str, *, evidence_as_of: datetime, window_days: int
+    ) -> dict[str, str | BriefedBy]:
+        """The filed readings, each briefed filing of the issuer naming its packet's request."""
+        found: dict[str, str | BriefedBy] = dict(
+            self.sealed.read_by(entity_id, evidence_as_of=evidence_as_of, window_days=window_days)
+        )
+        if self.briefed.read_as_of <= evidence_as_of and entity_id in self.briefed.requests:
+            by = BriefedBy(self.briefed.requests[entity_id])
+            found.update(dict.fromkeys(self.briefed.accessions[entity_id], by))
+        return found
+
+    def read_at(
+        self, entity_id: str, *, evidence_as_of: datetime, window_days: int
+    ) -> datetime | None:
+        """The latest cutoff the issuer was read at, a briefed reading's included."""
+        at = self.sealed.read_at(entity_id, evidence_as_of=evidence_as_of, window_days=window_days)
+        if self.briefed.read_as_of > evidence_as_of or not self.briefed.accessions.get(entity_id):
+            return at
+        return self.briefed.read_as_of if at is None else max(at, self.briefed.read_as_of)
+
+
+class Readings(Protocol):
+    """What a briefing reads of the filed readings (`SealedReadings`)."""
+
+    def read_by(
+        self, entity_id: str, *, evidence_as_of: datetime, window_days: int
+    ) -> dict[str, str]: ...
+
+    def read_at(
+        self, entity_id: str, *, evidence_as_of: datetime, window_days: int
+    ) -> datetime | None: ...
+
+    def answered(
+        self, request_hash: str, *, evidence_as_of: datetime, window_days: int
+    ) -> bool: ...
+
+
+def briefed_filed(
+    reads: tuple[AlternativeEvidenceReadFiling, ...],
+    sealed: Readings,
+    *,
+    evidence_as_of: datetime,
+    window_days: int,
+) -> tuple[AlternativeEvidenceReadFiling, ...]:
+    """Each briefed read named by the first analysis filed since that read it at or before the
+    cutoff, or still briefed while none has; every other read as it is."""
+    filed = []
+    for value in reads:
+        found = value.briefed_by and sealed.read_by(
+            value.entity_id, evidence_as_of=evidence_as_of, window_days=window_days
+        ).get(value.accession)
+        filed.append(
+            AlternativeEvidenceReadFiling.of(value.entity_id, value.accession, found)
+            if found
+            else value
+        )
+    return tuple(filed)
+
+
+def briefed_hold(
+    reads: tuple[AlternativeEvidenceReadFiling, ...],
+    sealed: Readings,
+    *,
+    evidence_as_of: datetime,
+    window_days: int,
+) -> bool:
+    """Whether reads packed with briefed filings still carry what they carried: each briefed
+    filing's packet is not yet answered, or a filed analysis read it. One answered without
+    reading it fails them all -- the issuer is not read, and a carry is never partly another's."""
+    return not any(
+        value.briefed_by
+        and sealed.answered(
+            value.briefed_by, evidence_as_of=evidence_as_of, window_days=window_days
+        )
+        for value in briefed_filed(
+            reads, sealed, evidence_as_of=evidence_as_of, window_days=window_days
+        )
+    )
 
 
 def sealed_field(

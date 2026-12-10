@@ -10,6 +10,7 @@ review that consumes it.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal, Self
@@ -381,19 +382,46 @@ def matter_selection_retired(selection: MatterSelectionPolicy | None) -> bool:
     return selection is None or not selection.integrated or selection.retired
 
 
+@dataclass(frozen=True, slots=True)
+class BriefedBy:
+    """A reading not yet filed: the request of the prepared packet whose analysis will read it."""
+
+    request_hash: str
+
+
 class AlternativeEvidenceReadFiling(BaseModel):  # type: ignore[misc]
     """Bind one prior issuer filing read to the publication that recorded it.
 
     One filing in the window at the cutoff that an earlier current analysis
     read: the filing is the unit of reuse, so it is not read again while it
     stays in the window, and its findings carry with the analysis named here.
+    A briefed filing names, in place of a publication, the request of the packet
+    prepared for an analysis not yet filed that holds it (`briefed_by`): the review
+    reads that analysis's findings once it is filed, never before.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     entity_id: str = Field(min_length=1, max_length=32)
     accession: str = Field(min_length=1, max_length=120)
-    publication_hash: str = Field(pattern=_HASH)
+    publication_hash: str | None = Field(
+        default=None, pattern=_HASH, exclude_if=lambda value: value is None
+    )
+    briefed_by: str | None = Field(
+        default=None, pattern=_HASH, exclude_if=lambda value: value is None
+    )
+
+    @property
+    def named(self) -> bool:
+        """Whether it names exactly one: the analysis that read it, or the request briefing it."""
+        return (self.publication_hash is None) != (self.briefed_by is None)
+
+    @classmethod
+    def of(cls, entity_id: str, accession: str, reading: str | BriefedBy) -> Self:
+        """The read of one filing by a filed analysis (its publication) or a briefed one."""
+        if isinstance(reading, BriefedBy):
+            return cls(entity_id=entity_id, accession=accession, briefed_by=reading.request_hash)
+        return cls(entity_id=entity_id, accession=accession, publication_hash=reading)
 
 
 class AlternativeEvidenceRequest(AlternativeEvidenceContract):
@@ -470,9 +498,12 @@ class AlternativeEvidenceRequest(AlternativeEvidenceContract):
         if len(set(self.evidence_classes)) != len(self.evidence_classes):
             raise ValueError("alternative_evidence.evidence_classes_invalid")
         read = [(value.entity_id, value.accession) for value in self.read_filings]
-        if len(read) != len(set(read)) or any(
-            entity not in self.ordered_entity_ids for entity, _accession in read
+        if (
+            len(read) != len(set(read))
+            or any(entity not in self.ordered_entity_ids for entity, _accession in read)
+            or any(not value.named or value.publication_hash is None for value in self.read_filings)
         ):
+            # A unit is told what an analysis found; a briefed filing's is not filed yet.
             raise ValueError("alternative_evidence.read_filings_invalid")
         _identity(self, "request_hash")
         return self

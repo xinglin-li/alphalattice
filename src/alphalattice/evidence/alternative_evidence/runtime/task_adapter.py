@@ -76,6 +76,7 @@ from ..contracts import (
     AlternativeEvidenceReadFiling,
     AlternativeEvidenceRequest,
     AlternativeEvidenceSnapshot,
+    BriefedBy,
     SecIssuerRegistrySnapshot,
     seal_contract,
 )
@@ -129,6 +130,7 @@ from .failure_diagnostics import failure_code as _diagnostic_failure_code
 from .history import require_answer_format
 from .policy import AdmittedEvidencePolicy
 from .progress import ACQUIRE, SELECT, PreparationProgress
+from .reuse import BRIEFED, BriefedOver, BriefedReadings, SealedReadings
 from .service import (
     AlternativeEvidenceAnalysisActor,
     AlternativeEvidenceDocumentIntelligenceRuntime,
@@ -553,9 +555,9 @@ def _verify_table_view(
 
 
 def recorded_counts(
-    count: Callable[[Callable[[str], dict[str, str]]], LogicalSourceCounts],
+    count: Callable[[Callable[[str], dict[str, str | BriefedBy]]], LogicalSourceCounts],
     *,
-    read_by: Callable[[str], dict[str, str]],
+    read_by: Callable[[str], dict[str, str | BriefedBy]],
     carry_only: frozenset[str] | None,
     deferred_by_capacity: Callable[[str], bool],
 ) -> LogicalSourceCounts:
@@ -570,7 +572,7 @@ def recorded_counts(
     """
 
     def counted(dropped: frozenset[str]) -> LogicalSourceCounts:
-        def kept(entity: str) -> dict[str, str]:
+        def kept(entity: str) -> dict[str, str | BriefedBy]:
             whole = carry_only is None or (entity in carry_only and entity not in dropped)
             return read_by(entity) if whole else {}
 
@@ -1252,7 +1254,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     read_by=read_by,
                     carry=carry,
                 ),
-                read_by=lambda entity: self.runtime.sealed_readings.read_by(
+                read_by=lambda entity: self._read_by(
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 ),
                 carry_only=carry_only,
@@ -1260,11 +1262,11 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     entity,
                     documents=self.resources.recorded_documents,
                     readings=frozenset(
-                        self.runtime.sealed_readings.read_by(
+                        self._readings().read_by(
                             entity, evidence_as_of=evidence_as_of, window_days=window_days
                         )
                     ),
-                    cutoff=self.runtime.sealed_readings.read_at(
+                    cutoff=self._readings().read_at(
                         entity, evidence_as_of=evidence_as_of, window_days=window_days
                     ),
                     evidence_as_of=evidence_as_of,
@@ -1294,7 +1296,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                         if value.reason in {"BEYOND_CAPACITY", "READ_EARLIER"}
                     ),
                 )
-                readings = self.runtime.sealed_readings.read_by(
+                readings = self._read_by(
                     entity, evidence_as_of=evidence_as_of, window_days=window_days
                 )
                 earlier = sorted(accession for accession in window if accession in readings)
@@ -1317,9 +1319,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 if carry_only is not None and earlier and not whole:
                     earlier = []  # a partial or changed carry reads the whole set again
                 read_filings.extend(
-                    AlternativeEvidenceReadFiling(
-                        entity_id=entity, accession=accession, publication_hash=readings[accession]
-                    )
+                    AlternativeEvidenceReadFiling.of(entity, accession, readings[accession])
                     for accession in earlier
                 )
                 unread = 0 if whole else len(window) - len(earlier)
@@ -1444,7 +1444,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     registry=registry,
                     entity_id=entity,
                     read_earlier=frozenset(
-                        self.runtime.sealed_readings.read_by(
+                        self._readings().read_by(
                             entity,
                             evidence_as_of=evidence_as_of,
                             window_days=request.source_policy.sec_recent_8k_days,
@@ -1467,6 +1467,32 @@ class AlternativeEvidenceDocumentTaskAdapter:
             self.runtime.artifacts.publish("sec-inventory-reads", read.read_hash, read)
         return failures
 
+    def _readings(self) -> SealedReadings | BriefedOver:
+        """What earlier analyses read, with the briefed filings of an open `BRIEFED` scope."""
+        briefed = BRIEFED.get()
+        sealed = self.runtime.sealed_readings
+        return sealed if briefed is None else briefed.over(sealed)
+
+    def _read_by(
+        self, entity: str, *, evidence_as_of: datetime, window_days: int
+    ) -> dict[str, str | BriefedBy]:
+        """An issuer's readings (`_readings`), each filing to its publication or briefing."""
+        return dict(
+            self._readings().read_by(entity, evidence_as_of=evidence_as_of, window_days=window_days)
+        )
+
+    def briefed_readings(self, task: TaskRecord, *, now: datetime) -> BriefedReadings | None:
+        """What the analyses of a preparation's prepared packets will read once they are filed,
+        each unit's packet as an Analyst reads it -- only the units a brief is made for, those
+        prepared; None for a preparation with none."""
+        run = self.run_of(task)
+        states = {} if run is None else self.unit_states(task)
+        units = tuple(unit for unit, state in states.items() if state["state"] == "PREPARED")
+        packets = (self.prepared_packet(task.task_id, now=now, unit_id=unit) for unit in units)
+        return BriefedReadings.of(
+            (packet.request, packet.document_set, packet.spans) for packet in packets
+        )
+
     def _deferred_by_capacity(
         self,
         entity: str,
@@ -1480,7 +1506,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         issuer was last read: the filing index sealed at that cutoff, under today's budget and
         capacity, names each `BEYOND_CAPACITY`. A filing made since is not in it, and a changed
         capacity seals no index under today's key, so either reads the issuer whole again."""
-        cutoff = self.runtime.sealed_readings.read_at(
+        cutoff = self._readings().read_at(
             entity, evidence_as_of=evidence_as_of, window_days=window_days
         )
         then = (

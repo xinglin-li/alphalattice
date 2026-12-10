@@ -385,6 +385,11 @@
   "detail": "The packet was prepared under a matter selection this build retired.",
   "next_action": "PREVIEW_AND_PREPARE_AGAIN"
  },
+ "alternative_evidence.briefed_reading_unfiled": {
+  "message_id": "alternative_evidence.briefed_reading_unfiled",
+  "detail": "This review carries findings of the book's Analysts that are not filed yet, so it cannot be read; nothing was read. The review's road files the book's answers first, then reads this review.",
+  "next_action": "RUN_THE_ROAD"
+ },
  "alternative_evidence.minimum_entity_coverage_not_met": {
   "detail": "Too few of this unit's issuers hold a source document at its cutoff for the installed package's floor; its code names the coverage reached and needed. Under the recorded package, preparing again fails the same way: official SEC acquisition, the person's decision, reads every holding at one cutoff (`source_ways`), and under it preparing again retries what could not be fetched.",
   "next_action": "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE"

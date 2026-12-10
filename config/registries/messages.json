@@ -347,6 +347,15 @@
     "experience.label.review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Review note", "zh-CN": "复盘笔记"}},
     "experience.label.hypothesis": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Hypothesis", "zh-CN": "假设"}},
     "data_layer.history_unavailable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host's history is unavailable, so this Portfolio result cannot be published. Restore the Host history and try again.", "zh-CN": "Host 的历史记录不可用，因此无法发布此 Portfolio 结果。请恢复 Host 的历史记录后重试。"}},
+    "alternative_evidence.briefed_reading_unfiled": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This review carries findings of the book's Analysts that are not filed yet, so it cannot be read; nothing was read. The review's road files the book's answers first, then reads this review.",
+        "zh-CN": "这份评审带有账簿分析师尚未归档的发现，因此无法读取；没有读取任何内容。评审的流程会先归档账簿的答复，再读取这份评审。"
+      }
+    },
     "alternative_evidence.workspace_document_tampered": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The named evidence document does not verify against the body it was published with. Inspect storage and `alphalattice backup list`; restore a verified copy into a new directory before reviewing it there.", "zh-CN": "所指证据文档与其发布时的正文无法核验一致。请检查存储和 `alphalattice backup list`；把已验证的副本恢复到新目录，再在那里审查它。"}},
     "experience.trial_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "That trial is not in the Host's history.", "zh-CN": "Host 的历史中没有该试验。"}},
     "experience.class_width_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A class's width is recipe, method_version or method.", "zh-CN": "类别的宽度只能是 recipe、method_version 或 method。"}},

@@ -56,6 +56,7 @@ def _filing(entity: str, revision: str, days: int) -> RecordedEvidenceDocument:
 
 _LIVE_COUNTS = AlternativeEvidenceDocumentTaskAdapter.logical_source_counts
 _DEFERRED = AlternativeEvidenceDocumentTaskAdapter._deferred_by_capacity
+_BRIEFED = AlternativeEvidenceDocumentTaskAdapter.briefed_readings
 """The live count alone: the adapter's other paths read stores no unit test opens."""
 FILED = {
     "A": ("a1",),
@@ -131,6 +132,8 @@ def _live(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
         _inventory_read=inventory, runtime=SimpleNamespace(sealed_readings=readings)
     )
     adapter._deferred_by_capacity = partial(_DEFERRED, adapter)  # the comparison under test
+    adapter._readings = lambda: readings  # no briefing scope: the filed readings alone
+    adapter._read_by = readings.read_by
     return _LIVE_COUNTS(
         adapter,  # the filing index and sealed reads alone
         entities=tuple(FILED),
@@ -179,3 +182,29 @@ def test_a_later_pass_reuses_an_issuers_reads_only_whole_and_on_its_listings(
     assert {filing.entity_id for filing in counted.read_filings} == reused
     assert dict(counted.counts) == counts
     assert not _deferred("D", budget=2), "a changed capacity proves no earlier deferral"
+
+
+@pytest.mark.proves("alternative_evidence.a_preparation_briefs_only_its_prepared_units")
+def test_a_preparation_briefs_only_the_units_a_brief_is_made_for() -> None:
+    """A preparation's briefed readings come from its prepared units alone, never opening a
+    unit that failed, so a book with one keeps every brief it offered."""
+    opened: list[str] = []
+
+    def packet(_task: object, *, now: datetime, unit_id: str) -> SimpleNamespace:
+        opened.append(unit_id)
+        if unit_id != "u1":
+            raise ValueError("alternative_evidence.unit_not_prepared")
+        document = SimpleNamespace(entity_id="A", revision_label="F1", immutable_source=True)
+        return SimpleNamespace(
+            request=SimpleNamespace(evidence_as_of=NOW, request_hash="blake3:" + "a" * 64),
+            document_set=SimpleNamespace(documents=(document,)),
+            spans=(SimpleNamespace(entity_id="A"),),
+        )
+
+    states = {"u1": {"state": "PREPARED"}, "u2": {"state": "FAILED"}}
+    adapter = SimpleNamespace(
+        run_of=lambda _task: object(), unit_states=lambda _task: states, prepared_packet=packet
+    )
+    briefed = _BRIEFED(adapter, SimpleNamespace(task_id="task"), now=NOW)
+    assert opened == ["u1"] and briefed is not None, opened
+    assert briefed.accessions == {"A": frozenset({"F1"})}

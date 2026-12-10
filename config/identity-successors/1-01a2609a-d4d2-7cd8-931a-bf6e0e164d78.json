@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:1618f26067694ed55d2d29f74ff9f4aa5d84fbc8be5ace3e6b9f04eb8fa3dc6f",
+   "successor": "blake3:65843ff0cc6eacf4d3a49e64f3d54f0c4e24248c6baff12ede734437bc70c00a",
+   "change": "A first use reads its date's positions in the book's round of Analysts",
+   "reason": "At first use, the day's own positions are read by the same round of Analysts as the book, instead of a second round after it; when the book's answers do not read what the day's evidence expected, the day still gets its own round; results recorded before the change stay current"
+  }
+ ]
+}

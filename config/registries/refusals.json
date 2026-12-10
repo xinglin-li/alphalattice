@@ -5409,6 +5409,14 @@
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"
 },
+"alternative_evidence.briefed_cutoffs_differ": {
+"owner": "alternative_evidence",
+"category": "INVALID_ARGUMENT"
+},
+"alternative_evidence.briefed_reading_unfiled": {
+"owner": "alternative_evidence",
+"category": "FAILED_PRECONDITION"
+},
 "alternative_evidence.coverage_read_filings_invalid": {
 "owner": "alternative_evidence",
 "category": "INVALID_ARGUMENT"

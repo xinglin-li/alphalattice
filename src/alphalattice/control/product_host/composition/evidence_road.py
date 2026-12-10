@@ -72,7 +72,10 @@ from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
 from alphalattice.interface.local_application.review_evidence import (
+    ASSEMBLED,
     REVIEW_DETAIL,
+    analyst_bundle_actions,
+    review_assembled,
     review_prepared,
 )
 from alphalattice.protocols.actor_execution.answers import AnswerVerdict
@@ -219,10 +222,12 @@ def _root(walk: RoadWalk) -> Path:
     return named if named.is_absolute() else walk.chain.client.workspace / named
 
 
-def _date_root(walk: RoadWalk) -> Path:
-    """A first use's collection for the date's positions, beside the book's."""
+def _date_root(walk: RoadWalk, *, again: bool = False) -> Path:
+    """A first use's collection for the date's positions, beside the book's; `again`, the one a
+    date briefed beside the book reads once its carry did not hold, so no bundle of the
+    second round is one the first round's Analysts answered."""
     root = _root(walk)
-    return root.parent / f"{root.name}-positions"
+    return root.parent / f"{root.name}-positions{'-again' if again else ''}"
 
 
 def _cro_root(walk: RoadWalk) -> Path:
@@ -374,7 +379,9 @@ def _book_filed(walk: RoadWalk, bundles: list[dict[str, Any]]) -> dict[str, Any]
     """A first use's book answers filed unit by unit, each once all its parts are in and not as
     this Host filed it already, so the walk at the last answer files that unit alone and the
     date's preparation follows at once; None once every unit is filed. A part whose corrections
-    are spent stops the walk at once, its unit complete or not."""
+    are spent stops the walk at once, its unit complete or not. A date briefed beside the book
+    (`date`) is filed by its own step; a correction keeps the whole pool and its preparation."""
+    pool, bundles = bundles, [bundle for bundle in bundles if not bundle.get("date")]
     checked, failed = _checked_parts(walk, bundles)
     if failed is not None:
         return failed
@@ -402,7 +409,8 @@ def _book_filed(walk: RoadWalk, bundles: list[dict[str, Any]]) -> dict[str, Any]
         if filed is not None:
             if filed.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":
                 book = walk.held.get("book_listings")
-                filed |= {"analyst_bundles": bundles, "book_listings": book}
+                early = walk.held.get("early_date_task")
+                filed |= {"analyst_bundles": pool, "book_listings": book, "early_date_task": early}
             return filed
         walk.filed.update({_bundle_key(b): cast(str, digests[_bundle_key(b)]) for b in fresh})
     return None if len(complete) == len(units) else {"status": WAITING}
@@ -593,22 +601,72 @@ def _preparation(walk: RoadWalk) -> dict[str, Any] | None:
 def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
     """The book's Analyst briefs; a first use's book with nothing to read goes on to the date.
     A first use's briefs keep the listings the book's preview names, which the date reads
-    (`_book_listings`)."""
-    final = _prepared(walk, _root(walk))
+    (`_book_listings`), and brief the date's positions beside the book's when they are
+    published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
     if not _first_use(walk):
-        return final
-    if final.get("next_action") == "READ_EVIDENCE":
-        return None
+        return _prepared(walk, _root(walk))
     ready: ReviewPreparation = walk.state["ready"]
-    listings = _issuer_listings(ready.preview).values()
-    return {**final, "book_listings": sorted({one for held in listings for one in held})}
+    issuers = _issuer_listings(ready.preview).values()
+    listings = frozenset(one for held in issuers for one in held)
+    early = _early_date(walk, listings)
+    if early is not None and early.get("status") == WAITING:
+        return early  # the date's preparation runs: the book's briefs follow it
+    book = _prepared(walk, _root(walk), ask=False)
+    if book.get("status") not in ASSEMBLED:
+        return book
+    if not book["analyst_bundles"]:
+        return None  # nothing of the book's to read: on to the date
+    date = [] if early is None else [{**one, "date": True} for one in early["analyst_bundles"]]
+    pool = [*book["analyst_bundles"], *date]
+    reads = analyst_bundle_actions(walk.chain, pool, _root(walk))  # the one decision, whole pool
+    if "next_action" not in reads:
+        return reads
+    units = {key: value for key, value in book.items() if key != "next_requests"}
+    pooled = {"analyst_bundles": pool, "book_listings": sorted(listings)}
+    early_task = {} if early is None else {"early_date_task": early["prepared_task_id"]}
+    return {**units, **reads, "next_requests": book["next_requests"], **pooled, **early_task}
+
+
+def _early_date(walk: RoadWalk, listings: frozenset[str]) -> dict[str, Any] | None:
+    """A first use's date briefed at the book's briefs: its Evidence prepared counting what the
+    book's packets brief as read (`BRIEFED`), so its Analysts join the book's. The date's
+    bundles and its preparation, `WAITING` while that runs; None where it is not briefed now --
+    no update handed or published yet, a book with no packet, nothing for an Analyst to read,
+    or any stop -- and the date is read after the book's answers, as it always was."""
+    if not walk.inputs.get("update_task_id"):
+        return None
+    book_found, book_ready = walk.state["found"], walk.state["ready"]
+    walk.state["update"] = walk.late("update_task_id")
+    if _published_positions(walk) is not None:
+        return None
+    from alphalattice.evidence.alternative_evidence.runtime.reuse import (  # lazy: Evidence scope
+        BRIEFED,
+    )
+
+    briefed = walk.chain.operations.review.briefed_by(str(book_ready.prepared.get("task_id")))
+    if briefed is None:
+        return None
+    token = BRIEFED.set(briefed)
+    try:
+        date = _date_read(walk, listings, ask=False)  # its reading is asked over the pool
+        prepared = walk.state["ready"].prepared.get("task_id")
+    finally:
+        BRIEFED.reset(token)
+        walk.state.update(found=book_found, ready=book_ready)
+    if date.get("status") == WAITING:
+        return date
+    if date.get("status") != "BOOK_REVIEW_READY" or not date.get("analyst_bundles"):
+        return None
+    return {**date, "prepared_task_id": str(prepared)}
 
 
 def _date(walk: RoadWalk) -> dict[str, Any] | None:
     """A first use's date: once its positions are published, their Evidence, which carries an
     issuer's reads only where the book held its listings and read every filing it holds. The
     holdings left to read are briefed again, whole; with none, the CRO's bundle for the date's
-    book."""
+    book. A date briefed beside the book whose preparation is still the coverage names the
+    bundles that round answered, so its answers step files them; one whose carry did not hold
+    is briefed again in another collection (`_date_read`)."""
     if not _first_use(walk):
         return None
     if not walk.inputs.get("update_task_id"):  # its inbox waits: the Host hands it over
@@ -616,6 +674,22 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
     walk.state["update"] = walk.late("update_task_id")  # taken: another one is refused now
     if (held := _published_positions(walk)) is not None:
         return held
+    listings = _book_listings(walk)
+    if isinstance(listings, dict):
+        return listings
+    # Briefed beside the book and still the coverage, its bundles are the ones the book's round
+    # answered: their answers are in, so its answers step files them at once (`next_mover`).
+    return _date_read(walk, listings, early=walk.held.get("early_date_task"))
+
+
+def _date_read(
+    walk: RoadWalk, listings: frozenset[str], *, early: str | None = None, ask: bool = True
+) -> dict[str, Any]:
+    """The date's positions read: their Evidence prepared under the book's listings
+    (`CARRIED_LISTINGS`), then the Analysts' bundles for what is left to read, or the CRO's
+    when nothing is. A date briefed beside the book (`early`, its preparation) is read in its
+    own collection when its preparation is still the coverage, else in another (`again`).
+    Briefed beside the book, its bundles are assembled with no reading choice (`ask`)."""
     package = walk.inputs["strategy_package_id"]
     found = review_subject(walk.chain, _arguments(walk), package)
     if isinstance(found, dict):
@@ -623,36 +697,37 @@ def _date(walk: RoadWalk) -> dict[str, Any] | None:
     if found.readback.get("strategy_package_id") != package:
         return _subject_refused("the update is another strategy's")
     walk.state["found"] = found
-    held = _book_listings(walk)
-    if isinstance(held, dict):
-        return held
     from .evidence_review_application import CARRIED_LISTINGS  # lazy: the date's Evidence
 
-    token = CARRIED_LISTINGS.set(held)  # the Evidence owner reuses only what the book read whole
+    token = CARRIED_LISTINGS.set(listings)  # the Evidence owner reuses only what the book read
     try:
         if (stopped := _preparation(walk)) is not None:
             return stopped
-        final = _prepared(walk, _date_root(walk))
+        again = early is not None and walk.state["ready"].prepared.get("task_id") != early
+        root = _date_root(walk, again=again)
+        final = _prepared(walk, root, ask=ask)
     finally:
         CARRIED_LISTINGS.reset(token)
+    marked = {"date_again": True} if again else {}
     review = (final.get("next_requests") or {}).get("review")
     if final.get("next_action") != "READ_EVIDENCE" or not isinstance(review, dict):
-        return final
+        return {**final, **marked}
     try:
         evidence = walk.chain.send("evidence", review)
         read = review_read(
             walk.chain,
-            walk.inputs["strategy_package_id"],
+            package,
             evidence,
             [],
             roles=set(),
-            root=_date_root(walk),
+            root=root,
             folders=[],
             cro_root=_cro_root(walk),
         )
     except LocalResearchClientError as error:
         return _refused(error)
-    return {"positions": found.subject, **read}  # the CRO judges the date's book: its selector
+    # the CRO judges the date's book: its selector
+    return {"positions": found.subject, **read, **marked}
 
 
 def _book_listings(walk: RoadWalk) -> frozenset[str] | dict[str, Any]:
@@ -689,14 +764,17 @@ def _date_analyses(walk: RoadWalk) -> dict[str, Any] | None:
     answers, failed = _analyst_answers(walk, bundles)
     if answers is None:
         return failed if failed is not None else {"status": WAITING}
-    return _continued_analyses(walk, _date_root(walk), bundles, answers)
+    root = _date_root(walk, again=bool(walk.held.get("date_again")))
+    return _continued_analyses(walk, root, bundles, answers)
 
 
-def _prepared(walk: RoadWalk, root: Path) -> dict[str, Any]:
+def _prepared(walk: RoadWalk, root: Path, *, ask: bool = True) -> dict[str, Any]:
+    """The prepared review's answer, with the person's reading choice for its bundles; without
+    it (`ask`), assembled for a pool whose one choice its caller asks."""
     found: ReviewSubject = walk.state["found"]
     ready: ReviewPreparation = walk.state["ready"]
     try:
-        return review_prepared(
+        return (review_prepared if ask else review_assembled)(
             walk.chain,
             root=root,
             readback=found.readback,
@@ -769,7 +847,7 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         refs["analyst_bundles"] = [
             {
                 key: bundle[key]
-                for key in ("unit", "bundle_directory", "answer_file", "analyst_parent")
+                for key in ("unit", "bundle_directory", "answer_file", "analyst_parent", "date")
                 if key in bundle
             }
             for bundle in bundles
@@ -786,6 +864,9 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         refs["answer_folders"] = [str(cro.get("bundle_directory"))]
     if (listings := final.get("book_listings")) is not None:
         refs["book_listings"] = list(listings)
+    for key in ("early_date_task", "date_again"):  # a date briefed beside the book
+        if final.get(key):
+            refs[key] = final[key]
     if receipts := final.get("receipts"):
         refs["receipts"] = list(receipts)
     if corrections := final.get("corrections"):
@@ -861,7 +942,18 @@ EVIDENCE_REVIEW = RoadSpec(
         RoadStep(
             "briefs",
             "judgement",
-            ("AGENT_BUNDLE_PREPARE", "ANALYST_READS"),
+            (
+                "AGENT_BUNDLE_PREPARE",
+                "ANALYST_READS",
+                # a first use's date briefed beside the book (`_early_date`)
+                "STATUS",
+                "RESEARCH_UPDATE_READBACK",
+                "EVIDENCE_PREVIEW",
+                "EVIDENCE_PREPARE",
+                "RESULTS",
+                "REPORT",
+                "EVIDENCE",
+            ),
             _briefs,
             after=("preparation",),
         ),

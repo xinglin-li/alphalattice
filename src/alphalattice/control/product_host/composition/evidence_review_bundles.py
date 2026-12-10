@@ -449,9 +449,12 @@ class EvidenceReviewBundles:
                 context_hash=str(context["analysis_context_hash"]),
             )
             held = self.agent_bundle(directory) if part_route is not None else None
+            oversized = analyst_prompt_estimate(bundle) > ANALYST_PROMPT_LIMIT
+            # A briefed preparation's packet is answered in parts too: a part's answer is held,
+            # never admitted, and the road files it only once the carry it counted on holds.
             if part_route is not None and (
                 (held is not None and held.analyst_parts)
-                or (held is None and analyst_prompt_estimate(bundle) > ANALYST_PROMPT_LIMIT)
+                or (held is None and (oversized or self.app.briefed_preparation(task_id)))
             ):
                 issuers = packet.request.ordered_entity_ids
                 if {span.entity_id for span in packet.spans}.difference(issuers):
@@ -477,7 +480,11 @@ class EvidenceReviewBundles:
                         limits=limits(scope),
                     )
 
-                parts = split_analyst_bundle(issuers, render)
+                parts = (
+                    split_analyst_bundle(issuers, render)
+                    if oversized
+                    else ((issuers, render(issuers, 1)),)  # one part: held, as every part is
+                )
                 directories = tuple(folder(i) for i in range(1, len(parts) + 1))
                 self.store_bundle(
                     role=role,
@@ -769,7 +776,7 @@ class EvidenceReviewBundles:
         now = self.app.clock()
         grouped: dict[str, set[tuple[str, str]]] = {}
         for value in request.read_filings:
-            grouped.setdefault(value.publication_hash, set()).add(
+            grouped.setdefault(cast(str, value.publication_hash), set()).add(
                 (value.entity_id, value.accession)
             )
         readings = []

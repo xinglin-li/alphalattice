@@ -1540,6 +1540,7 @@ def test_a_review_stands_on_the_run_that_accounts_for_most_issuers(
         clock=lambda: _NOW,
         evidence_task_adapter=SimpleNamespace(run_of=lambda run: run, carried_runs=lambda _: ()),
         _run_tasks=lambda _scope, evidence_as_of=None: iter(runs),
+        _briefed_hold=lambda _run: True,  # no run here counts on a briefed read
     )
     monkeypatch.setattr(
         resume_module,
