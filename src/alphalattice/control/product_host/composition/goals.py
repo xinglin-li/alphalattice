@@ -1054,6 +1054,7 @@ class GoalApplication:
         caller: str,
         goal: Goal | None,
         provenance: RequestProvenance | None,
+        asks: Callable[[str, str], bool] | None = None,
     ) -> dict[str, object] | None:
         """The person's yes an agent's request relays, held for it before it runs.
 
@@ -1076,13 +1077,43 @@ class GoalApplication:
         road_binding: dict[str, object] = {}
         if confirmation.question_code == ANALYST_READS_QUESTION:
             parts = (ANALYST_READS_QUESTION, str(goal.goal_id), session.session_id)
-            if confirmation.question_id is None:
+
+            def fits(question: Mapping[str, Any]) -> bool:
+                return (
+                    confirmation.question in (question["words"], question["words_zh"])
+                    and request.analyst_reads_bundles == question.get("analyst_reads_bundles")
+                    and request.analyst_reads_mode in question["choices"]
+                )
+
+            question_id = confirmation.question_id
+            if question_id is None:
                 question = self.store.decisions.pending_question(
                     question_key(*parts), request.operation
                 )
-            else:
+                if question is None or not fits(question):
+                    # A review's later offer stands beside the goal's own under its road's key.
+                    # Only the one its road still asks (`asks`, the road owner's) that the
+                    # answer fits is the person's word on it, as if named by its id; with two,
+                    # nothing names one road, and each review's own relay names its id.
+                    def live(qid: str, asked: dict[str, Any]) -> bool:
+                        return asks is not None and asks(str(asked.get("road_id")), qid)
+
+                    pending = self.store.decisions.pending_road_questions
+                    fitting = pending(
+                        question_key(*parts),
+                        "ANALYST_READS",
+                        live,
+                        bundles=request.analyst_reads_bundles,
+                        words=confirmation.question,
+                    )
+                    asked = fitting or pending(question_key(*parts), "ANALYST_READS", live)
+                    if len(asked) > 1:
+                        raise AnalystOfferChanged()
+                    if asked:
+                        question_id, question = asked[0]
+            if question_id is not None:
                 selected = self.store.decisions.question_by_id(
-                    confirmation.question_id, "ANALYST_READS", settled=False
+                    question_id, "ANALYST_READS", settled=False
                 )
                 if selected is None:
                     raise AnalystOfferChanged()
@@ -1090,22 +1121,22 @@ class GoalApplication:
                 road = question.get("road_id")
                 if not road or queued_key != question_key(*parts, road=road):
                     raise AnalystOfferChanged()
-                road_binding = {"road_id": road, "question_key": queued_key}
+                road_binding = {
+                    "road_id": road,
+                    "question_key": queued_key,
+                    "question_id": question_id,
+                }
             if question is None:
                 raise AnalystOfferChanged()
-            if (
-                confirmation.question not in (question["words"], question["words_zh"])
-                or request.analyst_reads_bundles != question.get("analyst_reads_bundles")
-                or request.analyst_reads_mode not in question["choices"]
-            ):
-                raise AnalystOfferChanged(question, confirmation.question_id)
+            if not fits(question):
+                raise AnalystOfferChanged(question, question_id)
         if confirmation.nonce is not None:
             earlier = self.store.relay_nonce(confirmation.nonce)
             if earlier is None or earlier.get("decision_hash") != decision:
                 raise ValueError("person_confirmation.repeat_unknown")
         binding = [decision, confirmation.words, confirmation.question, confirmation.nonce]
         if road_binding:
-            binding.append(confirmation.question_id)
+            binding.append(str(road_binding["question_id"]))
         key = canonical_hash(binding)
         record: dict[str, object] = {
             "question": confirmation.question,

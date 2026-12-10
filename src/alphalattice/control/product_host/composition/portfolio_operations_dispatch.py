@@ -270,7 +270,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 }
             )
         try:
-            relayed = self.goals.relayed(request, caller, goal, provenance)
+            relayed = self.goals.relayed(request, caller, goal, provenance, self.roads.asks)
         except ValueError as error:
             code = public_failure(error, "person_confirmation.refused")
             relay = getattr(error, "relay", None)  # the pending question's own, when known
@@ -313,7 +313,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         body: dict[str, object] = {"refused": "person_confirmation.refused"}
         confirmation = request.person_confirmation
         road_id = relayed.get("road_id") if relayed is not None else None
-        question_id = confirmation.question_id if confirmation else None
+        # The road question the relay answers: named by its id, or the one its words fit.
+        question_id = relayed.get("question_id") if relayed is not None else None
         held_question = (
             self.roads.hold_person_question(str(road_id), question_id)
             if road_id and question_id

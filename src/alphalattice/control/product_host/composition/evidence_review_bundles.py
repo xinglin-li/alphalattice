@@ -974,4 +974,5 @@ def set_analyst_reads(
         json.dumps(record | {"answered_for": bundles, "relayed_by": relayed_by}), "utf-8"
     )
     replace_shared_file(staged, path)
-    return analyst_reads_answer(workspace)
+    # The person's answer, set: its reading back offers no switch back as a next step.
+    return {**analyst_reads_answer(workspace), "next_requests": {}}

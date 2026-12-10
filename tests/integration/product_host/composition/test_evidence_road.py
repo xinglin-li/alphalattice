@@ -8,6 +8,7 @@ cannot hold Task Control's joins, the owners' REUSED_EXACT or the log's events t
 from __future__ import annotations
 
 import contextvars
+import dataclasses
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from alphalattice.control.product_host.composition.goals import AnalystOfferChanged
 from alphalattice.control.product_host.composition.roads import FILING, Roads, folder_answer
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
@@ -35,10 +37,16 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
+from alphalattice.interface.local_application.goals import GoalSession, decision_hash
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.interface.local_application.questions import (
+    ANALYST_READS_QUESTION,
+    PersonConfirmation,
+)
+from alphalattice.kernel.door.decisions import question_key
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
 from tests.alternative_evidence_desk.review_http_support import (
@@ -346,8 +354,53 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
             question["words"],
             relay[relay.index("--question-id") + 1],
         )
-        accepted = _lead(service, capsys, *relay)
-        assert accepted.get("analyst_reads") == "SUBAGENTS", accepted
+        # The goal's own question for another count stays pending beside the road's, as at a
+        # first use: the lead's relay without the road's id is the person's word on the road's.
+        session_question = {key: question[key] for key in ("words", "words_zh", "choices")}
+        store.decisions.ask(
+            "question",
+            "ANALYST_READS",
+            {**session_question, "analyst_reads_bundles": 512},
+            attended=True,
+            key=question_key(ANALYST_READS_QUESTION, str(goal["goal_id"]), "lead-thread"),
+        )
+        # Two roads gone or moved on still hold rows asking the same words: no road asks them
+        # now, so neither is eligible; were both asking, nothing would name one road (Q5).
+        twins = {**session_question, "analyst_reads_bundles": question["analyst_reads_bundles"]}
+        for road in ("cancelled-a", "cancelled-b"):
+            store.decisions.ask(
+                "question",
+                "ANALYST_READS",
+                {**twins, "road_id": road},
+                attended=True,
+                key=question_key(
+                    ANALYST_READS_QUESTION, str(goal["goal_id"]), "lead-thread", road=road
+                ),
+            )
+        at = relay.index("--question-id")
+        unnamed = PortfolioResearchOperationRequest(
+            operation="ANALYST_READS_SET",
+            analyst_reads_mode="SUBAGENTS",
+            analyst_reads_bundles=question["analyst_reads_bundles"],
+        )
+        unnamed = dataclasses.replace(
+            unnamed,
+            person_confirmation=PersonConfirmation(
+                question=question["words"],
+                question_code=ANALYST_READS_QUESTION,
+                words="Yes, use subagents.",
+                decision_hash=decision_hash(
+                    {each.name: getattr(unnamed, each.name) for each in dataclasses.fields(unnamed)}
+                ),
+            ),
+        )
+        bound = store.bound(GoalSession(vendor="codex", session_id="lead-thread"))
+        with pytest.raises(AnalystOfferChanged) as ambiguous:  # every row asked: two roads fit
+            operations.goals.relayed(unnamed, "EXTERNAL_AUTOMATION", bound, lead, lambda *_: True)
+        assert ambiguous.value.relay is None  # red before: the newest row's road was guessed
+        accepted = _lead(service, capsys, *relay[:at], *relay[at + 2 :])
+        assert accepted.get("analyst_reads") == "SUBAGENTS", accepted  # red before: the stale one
+        assert not accepted.get("next_requests"), accepted  # red before: the switch back offered
         later = PortfolioResearchOperationRequest(
             operation="ANALYST_READS_SET",
             analyst_reads_mode="IN_SESSION",

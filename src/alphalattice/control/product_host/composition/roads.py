@@ -1186,6 +1186,14 @@ class Roads:
         self.ledger.decided(state.road_id, checkpoint, decision, requester)
         return None
 
+    def asks(self, road_id: str, question_id: str) -> bool:
+        """Whether the road stands now at the checkpoint asking that question: not ended,
+        cancelled or moved on."""
+        with self._lock:
+            state = self.ledger.read(road_id)
+            held = _person_question(state) if state is not None else None
+            return held is not None and held[1] == question_id
+
     @contextmanager
     def hold_person_question(self, road_id: str, question_id: str) -> Iterator[bool]:
         """Keep the checkpoint current while its relayed answer is written and committed."""
