@@ -688,7 +688,8 @@ def manifest_fields_hash(manifest: ResearchWorkspaceManifest, fields: Iterable[s
     if not names or set(names) - set(type(manifest).model_fields):
         raise ResearchWorkspaceError("research_workspace.manifest_field_unknown")
     values = manifest.model_dump(mode="json")
-    return str(canonical_hash({name: values[name] for name in names}))
+    # A field the manifest leaves out while absent (`exclude_if`) is named as absent.
+    return str(canonical_hash({name: values.get(name) for name in names}))
 
 
 def initialize_research_workspace(workspace: Path) -> None:

@@ -40,6 +40,9 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdateReceipt,
 )
 from alphalattice.control.data_platform.readiness import _latest_common_us_session
+from alphalattice.control.product_host.composition.portfolio_application import (
+    PLAN_FIELDS as PORTFOLIO_PLAN_FIELDS,
+)
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PLAN_FIELDS as DECISION_PLAN_FIELDS,
 )
@@ -88,6 +91,9 @@ from alphalattice.control.product_host.composition.task_kinds import (
 )
 from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
+)
+from alphalattice.control.product_host.maintenance.data_update import (
+    PLAN_FIELDS as DATA_PLAN_FIELDS,
 )
 from alphalattice.control.product_host.maintenance.data_update import (
     InputStatus,
@@ -182,6 +188,24 @@ STAGES = (
     "advance_book",
     "publish_readback",
 )
+PLAN_FIELDS = tuple(
+    sorted(
+        {
+            *PORTFOLIO_PLAN_FIELDS,
+            *DATA_PLAN_FIELDS,
+            *SCORE_PLAN_FIELDS,
+            *CALIBRATION_PLAN_FIELDS,
+            *DECISION_PLAN_FIELDS,
+            "experiment_inputs",
+            "data_decision_rule",  # the scores' rebase agreement (strategy_score_inputs)
+        }
+    )
+)
+"""The manifest fields a research update reads: the strategy it serves, the data update it
+runs, each stage owner's fields (scores, calibration, decision updates), the research inputs
+and the data decision rule its scores rebase by. Its plan binds these, never the whole
+manifest (OW10), so another owner's publication of fields it does not read (an Evidence
+review binding, a model's training inputs) leaves a planned update startable."""
 
 
 _IMPLEMENTATION_ROLE = "product_host.conditional_decision_advancement"
@@ -559,7 +583,7 @@ class DecisionAdvancementApplication:
         )
         root = self.updates._checkpoint(plan.package_id, current=False)
         if (
-            plan.workspace_manifest_hash != self.updates.manifest.manifest_hash
+            plan.workspace_manifest_hash != self._bound_fields()
             or plan.catalog_hash != self.updates.application.resolver.strategy_catalog_hash
             or (moved != checkpoint.content_hash and not self._waits(plan))
             or checkpoint.history_hash != root.content_hash
@@ -663,7 +687,7 @@ class DecisionAdvancementApplication:
                         _IMPLEMENTATION_ROLE, prior.implementation_hash, self.implementation()
                     )
                     or prior.checkpoint_hash != checkpoint.content_hash
-                    or prior.workspace_manifest_hash != self.updates.manifest.manifest_hash
+                    or prior.workspace_manifest_hash != self._bound_fields()
                 ):
                     continue
                 sealed = self._step(prior, STAGES[2])
@@ -816,7 +840,7 @@ class DecisionAdvancementApplication:
         )
         implementation, score, calibration, decision = _advancement_identities()
         plan = DecisionAdvancementPlan.create(
-            workspace_manifest_hash=self.updates.manifest.manifest_hash,
+            workspace_manifest_hash=self._bound_fields(),
             catalog_hash=self.updates.application.resolver.strategy_catalog_hash,
             package_id=package_id,
             score_binding=bindings[0] if len(bindings) == 1 else None,
@@ -1755,12 +1779,17 @@ class DecisionAdvancementApplication:
             return self._commit(plan, stage, tuple(v.content_hash for v in branch), source)
         raise ValueError("research_update.stage_unknown")
 
+    def _bound_fields(self) -> str:
+        """The manifest fields this update's plan binds (`PLAN_FIELDS`), as it seals them and as
+        `_require` and a reuse compare them."""
+        return self._owner_fields(PLAN_FIELDS)
+
     def _owner_fields(self, fields: tuple[str, ...]) -> str:
         """The manifest fields a stage's owner binds, as that owner binds them.
 
         Each owner seals its plan with the fields it reads (OW10), not the whole manifest; the
-        update verified the whole manifest against its own plan before the stage (`_require`),
-        so these are the planned fields.
+        update verified its own fields, which hold every stage owner's, against its plan before
+        the stage (`_require`), so these are the planned fields.
         """
         return manifest_fields_hash(self.updates.manifest, fields)
 

@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:5f2641f07f18d256356a8c3f630c087aefdfe9f7d3c6fa8c704c8415d1266cbd",
+   "successor": "blake3:615090e2b2de35b7d6a7f69a0375f3711a94ad08d1171080439ea9f80b9098c9",
+   "change": "Evidence install no longer stalls a planned research update",
+   "reason": "A research update's plan binds only the workspace fields it reads, so installing reviewed evidence no longer voids it; a change to a field it reads still does; results recorded before the change stay current"
+  }
+ ]
+}
