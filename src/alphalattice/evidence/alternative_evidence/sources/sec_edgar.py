@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
 from alphalattice.evidence.live_evidence.online_sources import extract_canonical_markdown
@@ -515,7 +516,8 @@ class SecEdgarSource:
 
     def acquire_registry(self, *, captured_at: datetime) -> SecIssuerRegistrySnapshot:
         """Fetch and seal the SEC issuer registry snapshot."""
-        response = self._get(_REGISTRY_URL, maximum_bytes=2_000_000)
+        with span("network", "sec_registry"):  # the fetch alone, never its parse
+            response = self._get(_REGISTRY_URL, maximum_bytes=2_000_000)
         payload = _json_object(response.content)
         entries: list[SecIssuerRegistryEntry] = []
         for raw in payload.values():
@@ -664,10 +666,11 @@ class SecEdgarSource:
         entry = entries.get(entity_id)
         if entry is None:
             raise ValueError("alternative_evidence.issuer_not_in_registry")
-        response = self._get(
-            f"{_SEC_DATA}/submissions/CIK{entry.cik}.json",
-            maximum_bytes=request.source_policy.maximum_document_bytes,
-        )
+        with span("network", "sec_submissions"):  # the fetch alone, never its plan
+            response = self._get(
+                f"{_SEC_DATA}/submissions/CIK{entry.cik}.json",
+                maximum_bytes=request.source_policy.maximum_document_bytes,
+            )
         submissions = _json_object(response.content)
         inventory = _material_inventory_entries(
             submissions,

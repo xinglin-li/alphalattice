@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -96,10 +97,10 @@ def test_a_span_counts_its_own_time_apart_from_the_spans_it_holds() -> None:
         pass
 
 
-def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger(caplog) -> None:
+def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger(caplog, monkeypatch) -> None:
     """requirement (A4): a thread an owner starts inherits no context, so its spans count
-    toward the one open ledger, never a request's own-thread one; with two open, toward
-    neither, and both say they overlapped."""
+    toward the one open ledger, never a request's; with two open, toward neither, and both say
+    they overlapped. A request's rows copy its own thread's spans and move nothing."""
 
     memo = BoundedMemo(cache_id="threads", retained_size_estimate=lambda k, v: len(v))
     memo["held"] = b"x"
@@ -117,13 +118,27 @@ def test_a_thread_an_owner_starts_counts_toward_the_one_open_ledger(caplog) -> N
     assert readout(ledger)["process"]["overlapped"] is False
     assert readout(ledger)["cache_observations"][0]["hits"] == 1
 
-    # A request's ledger (`own_thread`) counts only its own thread and leaves the fallback.
-    with collect() as stage, collect(own_thread=True) as request, span("network", "own"):
-        thread = threading.Thread(target=work)
-        thread.start()
-        thread.join()
-    assert set(_rows(readout(request))) == {("network", "own", "host")}
-    assert ("hash", "thread", "host") in _rows(readout(stage))
+    # A request's rows (`requested`) copy its own thread's spans, read no resource, and leave
+    # each span and census record where it went before: the stage ledger, or none.
+    read = os.times
+    reads: list[int] = []
+    monkeypatch.setattr(os, "times", lambda: reads.append(1) or read())  # a resource reading
+    with spans.requested() as alone:
+        assert spans.active_ledger() is None
+        with span("network", "own"):
+            pass
+    assert not reads and {(r["category"], r["detail"]) for r in alone.rows()} == {
+        ("network", "own")
+    }
+    with collect() as stage, spans.requested() as request:
+        assert spans.active_ledger() is stage
+        with span("network", "own"):
+            thread = threading.Thread(target=work)
+            thread.start()
+            thread.join()
+    assert len(reads) == 2  # the stage ledger's own entry and exit readings alone
+    assert {(r["category"], r["detail"]) for r in request.rows()} == {("network", "own")}
+    assert {("network", "own", "host"), ("hash", "thread", "host")} <= set(_rows(readout(stage)))
     assert not readout(stage)["process"]["overlapped"]
 
     with collect() as first, collect() as second:

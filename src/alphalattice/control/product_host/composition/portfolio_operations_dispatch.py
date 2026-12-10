@@ -419,7 +419,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     else replace(request, recovery_task_id=None, recovery_task_hash=None)
                 )
                 with (
-                    spans.collect(own_thread=True) as spent,
+                    spans.requested() as spent,
                     edge_proof(request.operation),
                     source_role_acquisition(fresh=True),
                     verified_model_read_scope(),
@@ -436,7 +436,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                             direct_person=caller == "HUMAN",
                         )
                     )
-                if span is not None and (rows := spans.readout(spent)["spans"]):
+                if span is not None and (rows := spent.rows()):
                     span.spans = [  # the largest first, bounded for the return's inline payload
                         {key: row[key] for key in row if key != "origin"} for row in rows[:8]
                     ]
