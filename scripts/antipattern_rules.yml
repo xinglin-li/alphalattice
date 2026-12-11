@@ -639,7 +639,7 @@ rules:
                       ...
                       for $L in $LOCKS:
                           ...
-                          with $L.open($M, ...) as $S:
+                          with $L.open("$MODE", ...) as $S:
                               ...
                           ...
                           $HELD.append($L)
@@ -654,7 +654,7 @@ rules:
                       ...
                       for $L in $LOCKS:
                           ...
-                          with open($L, $M, ...) as $S:
+                          with open($L, "$MODE", ...) as $S:
                               ...
                           ...
                           $HELD.append($L)
@@ -665,8 +665,8 @@ rules:
                           ...
                           $CLEAN
           - metavariable-regex:
-              metavariable: $M
-              regex: ^["'][^"']*x
+              metavariable: $MODE  # the literal's content: a quoted-regex binds without quotes in a PEP 695 file
+              regex: ^[rwabt+]*x[rwabt+]*$
           - metavariable-pattern:
               metavariable: $ITER
               pattern-either:
@@ -681,7 +681,7 @@ rules:
       - patterns:  # one sentinel, the try right after it, the same path unlinked in the finally
           - pattern-either:
               - pattern: |
-                  with $P.open($M, ...) as $S:
+                  with $P.open("$MODE", ...) as $S:
                       ...
                   try:
                       ...
@@ -689,7 +689,7 @@ rules:
                       ...
                       $CLEAN
               - pattern: |
-                  with open($P, $M, ...) as $S:
+                  with open($P, "$MODE", ...) as $S:
                       ...
                   try:
                       ...
@@ -697,8 +697,8 @@ rules:
                       ...
                       $CLEAN
           - metavariable-regex:
-              metavariable: $M
-              regex: ^["'][^"']*x
+              metavariable: $MODE  # the literal's content: a quoted-regex binds without quotes in a PEP 695 file
+              regex: ^[rwabt+]*x[rwabt+]*$
           - metavariable-pattern:
               metavariable: $CLEAN
               pattern-either:
