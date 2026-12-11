@@ -49,7 +49,7 @@ STRICT_READERS = {
     ),
     COMPOSITION + "portfolio_operations_upkeep.py": (
         "PortfolioOperationsUpkeep",
-        "_tasks_wait",
+        "_tasks_start_now _tasks_wait",
     ),
     COMPOSITION + "portfolio_operations_views.py": (
         "PortfolioOperationsViews",

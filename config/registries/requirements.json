@@ -4177,6 +4177,13 @@
       "seconds": 5,
       "lower_layer": "It reads a goal's real record files and Task facts while another thread files a row or moves a Task, which one unit cannot hold."
     },
+    "product_host.a_pending_backup_is_taken_at_the_next_writers_end": {
+      "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, a Task left DEFERRED or a request that held the gate, and never stays PENDING with no mover.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 6,
+      "lower_layer": "The mover is the real dispatcher's idle and foreground-idle hooks over the real Task registry and mutation gate; only a started Host has them together."
+    },
     "product_host.a_preparation_reusing_local_data_shows_no_preliminary_view": {
       "description": "A preparation over the workspace's qualified local data loads no listings, so its preview answers that no preliminary view exists, naming its source mode, never a universe or market view it did not freeze.",
       "lower_layer": "The view reads the stage record a real preparation over a real workspace's bound local data writes, which no unit can compose.",

@@ -332,11 +332,14 @@ class LocalBackgroundDispatcher:
 
     # ------------------------------------------------------------- lifecycle
 
-    def _admit(self, action: Callable[[], _Value], activity: bool = True) -> _Value:
-        """Reserve an admitted action through its nested handoffs, outside the state lock."""
+    def _admit(
+        self, action: Callable[[], _Value], activity: bool = True, *, idle: bool = False
+    ) -> _Value:
+        """Reserve an admitted action through its nested handoffs, outside the state lock. A new
+        idle owner's work is refused once the dispatcher closed, whatever stop was asked."""
         depth = getattr(self._depth, "value", 0)
         with self._lock:
-            if self._closed and not depth and (activity or not self.stop_requested()):
+            if self._closed and not depth and (activity or idle or not self.stop_requested()):
                 raise _DispatcherClosed("local_application.dispatcher_closed")
             self._resume_if_suspended()
             self._admitting += 1
@@ -398,6 +401,23 @@ class LocalBackgroundDispatcher:
             return self._admit(action, activity)
         finally:
             self._depth.lane = previous
+
+    def admit_idle(self, action: Callable[[], None]) -> bool:
+        """Run an idle owner's work on the caller's thread under an admission the Host's stop
+        drains, never counted as activity.
+
+        Args:
+            action: The idle work; it reads `closing` at its own boundaries.
+
+        Returns:
+            Whether it ran: False, with nothing run, once the dispatcher closed, the Host's stop
+            included: a queued idle take never reopens a workspace the stop is draining.
+        """
+        try:
+            self._admit(action, activity=False, idle=True)
+        except _DispatcherClosed:
+            return False
+        return True
 
     def check_task_admission(self) -> None:
         """Refuse read-only preparation while stopping, before a Task has its lease."""

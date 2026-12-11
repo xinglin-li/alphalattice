@@ -28,6 +28,10 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
 )
+from alphalattice.kernel.execution import execution_port
+
+BACKUP_THREADS = "automatic-backup"
+"""The process pool the backup a request's end owes is taken on, one at a time."""
 
 
 class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
@@ -108,20 +112,48 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
             self._take_backup()
 
     def _take_backup(self) -> None:
-
+        """The automatic backup's one owner: a worker's idle, the Host's start, and the release of
+        the gate by a writer it yielded to."""
         # Held backup recovery and the worker's idle callback need the backup store.
         from ..storage.backup import (  # lazy: on use
             take_automatic_backup,
         )
 
+        gate = self.workspace_session.mutation_gate
         with self._backup_lock:
-            take_automatic_backup(
+            yielded = take_automatic_backup(
                 self.workspace_session.workspace,
                 clock=self.dispatcher.clock,
-                gate=self.workspace_session.mutation_gate,
-                tasks_waiting=self._tasks_wait,
+                gate=gate,
+                tasks_waiting=self._tasks_start_now,
                 stop=lambda: self.dispatcher.closing,
             )
+        if yielded:
+            # The writer that held or awaited the gate moves it: its own release hands the take
+            # on, whatever the dispatcher holds parked meanwhile, and only another writer's
+            # release starts the next try, so a backup that yields again never spins.
+            gate.after_release(self._hand_backup_on)
+
+    def _hand_backup_on(self) -> None:
+        """On the releasing writer's thread: give the take to the backup pool, one per workspace."""
+        execution_port().process_threads(BACKUP_THREADS, workers=1).submit_latest(
+            self.workspace_session.workspace, self._take_backup_admitted
+        )
+
+    def _take_backup_admitted(self) -> None:
+        # Refused once the Host stops: its next start or the next update takes the backup.
+        self.dispatcher.admit_idle(self._take_backup)
+
+    def _tasks_start_now(self) -> bool:
+        """Whether a Task runs or may start now. A deferred one, or one queued behind a held
+        place, writes nothing until its own command runs, and that command's end takes the
+        backup again; it no longer holds the backup off."""
+        registry = self.workspace_session.task_control_registry
+        return any(
+            task.lifecycle is TaskLifecycle.RUNNING
+            or (task.lifecycle is TaskLifecycle.QUEUED and registry.may_start(task.task_id))
+            for task in registry.tasks()
+        )
 
     @staticmethod
     def _evidence_consent(consent: EvidenceSourceConsent) -> dict[str, object]:
