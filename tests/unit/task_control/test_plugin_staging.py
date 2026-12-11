@@ -344,7 +344,7 @@ def test_a_child_starts_only_once_its_hook_hears_an_event(
         assert guard.active
 
 
-RESULT = b'{"jsonrpc": "2.0", "id": 1, "result": {"wall_ms": 9, "peak_bytes": 36}}\n'
+RESULT = b'{"jsonrpc": "2.0", "id": 1, "result": {"wall_ms": 9, "lifetime_peak_bytes": 36}}\n'
 CAUGHT = (
     b'{"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "m", "data": {"code": '
     b'"task_control.plugin_network_refused", "detail": "socket.connect", "refusals": [{"code": '
@@ -375,7 +375,7 @@ def test_the_host_accepts_only_a_clean_childs_one_bounded_answer(
 ) -> None:
     """A result counts only from a child that exited 0 with one bounded answer."""
     if code is None:
-        assert child_answer(returncode, frame) == {"wall_ms": 9, "peak_bytes": 36}
+        assert child_answer(returncode, frame) == {"wall_ms": 9, "lifetime_peak_bytes": 36}
         return
     with pytest.raises(StagingRefused) as error:
         child_answer(returncode, frame)

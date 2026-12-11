@@ -12010,7 +12010,7 @@
     "name": "receipt",
     "kind": "object",
     "required": true,
-    "meaning": "The run's receipt: its `invocation_id`, its `idempotency_key` (named by the capability, its code, its parameters and its inputs' versions), its `status`, its `output`, a staging write's committed `staging_manifest` and `provenance_ids`, and its `wall_ms` and `peak_bytes`."
+    "meaning": "The run's receipt: its `invocation_id`, its `idempotency_key` (named by the capability, its code, its parameters and its inputs' versions), its `status`, its `output`, a staging write's committed `staging_manifest` and `provenance_ids`, and its `wall_ms` and `peak_bytes`. A staged run's `peak_bytes` is its guarded child's tree peak as the Host's spawn owner read it: on Windows the Job's lifetime peak; elsewhere a sample, which can miss a short rise: on Linux the highest anonymous bytes its cgroup's memory.stat showed when its memory is enforced, else, as on macOS, the tree watcher's highest sum of private bytes read each second."
    }
   ]
  },

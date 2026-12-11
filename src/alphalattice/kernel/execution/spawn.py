@@ -77,6 +77,21 @@ TREE_MEMORY_EXIT_CODE = 137
 by SIGKILL: an ended Host never exits 0."""
 
 
+class TreeRun[T](subprocess.CompletedProcess[T]):
+    """A finished child with its owned tree's peak as its TreeMemory read it, which reading
+    that is (`TreeMemory.source`), both None for a child run with no tree memory, and whether a
+    native limit held the tree to its budget (`TreeMemory.capped`)."""
+
+    def __init__(
+        self, args: Any, returncode: int, stdout: T, stderr: T, memory: TreeMemory | None
+    ) -> None:
+        """Keep the child's result and, where its tree had memory, that memory's peak."""
+        super().__init__(args, returncode, stdout, stderr)
+        self.peak_bytes = None if memory is None else memory.peak_bytes
+        self.peak_source = None if memory is None else memory.source
+        self.capped = memory is not None and memory.capped
+
+
 class TreeMemory:
     """Track one owned tree's aggregate peak and apply its declared policy."""
 
@@ -91,6 +106,16 @@ class TreeMemory:
         self._reserve_lock = threading.Lock()
         self._reserved_bytes = 0
         self.read_bytes: Callable[[], int | None] | None = None
+        self.source: str | None = None
+        """Which reading its peak is, set by the owner that observes it: the Windows Job's
+        lifetime peak (``windows_job_peak``); else a sample, so a short rise between two reads
+        can be missed: the highest anonymous bytes a Linux cgroup's memory.stat showed at its
+        events and at least once a second (``cgroup_anon_sample``), or the highest sum of its
+        members' private bytes the tree watcher read each second (``tree_watcher_sample``)."""
+        self.capped = False
+        """Whether a native limit held the tree to its budget (the Windows Job's memory limit,
+        a Linux cgroup's memory.max): a tree that ends unbroken under one stayed within it,
+        whatever its peak reading."""
         self.ended: tuple[Path, dict[str, str]] | None = None
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
@@ -744,6 +769,9 @@ class _PosixMemoryWatch:
         self._members: list[Any] = []
         self._failure: BaseException | None = None
         self._wake = os.pipe() if scope is not None and scope.events is not None else None
+        if memory is not None:
+            memory.source = "tree_watcher_sample" if self._wake is None else "cgroup_anon_sample"
+            memory.capped = scope is not None and memory.enforce  # memory.max at its budget
         if self._wake is None:
             with suppress(processes.NoSuchProcess):
                 self._members.append(processes.Process(pid))
@@ -1375,7 +1403,7 @@ def run(
     *,
     _attached_lifetime: bool = False,
     **kwargs: Any,
-) -> subprocess.CompletedProcess[Any]:
+) -> TreeRun[Any]:
     """Run one child until it exits or its finite deadline ends its tree."""
     if (reason := stop_reason()) is not None:
         raise ExecutionStopped(reason)
@@ -1572,7 +1600,7 @@ def run(
                 failure.add_note(note)
         elif resource is not None and process.poll() is not None:
             resource.release()
-    result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    result = TreeRun(args, process.returncode, stdout, stderr, memory)
     if memory is not None:
         memory.check()
     if check:
@@ -1953,6 +1981,8 @@ class ChildJob:
             raise OSError("Windows Jobs are unavailable")
         self._lock = threading.Lock()
         self.memory = memory
+        if memory is not None:
+            memory.source, memory.capped = "windows_job_peak", memory.enforce
         self._memory_port: int | None = None
         self._memory_thread: threading.Thread | None = None
         self._memory_failure: OSError | None = None

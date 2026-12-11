@@ -77,6 +77,23 @@ _NEXT = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class GuardedRun:
+    """One guarded run's receipt, and how its memory stands against its lease."""
+
+    receipt: ActionReceipt
+    lifetime_peak_bytes: int | None
+    """The child's own high-water mark, read once at its end where its system keeps one."""
+    capped: bool
+    """Whether a native limit held its tree to the lease (`spawn.TreeRun.capped`)."""
+
+    @property
+    def lease_proved(self) -> bool:
+        """Whether its peak is proved against the lease, not only sampled: a native limit held
+        it, or its system's high-water mark read it."""
+        return self.capped or self.lifetime_peak_bytes is not None
+
+
 @dataclass(frozen=True)
 class GuardedPlugin:
     """One invocation of a plugin's verified entry and source bytes, run in a guarded child."""
@@ -91,6 +108,12 @@ class GuardedPlugin:
     ) -> ActionReceipt:
         """Run the plugin in `context`'s staging folder under its lease and receipt its run;
         given `started`, hold the run and call `started` once its guarded child is running."""
+        return self.guarded(context, started).receipt
+
+    def guarded(
+        self, context: ExecutionContext, started: Callable[[], None] | None = None
+    ) -> GuardedRun:
+        """Run it as `__call__` does, keeping how its memory stands against its lease."""
         home = context.staging_dir / plugin_guard.HOME
         home.mkdir()
         lease = context.lease
@@ -153,9 +176,11 @@ class GuardedPlugin:
             finally:
                 shutil.rmtree(home)
         result = child_answer(completed.returncode, frame)
-        return self.invocation.staged_receipt(
-            context.invocation_id, wall_ms=result["wall_ms"], peak_bytes=result["peak_bytes"]
+        assert completed.peak_bytes is not None  # a run of a kind reads its tree
+        receipt = self.invocation.staged_receipt(  # the peak its tree's owner read (`peak_source`)
+            context.invocation_id, wall_ms=result["wall_ms"], peak_bytes=completed.peak_bytes
         )
+        return GuardedRun(receipt, result["lifetime_peak_bytes"], completed.capped)
 
 
 def refused_unlabelled(returncode: int | None, frame: bytes) -> bool:
@@ -240,9 +265,11 @@ def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:
             named = StagingRefused(code, f"{detail}; {_NEXT[code]}", refusals)
         else:
             result: Mapping[str, Any] = answer["result"]
-            if returncode != 0 or not all(
-                type(result.get(name)) is int and result[name] >= 0
-                for name in ("wall_ms", "peak_bytes")
+            lifetime = result.get("lifetime_peak_bytes", -1)
+            if (
+                returncode != 0
+                or not (type(wall := result.get("wall_ms")) is int and wall >= 0)
+                or not (lifetime is None or (type(lifetime) is int and lifetime >= 0))
             ):
                 raise ValueError("a result without a clean exit")
     except (ValueError, KeyError, TypeError, AttributeError) as error:

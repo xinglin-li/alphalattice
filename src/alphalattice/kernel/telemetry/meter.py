@@ -5,13 +5,14 @@
 - **Linux:** its unique set, the ``Private_*`` lines of ``/proc/<pid>/smaps_rollup``.
 
 `private_bytes` reads one process, this one by default, and answers None once it has gone or the
-platform cannot say. `MemoryPeak` holds the highest reading a process reaches while a block
-runs. `label` records the registered kind (config/registries/process-budgets.json) of each process
-this one starts, and `tree_reading` reads this process's tree once: each kind's tree's bytes, and
-each other live descendant by name, never folded into another's. Every product memory reading
-goes through this module: a structural guard refuses psutil's
-``memory_info`` and ``memory_full_info``, ``resource.getrusage`` and the native counters anywhere
-else, so a Task's admission, its telemetry and its tree's budget read one quantity. Standard
+platform cannot say. `label` records the registered kind (config/registries/process-budgets.json)
+of each process this one starts, and `tree_reading` reads this process's tree once: each kind's
+tree's bytes, and each other live descendant by name, never folded into another's. Every product
+memory reading goes through this module: a structural guard refuses psutil's ``memory_info`` and
+``memory_full_info``, ``resource.getrusage`` and the native counters anywhere else, so a Task's
+admission, its telemetry and its tree's budget read one quantity. Over time one meter samples it,
+process_metrics.ProcessResourceMonitor, beside each owned tree's TreeMemory watcher; a second
+sampling loop is refused (memory-sampler). Standard
 library only: the tree reading lists processes through the psutil its caller passes.
 """
 
@@ -23,7 +24,6 @@ import sys
 import threading
 from functools import lru_cache
 from pathlib import Path
-from types import TracebackType
 from typing import Any, Final
 
 _QUERY_LIMITED_AND_READ: Final = 0x1000 | 0x0010  # PROCESS_QUERY_LIMITED_INFORMATION, VM_READ
@@ -278,39 +278,3 @@ def tree_reading(processes: Any) -> dict[str, Any]:
             by_kind[kind] = by_kind.get(kind, 0) + held
     read = sum(by_kind.values()) + sum(row["private_bytes"] for row in unlabelled)
     return {"private_bytes": read, "kinds": by_kind, "unlabelled": unlabelled, "unread": unread}
-
-
-class MemoryPeak:
-    """The highest private bytes process `pid` (this one by default) reaches while the block runs,
-    read at its start and end and every `interval` seconds between, on a thread of its own."""
-
-    def __init__(self, pid: int | None = None, *, interval: float = 0.2) -> None:
-        """Bind the process and the sampling interval; nothing is read until the block starts."""
-        self.pid, self.interval = pid, interval
-        self.bytes = 0
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._sample, name="memory-peak", daemon=True)
-
-    def _read(self) -> None:
-        self.bytes = max(self.bytes, private_bytes(self.pid) or 0)
-
-    def _sample(self) -> None:
-        while not self._stop.wait(self.interval):
-            self._read()
-
-    def __enter__(self) -> MemoryPeak:
-        """Read once, then sample on its own thread until the block ends."""
-        self._read()
-        self._thread.start()
-        return self
-
-    def __exit__(
-        self,
-        kind: type[BaseException] | None,
-        error: BaseException | None,
-        trace: TracebackType | None,
-    ) -> None:
-        """Stop sampling and read once more, while the block's memory is still held."""
-        self._stop.set()
-        self._thread.join(self.interval + 1.0)  # it ends within one interval and one read
-        self._read()

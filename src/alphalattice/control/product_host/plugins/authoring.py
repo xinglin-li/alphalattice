@@ -62,6 +62,13 @@ CHECKS = (
     "look_ahead",
 )
 """Verify's checks, in the order it runs them."""
+UNPROVED = {
+    "memory_cap": (
+        "its peak memory was only sampled, which can miss a short rise: no native limit or "
+        "high-water mark on this system proves it stayed within lease.memory_bytes"
+    ),
+}
+"""A check a passing verify leaves unproved on this system, with why: never counted passed."""
 
 _LEASE = {"memory_bytes": 536870912, "threads": 1, "timeout_ms": 30000}
 _ROWS = {"type": "array", "items": {"type": "array", "items": {"type": ["number", "null"]}}}
@@ -225,6 +232,9 @@ class Run:
     answer: bytes | None
     peak_bytes: int
     stop_seconds: float | None = None
+    lease_proved: bool = False
+    """Whether its peak is proved against its lease, not only sampled
+    (`plugin_child.GuardedRun.lease_proved`): a peak only sampled can miss a short rise."""
 
 
 Runner = Callable[[VerifiedPlugin, Mapping[str, Any], bool], Run]
@@ -360,7 +370,8 @@ def verify_plugin(workspace: Path, name: str, *, run: Runner | None = None) -> d
         run: Runs the plugin; its guarded child when omitted.
 
     Returns:
-        `PASSED` with every check and the fingerprint plugins.toml enables it by, or `FAILED`
+        `PASSED` with every check and the fingerprint plugins.toml enables it by (a check this
+        system cannot prove is named under `unproved` with why, never in `passed`), or `FAILED`
         with the checks that passed, the failing one's code, what is wrong and what to change.
     """
     passed: list[str] = []
@@ -374,11 +385,15 @@ def verify_plugin(workspace: Path, name: str, *, run: Runner | None = None) -> d
             passed.append(check)
     except _Fault as fault:
         return fault.answer(name, fingerprint, passed)
+    unproved = {
+        check: UNPROVED[check] for check in CHECKS if check not in passed and check in UNPROVED
+    }
     return {
         "status": "PASSED",
         "plugin": name,
         "fingerprint": fingerprint,
         "passed": passed,
+        **({"unproved": unproved} if unproved else {}),
         "next_action": "ENABLE_IT_IN_PLUGINS_TOML",
         "next": f'add "{name}" = "{fingerprint}" under [enabled] in the workspace\'s plugins.toml',
     }
@@ -473,7 +488,8 @@ def _runs(
 
     first = once(sample)
     yield from ("schema", "network", "write_outside_staging")
-    if once(sample).answer != first.answer:
+    second = once(sample)
+    if second.answer != first.answer:
         raise _Fault(
             "deterministic",
             "plugin_verify.nondeterministic",
@@ -481,7 +497,9 @@ def _runs(
             "derive every value from the inputs alone, in one type: no clock, no unseeded "
             "random draw, no order taken from a set or from the file system",
         )
-    yield from ("deterministic", "memory_cap")
+    yield "deterministic"
+    if first.lease_proved and second.lease_proved:  # else left unproved, never passed on a sample
+        yield "memory_cap"
     stopped = once(sample, cancel=True).stop_seconds
     if stopped is None:
         raise _Fault(
@@ -630,9 +648,10 @@ def guarded_run(verified: VerifiedPlugin, params: Mapping[str, Any], cancel: boo
         )
         plugin = GuardedPlugin(verified.entry, verified.sources, invocation)
         if not cancel:
-            receipt = plugin(context)
+            ran = plugin.guarded(context)
             checked_plugin_output(staging / OUTPUT, verified.spec)
-            return Run((staging / OUTPUT).read_bytes(), receipt.peak_bytes)
+            peak = max(ran.receipt.peak_bytes, ran.lifetime_peak_bytes or 0)
+            return Run((staging / OUTPUT).read_bytes(), peak, lease_proved=ran.lease_proved)
         return Run(None, 0, cancel_seconds(plugin, context))
 
 

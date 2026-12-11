@@ -1133,13 +1133,12 @@ _OWNED_THREAD_SITES = {
     "control/product_host/composition/web_launcher.py": {"_ready", "_serve"},
     "control/product_host/maintenance/signals.py": {"MaintenanceBackgroundHost.__init__"},
     "control/task_control/child.py": {"_hold.ended", "_hand_back", "_worker_started"},
-    "control/task_control/plugin_child.py": {"GuardedPlugin.__call__"},
+    "control/task_control/plugin_child.py": {"GuardedPlugin.guarded"},
     "foundation/data_layer/history_startup.py": {"open_history"},
     "foundation/data_layer/log.py": {"HostLog._arm"},
     "foundation/data_layer/store.py": {"preload_grouping"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},
     "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},
-    "kernel/telemetry/meter.py": {"MemoryPeak.__init__"},
     "devtools/testing/sizes.py": {"SessionFootprint.__init__"},
 }
 _SPAWN_OWNERS = (
@@ -1942,6 +1941,8 @@ _TRANSACTION_OWNERS: Final = frozenset(
 _RUNS_SQL = frozenset({"execute", "sql", "query"})
 _TRANSACTION_METHODS = frozenset({"begin", "commit", "rollback"})
 """The engines' method forms of a transaction statement: DuckDB's and SQLite's take no argument."""
+_METER_READINGS: Final = frozenset({"private_bytes", "lifetime_peak_bytes", "tree_reading"})
+"""The one meter's readings (kernel.telemetry.meter): a loop that repeats one samples memory."""
 _MEMORY_READS = frozenset(
     {  # psutil's, POSIX's and the native per-process memory readings
         "memory_info",
@@ -2022,6 +2023,13 @@ _LAWFUL_BYPASSES: Final[Mapping[str, Mapping[str, str]]] = {
 _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "transaction": _TRANSACTION_OWNERS,
     "memory-read": frozenset({"alphalattice.kernel.telemetry.meter"}),  # one quantity
+    "memory-sampler": frozenset(  # one sampling meter; a tree's TreeMemory watches its tree
+        {
+            "alphalattice.control.observation_runtime.telemetry.process_metrics",
+            "alphalattice.kernel.execution.spawn",
+            "alphalattice.kernel.telemetry.meter::tree_reading",  # one snapshot, each process once
+        }
+    ),
     "lake-file": frozenset(
         {
             "alphalattice.foundation.data_layer.*",
@@ -2093,7 +2101,10 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
     "batched-owner-sql": "run the set through the existing owner's batched statement",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
-    "memory-read": "read private bytes through kernel.telemetry (private_bytes or MemoryPeak)",
+    "memory-read": "read private bytes through kernel.telemetry's private_bytes",
+    "memory-sampler": (
+        "sample memory over time with the one meter, process_metrics.ProcessResourceMonitor"
+    ),
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
     "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
     "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
@@ -2549,6 +2560,10 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     ``query``), the engines' method forms. ``memory-read``: a call of a per-process memory
     reading (psutil's ``memory_info`` or ``memory_full_info``, ``resource.getrusage``,
     ``GetProcessMemoryInfo`` or ``proc_pid_rusage``), by its name on any receiver.
+    ``memory-sampler``: a loop that reads the meter (``_METER_READINGS``) on each pass, directly
+    or through a function this module defines that does, so samples memory over time: in a
+    ``while`` loop's test or body, or a ``for`` loop's body. Its limit: a comprehension or a
+    ``map`` over the meter is not seen here.
 
     ``lake-file``, ``npz``, ``held-log`` and ``loopback-contact``: a reference to a name the kind
     owns (``_OWNED_NAMES``), resolved through the module's imports (relative ones and its own
@@ -3077,6 +3092,26 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         sites.extend(
             [_line(n), "unrecorded-seal", own] for placed in open_.values() for n in placed
         )
+    defined = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+
+    def named(node: ast.AST) -> set[str]:  # the names a node calls, by name or attribute
+        return {
+            c.func.id if isinstance(c.func, ast.Name) else c.func.attr
+            for c in ast.walk(node)
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name | ast.Attribute)
+        }
+
+    reading: set[str] = set(_METER_READINGS)
+    while added := {name for name, fn in defined.items() if named(fn) & reading} - reading:
+        reading |= added
+    for loop in nodes:
+        repeated: list[ast.AST] = []  # what a loop runs again each pass
+        if isinstance(loop, ast.While):
+            repeated = [loop.test, *loop.body]
+        elif isinstance(loop, ast.For | ast.AsyncFor):
+            repeated = list(loop.body)
+        if any(named(part) & reading for part in repeated):
+            sites.append([_line(loop), "memory-sampler", scope(loop)])
     return sorted(sites)
 
 

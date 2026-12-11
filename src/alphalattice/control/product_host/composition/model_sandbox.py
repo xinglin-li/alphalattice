@@ -27,12 +27,16 @@ from typing import Any, cast
 import yaml  # type: ignore[import-untyped]
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    ProcessResourceMonitor,
+)
 from alphalattice.foundation.data_layer.history import own_root
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.telemetry import MemoryPeak
 
 from .saved_object_readback import carry_copy, copy_workspace, probe
 
+_STUDY_MEMORY_SAMPLE_SECONDS = 0.2
+"""How often the study's peak private bytes in this process are read."""
 _TERMINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "BLOCKED", "RECOVERY_REQUIRED"})
 STUDY_SECONDS = 3600.0
 """How long the sandbox waits for its study's Task to end: the cap of any wait. A research
@@ -134,7 +138,9 @@ def _run_study(copy: Path, model_id: str, study: Path | None) -> tuple[str, floa
         if plan.get("status") != "PLANNED":
             raise ValueError(f"model_sandbox.study_refused:{plan.get('failure_code')}")
         started = time.perf_counter()
-        with MemoryPeak() as peak:
+        meter = ProcessResourceMonitor(sample_interval_seconds=_STUDY_MEMORY_SAMPLE_SECONDS)
+        meter.start()  # this process's private bytes while the study runs, the one meter
+        try:
             sent = _operate(
                 session, {"operation": "EXPERIMENT_RUN", "experiment_plan_hash": plan["plan_hash"]}
             )
@@ -152,6 +158,8 @@ def _run_study(copy: Path, model_id: str, study: Path | None) -> tuple[str, floa
                     "wait_seconds": min(20.0, left),
                 }
                 lifecycle = _operate(session, request).get("lifecycle")
+        finally:
+            peak = meter.finish().peak_rss_bytes
         seconds = time.perf_counter() - started
         body = _operate(session, {"operation": "EXPERIMENT_READBACK", "task_id": task_id})
         if body.get("status") != "EXPERIMENT_PUBLISHED":
@@ -168,7 +176,7 @@ def _run_study(copy: Path, model_id: str, study: Path | None) -> tuple[str, floa
         )
         if ran != model_id:
             raise ValueError(f"model_sandbox.study_ran_another_model:{ran}")
-        return task_id, seconds, peak.bytes, ran
+        return task_id, seconds, peak, ran
     finally:
         session.stop()
 

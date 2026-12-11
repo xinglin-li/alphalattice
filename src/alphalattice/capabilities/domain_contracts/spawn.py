@@ -312,15 +312,15 @@ def reap_detached_sessions() -> AbstractContextManager[Callable[[int], None]]:
 
 
 @overload
-def run(args: Any, *, text: Literal[True], **kwargs: Any) -> subprocess.CompletedProcess[str]: ...
+def run(args: Any, *, text: Literal[True], **kwargs: Any) -> child_process.TreeRun[str]: ...
 
 
 @overload
-def run(args: Any, *, encoding: str, **kwargs: Any) -> subprocess.CompletedProcess[str]: ...
+def run(args: Any, *, encoding: str, **kwargs: Any) -> child_process.TreeRun[str]: ...
 
 
 @overload
-def run(args: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]: ...
+def run(args: Any, **kwargs: Any) -> child_process.TreeRun[bytes]: ...
 
 
 def run(
@@ -333,9 +333,9 @@ def run(
     process_kind: str | None = None,
     leased_memory: int | None = None,
     **kwargs: Any,
-) -> subprocess.CompletedProcess[Any]:
+) -> child_process.TreeRun[Any]:
     """Run one child until it exits or its finite deadline ends its tree; a kind leased its
-    memory names the lease's bytes."""
+    memory names the lease's bytes. A kind's run hands back its tree's peak and its source."""
     return child_process.run(
         psutil,
         _default_environment,

@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.plugins.authoring import (
     CHECKS,
+    UNPROVED,
     Run,
     Runner,
     cancel_seconds,
@@ -48,6 +49,7 @@ GUARDED = {
 # checks pass before it; a run proves schema, network and write_outside_staging together.
 CASES = [
     ("passes", None, None, len(CHECKS)),
+    ("memory-unproved", None, None, len(CHECKS)),  # its peak only sampled: memory_cap unproved
     ("name", "schema", "plugin_verify.name_invalid", 0),
     ("manifest", "schema", "plugin_verify.manifest_invalid", 0),
     ("no-sample", "schema", "plugin_verify.sample_unreadable", 0),
@@ -119,7 +121,8 @@ def _in_process(folder: Path, case: str) -> Runner:
         checked_plugin_output(answer, verified.spec)
         lease = verified.spec.lease.memory_bytes
         over = case == "memory" or (case == "later-memory" and len(runs) == 2)
-        return Run(answer.read_bytes(), lease + over)
+        sampled = case in {"memory-unproved", "memory"}  # a sampled breach still fails
+        return Run(answer.read_bytes(), lease + over, lease_proved=not sampled)
 
     return run
 
@@ -174,7 +177,9 @@ def test_verify_names_each_fault_with_what_to_change(
         f"plugins/my-factor/{file}"
         for file in ("plugin.json", "my_factor.py", "sample.json", "test_my_factor.py")
     ]
-    assert tuple(answer["passed"]) == CHECKS[:passed], answer
+    unproved = {"memory_cap": UNPROVED["memory_cap"]} if case == "memory-unproved" else {}
+    assert tuple(answer["passed"]) == tuple(c for c in CHECKS[:passed] if c not in unproved)
+    assert answer.get("unproved", {}) == unproved
     guide = PLUGIN_GUIDE.read_text(encoding="utf-8")
     if code is None:
         assert set(
@@ -335,6 +340,11 @@ def test_a_new_plugin_passes_verify_in_its_guarded_child_and_enables_by_its_fing
     [(command, options)] = launched
     assert command[1] == "-I"
     assert options["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    assert (answer["status"], tuple(answer["passed"])) == ("PASSED", CHECKS), answer
+    # Proved by the Job's limit on Windows and the high-water mark on macOS; Linux keeps no
+    # high-water mark, so without a delegated cgroup its sampled peak leaves memory_cap unproved.
+    unproved = answer.get("unproved", {})
+    assert set(unproved) <= ({"memory_cap"} if sys.platform == "linux" else set()), answer
+    proved = tuple(check for check in CHECKS if check not in unproved)
+    assert (answer["status"], tuple(answer["passed"])) == ("PASSED", proved), answer
     assert enabled == answer["fingerprint"]
     assert verify_plugin(tmp_path, "my-factor")["failed"]["code"] == "plugin_verify.network"

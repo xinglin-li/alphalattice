@@ -54,7 +54,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
 
-from alphalattice.kernel.telemetry import MemoryPeak, lifetime_peak_bytes
+from alphalattice.kernel.telemetry import lifetime_peak_bytes
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
 HOME = ".plugin-home"
@@ -691,14 +691,12 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     if hold:
         open(os.path.join(staging, HOME, STARTED), "x").close()  # a mark, no data
     started = time.perf_counter()
-    sampled = MemoryPeak()  # its private bytes while the plugin runs, the one meter's quantity
     try:
         context = ExecutionContext.model_validate_json(
             json.dumps({**params["context"], "staging_dir": staging})
         )
         module, _, function = params["entry"].partition(":")
-        with sampled:
-            output = getattr(importlib.import_module(module), function)(given, context)
+        output = getattr(importlib.import_module(module), function)(given, context)
         if not guard.refusals:
             with open(os.path.join(staging, "output.json"), "x", encoding="utf-8") as answer:
                 json.dump(output, answer, sort_keys=True, allow_nan=False)
@@ -712,9 +710,11 @@ def serve(params: Mapping[str, Any]) -> dict[str, int]:
     if guard.refusals:
         first = guard.refusals[0]
         raise Refused(first["code"], first["detail"], guard.refusals)
-    # Joined with its lifetime peak where its platform keeps one (Windows, macOS; not Linux).
-    peak = max(sampled.bytes, lifetime_peak_bytes() or 0)
-    return {"wall_ms": round((time.perf_counter() - started) * 1000), "peak_bytes": peak}
+    # Its peak memory is its tree's, which its parent's spawn owner reads: the child samples
+    # none. It reads once, at its end, the high-water mark its system keeps for it (Windows,
+    # macOS; Linux keeps none), which proves its lease where no native limit holds it.
+    wall_ms = round((time.perf_counter() - started) * 1000)
+    return {"wall_ms": wall_ms, "lifetime_peak_bytes": lifetime_peak_bytes()}
 
 
 def main() -> int:

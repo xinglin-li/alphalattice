@@ -513,7 +513,11 @@ _TRANSACTION = (
 )
 _MEMORY_READ = (
     f"{_STORE}:{{}}: owner-bypass memory-read read; read private bytes through"
-    " kernel.telemetry (private_bytes or MemoryPeak)"
+    " kernel.telemetry's private_bytes"
+)
+_MEMORY_SAMPLER = (
+    f"{_STORE}:{{}}: owner-bypass memory-sampler {{}}; sample memory over time with the one"
+    " meter, process_metrics.ProcessResourceMonitor"
 )
 OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the registry names)
     "a-new-sqlite-connect-is-refused": (
@@ -866,6 +870,59 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
     "a-method-end-on-a-receiver-that-runs-no-sql-or-with-arguments-passes": (
         _STORE,
         "def write(index, port, c):\n    index.commit()\n    c.execute('q')\n    port.commit(c)\n",
+        [],
+        {},
+    ),
+    **{
+        f"a-second-memory-sampler-{form}": (_STORE, source, [_MEMORY_SAMPLER.format(4, unit)], {})
+        for form, source, unit in (
+            (
+                "direct",
+                "from alphalattice.kernel.telemetry import private_bytes\n"
+                "def peak(stop):\n    top = 0\n    while not stop.wait(0.2):\n"
+                "        top = max(top, private_bytes() or 0)\n",
+                "peak",
+            ),
+            (
+                "through-a-method",
+                "from alphalattice.kernel.telemetry import private_bytes\nclass Peak:\n"
+                "    def run(self):\n        while not self.stop.wait(0.2):\n"
+                "            self.read()\n    def read(self):\n        private_bytes()\n",
+                "Peak.run",
+            ),
+            (
+                "while-test",
+                "from alphalattice.kernel.telemetry import private_bytes\n"
+                "def peak(limit):\n    top = 0\n"
+                "    while (top := private_bytes() or 0) < limit:\n        pass\n",
+                "peak",
+            ),
+            (
+                "for-body",
+                "from alphalattice.kernel.telemetry import private_bytes\n"
+                "def peak(n):\n    top = 0\n    for _ in range(n):\n"
+                "        top = max(top, private_bytes() or 0)\n",
+                "peak",
+            ),
+        )
+    },
+    "a-memory-peak-sampler-in-the-meter-module": (  # its exemption is tree_reading's alone
+        "alphalattice.kernel.telemetry.meter",
+        "def private_bytes():\n    return 1\n"
+        "def tree_reading(pids):\n    for pid in pids:\n        private_bytes()\n"
+        "class MemoryPeak:\n    def _sample(self):\n"
+        "        while not self.stop.wait(0.2):\n            private_bytes()\n",
+        [
+            "alphalattice.kernel.telemetry.meter:8: owner-bypass memory-sampler"
+            " MemoryPeak._sample; sample memory over time with the one meter,"
+            " process_metrics.ProcessResourceMonitor"
+        ],
+        {},
+    ),
+    "an-uncovered-sampler-form-a-comprehension": (  # the scan's named limit, held here
+        _STORE,
+        "from alphalattice.kernel.telemetry import private_bytes\n"
+        "def peak(n):\n    return max(private_bytes() or 0 for _ in range(n))\n",
         [],
         {},
     ),
