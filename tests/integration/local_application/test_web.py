@@ -183,3 +183,90 @@ def test_work_past_the_ingress_capacity_is_refused_and_a_stop_still_runs(monkeyp
     application.ingress.release()  # one running request ends: the next is served
     assert send("/api/work", {"operation": "ENCODE"}).status == 200
     assert application.ingress.acquire(blocking=False), "a served request gives its place back"
+
+
+@pytest.mark.proves("local_application.connection_threads_are_bounded")
+def test_connections_past_their_slots_are_answered_busy_and_a_stop_runs_once_one_frees(
+    tmp_path, monkeypatch
+):
+    """Idle loopback connections hold at most CONNECTION_SLOTS threads, a slot whose thread never
+    started is given back, and a stop is served once the idle timeout frees one."""
+    import http.client
+    import select
+    import socket
+    import threading
+    import time
+    from contextlib import suppress
+
+    application = build_local_web_application(
+        operations=SimpleNamespace(
+            workspace_session=SimpleNamespace(workspace=tmp_path, mutation_gate=None),
+            execute=lambda _request: {"status": "OK"},
+        )
+    )
+    application.route("POST", web.OPERATIONS_PATH, mutates=True, external_client=True)(
+        lambda _query, payload: {"status": "OK", "operation": payload.get("operation")}
+    )
+    service = web.LocalWebService(application)
+    service.start()
+    port = service.bound_port
+    slots, opened = web.CONNECTION_SLOTS, 100
+
+    # A request thread the system will not start leaves its slot free: as many as there are
+    # slots fail, and the bound below still holds every slot for the connections that follow.
+    starting, refusals = threading.Thread.start, [slots]
+
+    def start(thread):
+        if thread.name == "local-web-request" and refusals[0]:
+            refusals[0] -= 1
+            raise RuntimeError("can't start new thread")
+        starting(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    for _ in range(slots):
+        with (
+            socket.create_connection(("127.0.0.1", port), timeout=30) as unstarted,
+            suppress(ConnectionResetError),
+        ):
+            assert unstarted.recv(64) == b""  # closed by the accept loop, unanswered
+    assert refusals == [0]
+    monkeypatch.undo()
+
+    idle = [socket.create_connection(("127.0.0.1", port), timeout=30) for _ in range(opened)]
+    try:
+        refused: dict[socket.socket, bytes] = {}
+        deadline = time.monotonic() + 30
+        while len(refused) < opened - slots and (left := deadline - time.monotonic()) > 0:
+            waiting = [value for value in idle if value not in refused]
+            ready, _, _ = select.select(waiting, [], [], left)
+            refused |= {value: value.recv(4096) for value in ready}
+        assert len(refused) == opened - slots  # each past the slots, answered as accepted
+        assert all(
+            answer.startswith(b"HTTP/1.1 503") and b"local_web.ingress_full" in answer
+            for answer in refused.values()
+        )
+        assert len(service.live_request_threads()) <= slots
+
+        # The held peers stay open and silent: the handler's idle timeout ends their threads.
+        for thread in service.live_request_threads():
+            thread.join(30)
+        stop = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        stop.request(
+            "POST",
+            web.OPERATIONS_PATH,
+            json.dumps({"operation": "HOST_STOP"}).encode("utf-8"),
+            {
+                "Host": f"127.0.0.1:{port}",
+                web.WORKSPACE_HEADER: application.external_workspace_id,
+                web.INSTANCE_HEADER: application.external_instance,
+                web.CLIENT_HEADER: application.external_token,
+                "Content-Type": "application/json",
+            },
+        )
+        answer = stop.getresponse()
+        assert (answer.status, json.loads(answer.read())["operation"]) == (200, "HOST_STOP")
+        stop.close()
+    finally:
+        for value in idle:
+            value.close()
+        service.stop(timeout=60)

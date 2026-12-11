@@ -2898,6 +2898,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "local_application.connection_threads_are_bounded": {
+      "description": "Idle loopback connections hold at most the Host's connection slots in threads, and a connection past them is answered busy and closed.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The bound is on the server's accepted sockets and threads, which only a real loopback listener has."
+    },
     "local_application.console_entry_imports_only_the_standard_library": {
       "description": "The packaged CLI entry imports only standard-library dependencies before it chooses the running Host or the full CLI.",
       "owner": "alphalattice.interface.local_application",

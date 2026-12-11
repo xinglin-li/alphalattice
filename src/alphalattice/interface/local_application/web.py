@@ -118,6 +118,10 @@ BROWSER_SAFE_REBINDS: Final = 16
 INGRESS_CAPACITY: Final = 32
 """Routed requests one Host runs at once: a browser's six connections, three Analysts and the
 lead each in a long wait, with room to spare. Work past it is refused, never queued."""
+CONNECTION_SLOTS: Final = 2 * INGRESS_CAPACITY
+"""Connections the Host serves at once, each on its own thread until it ends or its handler's
+idle timeout closes it: one past them is answered busy and closed, so connections cannot grow
+its threads without bound."""
 SESSION_COOKIE = "alphalattice_local_session"
 """Cookie-name prefix; browsers share cookies across ports on one loopback host."""
 SESSION_HEADER = "X-Alphalattice-Session"
@@ -1208,6 +1212,7 @@ class _Server(ThreadingHTTPServer):
         self.stopping = threading.Event()
         self._handlers: list[threading.Thread] = []
         self._handler_lock = threading.Lock()
+        self._slots = 0  # connections holding a thread, at most CONNECTION_SLOTS
         self._stop_reader, self._stop_writer = socketpair()
         try:
             super().__init__(address, _Handler)
@@ -1244,20 +1249,59 @@ class _Server(ThreadingHTTPServer):
         `server_close`. Tracking them here instead means shutdown can say
         *whether* the threads finished, which is the fact a caller holding a
         workspace lease has to act on.
+
+        A connection takes one of `CONNECTION_SLOTS` before its thread starts and
+        gives it back as the thread ends; one past them is answered 503
+        `local_web.ingress_full` without waiting on its socket, and closed.
         """
         with self._handler_lock:
             if self.stopping.is_set():
                 self.shutdown_request(cast("socket", request))
                 return
-            thread = threading.Thread(
-                target=self.process_request_thread,
-                args=(request, client_address),
-                name="local-web-request",
-                daemon=False,
-            )
-            self._handlers = [value for value in self._handlers if value.is_alive()]
-            self._handlers.append(thread)
-        thread.start()
+            held = self._slots < CONNECTION_SLOTS
+            if held:
+                self._slots += 1
+                thread = threading.Thread(
+                    target=self._serve_in_slot,
+                    args=(request, client_address),
+                    name="local-web-request",
+                    daemon=False,
+                )
+                self._handlers = [value for value in self._handlers if value.is_alive()]
+                self._handlers.append(thread)
+        if not held:
+            self._refuse_past_slots(cast("socket", request))
+            return
+        try:
+            thread.start()
+        except BaseException:  # no thread will give the slot back: give it back here
+            with self._handler_lock:
+                self._slots -= 1
+                self._handlers.remove(thread)
+            raise
+
+    def _serve_in_slot(self, request: Any, client_address: Any) -> None:
+        try:
+            self.process_request_thread(request, client_address)
+        finally:
+            with self._handler_lock:
+                self._slots -= 1
+
+    def _refuse_past_slots(self, request: socket) -> None:
+        """Answer 503 `local_web.ingress_full` as far as the socket takes it now, and close."""
+        refused = self.application._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "local_web.ingress_full")
+        head = (
+            f"HTTP/1.1 {refused.status.value} {refused.status.phrase}\r\n"
+            f"Content-Type: {refused.content_type}\r\n"
+            f"Content-Length: {len(refused.body)}\r\n"
+            "Cache-Control: no-store\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        with suppress(OSError):
+            request.setblocking(False)
+            request.send(head.encode("latin-1") + refused.body)
+        self.shutdown_request(request)
 
     def live_request_threads(self) -> tuple[threading.Thread, ...]:
         with self._handler_lock:
