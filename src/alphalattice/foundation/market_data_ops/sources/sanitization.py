@@ -221,6 +221,17 @@ class SanitizedColumns:
     actions: tuple[CorporateActionEvent, ...]
 
 
+def raw_bar_columns(bars: Sequence[RawDailyBar]) -> pa.Table:
+    """Offer validated bar objects through the same typed schema as certified columns."""
+    return pa.Table.from_arrays(
+        [
+            pa.array((getattr(bar, field.name) for bar in bars), type=field.type)
+            for field in RAW_BAR_SCHEMA
+        ],
+        schema=RAW_BAR_SCHEMA,
+    )
+
+
 def sanitize_columns(
     manifest: UniverseManifest,
     provider: str,
@@ -237,17 +248,7 @@ def sanitize_columns(
     if certified is not None:
         return certified
     batch = sanitize_payload(manifest, provider, payload, expected_symbols)
-    return SanitizedColumns(
-        batch.provider,
-        pa.table(
-            {
-                field.name: pa.array([getattr(bar, field.name) for bar in batch.bars], field.type)
-                for field in RAW_BAR_SCHEMA
-            },
-            schema=RAW_BAR_SCHEMA,
-        ),
-        batch.actions,
-    )
+    return SanitizedColumns(batch.provider, raw_bar_columns(batch.bars), batch.actions)
 
 
 def _certified(

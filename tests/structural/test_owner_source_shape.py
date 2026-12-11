@@ -95,6 +95,62 @@ CASE_ROOT = Path(__file__).resolve().parent
 PLAYPEN_ROOT = CASE_ROOT.parents[1]
 
 
+@pytest.mark.proves("market_data_ops.market_writer_and_projection_stay_columnar")
+def test_large_market_writer_and_projection_keep_columns_through_publication() -> None:
+    from alphalattice.foundation.market_data_ops.publication import projection, session_marks
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    bulk_paths = (
+        MarketDataRepository._apply_validated_batches,
+        MarketDataRepository._apply_validated_table,
+        projection._projection_inputs,
+        projection._action_factors,
+        projection.project_research_columns,
+        session_marks.publish_market_session_marks,
+    )
+    row_reads = {"from_pylist", "to_pylist", "tolist", "fetchall"}
+    row_builders = {"_bar_hash", "ProjectedBar", "RawDailyBar", "project_research_series"}
+    for path in bulk_paths:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(path)))
+        calls = (node for node in ast.walk(tree) if isinstance(node, ast.Call))
+        assert not [
+            ast.unparse(call.func)
+            for call in calls
+            if (isinstance(call.func, ast.Name) and call.func.id in row_builders)
+            or (
+                isinstance(call.func, ast.Attribute)
+                and (
+                    call.func.attr in row_reads
+                    or (
+                        call.func.attr == "astype"
+                        and call.args
+                        and ast.unparse(call.args[0]) in {"object", "'object'", "'O'"}
+                    )
+                )
+            )
+        ], path.__qualname__
+
+
+@pytest.mark.proves("market_data_ops.market_reuse_does_not_aggregate_versions_or_journal")
+def test_market_reuse_decisions_read_generation_without_row_aggregates() -> None:
+    from alphalattice.foundation.market_data_ops.storage import market_snapshots
+    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+    for reader in (
+        market_snapshots._selection_generation,
+        market_snapshots._read_selection,
+        MarketDataRepository.maintenance_revision_fingerprint,
+    ):
+        tree = ast.parse(textwrap.dedent(inspect.getsource(reader)))
+        assert not [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and re.search(r"\b(?:SELECT|FROM)\b[\s\S]*\b(?:count|hash)\s*\(", node.value, re.I)
+        ], reader.__qualname__
+
+
 def test_scripts_and_tests_have_no_machine_absolute_paths_outside_literal_fixtures():
     root = Path(__file__).resolve().parents[2]
     # Test functions and declared pytest fixtures may contain synthetic literal

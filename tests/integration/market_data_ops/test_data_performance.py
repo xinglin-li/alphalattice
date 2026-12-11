@@ -21,6 +21,7 @@ from alphalattice.foundation.feature_engine.producers.base_materializer import (
 )
 from alphalattice.foundation.feature_engine.storage.contracts import FeatureMaterializationWrite
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.market_data_ops.publication.projection import _bar_hash
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -36,7 +37,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedBatch,
     sanitize_payload,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository, _bar_hash
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.identity import blake3_digest
 
 NOW = datetime(2026, 8, 3, 22, tzinfo=UTC)
@@ -171,8 +172,7 @@ def test_set_based_raw_persistence_is_equivalent_idempotent_and_faster(tmp_path)
     }
 
     corrected_bars = tuple(
-        replace(bar, close=100.5) if bar.session_date == sessions[500] else bar
-        for bar in batch.bars
+        replace(bar, close=101) if bar.session_date == sessions[500] else bar for bar in batch.bars
     )
     corrected_actions = tuple(
         replace(action, cash_amount=0.5) if action.action_kind == "CASH_DIVIDEND" else action
@@ -203,6 +203,9 @@ def test_set_based_raw_persistence_is_equivalent_idempotent_and_faster(tmp_path)
         assert (
             connection.execute("SELECT count(*) FROM raw_daily_bar_current").fetchone()[0] == 2_520
         )
+        assert connection.execute(
+            "SELECT session_date, payload_hash FROM raw_daily_bar_current ORDER BY session_date"
+        ).fetchall() == [(bar.session_date, _bar_hash(bar)) for bar in corrected_bars]
         assert connection.execute("SELECT latest_session FROM data_quality").fetchone()[0] == max(
             sessions
         )

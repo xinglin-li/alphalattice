@@ -1055,7 +1055,7 @@ def _bind_factor_inputs(
     universe = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     parent = confined(workspace, "research-inputs")
     parent.mkdir(parents=True, exist_ok=True)
-    with market.database.read_transaction() as connection:
+    with market.database.read_transaction(bind_relations=False) as connection:
         snapshot = market_snapshots.closed_selection(connection, market.path)
     held_index = _held_market_index(source, snapshot[0]) if snapshot is not None else None
     index_hash, index_seal = held_index if held_index is not None else (None, None)

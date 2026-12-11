@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:540e99ed4e8d24c160ea5301425d6b20377ee57f5ee61d05a0a3e59252436db9",
+   "successor": "blake3:96db128dee041fcc8c703a0a8ecd1f7f412f0153176a7b591ad36b4dd2fbd358",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:383e60ae5e140cdd3e202b5216b30a9ec3e063e888f68a0cd337832281d51fc3",
+   "successor": "blake3:6ca9dfe3a1262e6a6c4cb7410602f2edb66bc58efaf5e67e930f1a40e0a5d015",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:951b01d061185e105704cac5d4a9bc10cd1db31e0bfcd7b12475b6fa122cd5b3",
+   "successor": "blake3:1c1d1552c90c1524d5b064bc4d0c345bab0e9b3669172bb77d4f8cb5f5761c3a",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8a01bc22d106067aa5a877e5cef1968622871e304d1acbf2c1a2318593aa29cc",
+   "successor": "blake3:6e5fc23631429fcf97321dae417bdd25966eea4b85b8d99b34c32233e4a8d2a3",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:aa0addd5f89895cd2419850c8e0bf05db13ffc2fa6d6b072729dd97322b4edff",
+   "successor": "blake3:f0c9e0376d9321fc8eff2bee5351eaf254655593170dd3de58b5dc023ac5d0a6",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:f6cae8c55bdb3dcd4956eb72a68d3e8b3574a0fa1f0f438e2a37bf6dc7ac84b3",
+   "successor": "blake3:277d4f2c275c21907dafebee29c499075617fb65b02b0f891852b67c8e02f9db",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:786fb0035242ece8809050307c14a8eb9b487b1e6037187fa8e9eebe4ec01d4d",
+   "successor": "blake3:097672060b828c9cc8b841580bde164ce84f2172b34d5b8dd0bb1606744c391d",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ea0893ad77b2da057bfc81d173742cbfe1f37a6513ee67ae677091d1a35d63d8",
+   "successor": "blake3:577da78e43e931abc7f925ea2d123e960c96f1d72de9da5575a00312b2954408",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:4b51a72f5156df96dc34fded83760add478f8a6dc5450e511fa920691d2f65e6",
+   "successor": "blake3:367c1e2c922d71338e909fb1eb5ea860cbcd391b4051f77643b67f8b0cd25961",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d28bf0fa362c2a686e6f7d300d791cd28a0d430750085a9198fe2c756ab642a3",
+   "successor": "blake3:44923a58302fbb1ea99f8f9ea0bab3ac9862d4fd44e6e11795982833a51e98b8",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:1ce90d3b31c2f152cb630fe6a8f022ff27afbac4afbb366707c4c0efd748246a",
+   "successor": "blake3:eb8067e72d97162292e23569698b744b22d91c81f90ef315815a48e0a7ce392b",
+   "change": "Reuse committed market reads and publish bars in batches",
+   "reason": "Market reads bind by the writer's committed generation and bars publish in columns; results unchanged"
+  }
+ ]
+}

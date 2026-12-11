@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
-from typing import Any, Final, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 from uuid import uuid4
 
 import duckdb
@@ -61,6 +61,9 @@ from alphalattice.control.workspace_runtime.reader_threads import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import interruptible
 from alphalattice.kernel.resources import TaskResource, register_task_resource
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
 """The market/feature/sector store. Named so other owners can refuse it by name."""
@@ -472,57 +475,55 @@ class WorkspaceConnection:
             self._instance.market_facts.add(fact)
         return found
 
-    def hold_market_selection(
+    def hold_market_selection[Selection](
         self,
-        cache: str,
-        selection: Callable[[Any], object],
-        build: Callable[[duckdb.DuckDBPyConnection, bool], bool],
+        selection: Callable[[Any], Selection],
+        build: Callable[
+            [duckdb.DuckDBPyConnection, bool, Selection], Mapping[str, pa.Table] | None
+        ],
         root: Path,
-    ) -> bool:
-        """Keep the published market selection of the catalog at `root` in the instance's
-        in-memory database `cache`, attached once: `build` refills it, in a transaction of its
-        own, when the `selection` read there differs from the one it holds. `build` is told
-        whether the instance has attached the catalog, and answers False, having written
-        nothing, when the refill must read it: the catalog is attached then and the refill runs
-        again, so an instance whose selection this process has read already attaches none. A
-        connection in a transaction cannot refill it and answers False unless it holds that
-        selection already; its reads then take the live rows."""
+    ) -> Mapping[str, pa.Table] | None:
+        """Hold the selected Arrow bodies so equivalent handles can bind the same projection.
+
+        A new selection is proved in its own transaction. The builder asks for a catalog
+        attachment by returning None. An open transaction can reuse the held selection,
+        or read the live catalog if it cannot wait for a refill.
+        """
         with self._instance.catalog_lock:
             self._market_root(root)
-            held = self._instance.market_selection
-            if self._instance.market_cache_attached and selection(self) == held:
-                return True
+            held = self._instance.market_projection
+            if held is not None and selection(self) == self._instance.market_selection:
+                return held
             if self._pinned or self.in_transaction():
-                return False
+                return None
             if self._guarded:
                 self._end_transaction()
             try:
-                if not self._instance.market_cache_attached:
-                    self._raw.execute(f"ATTACH ':memory:' AS {cache} (READ_WRITE)").complete()
-                    self._instance.market_cache_attached = True
-                held, filled = self._refill(selection, build)
-                if not filled:  # with the catalog attached, `build` fills the copy or raises
+                selected, bodies = self._refill(selection, build)
+                if bodies is None:  # an attached catalog supplies every selected body or refuses
                     self._attach_catalog()
-                    held, _ = self._refill(selection, build)
-                self._instance.market_selection = held
+                    selected, bodies = self._refill(selection, build)
+                self._instance.market_selection = selected
+                self._instance.market_projection = bodies
             finally:
                 if self._guarded:
                     self._arm()
-        return True
+        return bodies
 
-    def _refill(
+    def _refill[Selection](
         self,
-        selection: Callable[[Any], object],
-        build: Callable[[duckdb.DuckDBPyConnection, bool], bool],
-    ) -> tuple[object, bool]:
-        """One refill transaction (`hold_market_selection`): the selection read in it, and whether
-        `build` filled the copy, committed, or answered that it needs the catalog, rolled back."""
+        selection: Callable[[Any], Selection],
+        build: Callable[
+            [duckdb.DuckDBPyConnection, bool, Selection], Mapping[str, pa.Table] | None
+        ],
+    ) -> tuple[Selection, Mapping[str, pa.Table] | None]:
+        """Bind a selection and its bodies in one snapshot."""
         with storage.transaction(self._raw) as transaction:
             held = selection(self._raw)
-            filled = build(self._raw, self._instance.catalog_attached)
-            if not filled:
+            bodies = build(self._raw, self._instance.catalog_attached, held)
+            if bodies is None:
                 transaction.discard()
-        return held, filled
+        return held, bodies
 
     def _refuse_unguardable(
         self, query: object
@@ -1090,8 +1091,8 @@ class _Instance:
     catalog_attached: bool = False
     """Whether the instance has attached the catalog at `catalog_root`: only once one of its
     reads must read the catalog itself (`hold_market_selection`)."""
-    market_cache_attached: bool = False
     market_selection: object = None
+    market_projection: Mapping[str, pa.Table] | None = None
     checkpoint_setting: bool | None = None
     """The automatic checkpoint setting saved by the current hold, if any."""
 
@@ -1119,9 +1120,6 @@ class _Instance:
             "SET GLOBAL debug_skip_checkpoint_on_commit = ?", [self.checkpoint_setting]
         ).complete()
         self.checkpoint_setting = None
-
-    """The published market selection held by the instance's in-memory copy
-    (`hold_market_selection`)."""
 
     def cursor(self) -> duckdb.DuckDBPyConnection:
         """Borrow from the root under the instance book's lock."""
@@ -1160,6 +1158,16 @@ _UNTRACKED = "workspace_database.access_mode_held_outside_this_owner"
 _OTHER_PROCESS = "workspace_database.file_held_by_another_process"
 _UNKNOWN_HOLDER = "workspace_database.file_held_by_an_unknown_holder"
 _OUTSIDE_HELD = "workspace_database.outside_access_meets_this_threads_connection"
+
+
+def release_market_projections() -> None:
+    """An idle Host gives back Arrow projections held by its open workspace instances."""
+    with _STATE:
+        instances = tuple(_INSTANCES.values())
+    for instance in instances:
+        with instance.catalog_lock:
+            instance.market_selection = None
+            instance.market_projection = None
 
 
 def _is_file_lock_refusal(error: duckdb.IOException) -> bool:

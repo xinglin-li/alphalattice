@@ -1070,39 +1070,74 @@ def _retire_manifest_stage(
         "CREATE TABLE IF NOT EXISTS universe_manifest_selection (manifest_id VARCHAR PRIMARY KEY,"
         " registered_seq BIGINT NOT NULL)"
     )
-    selected: list[tuple[str, int, str, tuple[str, ...]]] = []
-    for manifest in manifests:
-        key = manifest.manifest_id
-        pending = storage.first(
-            connection.execute(
-                "SELECT * FROM universe_manifest WHERE manifest_id = ? LIMIT 1", [key]
-            )
+    candidates = {manifest.manifest_id: manifest for manifest in manifests}
+    (pending,) = storage.first(
+        connection.execute(
+            "SELECT list(m) FROM universe_manifest m"
+            " WHERE manifest_id IN (SELECT unnest(?::VARCHAR[]))",
+            [list(candidates)],
         )
-        if pending != manifest_values(manifest):
-            continue  # this workspace still owns a legacy field the registered manifest lacks
-        [(sequence, spec)] = _log_rows(
-            "SELECT v.registered_seq, v.spec FROM definition_version v JOIN definition_lineage l"
-            " USING (definition_id) WHERE l.family = 'universe' AND l.name = ?"
-            " AND json_extract(v.spec, '$.revision_sha256') = ?",
-            (
-                universe_name(workspace_id, manifest.profile.market_profile_id),
-                manifest.revision_sha256,
+    )
+    # Keep a local header when a legacy field cannot be reproduced by World.
+    ready = {}
+    for row in pending or ():
+        manifest = candidates[row["manifest_id"]]
+        if tuple(row.values()) == manifest_values(manifest):
+            ready[manifest.manifest_id] = manifest
+    if not ready:
+        return
+    expected = {
+        key: tuple(sorted(item.listing_id for item in manifest.listings))
+        for key, manifest in ready.items()
+    }
+    definitions = _log_rows(
+        "WITH requested AS (SELECT json_extract(value, '$[0]') AS manifest_id,"
+        " json_extract(value, '$[1]') AS name, json_extract(value, '$[2]') AS revision,"
+        " json_extract(value, '$[3]') AS member_name"
+        " FROM json_each(?))"
+        " SELECT r.manifest_id, v.registered_seq, v.spec, m.definition_id FROM requested r"
+        " JOIN definition_lineage l ON l.family = 'universe' AND l.name = r.name"
+        " JOIN definition_version v USING (definition_id)"
+        " LEFT JOIN definition_name m ON m.family = 'universe' AND m.name = r.member_name"
+        " WHERE json_extract(v.spec, '$.revision_sha256') = r.revision",
+        (
+            json.dumps(
+                [
+                    (
+                        key,
+                        universe_name(workspace_id, manifest.profile.market_profile_id),
+                        manifest.revision_sha256,
+                        universe_set_digest(expected[key]),
+                    )
+                    for key, manifest in ready.items()
+                ]
             ),
-        )
+        ),
+    )
+    if len(definitions) != len(ready) or {key for key, _, _, _ in definitions} != ready.keys():
+        raise ValueError("market_data_ops.universe_manifest_membership_changed")
+    selected: list[tuple[str, int, str, tuple[str, ...]]] = []
+    for key, sequence, spec, member_id in definitions:
+        manifest = ready[key]
         registered, set_id = _frozen_manifest(spec)
-        expected = tuple(sorted(item.listing_id for item in manifest.listings))
-        if registered != manifest or universe_set_id(expected) != set_id:
+        if registered != manifest or member_id is None or member_id != set_id:
             raise ValueError("market_data_ops.universe_manifest_membership_changed")
-        selected.append((key, sequence, set_id, expected))
+        selected.append((key, sequence, set_id, expected[key]))
     sets = _member_sets(
         _universe_surface(), sorted({set_id for _, _, set_id, _ in selected}), LATEST
     )
-    for key, sequence, set_id, expected in selected:
-        if sets[set_id] != expected:
-            raise ValueError("market_data_ops.universe_manifest_membership_changed")
-        connection.execute(f"INSERT OR REPLACE INTO {index} VALUES (?, ?)", [key, sequence])
-        connection.execute("DELETE FROM universe_manifest_listing WHERE manifest_id = ?", [key])
-        connection.execute("DELETE FROM universe_manifest WHERE manifest_id = ?", [key])
+    if any(sets[set_id] != expected for _, _, set_id, expected in selected):
+        raise ValueError("market_data_ops.universe_manifest_membership_changed")
+    keys, sequences = zip(*((key, sequence) for key, sequence, _, _ in selected), strict=True)
+    connection.execute(
+        f"INSERT OR REPLACE INTO {index} SELECT unnest(?::VARCHAR[]), unnest(?::BIGINT[])",
+        [list(keys), list(sequences)],
+    )
+    for table in ("universe_manifest_listing", "universe_manifest"):
+        connection.execute(
+            f"DELETE FROM {table} WHERE manifest_id IN (SELECT unnest(?::VARCHAR[]))",
+            [list(keys)],
+        )
 
 
 def _manifest_tables(

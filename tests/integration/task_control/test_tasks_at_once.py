@@ -180,7 +180,7 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
         history_start,
     )
 
-    lines, first = getsourcelines(market_snapshots._copy_selection)
+    lines, first = getsourcelines(market_snapshots._read_selection)
     line = next(i for i, body in enumerate(lines, first) if ".to_arrow_table()" in body)
     allocation = f"src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py:{line}"
     ending_tables = []

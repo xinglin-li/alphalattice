@@ -53,18 +53,19 @@ from alphalattice.control.workspace_runtime.storage.readiness import (
 from alphalattice.control.workspace_runtime.verified_facts import (
     ensure_year_fact_schema,
     forget_year_facts,
+    full_proof,
     record_year_facts_by_scope,
     year_facts_by_scope,
 )
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
-    _bar_hash,
     _canonical_hash,
     action_set_hash,
     adjusted_close_observation_sql,
     provider_adjusted_close_column_wire,
     raw_bar_observation_sql,
     raw_bar_revision_sql,
+    raw_bar_wire_overrides,
     retracted_action_revision_sql,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -89,6 +90,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedBatch,
     SanitizedColumns,
+    raw_bar_columns,
 )
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
 from alphalattice.foundation.market_data_ops.storage import world as world_tables
@@ -173,7 +175,7 @@ _SOURCE_OBSERVATION_TABLE = """
 def _staged_rows(
     connection: duckdb.DuckDBPyConnection,
     name: str,
-    columns: Mapping[str, pa.Array],
+    columns: Mapping[str, pa.Array] | pa.Table,
 ) -> Iterator[str]:
     """Offer a bounded row set to DuckDB as one relation.
 
@@ -184,7 +186,7 @@ def _staged_rows(
     same rows offered as one relation cost 3.1 us each. Callers keep their
     conflict clause, so what is inserted and what is skipped is unchanged.
     """
-    connection.register(name, pa.table(dict(columns)))
+    connection.register(name, columns if isinstance(columns, pa.Table) else pa.table(dict(columns)))
     try:
         yield name
     finally:
@@ -338,6 +340,8 @@ names, in `seq` order, and deletes the journal through the last; no PRIMARY KEY,
 written in bulk."""
 
 COLUMNS: Final = "seq, kind, listing_id, provider, day, scope, observed_at, revision_id"
+
+_MAINTENANCE_FINGERPRINTS: BoundedMemo[tuple[object, ...], str] = BoundedMemo()
 
 _REFUSED_UNITS: Final = frozenset({"RAW_FAILED", "QUALITY_INELIGIBLE", "AUDIT_FAILED"})
 """The onboarding unit states that end a unit refused: its onboarding never publishes it."""
@@ -5317,7 +5321,6 @@ class MarketDataRepository(WorkspaceRepository):
                     connection.sql(
                         "SELECT o.item, s.listing_id, s.provider, s.session_date, s.open, s.high,"
                         " s.low, s.close, s.volume,"
-                        f" {raw_bar_observation_sql('s')} AS payload_hash,"
                         " s.observed_at FROM onboarding_raw_stage AS s JOIN"
                         " (SELECT unnest($listings::VARCHAR[]) AS listing_id,"
                         " generate_subscripts($listings::VARCHAR[], 1) - 1 AS item) AS o"
@@ -5392,27 +5395,21 @@ class MarketDataRepository(WorkspaceRepository):
             for item in (*batch.bars, *batch.actions):
                 if owner.setdefault(item.listing_id, index) != index:
                     raise ValueError("batches written together must name distinct listings")
-        bar_rows = pa.Table.from_pylist(
-            [
-                {
-                    "item": index,
-                    "listing_id": bar.listing_id,
-                    "provider": bar.provider,
-                    "session_date": bar.session_date,
-                    "open": bar.open,
-                    "high": bar.high,
-                    "low": bar.low,
-                    "close": bar.close,
-                    "volume": bar.volume,
-                    "payload_hash": _bar_hash(bar),
-                    "observed_at": observed_at,
-                }
-                for index, (batch, _ingestion_id, _rebases) in enumerate(writes)
-                for bar in batch.bars
-            ]
-        )
+        tables = []
+        for index, (batch, _, _) in enumerate(writes):
+            table = (
+                raw_bar_columns(batch.bars)
+                .append_column("item", pa.repeat(pa.scalar(index, pa.int64()), len(batch.bars)))
+                .append_column(
+                    "observed_at",
+                    pa.repeat(pa.scalar(observed_at, pa.timestamp("us")), len(batch.bars)),
+                )
+            )
+            for name, column in raw_bar_wire_overrides(batch.bars).items():
+                table = table.append_column(name, column)
+            tables.append(table)
         return self._apply_validated_table(
-            bar_rows,
+            pa.concat_tables(tables, promote_options="default"),
             [
                 _ValidatedWrite(
                     ingestion_id,
@@ -5447,7 +5444,12 @@ class MarketDataRepository(WorkspaceRepository):
         connection = _connection or self._connect()
         try:
             with storage.transaction(connection) if _connection is None else nullcontext():
-                connection.register(stage_name, bar_rows)
+                with _staged_rows(connection, "unsealed_raw_bar_stage", bar_rows) as source:
+                    payload_hash = raw_bar_observation_sql("s", bar_rows.column_names)
+                    sealed_bars = connection.sql(
+                        f"SELECT s.*, {payload_hash} AS payload_hash FROM {source} s"
+                    ).to_arrow_table()
+                connection.register(stage_name, sealed_bars)
                 changed_counts = connection.execute(
                     f"""
                 SELECT
@@ -8807,6 +8809,26 @@ class MarketDataRepository(WorkspaceRepository):
 
     def maintenance_revision_fingerprint(
         self, manifest: UniverseManifest, *, listing_ids: Sequence[str] | None = None
+    ) -> str:
+        """Reuse the journal proof while the Market writer's revision and the scope agree."""
+        selected = tuple(listing_ids) if listing_ids is not None else None
+        profile = manifest.profile.market_profile_id
+        generation = (
+            None if full_proof() else market_snapshots.writer_revision(self.database, profile)
+        )
+        key = (self.path, self._universe_cutoff_us, manifest.revision_sha256, selected, generation)
+        if generation is not None and (held := _MAINTENANCE_FINGERPRINTS.get(key)) is not None:
+            return held
+        value = self._read_maintenance_revision(manifest, selected)
+        if (
+            generation is not None
+            and market_snapshots.writer_revision(self.database, profile) == generation
+        ):
+            _MAINTENANCE_FINGERPRINTS[key] = value
+        return value
+
+    def _read_maintenance_revision(
+        self, manifest: UniverseManifest, listing_ids: tuple[str, ...] | None
     ) -> str:
         """One metadata scan of governed revision journals, including same-day corrections."""
         source = self.execution_source_watermark(

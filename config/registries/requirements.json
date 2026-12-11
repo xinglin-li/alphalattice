@@ -3238,12 +3238,39 @@
       "layer": "contract",
       "seconds": 10
     },
+    "market_data_ops.maintenance_reuse_stops_at_a_writer_change": {
+      "description": "Maintenance checks a committed revision again only when the writer advances it.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "It calls the actual workspace repository, whose import reaches the integration-only DuckDB backend."
+    },
+    "market_data_ops.manifest_retirement_batches_exact_receipts": {
+      "description": "Retirement keeps a local header containing a legacy value and moves matching headers with a fixed statement count.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "It counts statements over real DuckDB headers and exact registration receipts in SQLite."
+    },
+    "market_data_ops.market_marks_publish_without_bar_objects": {
+      "description": "The market publisher emits the last available provider's mark for each requested date without constructing a projected bar for each input.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.market_reads_setting_is_world_or_workspace": {
       "description": "The market reads setting is world when unset, names world or the workspace when set, and refuses any other value by name.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1,
       "retired": "2026-11-20: ALPHALATTICE_MARKET_READS is retired; world is the market reader, with the workspace's tables before admission"
+    },
+    "market_data_ops.market_reuse_does_not_aggregate_versions_or_journal": {
+      "description": "Only the legacy proof reads selection versions or journal rows to decide whether a known market generation can be reused.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The guard reads the actual owner source in the checkout."
     },
     "market_data_ops.market_upgrade_is_all_equal": {
       "description": "An older workspace's market tables enter a new root through the acknowledged upgrade family and compare ALL EQUAL before world readers are selected.",
@@ -3252,6 +3279,13 @@
       "layer": "integration",
       "seconds": 25,
       "retired": "2026-11-30: 0.2.10 opens only workspaces it wrote; an earlier release's market tables are refused by name, never upgraded"
+    },
+    "market_data_ops.market_writer_and_projection_stay_columnar": {
+      "description": "The market writer and mark publisher keep bulk bars in columns to their owning write.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The guard reads the actual product source from several owner files in the checkout."
     },
     "market_data_ops.membership_changes_through_the_universe_fetcher": {
       "description": "An index membership change read through the real universe fetcher and parser, after the source's Retry-After, is stored as the workspace's pending manifest update.",
@@ -3279,6 +3313,12 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Its proof is the maintenance runner, the action audit and the store's adjusted series together over a stored history, which no unit test of one function holds."
+    },
+    "market_data_ops.projection_preserves_action_order_and_cash_refusals": {
+      "description": "Columnar market projection preserves the original floating-point action order and refuses ambiguous split and cash legs.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.provider_actions_reach_the_store_through_the_wire": {
       "description": "A dividend or split the provider shows, new, late, corrected or several in one history, reaches the store through the real HTTP client and cache.",
@@ -3378,6 +3418,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "contract",
       "seconds": 10
+    },
+    "market_data_ops.selection_reuse_reads_the_committed_epoch": {
+      "description": "Equivalent workspace readers share the same Arrow tables and read no version or journal rows to decide reuse.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "Two independently owned DuckDB files prove the real selection queries and their shared result."
     },
     "market_data_ops.set_quality_inputs_match_listing_readers": {
       "description": "Set-scoped quality inputs match the persisted admissions, closes and actions returned by each listing reader.",

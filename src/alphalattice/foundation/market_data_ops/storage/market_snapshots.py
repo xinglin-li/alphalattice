@@ -25,8 +25,10 @@ from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     bind_each_connection,
+    release_market_projections,
     table_columns,
 )
+from alphalattice.control.workspace_runtime.verified_facts import file_fact, full_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import attached_output
 from alphalattice.kernel import storage
@@ -40,16 +42,8 @@ VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
 ANCHOR = "market_catalog_anchor"
 UNIVERSE_SELECTION: Final = "universe_manifest_selection"
-CACHE = "market_selection"
-"""Each database instance's in-memory copy of the published selection's bodies: a read of the
-shared catalog costs about ten times one of a native table, in every statement
-(`bind_pending_reads`)."""
 _READ: BoundedMemo[tuple[str, object], dict[str, pa.Table]] = BoundedMemo(capacity=4)
-"""Up to four published selections this process read from a catalog root, keyed by its anchor
-and its version index's rows. An instance's copy ends with the instance, and a Host reopens one
-around each byte proof of the store and opens each research input's copy of it, so a fresh
-instance of any file holding a selection already read fills its copy from here, with no catalog
-attached. A moved anchor or index reads the catalog, and an idle Host releases these tables."""
+"""Up to four projections held across equivalent files, under their catalog root and generation."""
 DATES = {
     "raw_bar": "session_date",
     "corporate_action": "effective_date",
@@ -764,6 +758,35 @@ def _published(connection: Any) -> object:
     return storage.first(connection.execute(f"SELECT snapshot_id, cutoff_us FROM {ANCHOR}"))
 
 
+def _selection_generation(connection: Any, database: Path) -> tuple[object, object]:
+    """Read an anchor with the writer's committed revision or the frozen file's proved identity."""
+    anchor = _published(connection)
+    if full_proof():
+        return anchor, _legacy_generation(connection)
+    if "input_revision" in dict(table_columns(connection, "market_profile")):
+        (values,) = storage.first(
+            connection.execute(
+                "SELECT list(DISTINCT input_revision ORDER BY input_revision)"
+                " FROM market_profile WHERE input_revision IS NOT NULL"
+            )
+        )
+        if values:
+            return anchor, ("writer", tuple(values))
+    digest = file_fact(database, "digest")
+    if digest is not None:
+        sealed = file_fact(database, CONTENT_FACT, _content=digest)
+        if sealed is not None:
+            return anchor, ("sealed", sealed)
+    return anchor, None
+
+
+def _legacy_generation(connection: Any) -> object:
+    """Prove an index that has no writer revision or recorded frozen seal."""
+    return storage.first(
+        connection.execute(f"SELECT count(*), sum(hash(v)::HUGEINT) FROM {VERSIONS} v")
+    )
+
+
 def writer_revision(database: WorkspaceDatabase, market_profile_id: str) -> tuple[str, ...] | None:
     """The last admitted change and the committed selection it is read with, without a body read."""
     with database.read_transaction(bind_relations=False) as connection:
@@ -791,20 +814,21 @@ _BODIES = {
 }
 
 
-def _require_held(connection: Any, relation: Callable[[str], str]) -> None:
+def _require_held(connection: Any, bodies: Mapping[str, pa.Table | str]) -> None:
     """Refuse a selection whose versions the attached catalog does not all hold, as for a
     workspace copied from another data root: each world table's versions against its bodies
-    `relation` names. Its recovery is to carry them from the root it was published on
+    `bodies` names. Its recovery is to carry them from the root it was published on
     (`world.carry_workspace` for a workspace, `world.carry_selection` for a research input)."""
-    found = " UNION ALL ".join(
-        f"SELECT '{table}' AS world_table, count(*) AS found FROM {relation(view)}"
-        for table, view in _BODIES.items()
-    )
+    counts = []
+    for table, view in _BODIES.items():
+        body = bodies[view]
+        count = body.num_rows if isinstance(body, pa.Table) else f"(SELECT count(*) FROM ({body}))"
+        counts.append(f"SELECT '{table}' AS world_table, {count} AS found")
     (short,) = storage.first(
         connection.execute(
             f"SELECT count(*) FROM (SELECT world_table, count(*) AS named FROM {VERSIONS} GROUP"
             " BY ALL)"
-            f" JOIN ({found}) USING (world_table) WHERE named <> found"
+            f" JOIN ({' UNION ALL '.join(counts)}) USING (world_table) WHERE named <> found"
         )
     )
     if short:
@@ -820,46 +844,31 @@ def _read_of(root: Path, selected: object) -> dict[str, pa.Table] | None:
 
 def release_selection_reads() -> None:
     """Release readback tables once the Host has no Tasks using the selection cache."""
+    release_market_projections()
     _READ.clear()
 
 
-def _copy_selection(connection: Any, attached: bool, root: Path) -> bool:
-    """Fill the instance's copy of the selection: from this process's read of the same
-    selection (`_read_of`), else from the catalog, refused when the catalog lacks part of it.
-    False, with nothing written, when it must read a catalog the instance has not `attached`."""
-    # The anchor and every row of the version index (UUIDv7 versions): what the copy is of,
-    # whichever instance, file or catalog of this root read it.
-    selected = (
-        _published(connection),
-        storage.first(
-            connection.execute(f"SELECT count(*), sum(hash(v)::HUGEINT) FROM {VERSIONS} v")
-        ),
-    )
+def _read_selection(
+    connection: Any, attached: bool, selected: tuple[object, object], *, root: Path
+) -> dict[str, pa.Table] | None:
+    """Read the selected bodies once. A legacy index falls back to proving its version rows."""
+    anchor, generation = selected
+    if generation is None:
+        generation = _legacy_generation(connection)
+    selected = (anchor, generation)
     bodies = _read_of(root, selected)
     if bodies is not None:
-        for name, body in bodies.items():
-            connection.register("selection_body", body)
-            try:
-                connection.execute(
-                    f"CREATE OR REPLACE TABLE {CACHE}.main.{name} AS SELECT * FROM selection_body"
-                )
-            finally:
-                connection.unregister("selection_body")
-        return True
+        return bodies
     if not attached:
-        return False
+        return None
     relations = version_relations(VERSIONS, "workspace_market")
-    for name, sql in relations.items():
-        connection.execute(
-            f"CREATE OR REPLACE TABLE {CACHE}.main.{name} AS"
-            f" SELECT * FROM ({sql}) ORDER BY listing_id"
-        )
-    _require_held(connection, lambda view: f"{CACHE}.main.{view}")
-    _READ[(str(root), selected)] = {
-        name: connection.sql(f"SELECT * FROM {CACHE}.main.{name}").to_arrow_table()
-        for name in relations
+    bodies = {
+        name: connection.sql(f"SELECT * FROM ({sql}) ORDER BY listing_id").to_arrow_table()
+        for name, sql in relations.items()
     }
-    return True
+    _require_held(connection, bodies)
+    _READ[(str(root), selected)] = bodies
+    return bodies
 
 
 def write_back(
@@ -871,7 +880,7 @@ def write_back(
     catalog does not hold the whole selection. The universe archive becomes local in that same
     transaction. Returns the rows written."""
     committed = version_relations(VERSIONS, "workspace_market")
-    _require_held(connection, lambda view: f"({committed[view]})")
+    _require_held(connection, committed)
     written = 0
     with storage.transaction(connection):
         for table, (view, key) in OVERLAYS.items():
@@ -926,7 +935,7 @@ def bind_pending_reads(
     connection: Any, database: Path, root: Path, *, fresh: bool = False, live: bool = False
 ) -> None:
     """Read each key from the staged delta first, then the workspace's committed selection: the
-    instance's copy of it (`CACHE`), or the catalog's `live` rows, which a publishing transaction
+    instance's held projection, or the catalog's `live` rows, which a publishing transaction
     reads since it moves the selection. A `fresh` connection, just opened, has bound nothing."""
     if (
         not fresh
@@ -941,9 +950,8 @@ def bind_pending_reads(
         return
     committed = version_relations(VERSIONS, "workspace_market")
 
-    def view(table: str, copied: bool) -> str:
-        body, key = OVERLAYS[table]
-        relation = f"{CACHE}.main.{body}" if copied else f"({committed[body]})"
+    def view(table: str, relation: str) -> str:
+        _, key = OVERLAYS[table]
         return (
             f"CREATE OR REPLACE TEMP VIEW {table} AS"
             f" {overlay(pending_table(database, table), relation, key)}"
@@ -952,20 +960,30 @@ def bind_pending_reads(
     if live:  # a publishing transaction reads them at once, in place of any pending bind
         connection.bind_on_use({})
         connection.attach_market_catalog(root)
-        connection.execute(";".join(view(table, False) for table in OVERLAYS))
+        connection.execute(
+            ";".join(view(table, f"({committed[body]})") for table, (body, _) in OVERLAYS.items())
+        )
         return
-    held: list[bool] = []  # the selection is checked, and the copy refilled, once a view is read
+    held: list[Mapping[str, pa.Table] | None] = []
 
     def bound(table: str) -> None:
         if not held:  # a connection that reads no market row attaches no catalog
-            copied = connection.hold_market_selection(
-                CACHE, _published, partial(_copy_selection, root=root), root
+            bodies = connection.hold_market_selection(
+                partial(_selection_generation, database=database),
+                partial(_read_selection, root=root),
+                root,
             )
-            if not copied:  # read live inside a transaction: refused as the copy's fill refuses
+            if bodies is None:
                 connection.attach_market_catalog(root)
-                _require_held(connection, lambda body: f"({committed[body]})")
-            held.append(copied)
-        connection.execute(view(table, held[0]))
+                _require_held(connection, committed)
+            held.append(bodies)
+        body, _ = OVERLAYS[table]
+        if held[0] is None:
+            relation = f"({committed[body]})"
+        else:
+            relation = f"market_selection_{body}"
+            connection.register(relation, held[0][body])
+        connection.execute(view(table, relation))
 
     # Most opens read none of them: a view costs about half a millisecond to create.
     connection.bind_on_use({table: partial(bound, table) for table in OVERLAYS})

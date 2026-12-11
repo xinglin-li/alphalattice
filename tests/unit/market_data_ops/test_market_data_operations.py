@@ -3,9 +3,17 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
+import pyarrow as pa
 import pytest
 
+from alphalattice.foundation.market_data_ops.publication import projection, session_marks
+from alphalattice.foundation.market_data_ops.publication.projection import (
+    FeatureAdmissionBlocked,
+    project_as_traded_series,
+    project_research_columns,
+)
 from alphalattice.foundation.market_data_ops.runtime.diagnostics import (
     evaluate_universe_spy_divergence,
 )
@@ -18,6 +26,8 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     build_trading_session_authority,
     evaluate_price_action_integrity_sentinels,
 )
+from alphalattice.foundation.market_data_ops.sources.sanitization import raw_bar_columns
+from tests._support.identity_fixtures import fixture_digest
 
 
 def _bar(session: date, *, close: float = 100.0) -> RawDailyBar:
@@ -31,6 +41,94 @@ def _bar(session: date, *, close: float = 100.0) -> RawDailyBar:
         close=close,
         volume=1_000_000,
     )
+
+
+@pytest.mark.proves("market_data_ops.projection_preserves_action_order_and_cash_refusals")
+def test_projection_columns_keep_the_original_action_order_and_cash_refusals() -> None:
+    sessions = tuple(date(2026, 1, day) for day in (2, 5, 6, 7))
+    bars = raw_bar_columns(tuple(_bar(day) for day in sessions))
+    actions = tuple(
+        CorporateActionEvent(
+            "listing-aapl", "fixture", day, "SPLIT", new_shares_per_old_share=ratio
+        )
+        for day, ratio in zip(sessions[1:], (0.1, 0.2, 0.3), strict=True)
+    )
+    traded = project_as_traded_series(bars, actions, daily_price_basis="split_adjusted")
+    after = (0.1 * 0.2) * 0.3
+    assert traded[0].open_as_traded == 100.0 * after
+    assert traded[0].volume_as_traded == 1_000_000 / after
+    assert traded[-1].price_adjustment_index == after
+    assert traded[-1].share_count_index == after
+    research = project_research_columns(bars, actions)
+    assert research is not None
+    assert research.open_split_adjusted[0] == 100.0 / ((0.3 * 0.2) * 0.1)
+    assert research.total_return[-1] == research.close_split_adjusted[-1] == 100.0
+    dividend = CorporateActionEvent(
+        "listing-aapl", "fixture", sessions[1], "CASH_DIVIDEND", cash_amount=0.25
+    )
+    with pytest.raises(FeatureAdmissionBlocked, match="split and cash dividend") as refused:
+        project_research_columns(bars, (*actions, dividend))
+    assert refused.value.code == "AMBIGUOUS_SAME_DAY_ACTIONS"
+
+
+@pytest.mark.proves("market_data_ops.market_marks_publish_without_bar_objects")
+def test_market_mark_publication_materializes_no_projected_bar_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The submitted marks use the last provider for a session and stay in columns."""
+    listing = "listing-aapl"
+    first, second = date(2026, 1, 2), date(2026, 1, 5)
+    bars = raw_bar_columns(
+        (
+            RawDailyBar(listing, "yfinance", first, 100.0, 111.0, 98.0, 110.0, 11_000),
+            RawDailyBar(listing, "second-provider", first, 80.0, 101.0, 78.0, 100.0, 11_000),
+            RawDailyBar(listing, "yfinance", second, 110.0, 113.0, 109.0, 110.0, 12_000),
+        )
+    )
+    market = SimpleNamespace(
+        raw_bar_tables=lambda *_args, **_kwargs: {listing: bars},
+        actions_by_listing=lambda *_args: {listing: ()},
+    )
+    submitted: list[pa.Table] = []
+    content_hash = fixture_digest("marks")
+
+    def capture(table: pa.Table) -> session_marks.SessionMarkChunk:
+        submitted.append(table)
+        return session_marks.SessionMarkChunk(
+            first_session=first,
+            last_session=second,
+            session_count=2,
+            listing_count=1,
+            row_count=table.num_rows,
+            content_hash=content_hash,
+            metadata_hash=fixture_digest("metadata"),
+            uri=session_marks.SessionMarkArtifactStore.chunk_uri(content_hash),
+        )
+
+    def projected_row(*_args, **_kwargs) -> None:
+        pytest.fail("the mark publisher materialized a projected bar")
+
+    monkeypatch.setattr(projection, "ProjectedBar", projected_row)
+    manifests = []
+    session_marks.publish_market_session_marks(
+        market=market,
+        store=SimpleNamespace(publish_chunk=capture, publish_manifest=manifests.append),
+        manifest=SimpleNamespace(
+            profile=SimpleNamespace(daily_price_basis="unadjusted", market_profile_id="fixture"),
+            revision_sha256="a" * 64,
+        ),
+        listing_ids=(listing,),
+        sessions=(first, second),
+        source_watermark_hash=fixture_digest("source"),
+        corporate_action_identity="actions",
+        availability=SimpleNamespace(policy_id="close", policy_hash=fixture_digest("close")),
+    )
+    (published,) = submitted
+    assert published["open_split_adjusted"].to_pylist() == [80.0, 110.0]
+    assert published["close_split_adjusted"].to_pylist() == [100.0, 110.0]
+    assert published["intraday_simple_return"].to_pylist() == [0.25, 0.0]
+    assert set(published["action_set_hash"].to_pylist()) == {projection.action_set_hash(())}
+    assert [surface.chunks[0].content_hash for surface in manifests] == [content_hash]
 
 
 def test_price_action_sentinels_anchor_known_events_and_quarantine_extremes() -> None:

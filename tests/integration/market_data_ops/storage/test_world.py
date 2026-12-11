@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
@@ -148,6 +149,122 @@ def workspace(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, UniverseMa
         yield store, manifest, tmp_path / "workspace" / "market-data.duckdb"
     finally:
         history.release_history()
+
+
+@pytest.mark.proves("market_data_ops.manifest_retirement_batches_exact_receipts")
+def test_manifest_retirement_keeps_legacy_headers_and_caps_its_statements(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+) -> None:
+    store, initial, database = workspace
+    world.admit(database, "w1")
+    ready = [
+        replace(initial, manifest_id=f"registered-{index}", revision_sha256=canonical_hash(index))
+        for index in range(3)
+    ]
+    for manifest in ready:
+        world.admit_universe_manifest(manifest, "w1")
+    calls: list[str] = []
+    catalog_reads: list[str] = []
+    opened = history.opened_log()
+    assert opened is not None
+    with opened[0].reading() as definitions, store.database.transaction() as connection:
+        for manifest in ready:
+            row = world.manifest_values(manifest)
+            connection.execute(
+                "INSERT INTO universe_manifest VALUES (" + ", ".join(["?"] * len(row)) + ")", row
+            )
+        connection.execute(
+            "UPDATE universe_manifest SET membership_sha256 = NULL WHERE manifest_id = ?",
+            [initial.manifest_id],
+        )
+
+        class Statements:
+            def execute(self, sql, params=()):
+                calls.append(sql)
+                return connection.execute(sql, params)
+
+        definitions.set_trace_callback(catalog_reads.append)
+        try:
+            world._retire_manifest_stage(Statements(), "w1", [initial, *ready])
+        finally:
+            definitions.set_trace_callback(None)
+        assert len(calls) == 5, calls
+        assert sum("JOIN definition_version" in sql for sql in catalog_reads) == 1, catalog_reads
+        assert connection.execute("SELECT manifest_id FROM universe_manifest").fetchall() == [
+            (initial.manifest_id,)
+        ]
+        receipts = connection.execute(
+            "SELECT * FROM universe_manifest_selection ORDER BY manifest_id"
+        ).fetchall()
+        assert [key for key, _ in receipts] == [item.manifest_id for item in ready]
+        sequences = [sequence for _, sequence in receipts]
+        assert sequences == sorted(set(sequences))
+
+
+@pytest.mark.proves("market_data_ops.selection_reuse_reads_the_committed_epoch")
+def test_selection_read_uses_the_writer_revision_without_visiting_version_rows(
+    tmp_path: Path,
+) -> None:
+    """Equivalent readers share one Arrow projection without visiting version or journal rows."""
+    root = tmp_path / "data"
+    statements = []
+
+    def generation(connection, path):
+        connection.execute(
+            f"CREATE TABLE {market_snapshots.ANCHOR} (snapshot_id BIGINT, cutoff_us BIGINT)"
+        )
+        connection.execute(f"INSERT INTO {market_snapshots.ANCHOR} VALUES (7, 1000)")
+        connection.execute("CREATE TABLE market_profile (input_revision VARCHAR)")
+        connection.execute("INSERT INTO market_profile VALUES ('committed-a')")
+
+        class Reader:
+            def execute(self, statement, *args):
+                statements.append(statement)
+                return connection.execute(statement, *args)
+
+        reader = Reader()
+        return reader, market_snapshots._selection_generation(reader, path)
+
+    writer_path = tmp_path / "writer.db"
+    copy_path = tmp_path / "copy.db"
+    with (
+        closing(storage.connect(str(writer_path))) as writer,
+        closing(storage.connect(str(copy_path))) as copy,
+    ):
+        _, selected = generation(writer, writer_path)
+        bodies = {"committed_raw_bars": pa.table({"listing_id": ["L"], "close": [101.0]})}
+        market_snapshots._READ[(str(root), selected)] = bodies
+        try:
+            reader, copied = generation(copy, copy_path)
+            assert copied == selected
+            assert market_snapshots._read_selection(reader, False, copied, root=root) is bodies
+        finally:
+            del market_snapshots._READ[(str(root), selected)]
+
+    assert not any(
+        market_snapshots.VERSIONS in sql or "market_delta" in sql for sql in statements
+    ), statements
+
+
+@pytest.mark.proves("market_data_ops.maintenance_reuse_stops_at_a_writer_change")
+def test_maintenance_read_reuses_only_its_unchanged_writer_generation(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, manifest, _ = workspace
+    checked = []
+    watermark = MarketDataRepository.execution_source_watermark
+
+    def journal(repository, *args, **kwargs):
+        checked.append(repository.path)
+        return watermark(repository, *args, **kwargs)
+
+    monkeypatch.setattr(MarketDataRepository, "execution_source_watermark", journal)
+    first = store.maintenance_revision_fingerprint(manifest)
+    assert MarketDataRepository(store.workspace).maintenance_revision_fingerprint(manifest) == first
+    assert checked == [store.path]
+    bars(store, manifest, DAYS[-1:], 104.0, 1)
+    assert store.maintenance_revision_fingerprint(manifest) != first
+    assert checked == [store.path, store.path]
 
 
 def _market_reference_reuses_one_manifest(
@@ -1540,7 +1657,35 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with copied.database.read_transaction() as connection:
         assert connection.execute("SELECT count(*) FROM market_profile").fetchone() is not None
     assert world.carry_selection(tmp_path / "data", sealed.path) == len(named)
-    assert reads(sealed) == there
+    market_snapshots.release_selection_reads()
+    statements: list[str] = []
+    hold = WorkspaceConnection.hold_market_selection
+
+    class ObservedCatalog:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def execute(self, query, *args, **kwargs):
+            statements.append(query)
+            return self.connection.execute(query, *args, **kwargs)
+
+        def sql(self, query, **kwargs):
+            statements.append(query)
+            return self.connection.sql(query, **kwargs)
+
+    def observed_hold(connection, selection, build, root):
+        def observed_build(raw, attached, selected):
+            return build(ObservedCatalog(raw), attached, selected)
+
+        return hold(connection, selection, observed_build, root)
+
+    with monkeypatch.context() as cold:
+        cold.setattr(WorkspaceConnection, "hold_market_selection", observed_hold)
+        assert reads(sealed) == there
+    # Raw bars and adjusted closes have one projection each from the same catalog table.
+    for table, projections in (("raw_bar", 2), ("corporate_action", 1), ("provider_symbol", 1)):
+        join = f"JOIN workspace_market.world.{table} "
+        assert sum(query.count(join) for query in statements) == projections, table
     held_ids = sorted(
         (table, version)
         for table in ("raw_bar", "corporate_action", "provider_symbol")

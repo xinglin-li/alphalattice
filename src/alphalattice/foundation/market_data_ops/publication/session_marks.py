@@ -42,7 +42,7 @@ from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedBar,
-    project_research_series,
+    project_research_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -682,7 +682,16 @@ def publish_market_session_marks(
     availability: SourceAvailabilityPolicy,
 ) -> SessionMarkSurface:
     """Publish the local-bar projection shared by research and Campaign consumers."""
-    bars_by_listing: dict[str, tuple[ProjectedBar, ...]] = {}
+    if not sessions or not listing_ids:
+        raise SessionMarkError("market_data_ops.session_mark_axis_empty")
+    if len(set(sessions)) != len(sessions):
+        raise SessionMarkError("market_data_ops.session_mark_row_duplicated")
+    ordered_sessions = tuple(sorted(sessions))
+    listing_ids = tuple(sorted(set(listing_ids)))
+    dates = np.asarray(ordered_sessions, dtype="datetime64[D]")
+    days = pa.array(dates, type=pa.date32())
+    fields = pa.schema([_mark_schema().field(name) for name in _ROW_IDENTITY_COLUMNS])
+    columns = []
     raw_by_listing = market.raw_bar_tables(
         dict.fromkeys(listing_ids, sessions[0]), through=sessions[-1]
     )
@@ -694,18 +703,39 @@ def publish_market_session_marks(
         axis = raw.column("session_date")
         start, end = axis[0].as_py(), axis.slice(raw.num_rows - 1)[0].as_py()
         actions = tuple(v for v in actions_by_listing[listing] if start <= v.effective_date <= end)
-        projected = project_research_series(
+        projected = project_research_columns(
             raw, actions, daily_price_basis=manifest.profile.daily_price_basis
         )
-        by_session = {v.session_date: v for v in projected}
-        try:
-            bars_by_listing[listing] = tuple(by_session[s] for s in sessions)
-        except KeyError as error:
-            raise SessionMarkError("market_data_ops.session_mark_source_absent") from error
-    return publish_session_mark_surface(
+        assert projected is not None
+        positions = np.searchsorted(projected.sessions, dates, side="right") - 1
+        if (positions < 0).any() or not np.array_equal(projected.sessions[positions], dates):
+            raise SessionMarkError("market_data_ops.session_mark_source_absent")
+        opens = projected.open_split_adjusted[positions]
+        closes = projected.close_split_adjusted[positions]
+        if not ((opens > 0.0) & (closes > 0.0)).all():
+            raise SessionMarkError("market_data_ops.session_mark_price_invalid")
+        with np.errstate(over="ignore", invalid="ignore"):
+            marks = closes / opens - 1.0
+        if not (np.isfinite(marks) & (marks > -1.0)).all():
+            raise SessionMarkError("market_data_ops.session_mark_return_invalid")
+        columns.append(
+            pa.Table.from_arrays(
+                [
+                    days,
+                    pa.repeat(pa.scalar(listing), len(dates)),
+                    pa.array(marks),
+                    pa.array(opens),
+                    pa.array(closes),
+                    pa.repeat(pa.scalar(projected.action_set_hash), len(dates)),
+                ],
+                schema=fields,
+            )
+        )
+    return _publish_mark_table(
         store=store,
-        bars_by_listing=bars_by_listing,
-        sessions=sessions,
+        table=pa.concat_tables(columns),
+        listing_ids=listing_ids,
+        sessions=ordered_sessions,
         universe_manifest_revision=manifest.revision_sha256,
         market_profile_id=manifest.profile.market_profile_id,
         corporate_action_identity=corporate_action_identity,
@@ -757,12 +787,35 @@ def publish_session_mark_surface(
             columns["close_split_adjusted"].append(bar.close_split_adjusted)
             columns["action_set_hash"].append(bar.action_set_hash)
     fields = [_mark_schema().field(name) for name in _ROW_IDENTITY_COLUMNS]
-    chunk = store.publish_chunk(
-        pa.Table.from_arrays(
+    return _publish_mark_table(
+        store=store,
+        table=pa.Table.from_arrays(
             [pa.array(columns[field.name], type=field.type) for field in fields],
             schema=pa.schema(fields),
-        )
+        ),
+        listing_ids=listing_ids,
+        sessions=ordered_sessions,
+        universe_manifest_revision=universe_manifest_revision,
+        market_profile_id=market_profile_id,
+        corporate_action_identity=corporate_action_identity,
+        source_watermark_hash=source_watermark_hash,
+        availability=availability,
     )
+
+
+def _publish_mark_table(
+    *,
+    store: SessionMarkArtifactStore,
+    table: pa.Table,
+    listing_ids: tuple[str, ...],
+    sessions: tuple[date, ...],
+    universe_manifest_revision: str,
+    market_profile_id: str,
+    corporate_action_identity: str,
+    source_watermark_hash: str,
+    availability: SourceAvailabilityPolicy,
+) -> SessionMarkSurface:
+    chunk = store.publish_chunk(table)
     surface = SessionMarkSurface.create(
         epoch=SessionMarkEpoch.create(
             ordered_listing_ids=listing_ids,
@@ -770,9 +823,9 @@ def publish_session_mark_surface(
             market_profile_id=market_profile_id,
         ),
         chunks=(chunk,),
-        first_session=ordered_sessions[0],
-        last_session=ordered_sessions[-1],
-        session_count=len(ordered_sessions),
+        first_session=sessions[0],
+        last_session=sessions[-1],
+        session_count=len(sessions),
         corporate_action_identity=corporate_action_identity,
         source_watermark_hash=source_watermark_hash,
         availability_policy_id=availability.policy_id,
