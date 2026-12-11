@@ -3479,7 +3479,7 @@
       "seconds": 10
     },
     "market_data_ops.selection_reuse_reads_the_committed_epoch": {
-      "description": "Equivalent workspace readers share the same Arrow tables and read no version or journal rows to decide reuse.",
+      "description": "Equivalent workspace readers share the same Arrow tables and read no version or journal rows to decide reuse, and their key stays across a journaled write and moves with each placement of the version index.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 3,

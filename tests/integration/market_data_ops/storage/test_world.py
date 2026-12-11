@@ -205,7 +205,9 @@ def test_manifest_retirement_keeps_legacy_headers_and_caps_its_statements(
 def test_selection_read_uses_the_writer_revision_without_visiting_version_rows(
     tmp_path: Path,
 ) -> None:
-    """Equivalent readers share one Arrow projection without visiting version or journal rows."""
+    """Equivalent readers share one Arrow projection without visiting version or journal rows.
+    The key stays across a journaled write, which leaves the placed bodies equal, and moves with
+    each placement's index revision."""
     root = tmp_path / "data"
     statements = []
 
@@ -244,6 +246,42 @@ def test_selection_read_uses_the_writer_revision_without_visiting_version_rows(
     assert not any(
         market_snapshots.VERSIONS in sql or "market_delta" in sql for sql in statements
     ), statements
+
+    placed_path = tmp_path / "placed.db"
+    with closing(storage.connect(str(placed_path))) as placed:
+        market_snapshots.install(placed)
+        placed.execute("CREATE TABLE listing (listing_id VARCHAR)")
+        placed.execute("CREATE TABLE market_profile (input_revision VARCHAR)")
+        placed.execute("INSERT INTO market_profile VALUES ('written-a')")
+
+        anchor_reads: list[str] = []
+
+        class Counted:
+            def execute(self, statement: str, *args: object) -> Any:
+                if f"FROM {market_snapshots.ANCHOR}" in statement:
+                    anchor_reads.append(statement)
+                return placed.execute(statement, *args)
+
+        def key() -> tuple[object, object]:
+            anchor_reads.clear()
+            return market_snapshots._selection_generation(Counted(), placed_path)
+
+        def place() -> None:
+            market_snapshots.place_versions(placed, placed_path, {}, {}, str, 7, 1000)
+
+        place()
+        held = key()
+        assert held[0] == (7, 1000) and held[1][0] == "index"
+        assert len(anchor_reads) == 1  # the anchor and its index revision in one read
+        placed.execute(
+            "UPDATE market_profile SET input_revision = 'written-b'"
+        )  # a journaled write
+        assert key() == held
+        place()
+        assert key()[0] == held[0] and key() != held
+        index = market_snapshots.INDEX_REVISION
+        placed.execute(f"ALTER TABLE {market_snapshots.ANCHOR} DROP COLUMN {index}")
+        assert key() == ((7, 1000), ("writer", ("written-b",)))  # an index placed before it
 
 
 @pytest.mark.proves("market_data_ops.maintenance_reuse_stops_at_a_writer_change")

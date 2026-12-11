@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Final
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -44,6 +44,9 @@ RECORD_BATCH_ROWS: Final = 4_096
 VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
 ANCHOR = "market_catalog_anchor"
+INDEX_REVISION: Final = "index_revision"
+"""The anchor's marker of the version index, minted by each placement (`place_versions`) and by
+nothing else: a held selection is read again when it moves, not when a pending write lands."""
 UNIVERSE_SELECTION: Final = "universe_manifest_selection"
 type _ReadKey = tuple[str, object] | tuple[str, object, str | UUID]
 _READ: BoundedMemo[_ReadKey, MarketProjection] = BoundedMemo(capacity=4)
@@ -132,8 +135,14 @@ def install(connection: Any) -> None:
     connection.execute(
         "CREATE TABLE IF NOT EXISTS market_catalog_anchor ("
         "singleton BOOLEAN PRIMARY KEY CHECK (singleton), snapshot_id BIGINT NOT NULL,"
-        "cutoff_us BIGINT NOT NULL)"
+        "cutoff_us BIGINT NOT NULL, index_revision VARCHAR)"
     )
+
+
+def _ensure_index_revision(connection: Any) -> None:
+    """Add the anchor's index revision to a workspace installed before it had one."""
+    if INDEX_REVISION not in dict(table_columns(connection, ANCHOR)):
+        connection.execute(f"ALTER TABLE {ANCHOR} ADD COLUMN {INDEX_REVISION} VARCHAR")
 
 
 def enabled(connection: Any) -> bool:
@@ -364,6 +373,11 @@ def write_selection_index(
             if "row_key" in dict(table_columns(connection, "market_delta")):
                 connection.execute("ALTER TABLE frozen_selection.market_delta DROP COLUMN row_key")
                 live_columns["market_delta"] = "row_key"
+            if INDEX_REVISION in dict(table_columns(connection, ANCHOR)):
+                connection.execute(
+                    "ALTER TABLE frozen_selection.market_catalog_anchor DROP COLUMN index_revision"
+                )
+                live_columns[ANCHOR] = INDEX_REVISION
             for table, drop in (
                 (
                     "bar_revision",
@@ -704,8 +718,11 @@ def place_versions(
     finally:
         connection.unregister("snapshot_providers")
         connection.unregister("snapshot_listings")
+    _ensure_index_revision(connection)
     connection.execute(
-        f"INSERT OR REPLACE INTO {ANCHOR} VALUES (true, ?, ?)", [snapshot, cutoff_us]
+        f"INSERT OR REPLACE INTO {ANCHOR} (singleton, snapshot_id, cutoff_us, {INDEX_REVISION})"
+        " VALUES (true, ?, ?, ?)",
+        [snapshot, cutoff_us, uuid4().hex],
     )
 
 
@@ -780,10 +797,20 @@ def proved_selection_index(database: Path, digest: str) -> Iterator[None]:
 
 
 def _selection_generation(connection: Any, database: Path) -> tuple[object, object]:
-    """Read an anchor with the writer's committed revision or the frozen file's proved identity."""
-    anchor = _published(connection)
+    """Read an anchor with its index revision, which only a placement moves; for a workspace
+    placed before it had one, the writer's committed revision; or the frozen file's proved
+    identity."""
     if full_proof():
-        return anchor, _legacy_generation(connection)
+        return _published(connection), _legacy_generation(connection)
+    if INDEX_REVISION in dict(table_columns(connection, ANCHOR)):
+        row = storage.first(
+            connection.execute(f"SELECT snapshot_id, cutoff_us, {INDEX_REVISION} FROM {ANCHOR}")
+        )
+        anchor = None if row is None else tuple(row[:2])
+        if row is not None and row[2] is not None:
+            return anchor, ("index", row[2])
+    else:
+        anchor = _published(connection)
     if "input_revision" in dict(table_columns(connection, "market_profile")):
         (values,) = storage.first(
             connection.execute(
