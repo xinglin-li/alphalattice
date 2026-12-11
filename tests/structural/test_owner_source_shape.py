@@ -522,6 +522,26 @@ def test_policy_holdout_entries_keep_execution_and_proof_in_columns() -> None:
         assert not calls & forbidden, entry.__qualname__
 
 
+@pytest.mark.proves("composition.score_market_proof_uses_native_versions")
+def test_score_market_proof_keeps_native_versions_and_digests() -> None:
+    from typing import get_type_hints
+
+    from alphalattice.control.product_host.composition import strategy_score_inputs
+    from alphalattice.kernel.identity import Stamp
+
+    proof = strategy_score_inputs._MarketSourceProof
+    assert proof._fields == ("versions", "digests")
+    assert get_type_hints(proof)["versions"] == tuple[Stamp | None, Stamp | None]
+    admission = strategy_score_inputs._market_source_proof
+    tree = ast.parse(textwrap.dedent(inspect.getsource(admission)))
+    calls = {
+        getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    }
+    assert not calls & {"resolve", "absolute", "abspath", "realpath", "fspath", "as_posix", "str"}
+
+
 def test_the_publisher_owns_the_semantic_index_handoff() -> None:
     """The publisher owns the semantic index handoff."""
 

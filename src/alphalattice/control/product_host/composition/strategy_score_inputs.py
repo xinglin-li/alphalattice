@@ -8,7 +8,7 @@ only resolves their axes and delegates; it publishes no Foundation or book.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import groupby
@@ -21,6 +21,7 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.alpha_modeling.contracts import alpha_model_array_content_hash
 from alphalattice.capabilities.data.calendar import CalendarSchedule, load_calendar_schedule
+from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.spans import span
@@ -37,7 +38,11 @@ from alphalattice.control.product_host.maintenance.data_update import (
     read_input_status,
 )
 from alphalattice.control.workspace_runtime.content_store import verified_request_value
-from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_proof_observation,
+    full_proof,
+    verified_file_digest,
+)
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpens,
     _action_dividends,
@@ -105,13 +110,14 @@ from alphalattice.investment.alpha_research.targets.component_training import (
     compile_frozen_component_training_targets,
 )
 from alphalattice.investment.sector_research.inputs.surface import compile_sector_context_arrays
+from alphalattice.kernel import storage
 from alphalattice.kernel.execution import (
     CANCELLED,
     ExecutionStopped,
     KeptWorkerAdmission,
     execution_port,
 )
-from alphalattice.kernel.identity import blake3_from_hex
+from alphalattice.kernel.identity import Stamp, blake3_from_hex
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -156,6 +162,13 @@ def _world_snapshot(market: MarketDataRepository) -> int | None:
         return int(latest)
 
 
+class _MarketSourceProof(NamedTuple):
+    """The native versions and exact bytes of a database and its optional WAL."""
+
+    versions: tuple[Stamp | None, Stamp | None]
+    digests: tuple[str, str | None]
+
+
 @dataclass(frozen=True)
 class PreparedWorkspaceComponentInputs:
     """One Task's independently held, verified raw and Feature observation history.
@@ -169,7 +182,7 @@ class PreparedWorkspaceComponentInputs:
     through: date
     observed_at: datetime
     source_hash: str
-    source_proof: tuple[tuple[str, str | None], ...]
+    source_proof: _MarketSourceProof
     formation_sessions: tuple[date, ...]
     ordered_listing_ids: tuple[str, ...]
     ohlcv: Mapping[str, FloatArray]
@@ -194,21 +207,48 @@ class PreparedWorkspaceComponentInputs:
     """The data rule's agreement those rows were kept within."""
 
 
-def _market_source_proof(market: MarketDataRepository) -> tuple[tuple[str, str | None], ...]:
-    # A revision journal is not a content proof. Include the WAL's presence and
-    # exact bytes: a live writable instance can commit without checkpointing.
-    # A file is hashed whole unless its verified fact still holds (any write
-    # moves its size or mtime).
-    proof = []
-    for path in (market.path, Path(str(market.path) + ".wal")):
+def _market_source_proof(
+    market: MarketDataRepository, held: _MarketSourceProof | None = None
+) -> _MarketSourceProof:
+    """Reuse a raw closure only while both names still hold its settled native versions."""
+    database = market.path
+    wal = database.with_suffix(f"{database.suffix}.wal")
+    if held is not None and file_trust() and not full_proof():
+        _, database_version, database_settled = file_proof_observation(database)
+        wal_present, wal_version, wal_settled = file_proof_observation(wal)
+        if (
+            database_settled
+            and (wal_settled if wal_present else held.digests[1] is None)
+            and (database_version, wal_version) == held.versions
+        ):
+            return held
+
+    # Allow the database owner to release a handle before observing the pair that will be read.
+    with storage.outside(database, wal), ExitStack() as files:
+        database_body = files.enter_context(database.open("rb"))
         try:
-            digest = verified_file_digest(path)
+            wal_body = files.enter_context(wal.open("rb"))
         except FileNotFoundError:
-            if path == market.path:
-                raise
-            digest = None
-        proof.append((str(path.resolve()), digest))
-    return tuple(proof)
+            wal_body = None
+        database_before = file_proof_observation(database, handle=database_body)
+        wal_before = (
+            file_proof_observation(wal, handle=wal_body)
+            if wal_body is not None
+            else (False, None, False)
+        )
+        database_digest: str = verified_file_digest(database, handle=database_body)
+        wal_digest: str | None = (
+            verified_file_digest(wal, handle=wal_body) if wal_body is not None else None
+        )
+        if (
+            database_before[:2] != file_proof_observation(database)[:2]
+            or wal_before[:2] != file_proof_observation(wal)[:2]
+        ):
+            raise ValueError("strategy_score.source_revision_changed")
+    current = _MarketSourceProof((database_before[1], wal_before[1]), (database_digest, wal_digest))
+    if held is not None and current.digests != held.digests:
+        raise ValueError("strategy_score.source_revision_changed")
+    return held if held is not None and current == held else current
 
 
 def _immutable_arrays(
@@ -468,8 +508,11 @@ def prepare_workspace_component_inputs(
     )
     held = prepared_backings.get(key) if prepared_backings is not None else None
     if held is not None:
-        if _market_source_proof(MarketDataRepository(workspace)) != held.source_proof:
-            raise ValueError("strategy_score.source_revision_changed")
+        checked = _market_source_proof(MarketDataRepository(workspace), held.source_proof)
+        if checked is not held.source_proof:
+            held = replace(held, source_proof=checked)
+            assert prepared_backings is not None
+            prepared_backings[key] = held
         if history is not None and held.reused_history_hash is not None:
             return replace(held, reused_history_hash=history[0].head_hash)
         return held
@@ -1211,9 +1254,7 @@ def _read_workspace_component_inputs(
             or formation > prepared.through
         ):
             raise ValueError("strategy_score.prepared_input_binding_invalid")
-        proof = _market_source_proof(market)
-        if proof != prepared.source_proof:
-            raise ValueError("strategy_score.source_revision_changed")
+        proof = _market_source_proof(market, prepared.source_proof)
     from ..research_authoring.feature_activations import (  # lazy: as its data update binds it
         workspace_feature_catalog,
     )
@@ -1342,8 +1383,11 @@ def _read_workspace_component_inputs(
                     try:
                         dividends = _action_dividends(actions[column], through=formation)
                     except ValueError as error:
-                        if proof is not None and _market_source_proof(market) != proof:
-                            raise ValueError("strategy_score.source_revision_changed") from error
+                        if proof is not None:
+                            try:
+                                _market_source_proof(market, proof)
+                            except ValueError as changed:
+                                raise changed from error
                         raise
 
                     start = 0 if column in restated else first_moving_point
@@ -1484,8 +1528,7 @@ def _read_workspace_component_inputs(
                 training_factor_ids=training_factor_ids,
                 inputs=inputs,
             )
-            if _market_source_proof(market) != proof:
-                raise ValueError("strategy_score.source_revision_changed")
+            _market_source_proof(market, proof)
             return result
         if prepared is not None:
             selected = (*stored, *(name for name in formula_ids if name in extension))
@@ -1629,9 +1672,12 @@ def _read_workspace_component_inputs(
             **proof_parts,
         )
         # The same bytes as at the identity check above carry the same identity and world.
-        if _market_source_proof(market) != proof:
-            raise ValueError("strategy_score.source_revision_changed")
-        return None, None, held_history
+        checked = _market_source_proof(market, proof)
+        return (
+            None,
+            None,
+            (held_history if checked is proof else replace(held_history, source_proof=checked)),
+        )
     raw_log = np.log1p(raw_simple)
     holdings = tuple(
         by_formation[session].holding_end_session if session in by_formation else None
@@ -1786,6 +1832,6 @@ def _read_workspace_component_inputs(
                 reference_eligible[:size] if reference_eligible is not None else None
             ),
         )
-    if proof is not None and _market_source_proof(market) != proof:
-        raise ValueError("strategy_score.source_revision_changed")
+    if proof is not None:
+        _market_source_proof(market, proof)
     return source, training, prepared

@@ -787,6 +787,12 @@
       "seconds": 60,
       "lower_layer": "It tampers a bound input copy and replays through a real Host and its worker."
     },
+    "composition.score_market_proof_uses_native_versions": {
+      "description": "A prepared score input carries native database and WAL versions alongside their digests.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "contract",
+      "seconds": 1
+    },
     "composition.scrub_finds_a_changed_study_and_export_refuses_it": {
       "description": "If a sealed file changed under its name went unnoticed, an export would leave with changed bytes; the scrub must find it and the study must refuse until its bytes check again.",
       "owner": "alphalattice.control.product_host.composition",

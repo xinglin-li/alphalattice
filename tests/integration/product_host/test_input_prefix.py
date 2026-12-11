@@ -11,6 +11,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import BinaryIO
 from uuid import uuid4
 
 import numpy as np
@@ -37,7 +38,7 @@ from alphalattice.investment.alpha_research.targets.component_training import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
-from alphalattice.kernel.identity import file_stamp
+from alphalattice.kernel.identity import Stamp, file_stamp
 from alphalattice.kernel.resources import (
     ResourceAmounts,
     ResourceLease,
@@ -925,8 +926,7 @@ def test_prepared_history_refuses_changed_source_without_a_revision_journal(inpu
 def test_repeat_source_proofs_in_a_process_hash_no_unchanged_store_file(
     input_workspace, monkeypatch
 ):
-    """regression: a process hashes a store file whole at its first proof and
-    again only once its size or mtime moves (an edit is then refused, as the test above holds)."""
+    """Capture, reuse and close share one settled proof for each named market file."""
     market = MarketDataRepository(input_workspace)
     files = [path for path in (market.path, Path(str(market.path) + ".wal")) if path.exists()]
     now = max(max(file_stamp(path)[-2:]) for path in files) + 10**10
@@ -934,12 +934,21 @@ def test_repeat_source_proofs_in_a_process_hash_no_unchanged_store_file(
     monkeypatch.setattr(verified_facts, "wall_time_ns", lambda: now)
     hashed: Counter[Path] = Counter()
     whole = strategy_score_inputs.verified_file_digest
+    observe = strategy_score_inputs.file_proof_observation
+    observations: dict[Path, list[BinaryIO | None]] = {}
 
-    def counted(path):  # type: ignore[no-untyped-def]
-        if path.exists() and verified_facts.file_fact(path, "digest") is None:
-            hashed[path] += 1
-        return whole(path)
+    def observed(path: Path, *, handle: BinaryIO | None = None) -> tuple[bool, Stamp | None, bool]:
+        observations.setdefault(path, []).append(handle)
+        return observe(path, handle=handle)
 
+    def counted(path: Path, *, handle: BinaryIO | None = None) -> str:
+        assert handle is not None and observations[path] == [handle], (
+            "the first native observation must use the digest handle"
+        )
+        hashed[path] += 1
+        return whole(path, handle=handle)
+
+    monkeypatch.setattr(strategy_score_inputs, "file_proof_observation", observed)
     monkeypatch.setattr(strategy_score_inputs, "verified_file_digest", counted)
     source_hash = workspace_score_source_identity(input_workspace)
     prepared = prepare_workspace_component_inputs(
