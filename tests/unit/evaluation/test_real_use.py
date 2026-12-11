@@ -310,7 +310,11 @@ def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_p
     """requirement: the agent CLI loads only project and local settings and the candidate plugin
     beside the folder, and is denied writes into its own home and its plugin and config commands."""
     home = tmp_path / "home" / ".claude"
-    flags = real.claude_flags(tmp_path / "journey", home)
+    journey = tmp_path / "journey"
+    manifest = journey / "plugin-candidate/.claude-plugin/plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"mcpServers":{"alphalattice":{"command":"alphalattice-mcp"}}}')
+    flags = real.claude_flags(journey, home)
 
     assert flags[:4] == [
         "--setting-sources",
@@ -320,7 +324,7 @@ def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_p
     ]
     deny = json.loads(flags[5])["permissions"]["deny"]
     assert f"Write({home.as_posix()}/**)" in deny and "Bash(claude config:*)" in deny
-    default = json.loads(real.claude_flags(tmp_path, None)[5])["permissions"]["deny"]
+    default = json.loads(real.claude_flags(journey, None)[5])["permissions"]["deny"]
     assert f"Write({(Path.home() / '.claude').as_posix()}/**)" in default
 
 

@@ -37,6 +37,7 @@ ROAD_ID = re.compile(r"--road-id[ =](\S+)")
 CHECKPOINT = re.compile(r"--road-checkpoint[ =](\d+)")
 NOT_COMPLETED = "research_update.target_not_completed"
 AVAILABLE_AT = re.compile(r'"information_available_at":\s*"([^"]+)"')
+CLAUDE_MCP_SERVER = "plugin_alphalattice_alphalattice"
 
 
 def scenario(name: str, path: Path = SCENARIO) -> dict[str, Any]:
@@ -333,9 +334,11 @@ def task_lines(spaces: Iterable[Path], start: str, end: str) -> list[str]:
 
 def claude_flags(journey: Path, home: Path | str | None) -> list[str]:
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
-    candidate plugin loads from beside the folder, and writes into the CLI's own home (named,
-    never read: the person's CLAUDE_CONFIG_DIR, or ~/.claude) and its plugin and config commands
-    are denied."""
+    candidate plugin loads from beside the folder, and only its pinned MCP server is loaded.
+    Writes into the CLI's own home and its plugin and config commands are denied."""
+    plugin = journey / "plugin-candidate"
+    manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_bytes())
+    server = manifest["mcpServers"]["alphalattice"]
     place = Path(home or Path.home() / ".claude").as_posix()
     deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
     deny += [
@@ -347,9 +350,12 @@ def claude_flags(journey: Path, home: Path | str | None) -> list[str]:
         "--setting-sources",
         "project,local",
         "--plugin-dir",
-        str(journey / "plugin-candidate"),
+        str(plugin),
         "--settings",
         json.dumps({"permissions": {"deny": deny}}),
+        "--strict-mcp-config",
+        "--mcp-config",
+        json.dumps({"mcpServers": {CLAUDE_MCP_SERVER: server}}),
     ]
 
 
