@@ -197,17 +197,27 @@ DAILY_ASK: Final = (
 """The one question the first use's report asks, word for word, until the person answers it."""
 DAILY_WORDS: Final = {
     "ON": "Each daily update's published review convenes the investment committee.",
-    "OFF": "A daily update's published review gets the PM's view on the reviewed positions; the "
-    "committee is offered, not convened.",
     "UNANSWERED": "Never answered, so off: a daily update's review gets the PM's view, and the "
     "committee is offered.",
 }
+DAILY_OFF: Final = "committee.daily.off"
+"""The person's daily no, worded from the message catalog."""
+DAILY_VIEW: Final = {
+    False: "The committee is optional.",
+    True: "The person set the daily committee off: neither offer nor convene it; it convenes for "
+    "a date only when the person asks for it.",
+}
+"""Added to the PM's view, by whether the person declined the daily committee."""
 
 LEAD_PUBLISHED: Final = (
     "Nothing was submitted for this bundle; the date's review is already published, so its "
     "committee is offered."
 )
 """A refusal to the lead where the review stands published: the committee, not a new bundle."""
+LEAD_REVIEWED: Final = (
+    "Nothing was submitted for this bundle; the date's review is already published."
+)
+"""The same refusal where the review offers no committee, before the review's own words."""
 
 RELAY_WORD: Final = "Relayed by the agent"
 PASSED: Final = "{member} passed its discussion turn"

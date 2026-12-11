@@ -3214,7 +3214,7 @@
   "ANALYST_READS": "Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.",
   "ANALYST_READS_SET": "Sets, on the person's relayed answer, whether a review's Analyst bundles are read by subagents or in the lead session, for reviews of up to the given bundle count.",
   "CANCEL": "Requests cancellation of a Task, optionally against the Task version you read.",
-  "COMMITTEE_DAILY_SET": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee is offered.",
+  "COMMITTEE_DAILY_SET": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.",
   "COMMITTEE_OPEN": "Opens the investment committee on a date's published positions, or reads the one open; offers each member's bundle, which `bundle prepare` writes into a new, empty or matching directory.",
   "COMMITTEE_READ": "Shows the committee's floor: its stage, members, tension points and the messages a member has not seen.",
   "COMMITTEE_SUBMIT": "Sends one member's message to the committee's floor, checked by its rules.",

@@ -678,7 +678,7 @@ Submits an agent's answer to its bundle; the Host accepts it or names each probl
 
 ### committee daily
 
-Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee is offered.
+Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.
 
 - Required `--enabled`.
 - Optional `--person-said`.

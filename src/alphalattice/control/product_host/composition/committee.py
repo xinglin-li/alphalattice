@@ -62,9 +62,12 @@ from alphalattice.control.product_host.composition.committee_words import (
     COMPLETE_HOW,
     DAILY_ASK,
     DAILY_ASK_HOW,
+    DAILY_OFF,
+    DAILY_VIEW,
     DAILY_WORDS,
     GIVE_VERDICT,
     LEAD_PUBLISHED,
+    LEAD_REVIEWED,
     MEMBER_COMMANDS,
     MESSAGE_TEMPLATE_RULES,
     NO_NUMBER,
@@ -100,6 +103,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     schema_request,
     shell,
+    worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
@@ -379,15 +383,24 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
         review["next_action"] = "REPORT_THE_COMMITTEE"
         review["next_requests"]["committee_report"] = delivery(floor)
     else:
-        convenes = floor is not None or _convenes_daily(host, str(task))
+        # A floor on this publication convenes it; else the person's setting, read once; else the
+        # first use's own date. The person's daily no offers no committee: an offer the lead
+        # relays invites a yes to something else to convene it. It convenes when the person asks.
+        setting = None if floor is not None else committee_daily(host.workspace_session.workspace)
+        convenes = (
+            floor is not None
+            or bool(setting)
+            or _first_use_update(host.goals, str(task)) is not None
+        )
         review["next_action"] = "CONVENE_THE_COMMITTEE" if convenes else "GIVE_THE_PM_VIEW"
-        review["next_requests"]["committee"] = {
-            "operation": "COMMITTEE_OPEN",
-            "update_task_id": task,
-        }
+        declined = not convenes and setting is False
+        if not declined:
+            review["next_requests"]["committee"] = {
+                "operation": "COMMITTEE_OPEN",
+                "update_task_id": task,
+            }
         if not convenes:  # the PM's view ends the date's road
-            optional = "The committee is optional."
-            review["detail"] = f"{review.get('detail', '')} {optional}".strip()
+            review["detail"] = f"{review.get('detail', '')} {DAILY_VIEW[declined]}".strip()
             return _complete(
                 _date_goal(host.goals),
                 review,
@@ -435,7 +448,11 @@ def daily_answer(workspace: Path) -> dict[str, object]:
     return {
         "status": "COMMITTEE_DAILY",
         "committee_daily": standing,
-        "detail": DAILY_WORDS[standing],
+        **(
+            {"message_id": DAILY_OFF, "detail": worded(DAILY_OFF)}
+            if standing == "OFF"
+            else {"detail": DAILY_WORDS[standing]}
+        ),
         "next_requests": {
             "set": {"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": not enabled}
         },
@@ -470,13 +487,6 @@ def _first_use_update(goals: Any, task: str) -> Any:
         for e in goals.store.attributed(first.goal_id)
     )
     return first if ran else None
-
-
-def _convenes_daily(host: Any, task: str) -> bool:
-    """A published review convenes its committee on the first use's date or the person's yes."""
-    if committee_daily(host.workspace_session.workspace):
-        return True
-    return _first_use_update(host.goals, task) is not None
 
 
 def daily_asked(
@@ -627,11 +637,13 @@ def lead_way(
     except Exception:  # another book or an unreadable store: the typed refusal stands
         return answered
     review = published(host, standing, selector, caller)
-    if not review["next_requests"]:
+    if "next_action" not in review:  # no published review to go on from
         return answered
-    words: dict[str, Any] = {
-        key: LEAD_PUBLISHED for key in ("message", "detail") if key in answered
-    }
+    # The committee is named only where the review offers it; the person's daily no gives the
+    # PM's view in the review's own words, even with no request to attach.
+    offered = {"committee", "committee_report"} & review["next_requests"].keys()
+    said = LEAD_PUBLISHED if offered else f"{LEAD_REVIEWED} {review.get('detail', '')}".strip()
+    words: dict[str, Any] = {key: said for key in ("message", "detail") if key in answered}
     return {
         **answered,
         **words,

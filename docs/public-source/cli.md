@@ -282,7 +282,7 @@ For the one daily-network question, the agent relays the person's yes through `n
 
 ## The daily committee
 
-The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. The committee for that date stays optional. `alphalattice workspace show` reads the setting as `committee_daily`.
+The first use's report asks the person once whether each daily update also convenes the investment committee. The agent relays their answer with `alphalattice committee daily --enabled true` or `alphalattice committee daily --enabled false`, using `--person-said` and `--asked`. Unanswered, the setting is off. A published Daily review with the setting off offers `COMPLETE_THE_GOAL` when the Session has an open goal. Follow the offered goal read and include the portfolio manager's view in the final message. With no open goal, `GIVE_THE_PM_VIEW` delivers that view directly. While the setting is unanswered, that answer also offers the date's committee as optional. Once the person sets it off, no committee is offered: it convenes for a date only when the person asks for it (`alphalattice committee open --update <task>`). `alphalattice workspace show` reads the setting as `committee_daily`.
 
 ## Installed capabilities
 

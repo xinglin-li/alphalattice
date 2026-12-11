@@ -211,7 +211,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "committee",
         "daily",
         "Sets, on the person's relayed answer, whether each daily update's published review "
-        "convenes the committee; off, the PM gives its view and the committee is offered.",
+        "convenes the committee; off, the PM gives its view and the committee convenes for a date "
+        "only when the person asks.",
     ),
     "COMMITTEE_READ": Command(
         "committee",

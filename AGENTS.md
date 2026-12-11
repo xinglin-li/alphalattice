@@ -461,7 +461,7 @@ the setting off, follow `COMPLETE_THE_GOAL` and its offered goal read when the
 Session has an open goal. Include your PM view in the final message. With no open
 goal, `GIVE_THE_PM_VIEW` delivers that view directly. Draw on the reviewed positions,
 the date's Risk and the CRO's review. Use the findings to suggest changes for the
-person to decide. Offer the optional committee for that date in one line
+person to decide. Offer a committee only if the answer or the person asks
 (`committee open --update <task>`). Complete a goal that the committee's report
 offers as you would the first use's. For a date the
 person names, plan `research-update plan --package <package> --date <date>`: as

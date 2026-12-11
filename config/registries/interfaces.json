@@ -829,7 +829,7 @@
       "consumers": [
         "cli:committee daily"
       ],
-      "description": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee is offered.",
+      "description": "Sets, on the person's relayed answer, whether each daily update's published review convenes the committee; off, the PM gives its view and the committee convenes for a date only when the person asks.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_committee"
       ],

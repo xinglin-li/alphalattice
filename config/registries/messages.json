@@ -568,6 +568,13 @@
         "zh-CN": "每次每日更新是否也召开投资委员会（约多花十分钟）？如果不召开，PM 会给出对已审核持仓的意见。"
       }
     },
+    "committee.daily.off": {
+      "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
+      "words": {
+        "en": "A daily update's published review gets the PM's view on the reviewed positions; the committee convenes for a date only when the person asks for it.",
+        "zh-CN": "每日更新的审阅发布后，由 PM 对已审阅的持仓给出看法；只有当本人为某个日期提出要求时，才会召集委员会。"
+      }
+    },
     "analyst_reads.label.setting": {
       "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "Analyst reads setting", "zh-CN": "分析师阅读设置"}

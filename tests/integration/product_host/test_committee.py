@@ -1952,8 +1952,9 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
         "REPORT_THE_COMMITTEE",
         "COMPLETE_THE_GOAL",  # no floor on this publication, a daily date, the setting unanswered
     ]
-    # requirement (COMMITTEE-DAILY-SETTING): off, the PM's view with the committee offered; the
-    # person's yes, or the first use's own date, convenes it.
+    # requirement (COMMITTEE-DAILY-SETTING): unanswered, the PM's view with the committee offered;
+    # the person's no, the PM's view with none offered; the person's yes, or the first use's own
+    # date, convenes it.
     assert earlier["next_requests"]["committee"] == opened["next_requests"]["committee"]
     other = {**selector, "update_publication_hash": "e" * 64}
     committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")
@@ -1962,7 +1963,10 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     viewed = offered(other)
     assert viewed["next_action"] == "COMPLETE_THE_GOAL"
     assert "PM's view" in viewed["detail"] and "final message" in viewed["detail"]
-    assert "committee is optional" in viewed["detail"]
+    # regression (r15's Daily): an offer relayed to the person took a yes to the date as a yes to
+    # the committee, so the person's no offers none.
+    assert "committee" not in viewed["next_requests"]
+    assert committee.DAILY_VIEW[True] in viewed["detail"]
     # regression (the first daily): a date's road ends at the PM's view or the committee's report,
     # and each offers the Session's open goal's completion, as the first use's last answer does.
     read = {"operation": "GOAL_SHOW", "goal_id": str(UUID(int=7))}
@@ -1970,8 +1974,11 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     has_open_goal = False
     without_goal = offered(other)
     assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
-    assert "goal" not in without_goal["next_requests"]
-    assert "committee is optional" in without_goal["detail"]
+    assert without_goal["next_requests"] == {}
+    assert committee.DAILY_VIEW[True] in without_goal["detail"]
+    committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")  # turned on again
+    assert offered(other)["next_requests"]["committee"] == opened["next_requests"]["committee"]
+    committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
     has_open_goal = True
     goals = SimpleNamespace(
         store=store,
@@ -2034,10 +2041,14 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
             produced=lambda task, name: (task, name) == (UUID(TASK), "p" * 64)
         ),
         goals=SimpleNamespace(
-            store=GoalStore(tmp_path, "workspace"), clock=lambda: NOW, first_use=lambda: None
+            store=GoalStore(tmp_path, "workspace"),
+            clock=lambda: NOW,
+            first_use=lambda: None,
+            attributed_goal=lambda _: open_goal[0],
         ),
         workspace_session=SimpleNamespace(task_control_registry=tasks, workspace=tmp_path),
     )
+    open_goal: list[Any] = [None]
     committee.set_daily(tmp_path, enabled=True, relayed_by=None)  # the person's daily yes
 
     def way(code: str, lead: bool = True, **fields: Any) -> dict[str, Any]:
@@ -2052,6 +2063,26 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
         "CONVENE_THE_COMMITTEE",
     )
     assert offered["next_requests"]["committee"]["update_task_id"] == TASK
+    # The person's daily no: the PM's view goes on in the review's words, the committee unnamed,
+    # with no request to attach, or with the Session goal's completion.
+    committee.set_daily(tmp_path, enabled=False, relayed_by=None)
+    viewed = way("agent_bundle.preparation_stale")
+    assert (viewed["failure_code"], viewed["next_action"], viewed["next_requests"]) == (
+        "agent_bundle.preparation_stale",
+        "GIVE_THE_PM_VIEW",
+        {},
+    )
+    assert committee.DAILY_VIEW[True] in viewed["message"]
+    assert committee.LEAD_PUBLISHED not in viewed["message"]
+    open_goal[0] = SimpleNamespace(
+        goal_id=UUID(int=7), state="OPEN", declaration=SimpleNamespace(kind="RESEARCH")
+    )
+    completing = way("agent_bundle.preparation_stale")
+    assert completing["next_action"] == "COMPLETE_THE_GOAL"
+    assert list(completing["next_requests"]) == ["goal"]
+    assert committee.DAILY_VIEW[True] in completing["message"]
+    open_goal[0] = None
+    committee.set_daily(tmp_path, enabled=True, relayed_by=None)
     kept = [
         way("EVIDENCE_REFRESH_IN_PROGRESS"),  # transient: its own words and way
         way("REFUSED_EVIDENCE_SELECTION_AMBIGUOUS", lead=False),  # a member, or no thread
