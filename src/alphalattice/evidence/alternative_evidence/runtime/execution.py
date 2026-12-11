@@ -43,7 +43,7 @@ from uuid import UUID
 import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
-from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
     busy_logical_processors,
     runtime_machine_capacity,
@@ -526,6 +526,25 @@ class _TaskCpuAdmission:
     budget: CpuBudget
     machine: MachineLoad
     shared: bool
+    rank: LeaseRank
+    solo: bool
+
+
+LeaseRank = Literal["daily", "ordinary"]
+"""A lease's kind: a running `ordinary` holder gives way to a `daily` one, the Daily's path."""
+
+
+@dataclass(slots=True, eq=False)
+class _Waiter:
+    """One Task waiting for its share: its rank, whether it may only run with no one beside it
+    (the memory refusal's `alone`, or a live worker inlet), whether it was admitted to share
+    the grant (its memory checked against the Tasks running), and the share it needs beside
+    `others` holders."""
+
+    rank: LeaseRank
+    solo: bool
+    shared: bool
+    wanted: Callable[[int], ResourceAmounts]
 
 
 class TaskCpuLeases:
@@ -533,13 +552,17 @@ class TaskCpuLeases:
 
     A Task takes its share before work starts. After a sibling returns its share, an admitted
     Task can widen at its next work-item boundary. Issued worker grants keep their widths.
+    Waiters go first come first served. A running `ordinary` holder gives its share back at
+    its work boundary while the first waiter is the Daily's Task admitted beside it and does
+    not fit, and waits right behind it (`yield_at_work_item`); a parked holder still counts
+    as running, so a waiter that must run alone waits for it to end.
     """
 
     def __init__(self) -> None:
         """Prepare the wait queue and let the first admitted group establish its grant."""
         self._leases = ResourceLeases(ResourceAmounts())
         self._turn = Condition()
-        self._waiting: deque[object] = deque()
+        self._waiting: deque[_Waiter] = deque()
         self._requests: dict[UUID, _TaskCpuAdmission] = {}
         self._policy: tuple[CpuBudget, MachineLoad, str] | None = None
         self._released = 0
@@ -571,6 +594,18 @@ class TaskCpuLeases:
         share = max(1, ceiling // places)
         return ResourceAmounts(cpu=min(request.cpu, share), workers=min(request.workers, share))
 
+    def _fits(self, waiter: _Waiter) -> bool:
+        """Whether a waiter whose turn it is may take its share now. One that must run alone
+        waits for every admitted Task to end, the parked ones included."""
+        if waiter.solo:
+            return not self._requests
+        others = len(self._leases)
+        if not others:
+            return True
+        amount = waiter.wanted(others)
+        free = self._leases.available
+        return amount.cpu <= free.cpu and amount.workers <= free.workers
+
     @contextmanager
     def lease(
         self,
@@ -582,10 +617,10 @@ class TaskCpuLeases:
         workers: int | None = None,
         alone: bool = False,
         live_workers: bool = False,
+        rank: LeaseRank = "ordinary",
     ) -> Iterator[int]:
         """Hold the reader grant and a ceiling for eligible workers until the Task ends."""
         request = ResourceAmounts(cpu=cores, workers=cores if workers is None else workers)
-        ticket = object()
         with self._turn:
             if not self._leases and not self._waiting:
                 budget, machine = policy
@@ -595,23 +630,16 @@ class TaskCpuLeases:
                     reason += f"; {capacity} after keeping a processor for foreground work"
                 self._leases.configure(ResourceAmounts(cpu=capacity, workers=capacity))
                 self._policy = budget, machine, reason
-            self._waiting.append(ticket)
 
             def wanted(others: int) -> ResourceAmounts:
                 # Reserve room on the first arrival. A joiner's denominator is the live group.
                 return self._share(request, others + 1 if others else places)
 
+            ticket = _Waiter(rank, alone or live_workers, places > 1, wanted)
+            self._waiting.append(ticket)
+
             def own_turn() -> bool:
-                if self._waiting[0] is not ticket:
-                    return False
-                others = len(self._leases)
-                if not others:
-                    return True
-                if alone or live_workers:
-                    return False
-                amount = wanted(others)
-                free = self._leases.available
-                return amount.cpu <= free.cpu and amount.workers <= free.workers
+                return self._waiting[0] is ticket and self._fits(ticket)
 
             try:
                 self._turn.wait_for(own_turn)
@@ -628,7 +656,12 @@ class TaskCpuLeases:
                         self._leases.configure(ceiling._replace(workers=worker_ceiling))
                 granted = self._leases.grant(task_id, amount)
                 self._requests[task_id] = _TaskCpuAdmission(
-                    request, self._released, *policy, shared=places > 1 or bool(others)
+                    request,
+                    self._released,
+                    *policy,
+                    shared=places > 1 or bool(others),
+                    rank=rank,
+                    solo=ticket.solo,
                 )
             finally:
                 self._waiting.remove(ticket)
@@ -642,6 +675,61 @@ class TaskCpuLeases:
                 del self._requests[task_id]
                 self._released += 1
                 self._turn.notify_all()
+
+    def _yield_wanted(self, holder: UUID) -> bool:
+        """Whether the holder gives way: an `ordinary` Task not admitted alone, while the first
+        waiter is the Daily's Task, admitted to share (never refused for memory) and not
+        fitting beside the holders."""
+        state = self._requests.get(holder)
+        first = self._waiting[0] if self._waiting else None
+        return (
+            state is not None
+            and state.rank == "ordinary"
+            and not state.solo
+            and first is not None
+            and first.rank == "daily"
+            and not first.solo
+            and first.shared
+            and not self._fits(first)
+        )
+
+    def yield_at_work_item(self, admits: Callable[[], bool] = lambda: True) -> bool:
+        """At a work boundary with none of its items in flight, give an `ordinary` Task's share
+        to the Daily's Task waiting first, then wait right behind it and resume with the share
+        that fits. `admits` rereads memory at this boundary, outside the line, so a holder
+        whose stage grew its resident set keeps running when memory no longer admits the Daily
+        beside it. A stopping Host takes no yield: its holders end and release in place."""
+        lease = current_resource_lease()
+        if lease is None or not isinstance(lease.holder, UUID) or stop_requested():
+            return False
+        with self._turn:
+            if not self._yield_wanted(lease.holder):
+                return False
+        if not admits():
+            return False
+        with self._turn:
+            if not self._yield_wanted(lease.holder):
+                return False
+            state = self._requests[lease.holder]
+            requested, places = state.requested, len(self._leases)
+
+            def wanted(others: int) -> ResourceAmounts:
+                return self._share(requested, others + 1 if others else places)
+
+            ticket = _Waiter("ordinary", False, True, wanted)
+            self._leases.release(lease)
+            # Right behind the Daily's Task: no waiter, one that must run alone included, comes
+            # between them, so a parked Task always resumes and ends before it.
+            self._waiting.insert(1, ticket)
+            self._turn.notify_all()
+            try:
+                self._turn.wait_for(lambda: self._waiting[0] is ticket and self._fits(ticket))
+                self._leases.resume(lease, wanted(len(self._leases)))
+                state.last_release = self._released
+            finally:
+                self._waiting.remove(ticket)
+                self._turn.notify_all()
+        return True
 
     def widen_at_work_item(self) -> bool:
         """Give a surviving Task its new share after a sibling leaves and waiters go first."""
@@ -671,8 +759,10 @@ class TaskCpuLeases:
         return None if lease is None else lease.amounts.cpu
 
     def holders(self) -> tuple[UUID, ...]:
-        """The Tasks holding cores now, the oldest lease first: the Tasks this process runs."""
-        return tuple(task_id for task_id in self._leases.holders() if isinstance(task_id, UUID))
+        """The Tasks this process runs, the oldest admission first: those holding cores now and
+        those parked behind the Daily's Task, which keep their memory and their place."""
+        with self._turn:
+            return tuple(self._requests)
 
     def widest(self) -> int | None:
         """The widest running Task grant, or no grant when the Host is idle."""

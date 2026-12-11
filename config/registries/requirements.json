@@ -412,6 +412,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores": {
+      "description": "A running ordinary Task gives the waiting Daily's Task its cores at its work boundary unless memory or a stop refuses, and stays counted while parked.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Each lease rule needs its own refusal case, and one parametrized test with one ordering test holds them all; no deciding function is smaller than the lease's own line.",
+        "decided": "2026-12-11: the test manager keeps these two unit tests; two earlier ones were deleted as redundant with the Host follower and the existing lease test."
+      },
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.world_body_reads_refuse_by_name": {
       "description": "A world evidence body is returned only when its bytes match world's digest and size, and an unknown body is refused by name.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -2430,6 +2443,20 @@
       "owner": "alphalattice.kernel.execution",
       "layer": "unit",
       "seconds": 1
+    },
+    "execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary": {
+      "description": "A running Task gives its cores to the waiting Daily's Task when its stage ends, unless memory no longer admits it, and a stop meanwhile starts no further stage.",
+      "lower_layer": "The assertion needs the Host's Task entry, dispatcher and runner driving two Tasks through one lease and the runner's work boundary.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "The review asks for proof through the Host's Task entry and runner: the follower, a stop while parked and no item in flight are three distinct runner paths, each red under its own mutation.",
+        "decided": "2026-12-11: the test manager keeps these three integration tests, one per runner path the review names."
+      },
+      "owner": "alphalattice.kernel.execution",
+      "layer": "integration",
+      "seconds": 10
     },
     "execution.a_wait_ends_on_its_owners_event": {
       "description": "If a wait polled its owner's state, a follow would answer late, and a Host asleep past a due time could run a job more than once.",

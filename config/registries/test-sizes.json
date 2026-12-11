@@ -2385,6 +2385,11 @@
       "budget": "pyramid:local_application",
       "value": "342/377 -> 343/378",
       "admitted": "2026-12-11: admitted, local_application's integration share rising 342/377 -> 343/378 for the connection-slot holder: it needs a real listener's sockets and threads, with no local_application integration test able to move down."
+    },
+    {
+      "budget": "pyramid:task_control",
+      "value": "90/113 -> 93/116",
+      "admitted": "2026-12-11: admitted, task_control's integration share rising 90/113 -> 93/116 for the Daily's lease handoff holders: the Host follower, a stop while a Task is parked, and no item in flight each need the Host's dispatcher, runner and DuckDB Task registry, with no task_control integration test able to move down."
     }
   ],
   "note": "Pytest-timeout enforces setup, call and teardown together at a size's hang guard (limits: Bazel's small 60, medium 300 and large 900 s), which kills a test only as hung; a size's speed is its admission limit, judged solo and reported, never a kill under load. Large declarations form a shrink-only list. Every test budget (a size limit, an admission limit, the growth floor, a Large timeout) only falls; a raised or added one carries a budget_admissions row with its value and a dated decision. Resource confinement is a separate boundary.",

@@ -571,6 +571,14 @@ class ResourceLeases:
             _CURRENT.set(replacement)
         return replacement
 
+    def resume(self, released: ResourceLease, request: ResourceAmounts) -> ResourceLease:
+        """Grant a holder that gave its lease back at a work boundary again, and make the new
+        grant its context's current lease, as `widen` does."""
+        resumed = self.grant(released.holder, request)
+        if _CURRENT.get() is released:
+            _CURRENT.set(resumed)
+        return resumed
+
     def release(self, lease: ResourceLease) -> None:
         """Credit only the current grant; repeated or stale releases are harmless."""
         with self._lock:

@@ -945,3 +945,183 @@ def _crash_case(tmp_path: Path) -> None:
 )
 def test_execution_admits_tasks_in_their_lane_within_the_grant(tmp_path: Path, case) -> None:
     case(tmp_path)
+
+
+@pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
+@pytest.mark.parametrize("memory", ["admits", "refuses at the boundary"])
+def test_a_running_task_gives_its_cores_to_the_dailys_task_at_its_work_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: str
+) -> None:
+    """requirement: a follower submits a Task through the Host and, while it holds the whole
+    grant, the Daily's Task: the Daily takes the cores when that Task's running stage ends,
+    not at its end, unless memory reread at that boundary no longer admits the Daily beside it."""
+    from alphalattice.control.product_host.composition import application_session
+
+    # Memory admits the Daily when it is sent; "refuses" turns it away at the holder's boundary.
+    pressure = iter([False] + [memory != "admits"] * 8)
+    monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: next(pressure))
+    monkeypatch.setattr(
+        application_session.spawn, "tree_memory", lambda _kind: SimpleNamespace(budget_bytes=None)
+    )
+    monkeypatch.setattr(
+        application_session,
+        "lease_rank",
+        lambda task: "daily" if task.input.payload["salt"] == "daily" else "ordinary",
+    )
+    _places(tmp_path / "runtime", "2")
+    execution.CpuBudgetStore(tmp_path / "runtime").write(4, chosen_by="HUMAN", chosen_at=NOW)
+    evidence_runs, go, daily_waits = Event(), Event(), Event()
+    stages: list[str] = []
+    granted: dict[Any, int] = {}
+
+    class Stages(FixtureTaskAdapter):
+        def execute_stage(self, *, task, execution, work_item):
+            salt = task.input.payload["salt"]
+            stages.append(f"{salt}:{work_item.stage_id}")
+            if salt == "evidence" and work_item.stage_id == "resolve_inputs":
+                evidence_runs.set()
+                assert go.wait(60)
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+    wait_for, grant = TASK_LEASES._turn.wait_for, TASK_LEASES._leases.grant
+
+    def waiting(predicate):
+        if any(waiter.rank == "daily" for waiter in TASK_LEASES._waiting):
+            daily_waits.set()
+        return wait_for(predicate)
+
+    def debit(holder, amount):  # the Evidence stages done when each grant is given
+        granted.setdefault(holder, sum(stage.startswith("evidence:") for stage in stages))
+        return grant(holder, amount)
+
+    monkeypatch.setattr(TASK_LEASES._turn, "wait_for", waiting)
+    monkeypatch.setattr(TASK_LEASES._leases, "grant", debit)
+    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+        registry = session.task_control_registry
+        registry.overlapping = lambda task: task.input.payload["salt"] == "daily"
+        registry.beside = lambda first, second: True
+        dispatcher = LocalBackgroundDispatcher(
+            registry, version_moved_error=TaskTransitionRejected, workers=lambda: 2
+        )
+        registry.started = dispatcher.drive_waiting
+        try:
+            sent = [dispatcher.submit(_Study(session, "evidence", Stages())).task_id]
+            assert evidence_runs.wait(60)  # it holds the whole grant, alone
+            sent.append(dispatcher.submit(_Study(session, "daily", Stages())).task_id)
+            assert daily_waits.wait(60)  # the Daily waits for cores behind it
+            go.set()
+            dispatcher.drain_for_tests()
+            assert [registry.task(task_id).lifecycle.value for task_id in sent] == [
+                "SUCCEEDED",
+                "SUCCEEDED",
+            ]
+        finally:
+            go.set()
+            dispatcher.close()
+    assert granted[sent[1]] == (1 if memory == "admits" else 2)
+    assert sorted(stages) == sorted(
+        f"{salt}:{stage}"
+        for salt in ("evidence", "daily")
+        for stage in ("resolve_inputs", "publish_result")
+    )
+    assert TASK_LEASES.holders() == ()
+
+
+@pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
+def test_a_stop_while_a_task_waits_at_its_work_boundary_starts_no_further_stage(
+    tmp_path: Path,
+) -> None:
+    """requirement: the Host's stop that comes while a Task waits at its work boundary for its
+    cores is read after they are back, before any further stage starts; the stage it finished
+    is kept for recovery."""
+    from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
+    from alphalattice.control.task_control.runner import TaskControlRunner
+
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="parked-stop")
+    task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW).record
+    stopping, boundaries = Event(), []
+
+    def boundary() -> None:  # the second boundary, between the stages, parks while the stop comes
+        boundaries.append(len(boundaries))
+        if len(boundaries) == 2:
+            stopping.set()
+
+    adapter = FixtureTaskAdapter()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: NOW,
+        heartbeat_seconds=0.01,
+        work_boundary=boundary,
+    )
+    try:
+        with host_stop_scope(stopping.is_set):
+            stopped = runner.run_next()
+    finally:
+        runner.close()
+    assert stopped is not None and stopped.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+    assert adapter.executed == ["resolve_inputs"] and boundaries == [0, 1]
+    assert registry.safe_projection(task.task_id).verified_stage_count == 1
+
+
+@pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
+def test_a_task_reaches_its_work_boundary_only_with_no_item_in_flight(tmp_path: Path) -> None:
+    """requirement: a Task running two items at once meets its work boundary only when neither
+    is in flight, so it never hands back cores a sibling item still uses."""
+    from alphalattice.control.task_control.contracts import ResearchPlan
+    from alphalattice.control.task_control.runner import TaskControlRunner
+    from tests.workspace_task_runner.task_control_support import work_item
+
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    envelope, goal, plan = task_contract(salt="siblings")
+    plan = ResearchPlan.create(  # two independent items, run at once
+        goal_hash=goal.goal_hash,
+        workflow_definition_hash=plan.workflow_definition_hash,
+        verifier_catalog_hash=plan.verifier_catalog_hash,
+        work_items=(
+            plan.work_items[0],
+            work_item("publish_result", required=("screening_report",)),
+        ),
+    )
+    registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=NOW)
+    claimed, collected, at_boundary = [], [], []
+    both_started = Barrier(2, timeout=30)
+
+    class Siblings(FixtureTaskAdapter):
+        def concurrent_work_items(self, _task):
+            return 2
+
+        def execute_stage(self, *, task, execution, work_item):
+            both_started.wait()  # the two items are in flight together
+            return super().execute_stage(task=task, execution=execution, work_item=work_item)
+
+    heartbeat = registry.heartbeat
+
+    def collect(**kwargs):  # the runner's step records each item it collects with a heartbeat
+        collected.append(kwargs)
+        return heartbeat(**kwargs)
+
+    registry.heartbeat = collect
+    adapter = Siblings()
+    runner = TaskControlRunner(
+        registry=registry,
+        adapters={adapter.task_kind: adapter},
+        runtime_path=str(tmp_path / "task-runtime.sqlite"),
+        clock=lambda: NOW,
+        heartbeat_seconds=0.01,
+        width=2,
+        stage_gate=lambda _task: claimed.append(_task) and None,  # asked as each item is claimed
+        work_boundary=lambda: at_boundary.append(len(claimed) - len(collected)),
+    )
+    try:
+        done = runner.run_next()
+    finally:
+        runner.close()
+    assert done is not None and done.lifecycle is TaskLifecycle.SUCCEEDED
+    assert len(claimed) == 2 and at_boundary and at_boundary == [0] * len(at_boundary)

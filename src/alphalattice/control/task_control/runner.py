@@ -534,6 +534,7 @@ class TaskControlRunner:
         stage_scope: Callable[[], AbstractContextManager[_StageScope]] | None = None,
         execution_timeout: float | None = None,
         verified_run: VerifiedRun | None = None,
+        work_boundary: Callable[[], object] | None = None,
     ) -> None:
         """Bind the installed adapters, business authority and operational heartbeat owner.
 
@@ -554,6 +555,9 @@ class TaskControlRunner:
                 result: the Host's memory check).
             stage_scope: The Host's storage measurement. Serial stages each open their own
                 scope. A wider pool enters the scope yielded by one opening per invocation.
+            work_boundary: Called at each step with no item in flight, before the step reads
+                the Task's cancel, time limit and the Host's stop: the Host's lease may hand the
+                Task's cores to the Daily's Task here and return once they are back.
 
         Raises:
             ValueError: The heartbeat interval is not positive.
@@ -570,6 +574,7 @@ class TaskControlRunner:
         self.task_scope = task_scope
         self.stage_gate = stage_gate
         self.stage_scope = stage_scope
+        self.work_boundary = work_boundary
         self.execution_timeout = execution_timeout
         self.worker_instance_id = uuid4()
         # The runtime file's name names the heartbeat sidecar beside it; its folder keeps the
@@ -860,6 +865,8 @@ class TaskControlRunner:
         """One step of the work board: claim what is ready, record what finished; go on or not."""
         registry = context.registry
         pool = context.pool
+        if not pool and self.work_boundary is not None:
+            self.work_boundary()  # no item in flight; the checks below follow its return
         task = registry.task(task_id)
         if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
             raise ExecutionStopped(CANCELLED)

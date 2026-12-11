@@ -64,6 +64,7 @@ from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterL
 from alphalattice.evidence.alternative_evidence.runtime.execution import (
     TASK_LEASES,
     CpuBudgetStore,
+    LeaseRank,
     TaskReaderExecution,
     below_normal_thread,
     machine_load,
@@ -106,7 +107,14 @@ from alphalattice.kernel.telemetry import tree_reading
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
 _DAILY_ADVANCEMENT = "portfolio_public_watermark_advancement"
-"""The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker."""
+"""The Daily's Task, whose data stage builds the new sessions' Features in the Task's worker,
+and to whose lease a running Task gives way (`TaskCpuLeases`)."""
+
+
+def lease_rank(task: TaskRecord) -> LeaseRank:
+    """The Daily's Task is `daily` in the Host's lease, so a running Task gives way to it."""
+    return "daily" if task.task_kind == _DAILY_ADVANCEMENT else "ordinary"
+
 
 _TASK_READER_POLICY = Lock()
 
@@ -378,6 +386,12 @@ class WorkspaceApplicationSession:
             with self.task_resources(record, clock) as start:
                 yield
 
+        def work_boundary() -> None:
+            # No item in flight: the Task may give its cores to the Daily's Task and wait for
+            # them; the runner then reads its cancel, time limit and the Host's stop.
+            if TASK_LEASES.yield_at_work_item(admits=lambda: _memory_refusal() is None):
+                _apply_task_reader_policy()
+
         def stage_gate(record: TaskRecord) -> str | None:
             nonlocal start
             refused = gate.stage_refusal(record)
@@ -400,6 +414,7 @@ class WorkspaceApplicationSession:
             clock=clock,
             task_scope=resources,
             stage_gate=stage_gate,
+            work_boundary=work_boundary,
             stage_scope=storage_capacity_scope,
             verified_run=self.verified_run,
         )
@@ -473,6 +488,7 @@ class WorkspaceApplicationSession:
                 alone=refused is not None,
                 live_workers=bool(processor_ids) and not shares,
                 policy=(budget, machine),
+                rank=lease_rank(task),
             ) as beside,
             ExitStack() as after_task_resources,
             below_normal_thread() if shares or beside else nullcontext(False) as lowered,

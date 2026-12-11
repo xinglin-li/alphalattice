@@ -2,7 +2,8 @@ import logging
 import os
 import time
 from datetime import UTC, datetime, timedelta
-from threading import Event, Lock, Thread
+from queue import Queue
+from threading import Event, Lock, Thread, current_thread
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -372,3 +373,171 @@ def test_each_idle_transition_keeps_its_own_reading(monkeypatch, tmp_path, caplo
     assert rows[1].model_dump(exclude={"boundary", "at"}) == rows[0].model_dump(
         exclude={"boundary", "at"}
     )
+
+
+def _quiet_host() -> tuple:
+    """The default budget on a quiet 16-processor Host: a 12-core grant."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudget, MachineLoad
+
+    quiet = MachineLoad(
+        processors=16,
+        busy_processors=0,
+        total_memory_bytes=0,
+        available_memory_bytes=0,
+        preparations_running=0,
+    )
+    return CpuBudget(), quiet
+
+
+def _waits(monkeypatch, leases) -> Queue:
+    """Each wait in the lease's line, by the waiting thread's name, as it begins."""
+    begun: Queue = Queue()
+    wait_for = leases._turn.wait_for
+
+    def mark(predicate):
+        begun.put(current_thread().name)
+        return wait_for(predicate)
+
+    monkeypatch.setattr(leases._turn, "wait_for", mark)
+    return begun
+
+
+@pytest.mark.proves("alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores")
+@pytest.mark.parametrize(
+    ("rule", "yields"),
+    [
+        ("a shared daily waiter", True),
+        ("a daily waiter refused for memory", False),
+        ("memory refused at the holder's boundary", False),
+        ("a daily waiter never admitted to share", False),
+        ("a daily holder", False),
+        ("a holder admitted alone", False),
+        ("a stopping host", False),
+    ],
+)
+def test_a_holder_yields_only_to_a_daily_waiter_admitted_beside_it(
+    monkeypatch, rule: str, yields: bool
+) -> None:
+    """An ordinary holder gives its cores back at a work boundary only to the Daily's Task
+    admitted to share them; a memory refusal at admission or reread at the boundary, a Daily
+    holder, a holder alone and a stopping Host each keep the holder running until its end."""
+    from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+    from alphalattice.kernel.resources import current_resource_lease, use_resource_lease
+
+    budget, quiet = _quiet_host()
+    leases = TaskCpuLeases()
+    begun = _waits(monkeypatch, leases)
+    holder_rank = "daily" if rule == "a daily holder" else "ordinary"
+    waiter = {
+        "places": 1 if rule == "a daily waiter never admitted to share" else 2,
+        "alone": rule == "a daily waiter refused for memory",
+    }
+    order: list[str] = []
+
+    def daily() -> None:
+        with leases.lease(UUID(int=2), 13, policy=(budget, quiet), rank="daily", **waiter):
+            order.append("daily")
+
+    run = Thread(target=daily, name="daily")
+    with leases.lease(
+        UUID(int=1),
+        13,
+        policy=(budget, quiet),
+        rank=holder_rank,
+        alone=rule == "a holder admitted alone",
+    ):
+        assert begun.get(timeout=5) == "MainThread"  # the holder took the whole grant
+        run.start()
+        assert begun.get(timeout=5) == "daily"
+        answers: list[bool] = []
+        holder = current_resource_lease()
+
+        def at_boundary() -> None:  # the holder's own context, on a thread a deadlock cannot hold
+            with use_resource_lease(holder), host_stop_scope(lambda: rule == "a stopping host"):
+                answers.append(
+                    leases.yield_at_work_item(
+                        admits=lambda: rule != "memory refused at the holder's boundary"
+                    )
+                )
+
+        boundary = Thread(target=at_boundary, daemon=True)
+        boundary.start()
+        boundary.join(5)
+        assert not boundary.is_alive(), "the holder never came back from its work boundary"
+        yielded = answers[0]
+        order.append("holder's next stage")
+    run.join(5)
+    assert not run.is_alive()
+    assert yielded is yields
+    assert order == (
+        ["daily", "holder's next stage"] if yields else ["holder's next stage", "daily"]
+    )
+
+
+@pytest.mark.proves("alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores")
+def test_a_waiter_that_must_run_alone_waits_for_a_parked_task_to_end(monkeypatch) -> None:
+    """A Task parked behind the Daily's Task still counts as running: a later waiter refused
+    for memory waits until the parked Task has resumed and ended, never only for the active
+    grants to empty."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+
+    budget, quiet = _quiet_host()
+    leases = TaskCpuLeases()
+    begun = _waits(monkeypatch, leases)
+    parked, sibling, daily, solo = (UUID(int=n) for n in range(1, 5))
+    order: list[str] = []
+    gates = {name: Event() for name in ("sibling ends", "daily ends", "parked ends")}
+    daily_waits, resumed = Event(), Event()
+
+    def hold(task: UUID, name: str, **kwargs) -> None:
+        with leases.lease(task, 13, 2, policy=(budget, quiet), **kwargs):
+            order.append(f"{name} runs")
+            if name == "parked":
+                assert daily_waits.wait(5)
+                order.append(f"parked yields: {leases.yield_at_work_item()}")
+                order.append(f"parked resumes beside {len(leases._leases) - 1}")
+                resumed.set()
+            if (gate := gates.get(f"{name} ends")) is not None:
+                assert gate.wait(5)
+
+    runs = {
+        "sibling": Thread(target=hold, args=(sibling, "sibling"), name="sibling"),
+        "parked": Thread(target=hold, args=(parked, "parked"), name="parked"),
+    }
+    runs["sibling"].start()
+    assert begun.get(timeout=5) == "sibling"
+    runs["parked"].start()
+    assert begun.get(timeout=5) == "parked"  # the two share the whole grant
+    runs["daily"] = Thread(
+        target=hold, args=(daily, "daily"), kwargs={"rank": "daily"}, name="daily"
+    )
+    runs["daily"].start()
+    assert begun.get(timeout=5) == "daily"
+    daily_waits.set()
+    assert begun.get(timeout=5) == "parked"  # it gave way and waits behind the Daily
+    runs["solo"] = Thread(
+        target=hold, args=(solo, "solo"), kwargs={"rank": "daily", "alone": True}, name="solo"
+    )
+    runs["solo"].start()
+    assert begun.get(timeout=5) == "solo"
+    assert leases.holders() == (sibling, parked, daily)  # parked, it still counts as running
+    gates["daily ends"].set()
+    runs["daily"].join(5)
+    assert resumed.wait(5)  # back on the Daily's cores, beside its sibling
+    gates["sibling ends"].set()
+    runs["sibling"].join(5)
+    gates["parked ends"].set()
+    for run in runs.values():
+        run.join(5)
+        assert not run.is_alive()
+    # The Daily runs on the parked Task's cores; the parked Task resumes once the Daily ends, and
+    # the waiter that must run alone, queued behind it, starts only after every admitted Task.
+    assert order == [
+        "sibling runs",
+        "parked runs",
+        "daily runs",
+        "parked yields: True",
+        "parked resumes beside 1",
+        "solo runs",
+    ]
