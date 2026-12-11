@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import threading
 from collections.abc import Callable, Collection
 from concurrent.futures import Future
 from importlib.machinery import ModuleSpec
@@ -16,8 +15,13 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.control.task_control import plugin_staging
-from alphalattice.control.task_control.plugin_child import child_answer, signal_started
-from alphalattice.control.task_control.plugin_guard import STARTED, Guard, Refused, install
+from alphalattice.control.task_control.plugin_child import (
+    ANSWER_BYTES,
+    child_answer,
+    file_answer,
+    read_answer,
+)
+from alphalattice.control.task_control.plugin_guard import STARTED_NOTICE, Guard, Refused, install
 from alphalattice.control.task_control.plugin_staging import (
     OUTPUT,
     PROVENANCE,
@@ -387,23 +391,51 @@ def test_the_host_accepts_only_a_clean_childs_one_bounded_answer(
 
 @pytest.mark.proves("task_control.a_held_plugin_run_signals_started_only_from_its_childs_mark")
 @pytest.mark.parametrize(
-    "marked",
+    "noticed",
     [
-        pytest.param(False, id="no-mark-as-in-a-launch-bootstrap"),
-        pytest.param(True, id="its-guarded-child-marked"),
+        pytest.param(False, id="no-notice-as-in-a-launch-bootstrap"),
+        pytest.param(True, id="its-guarded-child-said-so"),
     ],
 )
-def test_a_held_run_signals_started_only_once_its_guarded_child_has_marked(
-    tmp_path: Path, marked: bool
+def test_a_held_run_signals_started_only_once_its_guarded_child_has_said_so(
+    tmp_path: Path, noticed: bool
 ) -> None:
-    """A held run's started signal comes only from its guarded child's mark, never at launch."""
-    mark, signals = tmp_path / STARTED, list[bool]()
-    if marked:
-        mark.touch()
+    """A held run's started signal comes only from its guarded child's notice on its answer
+    stream, never at launch, and its hold is released after it; the answer is kept whole."""
+    stream, steps = tmp_path / "answer", list[str]()
+    answer = b'{"jsonrpc": "2.0", "id": 1, "result": {}}\n'
+    notice = (STARTED_NOTICE + "\r\n").encode() if noticed else b""  # Windows' text stream
+    stream.write_bytes(notice + answer)
 
-    signal_started(mark, lambda: signals.append(mark.exists()), threading.Event(), 0.1)
+    with stream.open("rb", buffering=0) as answer_stream:
+        read = read_answer(
+            answer_stream.fileno(), lambda: steps.append("started"), lambda: steps.append("release")
+        )
 
-    assert signals == ([True] if marked else [])
+    assert (steps, read) == ((["started", "release"] if noticed else ["release"]), answer)
+
+
+@pytest.mark.proves("task_control.a_plugin_answer_is_read_only_to_its_bound")
+@pytest.mark.parametrize("held", [False, True], ids=["unheld-file", "held-pipe"])
+def test_an_answer_past_its_bound_is_read_no_further(tmp_path: Path, held: bool) -> None:
+    """The Host takes a child's answer from its file or stream only to one byte past its bound,
+    so a longer answer never fills its memory, and that answer is refused as none."""
+    stream = tmp_path / "answer"
+    notice = (STARTED_NOTICE + "\n").encode() if held else b""
+    stream.write_bytes(notice + b"x" * (4 * ANSWER_BYTES))
+
+    with stream.open("rb") as answer_stream:  # buffered: only the descriptor's reads count
+        descriptor = answer_stream.fileno()
+        if held:
+            read = read_answer(descriptor, lambda: None, lambda: None)
+        else:
+            read = file_answer(descriptor)
+        consumed = os.lseek(descriptor, 0, os.SEEK_CUR)  # the descriptor's own position
+
+    assert (consumed, len(read)) == (len(notice) + ANSWER_BYTES + 1, ANSWER_BYTES + 1)
+    with pytest.raises(StagingRefused) as refused:
+        child_answer(0, read)
+    assert refused.value.code == UNANSWERED
 
 
 @pytest.mark.proves("task_control.a_plugin_slice_decodes_one_field_at_a_time")

@@ -431,6 +431,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.a_wait_ends_on_its_owners_event": {
+      "description": "If product code waited on a fresh Event nothing sets, or sampled a file for a readiness, a stop or a start would come late or never.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The scan reads planted module files and the product's source through the cached per-file facts store, which a unit test cannot reach.",
+      "seconds": 2
+    },
     "architecture.an_execute_result_is_never_taken_as_a_frame": {
       "description": "No read in the product, its tests or scripts takes Arrow, polars or pandas from a DuckDB execute() result; each such form is refused by name.",
       "owner": "devtools.architecture",
@@ -4740,8 +4747,15 @@
       "seconds": 10,
       "lower_layer": "Its audit hook and its system's confinement (Low integrity and the Job, Landlock, rlimits) are a child process's own state, which a test in the test process cannot install without changing that process for good."
     },
+    "task_control.a_held_plugin_child_speaks_its_start_and_holds_on_its_request": {
+      "description": "If a held guarded child waited on an event nothing sets, or its start were sampled from a file, its owner's release, a cancel or its lease's end could not end its hold in time.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The hold is a real guarded child process under its Job or process group, its pipes and its tree's end, which the unit layer does not start."
+    },
     "task_control.a_held_plugin_run_signals_started_only_from_its_childs_mark": {
-      "description": "If a held plugin run signalled started before its guarded child marked itself running, verify could credit a cancel that only stopped a launch bootstrap.",
+      "description": "If a held plugin run signalled started before its guarded child said it was running, verify could credit a cancel that only stopped a launch bootstrap.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1
@@ -4766,6 +4780,12 @@
         "why": "Renamed from test_only_a_ledger_rebuilt_block_can_close_without_discarding_its_history, whose name stated a rule that no longer holds (every BLOCKED Task now closes on its confirmed version); the test shrank by its refusal branch.",
         "decided": "2026-11-29: a rename with fewer lines, no new case"
       }
+    },
+    "task_control.a_plugin_answer_is_read_only_to_its_bound": {
+      "description": "If the Host read a guarded child's answer past its bound, a plugin's long output could fill the Host's memory instead of being refused as no answer.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
     },
     "task_control.a_plugin_run_commits_only_what_its_staging_proves": {
       "description": "If a plugin's staged output committed without the Host's checks, foreign code, a wrong answer or a stale input would enter the workspace; one run per key commits atomically or is refused by name.",

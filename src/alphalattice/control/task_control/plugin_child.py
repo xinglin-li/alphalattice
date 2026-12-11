@@ -7,52 +7,59 @@ on macOS), its threads bound the native libraries, and on Windows the Job holds 
 child's working directory and HOME, USERPROFILE, TMP, TEMP, TMPDIR and XDG_CACHE_HOME point into
 the run's staging folder, and it inherits no other environment than the system's own names. The
 request is JSON-RPC on the child's standard input. Its one answer goes to an unnamed file the
-Host opened, read up to `ANSWER_BYTES`, and its error stream, the plugin's prints, goes nowhere,
-so no plugin output fills the Host's memory or reaches a refusal. A result counts only from a
-child that exited 0. The data stays in the staging folder. Every refusal is by name with its next
-step, and whatever the child left in its home folder is removed before the staging run checks
-what was staged.
+Host opened, or for a held run to a pipe the Host reads as it comes, and the Host reads at most
+`ANSWER_BYTES` + 1 bytes of it, a longer answer being none; its error stream, the plugin's
+prints, goes nowhere, so no plugin output fills the Host's memory or reaches a refusal. A result
+counts only from a child that exited 0. The data stays in the staging folder. Every refusal is by
+name with its next step, and whatever the child left in its home folder is removed before the
+staging run checks what was staged.
 
 Given `slice`, a Parquet file in the run's staging folder, the child reads the plugin's
 parameters from it rather than from the request (`plugin_guard.read_slice`).
 
-Given `started`, the run is held: the child makes its started mark once its hook has heard its
-probe, runs the plugin and stays alive, and `started` is called once that mark is seen, so a stop
-sent from it ends a running guarded child, never a launch bootstrap. The stopped run settles as
-`ExecutionStopped`, raised only once its tree has ended.
+Given `started`, the run is held: the child sends its started notification on its answer stream
+once its hook has heard its probe, runs the plugin and stays alive, reading its request stream,
+and `started` is called the moment that notification is read, so a stop sent from it ends a
+running guarded child, never a launch bootstrap. Once `started` returns, the request stream is
+closed, the hold's release, unless the run's owner stopped it: its stop ends the tree, and the
+stopped run settles as `ExecutionStopped`, raised only once its tree has ended.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.waits import WaitStopped, WaitTimeout, wait_until
 from alphalattice.control.task_control import plugin_guard
 from alphalattice.control.task_control.plugin_staging import StagingRefused
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.execution import carry_cancellation, child_process, stop_reason
 from alphalattice.kernel.resources import native_worker_thread_settings
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
     ActionReceipt,
     ExecutionContext,
+    Lease,
 )
 
 ANSWER_BYTES = 1 << 16
 """The most of the child's answer the Host reads; a longer one is no answer."""
+_STREAM_SECONDS = 5.0
+"""How long a run's stream threads may take once its tree has ended: its pipes end with it."""
 _DETAIL_CHARACTERS = 300
-_STARTED_POLL_SECONDS = 0.025
-"""How often a held run looks for its child's started mark: the kernel's stop-poll interval."""
 _SYSTEM = ("SYSTEMROOT", "WINDIR", "PATH", "LANG", "LC_ALL")
 _NEXT = {
     "task_control.plugin_network_refused": (
@@ -133,29 +140,16 @@ class GuardedPlugin:
                 "slice": None if self.slice is None else str(self.slice),
             },
         }
-        ended, frame, exited = threading.Event(), b"", None
-        signal = threading.Thread(
-            target=signal_started,
-            args=(home / plugin_guard.STARTED, started, ended, lease.timeout_ms / 1000),
-        )
+        body = (json.dumps(request) + "\n").encode()
+        exited, frame = None, b""
         try:
-            if started is not None:
-                signal.start()
-            with tempfile.TemporaryFile() as answer:  # opened here, so the child cannot name it
-                completed = spawn.run(
-                    _command(),
-                    input=json.dumps(request).encode(),
-                    stdout=answer,
-                    stderr=subprocess.DEVNULL,
-                    timeout=lease.timeout_ms / 1000,
-                    cwd=home,
-                    env=_environment(home, lease.threads),
-                    process_kind="plugin_child",
-                    leased_memory=lease.memory_bytes,
-                    active_processes=1,
-                )
-                answer.seek(0)
-                frame, exited = answer.read(ANSWER_BYTES + 1), completed.returncode
+            if started is None:
+                with tempfile.TemporaryFile(buffering=0) as answer:  # the child cannot name it
+                    completed = _child(home, lease, answer, input=body)
+                    frame = file_answer(answer.fileno())
+            else:
+                completed, frame = _held(home, lease, body, started)
+            exited = completed.returncode
         except subprocess.TimeoutExpired as error:
             raise StagingRefused(
                 "task_control.plugin_lease_timeout",
@@ -167,9 +161,6 @@ class GuardedPlugin:
                 "use less memory or declare a larger memory lease",
             ) from error
         finally:
-            ended.set()
-            if signal.is_alive():
-                signal.join(_STARTED_POLL_SECONDS * 4)  # its wait ends at once on `ended`
             try:  # a child that refused before labelling left nothing to clear
                 if sys.platform == "win32" and not refused_unlabelled(exited, frame):
                     plugin_guard.clear_labels(str(context.staging_dir))
@@ -197,25 +188,96 @@ def refused_unlabelled(returncode: int | None, frame: bytes) -> bool:
     return False
 
 
-def signal_started(
-    mark: Path, started: Callable[[], None] | None, ended: threading.Event, seconds: float
-) -> None:
-    """Call `started` once the guarded child has made its started mark, unless its run ends
-    first or its lease's timeout passes."""
-    if started is None:
-        return
+def file_answer(answer: int) -> bytes:
+    """An unheld child's answer from the unnamed file it wrote, read from its start straight from
+    the file (`os.read`): at most `ANSWER_BYTES` + 1 bytes, and not one byte past them is read."""
+    os.lseek(answer, 0, os.SEEK_SET)
+    return _read_at_most(answer, ANSWER_BYTES + 1)
+
+
+def read_answer(answer: int, started: Callable[[], None], release: Callable[[], None]) -> bytes:
+    """A held run's reading of its child's answer stream, straight from the stream (`os.read`):
+    a first line that is the child's started notification calls `started` the moment it arrives;
+    then `release` lets the hold end; then at most `ANSWER_BYTES` + 1 bytes are the answer, and
+    not one byte past them is taken from the stream, so no answer fills the Host's memory: a
+    longer one is none."""
+    notice = plugin_guard.STARTED_NOTICE.encode()
+    first = _read_at_most(answer, len(notice))
+    if first == notice:
+        if _read_at_most(answer, 1) == b"\r":  # a Windows text stream's line end
+            _read_at_most(answer, 1)
+        started()
+        first = b""
+    release()
+    return first + _read_at_most(answer, ANSWER_BYTES + 1 - len(first))
+
+
+def _read_at_most(stream: int, size: int) -> bytes:
+    """Up to `size` bytes from `stream`, fewer only at its end, and never more."""
+    parts, left = list[bytes](), size
+    while left > 0 and (part := os.read(stream, left)):
+        parts.append(part)
+        left -= len(part)
+    return b"".join(parts)
+
+
+def _held(
+    home: Path, lease: Lease, body: bytes, started: Callable[[], None]
+) -> tuple[child_process.TreeRun[Any], bytes]:
+    """Run a held child: one thread, under its owner's cancellation, sends its request, hears its
+    started notification, calls `started` and then releases the hold by closing the request
+    stream, unless the owner stopped the run, whose stop ends the tree; it reads the answer."""
+    reply, answer = os.pipe()
+    request_stream, kept = os.pipe()
+    frames: list[bytes] = []
+    converse = threading.Thread(
+        target=carry_cancellation(partial(_converse, kept, reply, body, started, frames))
+    )
     try:
-        wait_until(
-            lambda _: mark.exists(),
-            timeout=seconds,
-            what="the guarded child's started mark",
-            interval=_STARTED_POLL_SECONDS,
-            max_interval=_STARTED_POLL_SECONDS,
-            stop=ended,
-        )
-    except (WaitStopped, WaitTimeout):  # the run ended, or its lease's timeout ends it
-        return
-    started()
+        converse.start()
+        completed = _child(home, lease, answer, stdin=request_stream)
+    finally:
+        os.close(answer)  # the child's ends: its tree has ended, so the streams end with it
+        os.close(request_stream)
+        converse.join(_STREAM_SECONDS)
+    return completed, frames[0] if frames else b""
+
+
+def _converse(
+    kept: int, reply: int, body: bytes, started: Callable[[], None], frames: list[bytes]
+) -> None:
+    """The held run's side of its child's two streams (`_held`)."""
+    request = [kept]
+
+    def release() -> None:  # the owner's end of the hold, unless its stop ends the tree
+        if stop_reason() is None and request:
+            os.close(request.pop())
+
+    try:
+        unsent = memoryview(body)
+        with suppress(OSError):  # a child that ended before reading it all
+            while unsent:
+                unsent = unsent[os.write(kept, unsent) :]
+        frames.append(read_answer(reply, started, release))
+    finally:
+        for end in (reply, *request):
+            os.close(end)
+
+
+def _child(home: Path, lease: Lease, answer: Any, **request: Any) -> child_process.TreeRun[Any]:
+    """Start the guarded child under its lease, its answer stream given, and wait for its end."""
+    return spawn.run(
+        _command(),
+        **request,
+        stdout=answer,
+        stderr=subprocess.DEVNULL,
+        timeout=lease.timeout_ms / 1000,
+        cwd=home,
+        env=_environment(home, lease.threads),
+        process_kind="plugin_child",
+        leased_memory=lease.memory_bytes,
+        active_processes=1,
+    )
 
 
 def _command() -> list[str]:

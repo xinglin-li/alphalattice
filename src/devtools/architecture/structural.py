@@ -1139,7 +1139,7 @@ _OWNED_THREAD_SITES = {
     "control/product_host/composition/web_launcher.py": {"_ready", "_serve"},
     "control/product_host/maintenance/signals.py": {"MaintenanceBackgroundHost.__init__"},
     "control/task_control/child.py": {"_hold.ended", "_hand_back", "_worker_started"},
-    "control/task_control/plugin_child.py": {"GuardedPlugin.guarded"},
+    "control/task_control/plugin_child.py": {"_held"},
     "foundation/data_layer/history_startup.py": {"open_history"},
     "foundation/data_layer/log.py": {"HostLog._arm"},
     "foundation/data_layer/store.py": {"preload_grouping"},
@@ -1327,6 +1327,129 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
                     owned = filename.endswith("/alphalattice/kernel/execution/pool.py")
                 if not owned:
                     violations.append(f"{filename}:{line}: host.resource_owner_required: {name}")
+    return tuple(violations)
+
+
+_SAMPLED_FILE_READS = frozenset({"exists", "is_file", "isfile", "is_dir", "isdir"})
+"""The calls that sample a file's presence: a readiness read by one is a poll, never an event."""
+_SAMPLED_WAITS = frozenset({"wait_until", "wait_for"})
+
+
+def _called_name(node: ast.AST | None) -> str | None:
+    """The last name a call names: `x.y.exists()` gives "exists", `Event()` gives "Event"."""
+    if not isinstance(node, ast.Call):
+        return None
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+
+
+def _owner_wait_rows(data: bytes) -> list[list[Any]]:
+    """Each wait on an Event no writer holds, and each readiness wait that samples a file, with
+    its line: an Event made and waited on in one call, or made in a function that only waits on
+    it, looks at or clears it; a wait helper's predicate, positional or `check=`, or a sleeping
+    loop's test, that reads a file's presence."""
+    rows: set[tuple[int, str]] = set()
+
+    def samples(node: ast.AST) -> bool:
+        return any(_called_name(part) in _SAMPLED_FILE_READS for part in ast.walk(node))
+
+    tree = ast.parse(file_text(data))
+    events = {"Event"} | {
+        item.asname
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for item in node.names
+        if item.name == "Event" and item.asname
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            rows |= _unwritten_event_waits(node, events)
+        predicate = None
+        if isinstance(node, ast.Call) and _called_name(node) in _SAMPLED_WAITS:
+            given = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "check")]
+            predicate = next((part for part in given if isinstance(part, ast.Lambda)), None)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "wait"
+            and _called_name(node.func.value) in events
+        ):
+            rows.add((node.lineno, "a fresh Event"))
+        elif isinstance(node, ast.Call | ast.While) and (
+            (predicate is not None and samples(predicate.body))
+            or (
+                isinstance(node, ast.While)
+                and samples(node.test)
+                and any(_called_name(part) in {"sleep", "wait"} for part in ast.walk(node))
+            )
+        ):
+            rows.add((node.lineno, "a sampled file"))
+    return [list(row) for row in sorted(rows)]
+
+
+def _unwritten_event_waits(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, events: set[str]
+) -> set[tuple[int, str]]:
+    """The waits on an Event a function makes and never hands on or sets: its every other read
+    is a wait, a look (`is_set`) or a `clear`, so no writer can end the wait."""
+    made = {
+        target.id
+        for node in ast.walk(function)
+        if isinstance(node, ast.Assign | ast.AnnAssign) and _called_name(node.value) in events
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
+    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+    found: set[tuple[int, str]] = set()
+    for name in made:
+        reads = [
+            parents.get(node)
+            for node in ast.walk(function)
+            if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)
+        ]
+        if reads and all(
+            isinstance(read, ast.Attribute) and read.attr in {"wait", "is_set", "clear"}
+            for read in reads
+        ):
+            found |= {
+                (call.lineno, "a fresh Event")
+                for read in reads
+                if isinstance(read, ast.Attribute)
+                and read.attr == "wait"
+                and isinstance(call := parents.get(read), ast.Call)
+            }
+    return found
+
+
+def owner_wait_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse a wait no owner's event ends: a wait on an Event no writer holds, so nothing sets
+    it (`_owner_wait_rows`), and a readiness wait that samples a file's presence, in a wait
+    helper's predicate or a sleeping loop. A readiness or a release comes from its owner: a pipe, a
+    frame, an Event its writer holds, or the end of the tree."""
+    violations: list[str] = []
+    this = sys.modules[__name__]
+    with kept_facts("owner-waits-v2", this):
+        for path in sorted(paths):
+            rows = kept_fact(
+                this,
+                "owner-waits-v2",
+                path.read_bytes(),
+                _owner_wait_rows,
+                lambda rows: (
+                    isinstance(rows, list)
+                    and all(
+                        isinstance(row, list)
+                        and len(row) == 2
+                        and type(row[0]) is int
+                        and isinstance(row[1], str)
+                        for row in rows
+                    )
+                ),
+            )
+            violations.extend(
+                f"{path.as_posix()}:{line}: host.owner_event_required: {what}"
+                for line, what in sorted(rows)
+            )
     return tuple(violations)
 
 
@@ -3678,6 +3801,7 @@ __all__ = [
     "load_storage_authority_registry",
     "load_store_surface",
     "mutual_package_dependencies",
+    "owner_wait_violations",
     "package_architecture_violations",
     "package_dependency_components",
     "package_root_file_violations",
