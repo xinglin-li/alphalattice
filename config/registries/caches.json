@@ -4257,6 +4257,25 @@
       },
       "description": "Shares the maintenance fingerprint across readers of the same committed writer generation."
     },
+    "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_SOURCE_WATERMARKS::market-source-watermark": {
+      "owner": "alphalattice.foundation.market_data_ops",
+      "defined_by": [
+        "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::_SOURCE_WATERMARKS"
+      ],
+      "definition_line": 345,
+      "key": "workspace database path, universe cutoff, manifest revision, resolved listing scope and through date, held with the committed writer revision it was read at",
+      "dependency_coverage": "Every coverage, revision, rebase and reapplication write the watermark reads journals a delta that advances the writer revision in its transaction",
+      "invalidation_rule": "A held value read at another writer revision is read again; full proofs and legacy files without an admitted revision read the journals directly",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the next request reads the same watermark from its journals",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _SOURCE_WATERMARKS in the market repository module"
+      },
+      "description": "Shares the execution source watermark across readers of the same committed writer generation."
+    },
     "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_READ::market-selection-read": {
       "owner": "alphalattice.foundation.market_data_ops",
       "defined_by": [

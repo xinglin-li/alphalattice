@@ -31,6 +31,7 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceConnection,
     release_workspace_database,
 )
+from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import digest as text_digest
 from alphalattice.foundation.data_layer.store import KNOWN
@@ -303,6 +304,22 @@ def test_maintenance_read_reuses_only_its_unchanged_writer_generation(
     bars(store, manifest, DAYS[-1:], 104.0, 1)
     assert store.maintenance_revision_fingerprint(manifest) != first
     assert checked == [store.path, store.path]
+    recorded = market_snapshots.recorded_source_counts
+    reads = []
+
+    def counted(connection, database, listing_ids, through, **kwargs):
+        reads.append(through)
+        return recorded(connection, database, listing_ids, through, **kwargs)
+
+    monkeypatch.setattr(market_snapshots, "recorded_source_counts", counted)
+    source = store.execution_source_watermark(manifest, through=DAYS[-1])
+    again = MarketDataRepository(store.workspace)
+    assert again.execution_source_watermark(manifest, through=DAYS[-1]) == source
+    assert reads == [DAYS[-1]]  # one read of the revision journals at one writer generation
+    bars(store, manifest, DAYS[-1:], 105.0, 1)  # corrections append bar revisions
+    corrected = store.execution_source_watermark(manifest, through=DAYS[-1])
+    assert reads == [DAYS[-1], DAYS[-1]]
+    assert corrected["bar_revision_count"] > source["bar_revision_count"]
 
 
 def _market_reference_reuses_one_manifest(
@@ -525,11 +542,30 @@ def _universe_records_follow_their_rows(
         decided_at=datetime(2026, 7, 30, 16, tzinfo=UTC),
         event_hash="",
     )
+    journal_reads: list[str] = []
+    journal = world.membership_events
+
+    def counted(profile_id: str, *args: Any, **kwargs: Any) -> Any:
+        journal_reads.append(profile_id)
+        return journal(profile_id, *args, **kwargs)
+
+    monkeypatch.setattr(world, "membership_events", counted)
     with writer.writing():
         writer.append_membership_events((reentry,))
+    # the append and the publication's admission each read the journal once; retiring the
+    # stage reads none of it
+    assert journal_reads == [profile, profile]
+    monkeypatch.setattr(world, "membership_events", journal)
+    with writer.writing():
         assert writer.membership_events(profile) == (*event, reentry)
         assert store.universe_bootstrap(profile) == record
     assert world.membership_events(profile, workspace_id="w1") == (*event, reentry)
+    # one profile's pending sequence 2 and another's pending sequence 1 read only their own
+    # events: this profile's settled sequence 1 is not read for the other's pending 1
+    lineages = {profile: world.universe_lineage("w1", profile), "other": "no-such-lineage"}
+    elsewhere = replace(event[0], market_profile_id="other", event_hash="")
+    pending = {profile: (reentry,), "other": (elsewhere,)}
+    assert set(world._settled_membership(lineages, pending)) == {(profile, 2)}
     with store._connect(read_only=True) as connection:
         assert connection.execute("SELECT count(*) FROM universe_membership_event").fetchone() == (
             0,
@@ -2019,7 +2055,11 @@ def _a_publish_takes_its_exact_keys_each_known_at_its_own_time(
             schedule.setattr(WorkspaceConnection, "execute", interleaved)
             return counts(*args, **kwargs)
 
-    with store.database.retain(read_only=False), monkeypatch.context() as schedule:
+    with (
+        store.database.retain(read_only=False),
+        monkeypatch.context() as schedule,
+        full_content_proof(),  # read the journals again, not the watermark held at its writer
+    ):
         schedule.setattr(market_snapshots, "recorded_source_counts", publish_between_reads)
         crossed = store.execution_source_watermark(manifest, through=DAYS[-1])
     assert published and crossed == unsealed, "publication must not return an empty watermark"

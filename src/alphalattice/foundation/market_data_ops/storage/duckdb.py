@@ -342,6 +342,9 @@ written in bulk."""
 COLUMNS: Final = "seq, kind, listing_id, provider, day, scope, observed_at, revision_id"
 
 _MAINTENANCE_FINGERPRINTS: BoundedMemo[tuple[object, ...], str] = BoundedMemo()
+_SOURCE_WATERMARKS: BoundedMemo[tuple[object, ...], tuple[object, dict[str, object]]] = (
+    BoundedMemo()
+)
 
 _REFUSED_UNITS: Final = frozenset({"RAW_FAILED", "QUALITY_INELIGIBLE", "AUDIT_FAILED"})
 """The onboarding unit states that end a unit refused: its onboarding never publishes it."""
@@ -8381,7 +8384,9 @@ class MarketDataRepository(WorkspaceRepository):
         Keep the published writer's coverage and the append-only revision counts in the legacy
         identity. A correction reapplied after a revert moves the writer's reapplication record
         even when the revision journal already holds that transition. The immutable outcome
-        manifest still proves the exact rows consumed at publication.
+        manifest still proves the exact rows consumed at publication. While the Market writer's
+        revision is unchanged the watermark read at it is reused, as the maintenance fingerprint
+        is; a full proof or a workspace without that revision reads it again.
         """
         manifest_listing_ids = tuple(sorted(item.listing_id for item in manifest.listings))
         listing_ids = (
@@ -8389,6 +8394,32 @@ class MarketDataRepository(WorkspaceRepository):
             if listing_ids is not None
             else manifest_listing_ids
         )
+        generation = (
+            None
+            if full_proof()
+            else market_snapshots.writer_revision(self.database, manifest.profile.market_profile_id)
+        )
+        key = (self.path, self._universe_cutoff_us, manifest.revision_sha256, listing_ids, through)
+        held = _SOURCE_WATERMARKS.get(key) if generation is not None else None
+        if held is not None and held[0] == generation:
+            return dict(held[1])
+        value = self._read_source_watermark(manifest, through, listing_ids, manifest_listing_ids)
+        if (
+            generation is not None
+            and market_snapshots.writer_revision(self.database, manifest.profile.market_profile_id)
+            == generation
+        ):
+            _SOURCE_WATERMARKS[key] = (generation, value)
+        return dict(value)
+
+    def _read_source_watermark(
+        self,
+        manifest: UniverseManifest,
+        through: date,
+        listing_ids: tuple[str, ...],
+        manifest_listing_ids: tuple[str, ...],
+    ) -> dict[str, object]:
+        """Read the source watermark from the published coverage and the revision journals."""
         with self.database.read_transaction(bind_relations=False) as connection:
             indexed = market_snapshots.enabled(connection)
             published = market_snapshots.recorded_source_counts(
