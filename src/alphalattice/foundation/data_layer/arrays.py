@@ -75,6 +75,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
     write_sealed_file,
 )
+from alphalattice.foundation.data_layer.array_archive import open_npz, write_npz
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
 from alphalattice.foundation.data_layer.root import (
@@ -173,7 +174,7 @@ def read_sealed_parquet(path: Path, digest: str, *, columns: Sequence[str]) -> p
 def npz_bytes(arrays: Mapping[str, npt.NDArray[Any]]) -> bytes:
     """Encode arrays in their supplied order using NumPy's NPZ format."""
     stream = BytesIO()
-    np.savez(stream, **arrays)
+    write_npz(stream, arrays)
     return stream.getvalue()
 
 
@@ -197,7 +198,7 @@ def iter_immutable_npz_arrays(
     payload: bytes | memoryview,
 ) -> Generator[tuple[str, npt.NDArray[Any]]]:
     """Open the archive on the supplied buffer and check each member's CRC as it is decoded."""
-    with np.load(pa.BufferReader(payload), allow_pickle=False) as archive:
+    with open_npz(pa.BufferReader(payload)) as archive:
         for member in archive.zip.infolist():
             if not member.filename.endswith(".npy"):
                 raise ValueError(f"{member.filename} is not an array")

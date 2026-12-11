@@ -2040,7 +2040,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     ),
     "npz": frozenset(
         {
-            "alphalattice.foundation.data_layer.arrays",  # the array door
+            "alphalattice.foundation.data_layer.array_archive",  # the array door's packed codec
             *_LAWFUL_BYPASSES["npz"],
         }
     ),
@@ -2107,7 +2107,7 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
         "sample memory over time with the one meter, process_metrics.ProcessResourceMonitor"
     ),
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
-    "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
+    "npz": "read and write packed arrays through data_layer.array_archive",
     "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",

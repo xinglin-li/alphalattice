@@ -1325,8 +1325,7 @@
         "alpha_research.publication.AlphaCurrentArtifactStore"
       ],
       "writers": [
-        "data_layer.history_runtime:_carry",
-        "data_layer.arrays:npz_bytes"
+        "data_layer.history_runtime:_carry"
       ],
       "readers": [
         "alpha_research.candidates.committer",
@@ -3889,10 +3888,10 @@
       "placement_reason": "The view is refreshed from the log's chunk and term rows and rebuilt when its chunk stamp no longer matches. It owns no source body or admission."
     },
     "knowledge-vector-index": {
-      "summary": "read-only float32 vector matrix and row metadata for the Host's retrieval index",
+      "summary": "read-only float32 vector matrix, row metadata and derived scope projection for the Host's retrieval index",
       "class": "derived",
       "tier": 4,
-      "home": "machine/knowledge-index.f32 and machine/knowledge-index.npz, replaced from adjacent staging files by the Host",
+      "home": "machine/knowledge-index.f32, machine/knowledge-index.npz, machine/knowledge-index.tail and machine/knowledge-index.scope.npz, maintained by the Host",
       "location": "machine-data-root",
       "bytes": null,
       "writers": ["data_layer.knowledge:NumpyVectorIndex"],
@@ -3940,6 +3939,7 @@
     }
   },
   "helpers": {
+    "data_layer.array_archive:write_npz": "the shared packed-array encoder writes to the supplied stream; the caller owns the destination and publication",
     "data_layer.arrays:write_parquet_file": "shared sealed Parquet writer; the caller owns the data family",
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",

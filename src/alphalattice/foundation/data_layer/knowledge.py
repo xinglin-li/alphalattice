@@ -12,7 +12,7 @@ import re
 import sqlite3
 import time
 import zipfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import wait
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
@@ -30,6 +30,8 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     replace_with_retry,
     retry_held,
 )
+from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
+from alphalattice.foundation.data_layer.array_archive import open_npz, write_npz
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.encoders import DEADLINE_SECONDS, SHORTLIST
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
@@ -1395,6 +1397,17 @@ SCOPE_EVENTS: Final = (
 )
 """The events whose projections are all a scope reads: a source version's workspace, kind and
 known time, its supersession or retirement, and an experience's replacement."""
+_SCOPE_ROWS: Final = (
+    "SELECT DISTINCT w.workspace_id, s.kind, v.version_id, v.known_us,"
+    " CASE WHEN retired.recorded_us IS NULL THEN v.superseded_us"
+    " WHEN v.superseded_us IS NULL THEN retired.recorded_us"
+    " ELSE min(v.superseded_us, retired.recorded_us) END, s.source_id, v.version"
+)
+_SCOPE_VALIDITY: Final = (
+    " JOIN knowledge_source s USING (source_id)"
+    " LEFT JOIN experience_made m ON s.kind = 'experience' AND m.experience_id = s.source_id"
+    " LEFT JOIN event retired ON retired.seq = m.replaced_seq"
+)
 _ROWS: Final = (
     "SELECT c.chunk_id, c.chunk_digest, c.version_id, e.embedding_id, v.source_id, c.ordinal,"
     " c.rowid, e.batch_id, e.ordinal FROM knowledge_chunk c"
@@ -1430,7 +1443,17 @@ class NumpyVectorIndex:
         self._delta = np.empty((DELTA, self._dimension), dtype=np.float32)
         self._delta_count = 0
         self._rebuild_required = False
+        self._seq: int | None = None
+        self._scope_indexed = 0
+        self._scope_event: str | None = None
+        self._known = np.empty(0, dtype=np.int64)
+        self._end = np.empty(0, dtype=np.int64)
+        self._experience = np.empty(0, dtype=np.bool_)
+        self._evidence: dict[int, tuple[str, str]] = {}
+        self._members: dict[tuple[str, str | None], np.ndarray] = {}
+        self._scopes: dict[tuple[str, str | None], np.ndarray] = {}
         try:
+            self._frontier_stamp = self._frontier()
             rows = self._after()
             # Any chunk after the files is appended to them: a BLAS product's float32 scores depend
             # on the rows it is given, so a tail scored apart from the matrix could seal other bits.
@@ -1438,9 +1461,18 @@ class NumpyVectorIndex:
                 self._write(rows)
             else:
                 self._take(rows)
-            self.refresh_scopes()
+            frontier_event = self._frontier_stamp[0]
+            loaded_scope = self._load_scope_cache(frontier_event)
+            stale_scope = self._scope_event != frontier_event or self._scope_indexed != len(
+                self._versions
+            )
+            if not loaded_scope:
+                self.refresh_scopes()
+                self._save_scope_cache()
+            elif stale_scope and self.refresh_scopes():
+                self._save_scope_cache()
         except BaseException:
-            self.close()
+            self._close_matrix()
             raise
 
     def _load(self, con: sqlite3.Connection) -> None:
@@ -1648,48 +1680,204 @@ class NumpyVectorIndex:
         tail.unlink(missing_ok=True)  # its records follow an earlier sidecar: never read again
         self._base_rows, self._tail_bytes = len(self._ids), 0
 
-    def refresh_scopes(self) -> None:
-        """Project workspace, kind and validity into arrays off the query path, as of the log's
-        last event: every write they read is a projection of a `SCOPE_EVENTS` event."""
+    def _scope_stamp(self, event: str | None) -> list[str]:
+        return [
+            "1",
+            self.recipe_id,
+            self.model_id,
+            str(len(self._ids)),
+            self._ids[-1] if self._ids else "",
+            event or "",
+        ]
+
+    def _load_scope_cache(self, event: str | None) -> bool:
+        """Load a projection only when its event and chunk prefix still belong to this index."""
+        try:
+            with open_npz(self._stem.with_suffix(".scope.npz")) as held:
+                version, recipe, model, saved_count, last_chunk, last_event = held["stamp"].tolist()
+                if [version, recipe, model] != self._scope_stamp(event)[:3]:
+                    return False
+                indexed = int(saved_count)
+                if not 0 <= indexed <= len(self._ids):
+                    return False
+                if last_chunk != (self._ids[indexed - 1] if indexed else ""):
+                    return False
+                known, end, experience = held["known"], held["end"], held["experience"]
+                count = known.size
+                if (
+                    known.shape != (count,)
+                    or known.dtype != np.int64
+                    or count > len(self._version_codes)
+                    or end.shape != (count,)
+                    or end.dtype != np.int64
+                    or experience.shape != (count,)
+                    or experience.dtype != np.bool_
+                ):
+                    return False
+                scope_keys = [
+                    (workspace, kind or None) for workspace, kind in held["scopes"].tolist()
+                ]
+                members = {key: held[f"member_{index}"] for index, key in enumerate(scope_keys)}
+                scopes = {key: held[f"positions_{index}"] for index, key in enumerate(scope_keys)}
+                if (
+                    len(members) != len(scope_keys)
+                    or any(
+                        array.ndim != 1 or array.dtype != np.bool_ or array.size > count
+                        for array in members.values()
+                    )
+                    or any(
+                        array.ndim != 1 or array.dtype != np.intp or array.size > indexed
+                        for array in scopes.values()
+                    )
+                ):
+                    return False
+                evidence = {
+                    int(code): (source, version)
+                    for code, source, version in held["evidence"].tolist()
+                }
+                seq = int(held["seq"].item())
+        except (
+            OSError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+            EOFError,
+            zipfile.BadZipFile,
+        ):
+            return False
+        cached_event = last_event or None
+        if cached_event != event and not self.store.log.read(
+            "SELECT 1 FROM event WHERE seq = ? AND event_id = ?", (seq, cached_event)
+        ):
+            return False
+        self._known, self._end, self._experience = known, end, experience
+        self._members, self._scopes, self._evidence = members, scopes, evidence
+        self._seq, self._scope_indexed = seq, indexed
+        self._scope_event = cached_event
+        return True
+
+    def _save_scope_cache(self) -> None:
+        """Publish the projection with the mapped index. A warm delta is held in memory."""
+        keys = list(self._members)
+        arrays = {
+            "stamp": np.array(self._scope_stamp(self._scope_event)),
+            "seq": np.array(self._seq, dtype=np.int64),
+            "known": self._known,
+            "end": self._end,
+            "experience": self._experience,
+            "evidence": np.array([(str(code), *key) for code, key in self._evidence.items()]),
+            "scopes": np.array([(workspace, kind or "") for workspace, kind in keys]),
+        }
+        for index, key in enumerate(keys):
+            arrays[f"member_{index}"] = self._members[key]
+            arrays[f"positions_{index}"] = self._scopes[key]
+        write_sealed_file(
+            self._stem.with_suffix(".scope.npz"), lambda output: write_npz(output, arrays)
+        )
+
+    def refresh_scopes(self) -> bool:
+        """Advance the projection and report whether the held rows or facts changed."""
         with self.store.log.reading() as con:
-            self._seq = con.execute("SELECT coalesce(max(seq), 0) FROM event").fetchone()[0]
-            rows = con.execute(
-                "SELECT DISTINCT w.workspace_id, s.kind, v.version_id, v.known_us,"
-                " CASE WHEN retired.recorded_us IS NULL THEN v.superseded_us"
-                " WHEN v.superseded_us IS NULL THEN retired.recorded_us"
-                " ELSE min(v.superseded_us, retired.recorded_us) END, s.source_id, v.version"
-                " FROM knowledge_workspace_source w"
-                " JOIN knowledge_source_version v USING (version_id)"
-                " JOIN knowledge_source s USING (source_id)"
-                " LEFT JOIN experience_made m ON s.kind = 'experience'"
-                " AND m.experience_id = s.source_id"
-                " LEFT JOIN event retired ON retired.seq = m.replaced_seq"
-            ).fetchall()
-        known = np.zeros(len(self._version_codes), dtype=np.int64)
-        end = np.full(len(self._version_codes), np.iinfo(np.int64).max, dtype=np.int64)
-        experience = np.zeros(len(self._version_codes), dtype=np.bool_)
-        evidence: dict[int, tuple[str, str]] = {}
-        codes: dict[tuple[str, str | None], set[int]] = {}
-        for workspace, kind, version_id, start, superseded, source_id, version_id_external in rows:
+            head = con.execute(
+                "SELECT seq, event_id FROM event ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            sequence, event = (0, None) if head is None else head
+            if self._seq is None:
+                rows = con.execute(
+                    _SCOPE_ROWS + " FROM knowledge_workspace_source w"
+                    " JOIN knowledge_source_version v USING (version_id)" + _SCOPE_VALIDITY
+                )
+            else:
+                rows = con.execute(
+                    "WITH touched_sources AS ("
+                    " SELECT subject_id AS source_id FROM event"
+                    " WHERE seq > ? AND type IN (?, ?)"
+                    " UNION SELECT m.experience_id FROM event e"
+                    " JOIN experience_made m ON e.seq = m.replaced_seq"
+                    " WHERE e.seq > ? AND e.type = 'experience.recorded'"
+                    "), touched_versions AS ("
+                    " SELECT v.version_id FROM touched_sources t"
+                    " JOIN knowledge_source_version v USING (source_id)"
+                    " UNION SELECT value FROM json_each(?)"
+                    ") "
+                    + _SCOPE_ROWS
+                    + " FROM touched_versions t JOIN knowledge_source_version v USING (version_id)"
+                    " JOIN event w ON w.type = 'knowledge.revision_published'"
+                    " AND w.subject_id = v.source_id"
+                    " AND json_extract(w.attrs, '$.version_id') = v.version_id" + _SCOPE_VALIDITY,
+                    (
+                        self._seq,
+                        *SCOPE_EVENTS[:2],
+                        self._seq,
+                        json.dumps(sorted(set(self._versions[self._scope_indexed :]))),
+                    ),
+                )
+            snapshot = tuple(rows)
+        changed = self._apply_scope_rows(snapshot)
+        self._seq, self._scope_indexed = sequence, len(self._versions)
+        self._scope_event = event
+        return changed
+
+    def _apply_scope_rows(self, rows: Iterable[sqlite3.Row]) -> bool:
+        """Refresh only the changed version facts and the scopes holding their rows."""
+        version_count = len(self._version_codes)
+        added = version_count - len(self._known)
+        infinity = np.iinfo(np.int64).max
+        if added:
+            self._known = np.pad(self._known, (0, added))
+            self._end = np.pad(self._end, (0, added), constant_values=infinity)
+            self._experience = np.pad(self._experience, (0, added))
+        changed = self._scope_indexed != len(self._versions)
+        added_codes = set(self._codes[self._scope_indexed :])
+        touched: dict[tuple[str, str | None], set[int]] = {}
+        for workspace, kind, version_id, start, superseded, source_id, external in rows:
             code = self._version_codes.get(version_id)
             if code is None:
                 continue
-            known[code] = start
-            if superseded is not None:
-                end[code] = superseded
-            experience[code] = kind == "experience"
-            if kind == "evidence":
-                evidence[code] = (source_id, version_id_external)
-            codes.setdefault((workspace, kind), set()).add(code)
-            codes.setdefault((workspace, None), set()).add(code)
-        self._known, self._end = known, end
-        self._experience, self._evidence = experience, evidence
-        members, scopes = {}, {}
-        for scope, values in codes.items():
-            member = np.zeros(len(self._version_codes), dtype=np.bool_)
-            member[list(values)] = True
-            members[scope], scopes[scope] = member, np.flatnonzero(member[self._codes])
-        self._members, self._scopes = members, scopes
+            facts = start, infinity if superseded is None else superseded, kind == "experience"
+            if facts != (self._known[code], self._end[code], self._experience[code]):
+                self._known[code], self._end[code], self._experience[code] = facts
+                changed = True
+            if kind == "evidence" and self._evidence.get(code) != (source_id, external):
+                self._evidence[code] = (source_id, external)
+                changed = True
+            for scope in ((workspace, kind), (workspace, None)):
+                member = self._members.get(scope)
+                if member is None or code >= len(member) or not member[code] or code in added_codes:
+                    touched.setdefault(scope, set()).add(code)
+        for scope, codes in touched.items():
+            self._extend_scope(
+                scope, np.array(sorted(codes), dtype=self._codes.dtype), version_count
+            )
+        return changed or bool(touched)
+
+    def _extend_scope(
+        self, scope: tuple[str, str | None], codes: NDArray[np.int32], version_count: int
+    ) -> None:
+        """Insert only admitted version ranges into this scope's ordered row positions."""
+        member = self._members.get(scope)
+        if member is None:
+            member = np.zeros(version_count, dtype=np.bool_)
+        elif len(member) < version_count:
+            member = np.pad(member, (0, version_count - len(member)))
+        # A recipe writes a version's chunks in one ordered insert. Version codes are assigned
+        # in that same order, so each code's rows occupy one contiguous range in the matrix.
+        starts = np.searchsorted(self._codes, codes)
+        stops = np.searchsorted(self._codes, codes, side="right")
+        np.maximum(starts, self._scope_indexed, where=member[codes], out=starts)
+        member[codes] = True
+        sizes = stops - starts
+        positions = np.repeat(stops - sizes.cumsum(), sizes)
+        positions += np.arange(len(positions), dtype=np.intp)
+        held = self._scopes.get(scope)
+        if held is not None:
+            if held.size and positions.size and positions[0] < held[-1]:
+                positions = np.insert(held, np.searchsorted(held, positions), positions)
+            else:
+                positions = np.concatenate((held, positions))
+        self._members[scope] = member
+        self._scopes[scope] = positions
 
     def _scopes_moved(self) -> bool:
         """Whether an event since the scopes were projected changed what they admit: one seek
@@ -1702,12 +1890,26 @@ class NumpyVectorIndex:
             self._seq = head
         return bool(moved)
 
+    def _frontier(self) -> tuple[str | None, str | None]:
+        """Read the latest event and chunk in one statement.
+
+        Indexed chunks and their embeddings can commit without a new event.
+        """
+        event, chunk = self.store.log.read(
+            "SELECT (SELECT event_id FROM event ORDER BY seq DESC LIMIT 1),"
+            " (SELECT chunk_id FROM knowledge_chunk ORDER BY rowid DESC LIMIT 1)"
+        )[0]
+        return event, chunk
+
     def refresh(self) -> bool:
-        """Add the chunks encoded since to the delta, and project the scopes again when chunks
-        were added or a `SCOPE_EVENTS` event was recorded since; on an unchanged log it costs
-        two indexed seeks. False asks the Host for a rebuild, which writes the chunks into new
-        derived files."""
+        """Advance chunks and scopes after the combined frontier moves.
+
+        False asks the Host for a rebuild of the vector files.
+        """
         with self._guard:
+            frontier = self._frontier()
+            if frontier == self._frontier_stamp:
+                return not self._rebuild_required
             rows = self._after()
             if self._delta_count + len(rows) > DELTA:
                 self._rebuild_required = True
@@ -1716,6 +1918,7 @@ class NumpyVectorIndex:
                 self._add(rows)
             if rows or self._scopes_moved():
                 self.refresh_scopes()
+            self._frontier_stamp = frontier
             self._rebuild_required = False
             return True
 
@@ -1775,7 +1978,9 @@ class NumpyVectorIndex:
             return [], []
         if scope.ranges:  # the rows inside the ranges first, then those the scope holds
             inside = self._in_ranges(scope.ranges)
-            scoped = inside[self._members[scope.workspace, scope.kind][self._codes[inside]]]
+            member = self._members[scope.workspace, scope.kind]
+            indexed = inside[self._codes[inside] < len(member)]
+            scoped = indexed[member[self._codes[indexed]]]
         codes = self._codes[scoped]
         eligible_mask = self._known[codes] <= scope.cutoff_us
         retired = scope.cutoff_us >= self._end[codes]
@@ -1899,7 +2104,7 @@ class NumpyVectorIndex:
         self.matrix = self._none()
 
     def close(self) -> None:
-        """Release the mapping of the derived matrix; its files stay for the next open."""
+        """Release the held matrix."""
         self._close_matrix()
 
     def __enter__(self) -> Self:

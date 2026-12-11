@@ -37,7 +37,7 @@
     "src/alphalattice/foundation/data_layer/history_runtime.py::row-crossing[fetchall]": 1,
     "src/alphalattice/foundation/data_layer/history_sector_results.py::row-crossing[fetchall]": 1,
     "src/alphalattice/foundation/data_layer/inputs.py::row-crossing[fetchall]": 1,
-    "src/alphalattice/foundation/data_layer/knowledge.py::row-crossing[fetchall]": 5,
+    "src/alphalattice/foundation/data_layer/knowledge.py::row-crossing[fetchall]": 4,
     "src/alphalattice/foundation/data_layer/log.py::row-crossing[fetchall]": 2,
     "src/alphalattice/foundation/data_layer/market_health.py::row-crossing[fetchall]": 1,
     "src/alphalattice/foundation/data_layer/project.py::row-crossing[fetchall]": 3,

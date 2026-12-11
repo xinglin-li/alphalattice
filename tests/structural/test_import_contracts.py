@@ -952,7 +952,7 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
 }
 _REPAIRS = {  # each held owner's repair, as its refusal names it
     "lake-file": "keep the body in the lake or the data layer's kept files through StorePort",
-    "npz": "read and write packed arrays through data_layer.arrays (immutable_npz_arrays)",
+    "npz": "read and write packed arrays through data_layer.array_archive",
     "heartbeat-age": "read a Task's age through task_control.contracts.task_last_seen",
     "attach-file": "read the database through the instance workspace_runtime.database keeps",
     "held-log": "read the Host log through one reader the log keeps per process, not per call",
@@ -1156,7 +1156,7 @@ _HELD_PASSING = (  # (kind, module, source): its owner, a lawful row, or a looka
     ),
     (
         "npz",
-        "alphalattice.foundation.data_layer.arrays",
+        "alphalattice.foundation.data_layer.array_archive",
         "import numpy as np\ndef keep(p):\n    np.load(p)\n",
     ),
     (
