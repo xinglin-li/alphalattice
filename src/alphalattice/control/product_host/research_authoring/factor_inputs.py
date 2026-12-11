@@ -1217,7 +1217,13 @@ def _seal_factor_inputs(
             if not _file_proofs_match_paths(deferred):
                 raise AuthoringError("research_experiment.input_file_replaced_during_verification")
     else:
-        MarketDataRepository(source).load_universe_manifest_revision(universe)
+        market = MarketDataRepository(source)
+        with (
+            market_snapshots.proved_selection_index(market.path, database_hash)
+            if index_seal is not None
+            else nullcontext()
+        ):
+            market.load_universe_manifest_revision(universe)
         links_available = False
         with staging_directory(parent) as probe:
             first = Path(probe) / "first"

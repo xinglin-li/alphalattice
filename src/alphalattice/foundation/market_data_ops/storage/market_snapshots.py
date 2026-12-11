@@ -6,7 +6,7 @@ import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, wait
 from contextlib import closing, contextmanager
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
 from datetime import date
 from functools import partial
 from pathlib import Path
@@ -21,6 +21,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     BoundedMemo,
     StageBlake3,
 )
+from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -758,6 +759,23 @@ def _published(connection: Any) -> object:
     return storage.first(connection.execute(f"SELECT snapshot_id, cutoff_us FROM {ANCHOR}"))
 
 
+_PROVED_INDEX: ContextVar[tuple[Path, str] | None] = ContextVar("proved_market_index", default=None)
+
+
+@contextmanager
+def proved_selection_index(database: Path, digest: str) -> Iterator[None]:
+    """Carry a frozen index's proved raw digest through its binder's universe read.
+
+    The binder has confirmed the file at this name and holds its writer lease.
+    This scope only supplies the input to the existing content-fact lookup.
+    """
+    token = _PROVED_INDEX.set((database, digest))
+    try:
+        yield
+    finally:
+        _PROVED_INDEX.reset(token)
+
+
 def _selection_generation(connection: Any, database: Path) -> tuple[object, object]:
     """Read an anchor with the writer's committed revision or the frozen file's proved identity."""
     anchor = _published(connection)
@@ -772,7 +790,12 @@ def _selection_generation(connection: Any, database: Path) -> tuple[object, obje
         )
         if values:
             return anchor, ("writer", tuple(values))
-    digest = file_fact(database, "digest")
+    proved = _PROVED_INDEX.get()
+    digest = (
+        proved[1]
+        if proved is not None and proved[0] == database and file_trust()
+        else file_fact(database, "digest")
+    )
     if digest is not None:
         sealed = file_fact(database, CONTENT_FACT, _content=digest)
         if sealed is not None:
