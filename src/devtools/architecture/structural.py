@@ -1333,6 +1333,12 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
 _SAMPLED_FILE_READS = frozenset({"exists", "is_file", "isfile", "is_dir", "isdir"})
 """The calls that sample a file's presence: a readiness read by one is a poll, never an event."""
 _SAMPLED_WAITS = frozenset({"wait_until", "wait_for"})
+_SAMPLED_READS: Final = (
+    *((name, "a sampled file") for name in sorted(_SAMPLED_FILE_READS)),
+    ("poll", "a sampled exit"),  # a process's exit, which its owner's blocking wait reaps
+)
+"""What a wait that samples instead of blocking reads, by the call that samples it: pairs, so
+the scan's loaded identity holds them and a change to them is a fresh scan."""
 
 
 def _called_name(node: ast.AST | None) -> str | None:
@@ -1347,11 +1353,17 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
     """Each wait on an Event no writer holds, and each readiness wait that samples a file, with
     its line: an Event made and waited on in one call, or made in a function that only waits on
     it, looks at or clears it; a wait helper's predicate, positional or `check=`, or a sleeping
-    loop's test, that reads a file's presence."""
+    loop's test, that reads a file's presence or polls a process's exit (a loop that sleeps
+    between polls; one that blocks on the process's own wait is its owner's)."""
     rows: set[tuple[int, str]] = set()
 
-    def samples(node: ast.AST) -> bool:
-        return any(_called_name(part) in _SAMPLED_FILE_READS for part in ast.walk(node))
+    labels = dict(_SAMPLED_READS)
+
+    def sampled(node: ast.AST) -> str | None:
+        return next(
+            (labels[name] for part in ast.walk(node) if (name := _called_name(part)) in labels),
+            None,
+        )
 
     tree = ast.parse(file_text(data))
     events = {"Event"} | {
@@ -1364,10 +1376,19 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             rows |= _unwritten_event_waits(node, events)
-        predicate = None
+        what = None
         if isinstance(node, ast.Call) and _called_name(node) in _SAMPLED_WAITS:
             given = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "check")]
             predicate = next((part for part in given if isinstance(part, ast.Lambda)), None)
+            what = None if predicate is None else sampled(predicate.body)
+        elif isinstance(node, ast.While):
+            pauses = {_called_name(part) for part in ast.walk(node)}
+            what = sampled(node.test)
+            # A timed pause (`sleep`, `waits.pause`) between polls samples; a loop that blocks on
+            # the process itself (its `wait`) is its owner's wait.
+            timed = bool(pauses & {"sleep", "pause"})
+            if not (timed or ("wait" in pauses and what == "a sampled file")):
+                what = None
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -1375,15 +1396,8 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
             and _called_name(node.func.value) in events
         ):
             rows.add((node.lineno, "a fresh Event"))
-        elif isinstance(node, ast.Call | ast.While) and (
-            (predicate is not None and samples(predicate.body))
-            or (
-                isinstance(node, ast.While)
-                and samples(node.test)
-                and any(_called_name(part) in {"sleep", "wait"} for part in ast.walk(node))
-            )
-        ):
-            rows.add((node.lineno, "a sampled file"))
+        elif what is not None and isinstance(node, ast.Call | ast.While):
+            rows.add((node.lineno, what))
     return [list(row) for row in sorted(rows)]
 
 
@@ -1428,11 +1442,11 @@ def owner_wait_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
     frame, an Event its writer holds, or the end of the tree."""
     violations: list[str] = []
     this = sys.modules[__name__]
-    with kept_facts("owner-waits-v2", this):
+    with kept_facts("owner-waits-v4", this):
         for path in sorted(paths):
             rows = kept_fact(
                 this,
-                "owner-waits-v2",
+                "owner-waits-v4",
                 path.read_bytes(),
                 _owner_wait_rows,
                 lambda rows: (

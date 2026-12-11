@@ -1815,6 +1815,13 @@
       "layer": "integration",
       "seconds": 2
     },
+    "data_layer.standalone_outcome_reads_share_one_read_session": {
+      "description": "If each standalone outcome read opened its own read session, a process would load the extensions, attach the catalog and define the views again for every read.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The census wraps the data layer's setup owners as a fresh process imports them, so only a child process started with it counts each setup step."
+    },
     "data_layer.start_collects_what_no_write_owns": {
       "description": "Start collects staging no producer holds and data files the catalog does not name, holding each admission's lock while it does, so a producer's staging is never lost.",
       "lower_layer": "Collection reads a real DuckLake catalog's file tables and deletes files on disk.",
@@ -2385,6 +2392,12 @@
       "owner": "alphalattice.kernel.execution",
       "layer": "unit",
       "seconds": 1
+    },
+    "execution.a_piped_service_is_reaped_on_its_own_exit": {
+      "description": "If a piped service's end sampled its exit or skipped the kill past its bound, its owner would reap it late or leave a service running after its reader closed.",
+      "owner": "alphalattice.kernel.execution",
+      "layer": "contract",
+      "seconds": 4
     },
     "execution.a_removed_cgroup_reads_as_stopped": {
       "description": "A killed Linux cgroup whose emptied scope its manager removed, its events file gone or reading ENODEV, has stopped; any other refusal to read it is raised.",

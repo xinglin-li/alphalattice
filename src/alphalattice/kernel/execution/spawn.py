@@ -31,7 +31,7 @@ from functools import partial
 from multiprocessing.context import BaseContext
 from pathlib import Path
 from sys import _getframe
-from typing import Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from alphalattice.kernel.files import replace_with_retry
 from alphalattice.kernel.resources import (
@@ -210,10 +210,35 @@ class TreeMemory:
             raise TreeMemoryLimit(f"spawn.tree_memory_limit: {self._details()}")
 
 
-def start_piped(args: list[str]) -> subprocess.Popen[bytes]:
+if TYPE_CHECKING:
+    _PipedProcess = subprocess.Popen[bytes]
+else:  # Popen[bytes] is no base class at run time
+    _PipedProcess = subprocess.Popen
+
+
+class PipedService(_PipedProcess):
+    """A piped service `start_piped` started: a process that ends and reaps itself (`end`)."""
+
+    def end(self, *, kill: bool, seconds: float) -> None:
+        """End this service and reap it on its own exit: killed at once, or with its input closed
+        and killed if it has not returned within `seconds`; each wait blocks on the process
+        (`Popen.wait`), never sampling it."""
+        assert self.stdin is not None
+        if kill:
+            self.kill()
+        else:
+            self.stdin.close()
+        try:
+            self.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            self.wait(timeout=seconds)
+
+
+def start_piped(args: list[str]) -> PipedService:
     """Start the Host log reader's single service, returned by its Host owner and labelled
     with its kind, log_reader."""
-    process = subprocess.Popen(
+    process = PipedService(
         args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

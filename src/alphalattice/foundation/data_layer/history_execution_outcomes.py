@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -24,9 +24,6 @@ from alphalattice.foundation.data_layer.history_runtime import (
     store,
 )
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
-from alphalattice.foundation.data_layer.reading import (
-    reading_session,
-)
 from alphalattice.foundation.data_layer.result_receipts import (
     matches_result_values,
     read_result_receipts,
@@ -435,24 +432,26 @@ def read_local_qa_part(
 
 @contextmanager
 def _execution_outcome_query(content_hash: str, query: str) -> Iterator[tuple[str, Any] | None]:
+    """The outcome's rows on the catalog this process holds for its root (`catalog_projection`):
+    the Host's, or outside a Host the process's one read session, opened once and closed at its
+    owning lifetime, never a session per read. A Host with no catalog session refuses first."""
     in_host = recording()
-    connection = (
-        _open.get("duckdb")
-        if in_host
-        else reading_session(_open.get("root") or data_root(), log=False)
-    )
-    if connection is None:
+    if in_host and _open.get("duckdb") is None:
         raise DataError("the outcome catalog is unavailable", code="data_layer.history_unavailable")
-    with nullcontext(connection) if in_host else closing(connection):
-        artifact = _recorded_outcome_artifact_id(content_hash)
-        if artifact is None:
-            yield None
-        elif in_host:
-            with catalog_projection("execution_outcome", query, (artifact,)) as result:
-                if result is None:
-                    raise DataError(
-                        "the outcome catalog is unavailable", code="data_layer.history_unavailable"
-                    )
-                yield artifact, result
-        else:
-            yield artifact, connection.sql(query, params=(artifact,))
+    artifact = _recorded_outcome_artifact_id(content_hash)
+    if artifact is None:
+        yield None
+        return
+    held = (
+        catalog_projection("execution_outcome", query, (artifact,))
+        if in_host
+        else catalog_projection(
+            "execution_outcome", query, (artifact,), root=_open.get("root") or data_root()
+        )
+    )
+    with held as result:
+        if result is None:
+            raise DataError(
+                "the outcome catalog is unavailable", code="data_layer.history_unavailable"
+            )
+        yield artifact, result

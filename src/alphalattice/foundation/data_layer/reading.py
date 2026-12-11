@@ -17,7 +17,6 @@ import json
 import pickle
 import sqlite3
 import struct
-import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
@@ -27,7 +26,6 @@ from typing import IO, Any
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
 from alphalattice.foundation.data_layer import sql_read
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import read_committed_log
@@ -186,7 +184,7 @@ class LogReader:
     def __init__(self, root: Path) -> None:
         """A reader of `root`'s log views and the executor for its request pipe."""
         self.root = root
-        self._child: subprocess.Popen[bytes] | None = None
+        self._child: child_process.PipedService | None = None
         self._used = False
         self._answers: ThreadWork | None = None
 
@@ -196,7 +194,7 @@ class LogReader:
             with suppress(OSError, MemoryError):
                 self._child = self._launch()  # a refused spawn is still retried on read
 
-    def _launch(self) -> subprocess.Popen[bytes]:
+    def _launch(self) -> child_process.PipedService:
         return child_process.start_piped([sys.executable, "-m", __name__, str(self.root)])
 
     def read(self, name: str, **filters: Any) -> Any:
@@ -233,7 +231,7 @@ class LogReader:
                 answers.close(cancel_pending=False)
 
 
-def _ask(child: subprocess.Popen[bytes], request: Any, answers: ThreadWork, root: Path) -> Any:
+def _ask(child: child_process.PipedService, request: Any, answers: ThreadWork, root: Path) -> Any:
     """One read's exchange with the reader's process `child`, its answer awaited on `answers`:
     a read's own refusal raised again by its code; refused as `data_layer.history_unavailable`
     when the process cannot answer, or has not within READ_SECONDS, when it is ended and reaped,
@@ -263,19 +261,11 @@ def _ask(child: subprocess.Popen[bytes], request: Any, answers: ThreadWork, root
     return value
 
 
-def _end(child: subprocess.Popen[bytes], *, kill: bool) -> None:
-    """End the reader's process and reap it: killed at once, or with its input closed, killed if
-    it has not returned within ten seconds."""
-    assert child.stdin is not None
-    if kill:
-        child.kill()
-    else:
-        child.stdin.close()
-    try:
-        wait_until(lambda _left: child.poll() is not None, timeout=10, what="the reader to end")
-    except WaitTimeout:
-        child.kill()
-        wait_until(lambda _left: child.poll() is not None, timeout=10, what="the reader killed")
+def _end(child: child_process.PipedService, *, kill: bool) -> None:
+    """End the reader's process and reap it through its own owner (`PipedService.end`):
+    killed at once, or with its input closed, killed if it has not returned within ten
+    seconds."""
+    child.end(kill=kill, seconds=10)
 
 
 def _send(stream: IO[bytes], value: Any) -> None:

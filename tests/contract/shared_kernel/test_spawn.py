@@ -1417,3 +1417,33 @@ def test_a_reap_timeout_keeps_the_childs_original_stop(monkeypatch):
     assert raised.value is failure
     assert attempts == ["tree", "stdout", "stderr"]
     child.kill.assert_called_once_with()
+
+
+@pytest.mark.proves("execution.a_piped_service_is_reaped_on_its_own_exit")
+@pytest.mark.parametrize("ending", ["input-closed", "killed-at-once", "killed-past-its-bound"])
+def test_a_piped_service_ends_and_is_reaped_by_its_owner(ending: str) -> None:
+    """A piped service ends with its input closed and is reaped on its own exit; killed at once
+    when asked; and killed once its bound passes when closing its input does not end it."""
+    stays = ending == "killed-past-its-bound"  # a service that never reads its input
+    holds = "import threading; threading.Event().wait()" if stays else "sys.stdin.read()"
+    body = f"import sys; print('ready', flush=True); {holds}"
+    process = execution_spawn.start_piped([sys.executable, "-c", body])
+    startup = ThreadPoolExecutor(1)  # its interpreter's start has a bound of its own
+    try:
+        assert process.stdout is not None
+        assert startup.submit(process.stdout.readline).result(timeout=60).strip() == b"ready"
+        started = time.monotonic()  # the reap window opens on the ready service
+        process.end(kill=ending == "killed-at-once", seconds=1)
+    finally:
+        if process.poll() is None:  # a service that never got ready ends here, its read with it
+            process.kill()
+            process.wait(10)
+        startup.shutdown()
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                stream.close()
+    took = time.monotonic() - started
+
+    assert process.returncode is not None
+    assert (process.returncode == 0) == (ending == "input-closed")
+    assert took < 10 and (took >= 1) == stays

@@ -13480,9 +13480,9 @@
 "count": 3,
 "description": "The eight-byte length header that frames each pickled message exchanged with the reader's pipe."
 },
-"src/alphalattice/foundation/data_layer/reading.py::timeout::10": {
+"src/alphalattice/foundation/data_layer/reading.py::seconds::10": {
 "class": "EXECUTION",
-"count": 2,
+"count": 1,
 "description": "The seconds to wait for the reader to end, and again for it to be killed, before giving up."
 },
 "src/alphalattice/foundation/data_layer/recall.py::CAPACITY::512": {
