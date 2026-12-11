@@ -113,10 +113,147 @@ def response(model="claude-haiku-5-5", cache_read=0, second=30, write=0, hour=0)
     )
 
 
+def recorded_transition(second, operation, status, **subject):
+    return dict(
+        at=at(second), workspace="research", operation=operation, status=status, subject=subject
+    )
+
+
+# The status and selector fields kept in the r20 and r21 archived product logs.
+_SELECTION = dict(
+    update_task_id="dated", update_publication_hash="positions", review_publication_hash="review"
+)
+_REVIEW = (
+    recorded_transition(15, "road.ended", "REVIEW_PUBLISHED", goal_id="journey", **_SELECTION),
+    recorded_transition(16, "ROAD_RUN", "ENDED", goal_id="journey"),
+)
+_FLOOR = recorded_transition(
+    24, "COMMITTEE_OPEN", "COMMITTEE_OPEN", goal_id="journey", update_task_id="dated"
+)
+_DELIVERY = recorded_transition(
+    40,
+    "EXPERIMENT_DELIVERY_EXPORT",
+    "RESEARCH_DELIVERY_EXPORTED",
+    goal_id="journey",
+    export_hash="printed",
+    **_SELECTION,
+) | {"closed_committee": True}
+_CLOSE = recorded_transition(42, "GOAL_SUBMIT", "COMPLETE", goal_id="journey")
+_WAIT = recorded_transition(35, "ROAD_RUN", "PERSON_DECISION", goal_id="journey")
+_R20_REPORT = (*_REVIEW, _FLOOR, _DELIVERY)
+
+
+@pytest.mark.parametrize(
+    ("records", "daily", "missing", "host_instances", "host_event"),
+    [
+        pytest.param(
+            (),
+            False,
+            "dated Evidence and CRO review published",
+            None,
+            None,
+            id="no-product-records",
+        ),
+        pytest.param(_R20_REPORT, False, None, None, None, id="r20-first-day"),
+        pytest.param((*_REVIEW, _CLOSE), True, None, None, None, id="r20-daily-close"),
+        pytest.param(
+            (_WAIT,),
+            False,
+            "dated Evidence and CRO review published",
+            None,
+            None,
+            id="r21-first-day",
+        ),
+        pytest.param((*_REVIEW, _WAIT, _CLOSE), True, None, None, None, id="r21-daily-close"),
+        pytest.param(
+            (*_REVIEW, _FLOOR, _DELIVERY | {"closed_committee": False}),
+            False,
+            "committee report delivered",
+            None,
+            None,
+            id="export-while-open",
+        ),
+        pytest.param(
+            (*_REVIEW, _FLOOR, _DELIVERY | {"status": "REFUSED"}),
+            False,
+            "committee report delivered",
+            None,
+            None,
+            id="export-refused",
+        ),
+        pytest.param(
+            (
+                *_REVIEW,
+                _FLOOR,
+                _DELIVERY
+                | {"subject": _DELIVERY["subject"] | {"review_publication_hash": "other"}},
+            ),
+            False,
+            "committee report delivered",
+            None,
+            None,
+            id="different-review",
+        ),
+        pytest.param(
+            (*_REVIEW, _CLOSE | {"subject": {"goal_id": "other"}}),
+            True,
+            "Daily goal closed",
+            None,
+            None,
+            id="different-goal",
+        ),
+        pytest.param(
+            _R20_REPORT,
+            False,
+            None,
+            [[(42, 10)], [], [(42, 17)]],
+            "Host restart",
+            id="planted-kill-recovered",
+        ),
+        pytest.param(
+            _R20_REPORT, False, None, [[(42, 10)], [], []], "Host exit", id="planted-kill"
+        ),
+    ],
+)
+def test_the_journey_requires_product_transitions_and_names_a_host_change(
+    tmp_path, records, daily, missing, host_instances, host_event
+):
+    transcript = write(tmp_path / "lead.jsonl", day())
+    tasks = tmp_path / "tasks.tsv"
+    tasks.write_text("", encoding="utf-8")
+    samples = (
+        write(
+            tmp_path / "samples.jsonl",
+            [
+                dict(at=at(second), host_instances=instances)
+                for second, instances in zip((12, 26, 37), host_instances, strict=True)
+            ],
+        )
+        if host_instances is not None
+        else None
+    )
+
+    options = dict(records=records, daily=daily) if records else {}
+    result = report(transcript=transcript, tasks=tasks, report_turn=1, samples=samples, **options)
+    assert result["minutes_to_report"] == (None if missing else 0.8)
+    words = readme(result)
+    assert result["first_missing_transition"] == missing
+    if missing:
+        assert result["journey_status"] == "INCOMPLETE"
+        assert missing in words and "Minutes to the report" not in words
+    else:
+        assert result["journey_status"] == "COMPLETE"
+    if host_event:
+        changes = result["defects"]["host_changes"]
+        assert len(changes) == 1
+        assert changes[0]["event"] == host_event and changes[0]["at"] == at(26)
+        assert host_event in words
+
+
 def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_path):
     """requirement: the report gives minutes to its report turn, AlphaLattice's share, cost by
     role from each role's usage reading, and names a person message that is not the scenario's
-    words; a report turn the run lacks, or one it began and never ended, is refused by name."""
+    words. A run that ends before its expected transition is incomplete."""
     transcript = write(tmp_path / "lead.jsonl", day())
     tasks = tmp_path / "tasks.tsv"
     tasks.write_text(f"{at(20)}\t{at(40)}\tbuild\n", encoding="utf-8")
@@ -130,7 +267,12 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
     ]
 
     result = report(
-        transcript=transcript, tasks=tasks, report_turn=1, words=words, readings=readings
+        transcript=transcript,
+        tasks=tasks,
+        report_turn=1,
+        words=words,
+        readings=readings,
+        records=_R20_REPORT,
     )
 
     assert (result["minutes_to_report"], result["alphalattice_minutes"]) == (0.8, 0.6)
@@ -147,11 +289,12 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
     assert result["defects"]["interventions"] == ["17:01:00"]
     assert result["final_report"] == "The book\n\nis built."  # every block of the message
     assert "**0.8**" in readme(result)
-    with pytest.raises(ValueError, match="report_turn_absent"):
-        report(transcript=transcript, tasks=tasks, report_turn=3)
-    cut = write(tmp_path / "cut.jsonl", day()[:-1])  # stopped after turn 2's message, unanswered
-    with pytest.raises(ValueError, match="report_turn_unfinished"):
-        report(transcript=cut, tasks=tasks, report_turn=2)
+    cut = write(tmp_path / "cut.jsonl", day()[:-1])  # stopped during the second turn
+    for kept, target in ((transcript, 3), (cut, 2)):
+        incomplete = report(transcript=kept, tasks=tasks, report_turn=target)
+        assert incomplete["journey_status"] == "INCOMPLETE"
+        assert incomplete["minutes_to_report"] is None
+        assert incomplete["first_missing_transition"] == "dated Evidence and CRO review published"
 
 
 @pytest.mark.parametrize(
@@ -247,7 +390,7 @@ def test_a_codex_rollout_reads_as_the_same_report(tmp_path, command):
     tasks = tmp_path / "tasks.tsv"
     tasks.write_text("", encoding="utf-8")
 
-    result = report(transcript=lead, tasks=tasks, report_turn=1)
+    result = report(transcript=lead, tasks=tasks, report_turn=1, records=_R20_REPORT)
 
     turns = [["2026-12-08T17:00:00Z", "2026-12-08T17:00:48Z"]]  # its own end; a wake ends none
     assert result["span"]["turns"] == turns and result["span"]["end"] == "2026-12-08T17:01:10Z"

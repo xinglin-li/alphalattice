@@ -15,11 +15,15 @@ import shutil
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import yaml
+
+from devtools.evaluation.real_use_report import write_files
 
 ROOTS = (
     "ALPHALATTICE_DATA_ROOT",
@@ -369,25 +373,218 @@ def rows(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.split("\n")[:-1] if line.strip()]
 
 
+LogReader = Callable[[Path], AbstractContextManager[Any]]
+
+
+def _observation_attributes(attrs: str, text: str | None) -> dict[str, Any]:
+    record = json.loads(attrs)
+    if record.get("observation", {}).get("in_text"):
+        return json.loads(text)["attributes"] if text is not None else {}
+    return record
+
+
+def _closed_export_floor(
+    workspace: Path,
+    subject: dict[str, Any],
+    requested_at: str,
+    verdict_before_request: bool,
+) -> bool:
+    """Prove that this export selected its own floor and that it was already closed at entry."""
+    if not (goal := subject.get("goal_id")) or str(UUID(goal)) != goal:
+        return False
+    ledger = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
+    if not ledger.resolve().is_relative_to(workspace) or not ledger.is_dir():
+        return False
+    keys = (
+        "update_task_id",
+        "update_publication_hash",
+        "position_basis",
+        "review_publication_hash",
+    )
+    for path in ledger.iterdir():
+        if path.suffix != ".json" or not path.resolve().is_relative_to(ledger.resolve()):
+            continue
+        opened = json.loads(path.read_bytes()).get("committee_open") or {}
+        selection = (opened.get("selector") or {}) | (opened.get("review") or {})
+        if all(subject.get(key) and subject[key] == selection.get(key) for key in keys):
+            break
+    else:
+        return False
+
+    return verdict_before_request or (
+        datetime.fromisoformat(opened["closes_at"]) <= datetime.fromisoformat(requested_at)
+    )
+
+
+def _journey_ledgers(folder: Path, spaces: Iterable[Path]) -> dict[Path, dict[str, list[Path]]]:
+    """Find the committed log the journey's workspace manifests actually name."""
+    ledgers: dict[Path, dict[str, list[Path]]] = {}
+    for space in spaces:
+        space = space.resolve()
+        manifest = space / "research-workspace.json"
+        if (
+            not space.is_relative_to(folder)
+            or manifest.resolve() != manifest
+            or not manifest.is_file()
+        ):
+            continue
+        record = json.loads(manifest.read_bytes())
+        if not (workspace := record.get("workspace_id")) or not (root := record.get("data_root")):
+            continue
+        if not Path(root).is_absolute():
+            continue
+        data = Path(root).resolve()
+        log = data / "machine" / "log.sqlite"
+        if data.is_relative_to(folder) and log.resolve() == log and log.is_file():
+            ledgers.setdefault(data, {}).setdefault(workspace, []).append(space)
+    return ledgers
+
+
+def journey_records(
+    folder: Path, spaces: Iterable[Path], start: datetime, stop: datetime, read_log: LogReader
+) -> list[dict[str, Any]]:
+    """Keep only the committed product transitions used to decide whether the day closed."""
+    operations = ("ROAD_RUN", "COMMITTEE_OPEN", "EXPERIMENT_DELIVERY_EXPORT", "GOAL_SUBMIT")
+    subject_keys = (
+        "update_task_id",
+        "update_publication_hash",
+        "review_publication_hash",
+        "export_hash",
+        "goal_id",
+    )
+    folder = folder.resolve()
+    ledgers = _journey_ledgers(folder, spaces)
+    # A day reports one journey. More than one admitted log leaves its identity unproved.
+    if len(ledgers) != 1:
+        return []
+    root, workspaces = next(iter(ledgers.items()))
+    ledger = root.relative_to(folder)
+    rows = []
+    goals: dict[tuple[str, str], str] = {}
+    verdicts: dict[tuple[str, str, str], int] = {}
+    with read_log(root) as db:
+        events = db.execute(
+            "SELECT e.occurred_us, e.workspace_id, e.subject_id, e.type, e.attrs, t.text,"
+            " e.seq, req.seq, req.attrs, req_text.text"
+            " FROM event e LEFT JOIN event_text t ON e.seq = t.seq"
+            " LEFT JOIN event req ON req.span_id = e.span_id AND req.phase = 'started'"
+            " AND req.type = e.type AND req.workspace_id = e.workspace_id"
+            " LEFT JOIN event_text req_text ON req.seq = req_text.seq"
+            " WHERE e.occurred_us <= ? AND e.workspace_id IS NOT NULL"
+            " AND (e.type = 'road.approved'"
+            " OR (e.type = 'agent.activity'"
+            " AND json_extract(e.attrs, '$.event_kind') = 'NATIVE_COORDINATION_MESSAGE')"
+            " OR (e.occurred_us >= ? AND (e.type = 'road.ended'"
+            " OR (e.type = 'product.operation' AND e.phase = 'completed')))) ORDER BY e.seq",
+            (
+                round(stop.timestamp() * 1e6),
+                round(start.timestamp() * 1e6),
+            ),
+        )
+        for (
+            occurred,
+            workspace,
+            road,
+            kind,
+            attrs,
+            text,
+            seq,
+            req_seq,
+            req_attrs,
+            req_text,
+        ) in events:
+            event = _observation_attributes(attrs, text)
+            if workspace not in workspaces:
+                continue
+            if kind == "road.approved":
+                if goal := event.get("goal_id"):
+                    goals[workspace, road] = goal
+                continue
+            operation, status = event.get("operation"), event.get("status")
+            subject = event.get("subject") or {}
+            if kind == "agent.activity":
+                # Commit order distinguishes a filed verdict from one arriving during export.
+                if (
+                    event.get("producer_id") == "alphalattice-committee"
+                    and subject.get("authorship_basis") == "HOST_ACCEPTED"
+                    and subject.get("input_channel") == "PRODUCT_COMMITTEE"
+                    and subject.get("message_kind") == "verdict"
+                    and (goal := subject.get("goal_id"))
+                    and (task := subject.get("reference"))
+                ):
+                    verdicts.setdefault((workspace, goal, task), seq)
+                continue
+            if kind == "road.ended":
+                answer = json.loads(text or "{}")
+                publication = answer.get("publication") or {}
+                operation, status = kind, publication.get("state")
+                subject = {
+                    **(publication.get("subject") or {}),
+                    "review_publication_hash": publication.get("review_publication_hash"),
+                    "goal_id": goals.get((workspace, road)),
+                }
+            elif operation not in operations:
+                continue
+            proof = {}
+            if (operation, status) == (
+                "EXPERIMENT_DELIVERY_EXPORT",
+                "RESEARCH_DELIVERY_EXPORTED",
+            ) and req_seq is not None:
+                request = _observation_attributes(req_attrs, req_text)
+                owners = workspaces.get(workspace, [])
+                requested_at = request.get("observation", {}).get("observed_at")
+                if requested_at and len(owners) == 1:
+                    verdict = verdicts.get(
+                        (workspace, subject.get("goal_id"), subject.get("update_task_id"))
+                    )
+                    proof["closed_committee"] = _closed_export_floor(
+                        owners[0],
+                        subject,
+                        requested_at,
+                        verdict_before_request=verdict is not None and verdict < req_seq,
+                    )
+            rows.append(
+                {
+                    "at": datetime.fromtimestamp(occurred / 1e6, UTC).isoformat(),
+                    "workspace": f"{ledger}:{workspace}",
+                    "operation": operation,
+                    "status": status,
+                    "subject": {k: subject[k] for k in subject_keys if subject.get(k)},
+                    **proof,
+                }
+            )
+    return sorted(rows, key=lambda row: row["at"])
+
+
 def day_files(
     stage: Path,
     folder: Path,
-    words: list[str],
+    words: list[str] | None,
     began: datetime,
     samples: Path,
+    read_log: LogReader,
     storage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """A day's inputs to its report, written into its stage: the Host Tasks from its start to
-    now and its scripted words, one file per turn; and `storage`, the day's storage audit as the
-    native leg read it after its turns (agreement 1201-L-6), carried as given."""
+    """Keep the day's Tasks and scripted words and read its committed product transitions."""
+    for place in (stage / "words", stage / "report"):
+        if place.exists() and place.resolve() != place:
+            raise ValueError(f"real_use_report.output_aliased: {place} is a link; remove it")
+    ended = datetime.now(UTC)
     stamp = "%Y-%m-%dT%H:%M:%S.%fZ"
-    span = began.strftime(stamp), datetime.now(UTC).strftime(stamp)
-    lines = task_lines(workspaces(folder), *span)
-    (stage / "tasks.tsv").write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-    (stage / "words").mkdir(exist_ok=True)
-    for n, text in enumerate(words, 1):
-        (stage / "words" / f"{n}.txt").write_text(text, encoding="utf-8")
-    return dict(tasks=stage / "tasks.tsv", samples=samples, words=stage / "words", storage=storage)
+    spaces = workspaces(folder)
+    lines = task_lines(spaces, began.strftime(stamp), ended.strftime(stamp))
+    write_files(stage, {"tasks.tsv": "".join(f"{line}\n" for line in lines)})
+    words_path = stage / "words"
+    if words is not None:
+        write_files(words_path, {f"{number}.txt": text for number, text in enumerate(words, 1)})
+    return dict(
+        tasks=stage / "tasks.tsv",
+        samples=samples if samples.is_file() else None,
+        words=words_path if words is not None else None,
+        storage=storage,
+        records=journey_records(folder, spaces, began, ended, read_log),
+        daily=stage.name == "next-day",
+    )
 
 
 HOST_MARKS = frozenset({"alphalattice.control.product_host.composition.web_launcher", "serve"})
@@ -416,15 +613,22 @@ def sample_row(
         for p, line in named
         if p.get("memory_info") and root in line
     ]
-    hosts = [
-        p.get("cpu_affinity") for p, line in named if root in line and HOST_MARKS & {*line.split()}
-    ]
+    hosts = [p for p, line in named if root in line and HOST_MARKS & {*line.split()}]
     return {
         "t": time.strftime("%H:%M:%S"),
+        "at": datetime.now(UTC).isoformat(),
+        "host_instances": sorted(
+            (p["pid"], p["create_time"])
+            for p in hosts
+            if p.get("pid") is not None and p.get("create_time") is not None
+        ),
         "cpu": cpu,
         "idle_processors": round(cores * (1 - cpu / 100), 1),
         "processors": cores,
-        "granted_processors": min((len(a) if a else cores for a in hosts), default=None),
+        "granted_processors": min(
+            (len(affinity) if (affinity := p.get("cpu_affinity")) else cores for p in hosts),
+            default=None,
+        ),
         "mem_used_gb": round(memory.used / 2**30, 1),
         "mem_pct": memory.percent,
         "procs": len(mine),

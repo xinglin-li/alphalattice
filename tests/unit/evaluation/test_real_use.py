@@ -1,9 +1,11 @@
 """A real use runs from a named wheel in a new folder, confined, and watched for repeats."""
 
 import json
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from scripts.release import install_smoke
@@ -297,13 +299,125 @@ def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
 
     audit = {"roots": {"data": {"bytes": 1, "files": 1}}}  # the native leg's, read after its turns
     folder, samples = tmp_path / "folder", tmp_path / "s"
-    files = real.day_files(stage, folder, ["hello", "yes"], began, samples, audit)
+
+    def read_log(path: Path):
+        pytest.fail(f"No product log is kept at {path}")
+
+    files = real.day_files(stage, folder, ["hello", "yes"], began, samples, read_log, audit)
 
     lines = files["tasks"].read_text(encoding="utf-8").splitlines()
     assert [line.split("\t")[2] for line in lines] == ["prepare", "update"]
     assert lines[0].split("\t")[1] == "2026-12-08T17:01:00.000000Z"
     assert sorted(p.name for p in files["words"].iterdir()) == ["1.txt", "2.txt"]
     assert files["storage"] is audit  # the report carries it as given
+
+
+@pytest.mark.parametrize(
+    ("verdict_seq", "deadline", "floor_review", "closed"),
+    [
+        pytest.param(1, "17:20", "review", True, id="verdict-before-request"),
+        pytest.param(3, "17:20", "review", False, id="verdict-during-export"),
+        pytest.param(1, "17:20", "other", False, id="different-floor-review"),
+        pytest.param(None, "17:00", "review", True, id="timed-close-before-request"),
+        pytest.param(None, "17:20", "review", False, id="floor-open"),
+    ],
+)
+def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
+    tmp_path, verdict_seq, deadline, floor_review, closed
+):
+    workspace = tmp_path / "workspace"
+    goal = str(UUID(int=1))
+    floor = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
+    floor.mkdir(parents=True)
+    (workspace / "research-workspace.json").write_text(
+        json.dumps({"workspace_id": "research", "data_root": str(tmp_path / "data")})
+    )
+    selector = dict(
+        update_task_id="dated", update_publication_hash="positions", position_basis="held"
+    )
+    (floor / "00000000.json").write_text(
+        json.dumps(
+            {
+                "committee_open": {
+                    "selector": selector,
+                    "review": {"review_publication_hash": floor_review},
+                    "closes_at": f"2026-12-08T{deadline}:00Z",
+                }
+            }
+        )
+    )
+    log = tmp_path / "data" / "machine" / "log.sqlite"
+    log.parent.mkdir(parents=True)
+    requested = datetime(2026, 12, 8, 17, 1, tzinfo=UTC)
+    stamp = int(requested.timestamp() * 1e6)
+    export = "EXPERIMENT_DELIVERY_EXPORT"
+    log.touch()
+
+    def text_backed(operation, **fields):
+        index = dict(operation=operation, observation={"in_text": True})
+        text = dict(attributes=dict(operation=operation, **fields), text=None)
+        return json.dumps(index), json.dumps(text)
+
+    request = text_backed(export, observation={"observed_at": requested.isoformat()})
+    delivery = text_backed(
+        export,
+        status="RESEARCH_DELIVERY_EXPORTED",
+        subject=dict(
+            selector, goal_id=goal, review_publication_hash="review", export_hash="export"
+        ),
+    )
+    daily = text_backed("GOAL_SUBMIT", status="COMPLETE", subject={"goal_id": goal})
+    verdict = json.dumps(
+        {
+            "producer_id": "alphalattice-committee",
+            "subject": {
+                "authorship_basis": "HOST_ACCEPTED",
+                "input_channel": "PRODUCT_COMMITTEE",
+                "message_kind": "verdict",
+                "goal_id": goal,
+                "reference": "dated",
+            },
+        }
+    )
+
+    def execute(sql, _params):
+        rows = [
+            (stamp + 4, "research", None, "product.operation", *delivery, 4, 2, *request),
+            (stamp + 5, "research", None, "product.operation", *daily, 5, None, None, None),
+        ]
+        if "req.seq" not in sql:
+            return [row[:6] for row in rows]
+        if verdict_seq is not None:
+            rows.insert(
+                0,
+                (
+                    stamp + verdict_seq,
+                    "research",
+                    None,
+                    "agent.activity",
+                    verdict,
+                    None,
+                    verdict_seq,
+                    None,
+                    None,
+                    None,
+                ),
+            )
+        return rows
+
+    rows = real.journey_records(
+        tmp_path,
+        [workspace],
+        requested,
+        datetime(2026, 12, 8, 17, 2, tzinfo=UTC),
+        lambda _: nullcontext(SimpleNamespace(execute=execute)),
+    )
+
+    delivery, daily = rows
+    assert delivery["status"] == "RESEARCH_DELIVERY_EXPORTED"
+    assert delivery["subject"].get("review_publication_hash") == "review"
+    assert delivery["closed_committee"] is closed
+    assert (daily["status"], daily["subject"]) == ("COMPLETE", {"goal_id": goal})
 
 
 def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):
@@ -354,10 +468,14 @@ def test_the_confined_roots_are_the_isolation_owners_and_a_sample_counts_the_jou
     host = {
         "exe": "V:/j/tools/python.exe",
         "cmdline": ["-m", next(iter(real.HOST_MARKS - {"serve"}))],
+        "pid": 40,
+        "create_time": 180.0,
     }
     wide = {**mine, "cpu_affinity": list(range(8))}  # another journey process, not the Host
     pinned = real.sample_row(
         Path("V:/j"), [wide, host | {"cpu_affinity": [0, 1, 2, 3]}], 25.0, memory, 8
     )
     assert (pinned["processors"], pinned["granted_processors"]) == (8, 4)
+    assert pinned["host_instances"] == [(40, 180.0)]
+    assert row["host_instances"] == []
     assert real.sample_row(Path("V:/j"), [host], 25.0, memory, 8)["granted_processors"] == 8

@@ -6,16 +6,17 @@ run:
   and its subagents';
 - the Host's Tasks of the span, one per line: "start_utc_iso<TAB>release_utc_iso<TAB>kind";
 - the machine sampler's rows (local `t`, `cpu`, `mem_used_gb`, `sum_rss_mb`), when kept;
-- the scenario's words, one file per scripted person turn, when given.
+- the scenario's words, one file per scripted person turn, when given;
+- the day's review, committee and goal transitions from the Host's committed log.
 
 Writes report.json and README.md:
-- minutes from the first person message to the end of turn K, the turn that delivers the
-  committee's report;
+- the first missing transition or, once the committee's report or the Daily close is proved,
+  minutes from the first person message to the report;
 - each second of the span in one stage bucket (`split`), AlphaLattice's share (the Host
   works, the agent may too) and each side's idle minutes;
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
-- defects: refusals, stalls with their spans, interventions;
+- defects: refusals, stalls with their spans, interventions and observed Host exits and restarts;
 - the machine's load over the span;
 - the storage after the day, when given (agreement 1201-L-6): each pinned root's bytes and every
   file or relation held in two places, declared or undeclared, as the day's storage audit
@@ -537,10 +538,8 @@ def cost(readings: Sequence[tuple[str, Any]], start: float, end: float) -> dict[
     }
 
 
-def load(samples: Path, start: float, end: float) -> dict[str, Any] | None:
-    """The machine over the span, from the sampler's rows (their `t` is this machine's local
-    time of day)."""
-    rows = [json.loads(line) for line in samples.open(encoding="utf-8") if line.strip()]
+def load(rows: list[dict[str, Any]], start: float, end: float) -> dict[str, Any] | None:
+    """The machine over the span, from the sampler's local times of day."""
     a = datetime.fromtimestamp(start).strftime("%H:%M:%S")
     b = datetime.fromtimestamp(end).strftime("%H:%M:%S")
     inside = [
@@ -567,6 +566,90 @@ def load(samples: Path, start: float, end: float) -> dict[str, Any] | None:
     }
 
 
+_REVIEW_SUBJECT = ("update_task_id", "update_publication_hash", "review_publication_hash")
+
+
+def journey_completion(
+    rows: Sequence[dict[str, Any]], start: float, stop: float, *, daily: bool
+) -> tuple[str | None, float | None]:
+    """Read a dated review and its own terminal transition in ledger order."""
+    published: dict[tuple[str, str], tuple[str, ...]] = {}
+    convened: set[tuple[str, str, str]] = set()
+    reviewed_goals: dict[tuple[str, str], tuple[str, ...]] = {}
+    for row in rows:
+        at = _t(row["at"])
+        if not start <= at <= stop:
+            continue
+        workspace, operation, status = row["workspace"], row["operation"], row["status"]
+        subject = row["subject"]
+        selection = tuple(subject.get(key, "") for key in _REVIEW_SUBJECT)
+        goal = subject.get("goal_id")
+        if not goal:
+            continue
+        key = workspace, goal
+        if (operation, status) == ("road.ended", "REVIEW_PUBLISHED") and all(selection):
+            published[key] = selection
+        elif key not in published:
+            continue
+        elif (operation, status) == ("ROAD_RUN", "ENDED"):
+            reviewed_goals[key] = published[key]
+        elif reviewed_goals.get(key) != published[key]:
+            continue
+        elif daily and (operation, status) == ("GOAL_SUBMIT", "COMPLETE"):
+            return None, at
+        elif (operation, status) == ("COMMITTEE_OPEN", "COMMITTEE_OPEN"):
+            if selection[0] == published[key][0]:
+                convened.add((workspace, goal, selection[0]))
+        elif (
+            not daily
+            and (operation, status) == ("EXPERIMENT_DELIVERY_EXPORT", "RESEARCH_DELIVERY_EXPORTED")
+            and (workspace, goal, selection[0]) in convened
+            and selection == published[key]
+            and subject.get("export_hash")
+            and row.get("closed_committee") is True
+        ):
+            return None, at
+    if not published:
+        return "dated Evidence and CRO review published", None
+    if not reviewed_goals:
+        return "dated review completion read", None
+    if daily:
+        return "Daily goal closed", None
+    if not convened:
+        return "committee convened", None
+    return "committee report delivered", None
+
+
+def host_changes(
+    samples: list[dict[str, Any]], start: float, stop: float
+) -> list[dict[str, Any]] | None:
+    """Name a lost Host instance and whether a successor was observed during the journey."""
+    observed = [
+        row
+        for row in samples
+        if row.get("host_instances") is not None
+        and row.get("at")
+        and start <= _t(row["at"]) <= stop
+    ]
+    if not observed:
+        return None
+    previous = set()
+    changes: list[dict[str, Any]] = []
+    for row in observed:
+        current = {tuple(instance) for instance in row["host_instances"]}
+        for instance in sorted(previous - current):
+            changes.append({"event": "Host exit", "at": row["at"], "previous": instance})
+        if (
+            current
+            and current.isdisjoint(previous)
+            and changes
+            and changes[-1]["event"] == "Host exit"
+        ):
+            changes[-1].update(event="Host restart", successor=min(current))
+        previous = current
+    return changes
+
+
 def report(
     *,
     transcript: Path,
@@ -577,6 +660,8 @@ def report(
     words: Path | None = None,
     readings: Sequence[tuple[str, Any]] = (),
     storage: dict[str, Any] | None = None,
+    records: Sequence[dict[str, Any]] = (),
+    daily: bool = False,
 ) -> dict[str, Any]:
     """The real use's report.json from its kept files and each role's usage reading, the lead's
     first; `storage`, the day's storage audit, is carried as read, or None when not audited."""
@@ -594,20 +679,17 @@ def report(
     ]
     ends = [_t(r["timestamp"]) for r in ended]
     session = [_t(r["timestamp"]) for r in rows if r.get("type") == "session-end"]
-    stop = _t(end) if end else max([*ends, *session])
+    if report_turn < 1:
+        raise ValueError(f"The report turn must be positive, got {report_turn}")
+    if not _person(rows):
+        raise ValueError("The real-use transcript contains no person turn")
+    stop = _t(end) if end else max([*ends, *session], default=_t(rows[-1]["timestamp"]))
     stages = split(rows, task_rows, stop)
     quad = stages["host_agent_quadrants_s"]
     start = _t(stages["start"])
     turns = stages["turns"]
-    if not 1 <= report_turn <= len(turns):
-        raise ValueError(f"real_use_report.report_turn_absent: turn {report_turn} of {len(turns)}")
-    begun = _t(turns[report_turn - 1][0])
+    begun = _t(turns[report_turn - 1][0]) if report_turn <= len(turns) else float("inf")
     after = _t(turns[report_turn][0]) if report_turn < len(turns) else float("inf")
-    if not any(begun < e < after and e <= stop for e in ends):
-        raise ValueError(
-            f"real_use_report.report_turn_unfinished: turn {report_turn} has no observed end"
-            f" before {stages['end']}; the run stopped before its answer"
-        )
     said = [  # each closing message's text blocks, whole
         "\n\n".join(
             str(part.get("text", ""))
@@ -627,9 +709,23 @@ def report(
         if scripted is not None
         else None
     )
+    sample_rows = (
+        [json.loads(line) for line in samples.open(encoding="utf-8") if line.strip()]
+        if samples is not None
+        else []
+    )
+    missing, completed_at = journey_completion(records, start, stop, daily=daily)
+    minutes = None
+    if completed_at is not None:
+        report_end = max((e for e in ends if begun < e < after and e <= stop), default=0)
+        if completed_at > report_end:
+            report_end = next((e for e in sorted(ends) if completed_at <= e <= stop), completed_at)
+        minutes = round((report_end - start) / 60, 1)
     return {
         "span": {"start": stages["start"], "end": stages["end"], "turns": turns},
-        "minutes_to_report": round((_t(turns[report_turn - 1][1]) - start) / 60, 1),
+        "journey_status": "COMPLETE" if missing is None else "INCOMPLETE",
+        "first_missing_transition": missing,
+        "minutes_to_report": minutes,
         "wall_minutes": round(stages["wall_s"] / 60, 1),
         "alphalattice_minutes": round((quad["host_only"] + quad["host_and_agent"]) / 60, 1),
         "agent_only_minutes": round(quad["agent_only"] / 60, 1),
@@ -648,8 +744,9 @@ def report(
             "refusals": stages["refusals"],
             "stalls": stages["stalls"],
             "interventions": interventions,
+            "host_changes": host_changes(sample_rows, start, stop),
         },
-        "load": load(samples, start, stop) if samples is not None else None,
+        "load": load(sample_rows, start, stop),
         "storage": storage,
         "split": stages,
     }
@@ -707,11 +804,16 @@ def readme(result: dict[str, Any]) -> str:
     unpriced = cost_row["unpriced_models"]
     kept = f"{cost_row['subagent_transcripts']} of {cost_row['subagents_spawned']}"
     interventions = defects["interventions"]
+    headline = (
+        f"- Journey **INCOMPLETE**. First missing transition: {r['first_missing_transition']}."
+        if r["journey_status"] == "INCOMPLETE"
+        else f"- Journey **COMPLETE**. Minutes to the report: **{r['minutes_to_report']}**."
+    )
     lines = [
         "# Real use report",
         "",
-        f"- Minutes to the committee's report: **{r['minutes_to_report']}**"
-        f" (span {span['start']} to {span['end']}, {r['wall_minutes']} min).",
+        headline,
+        f"- Span {span['start']} to {span['end']}, {r['wall_minutes']} min.",
         f"- AlphaLattice's share: **{r['alphalattice_minutes']} min**;"
         f" the agent alone: {r['agent_only_minutes']} min.",
         f"- Idle: the Host {idle['host']} min, the agent {idle['agent']} min.",
@@ -724,6 +826,14 @@ def readme(result: dict[str, Any]) -> str:
         + ("" if interventions is None else f", {len(interventions)} interventions")
         + ".",
     ]
+    if (events := defects["host_changes"]) is None:
+        lines.append("- Host lifecycle evidence was not kept.")
+    else:
+        lines.append(f"- Host exits and restarts: {len(events)}.")
+        lines.extend(
+            f"  - {event['event']} at {event['at']} (previous PID {event['previous'][0]})."
+            for event in events
+        )
     if load_row:
         lines.append(
             f"- Machine: CPU {load_row['cpu_mean_pct']}% mean, {load_row['cpu_peak_pct']}% peak;"

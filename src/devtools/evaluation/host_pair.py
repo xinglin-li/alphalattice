@@ -88,6 +88,8 @@ def readings(report: dict[str, Any] | None) -> dict[str, str]:
         return f"at least {value}" if cost.get("usd_floor") else str(value)
 
     rows = {
+        "Journey": report.get("journey_status"),
+        "First missing transition": report.get("first_missing_transition"),
         "Minutes to the report": report["minutes_to_report"],
         "AlphaLattice's minutes": report["alphalattice_minutes"],
         "The agent alone, minutes": report["agent_only_minutes"],
