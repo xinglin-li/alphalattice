@@ -3130,6 +3130,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.workbench_host_timers_are_bounded": {
+      "description": "A repeating Workbench timer that reads Host state needs a named allowance with its reason, and a one-off interaction can still schedule a read.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 8
+    },
     "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
       "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
       "owner": "alphalattice.foundation.market_data_ops",

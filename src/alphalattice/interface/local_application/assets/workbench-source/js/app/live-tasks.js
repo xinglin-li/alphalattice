@@ -382,10 +382,9 @@ const LiveTasks = (() => {
     finally {
       S.fetching=null; paint();
       if(selected!==S.selected) queueMicrotask(refresh);
-      // R11 (N8): a moving Task the reader has open is followed by the Host's own wait -- it answers when the Task
-      // moves on (its lifecycle or a verified stage), or at the wait's end -- never by a poll. The list alone, a
-      // settled Task or a failed read keep the timer; a hidden document slows it, never stops it.
-      else if(alive() && !S.error && S.selected) void awaitMove(S.selected);
+      // The Host waits on a moving Task's lifecycle or verified stage.
+      else if(alive() && !S.error && S.selected && stateMoving(S.status?.lifecycle ?? S.record?.lifecycle)) void awaitMove(S.selected);
+      // Host timer: the Task list and recovery operations have no status wait, and a failed read needs backoff.
       else if(alive()) S.timer=setTimeout(refresh,S.error ? CADENCE.failed : document.hidden ? CADENCE.hidden : CADENCE.moving);
     }
   }
@@ -398,10 +397,10 @@ const LiveTasks = (() => {
     catch(e) { /* the refresh that follows reads again and says why */ }
     finally { if(S.following===id) S.following=null; }
     if(S.selected!==id || !alive()) return;
-    // an answer that moved, or one the Host held, is read at once; one given at once unmoved (a state the Host does
-    // not wait on) goes back to the timer, so a follow never spins
     const moved=Boolean(seen && held) && [seen.lifecycle,seen.verified_stage_count].join()!==held;
-    if(moved || Date.now()-began>=FOLLOW_WAIT*1000/2) await refresh(); else S.timer=setTimeout(refresh,CADENCE.moving); // held at least half its wait: the Host waited
+    if(moved || Date.now()-began>=FOLLOW_WAIT*1000/2) await refresh();
+    // Host timer: a short unchanged or refused status response leaves no held wait. Delay the next read.
+    else S.timer=setTimeout(refresh,CADENCE.moving);
   }
   const titleOf=(id, recorded=null)=>LiveViews.nameOf(Data.tasks().find(v=>v.task_id===id) || (S.record?.task_id===id ? S.record : recorded) || {task_id:id,task_kind:'',goal_summary:''}).name || id;
   /* The Task opens in the inspector: the same body from a row's Enter or Space, the

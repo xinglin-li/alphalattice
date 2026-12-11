@@ -251,6 +251,7 @@ const Settings = (() => {
     const first = upgrade.value?.first_start;
     if (was && !first && !upgrade.refused) return void location.replace(location.pathname + location.search);
     if (upgrade.follow) clearTimeout(upgrade.follow);
+    // Host timer: first-start progress has no wait on the upgrade route. Follow only while the first start runs.
     if (first?.state === 'RUNNING' && typeof setTimeout === 'function') upgrade.follow = setTimeout(() => void readUpgrade(true), FIRST_START_FOLLOW);
   }
   async function acknowledge() {

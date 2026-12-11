@@ -519,6 +519,7 @@ const LiveActivity = (() => {
     try { await S.fetching; }
     finally {
       S.fetching = null; paint();
+      // Host timer: the activity route serves bounded pages and has no wait. Catch up within the page limit and back off on errors.
       if (!S.stopped) S.timer = setTimeout(() => { S.timer = null; refresh(); }, behind && !S.error ? CATCH_UP : cadence());
     }
   }
