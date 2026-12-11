@@ -37,7 +37,6 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import date, datetime, timedelta
 from importlib import resources
-from importlib.util import find_spec
 from itertools import chain
 from pathlib import Path
 from typing import Any, Final, NamedTuple
@@ -85,26 +84,6 @@ from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import interruptible
 from alphalattice.kernel.identity import BLAKE3_TAG, FileDigestTrust
 from alphalattice.protocols.plugin_contract import CatalogRead
-
-_GROUPING = threading.Lock()
-_grouping: list[threading.Thread] = []
-
-
-def preload_grouping() -> None:
-    """Load Arrow's grouping engine, which an admission groups its rows with, on a thread of its
-    own, once a process: the Host calls it once it serves, so its first admission does not pay
-    the load (about a second, pandas with it) and its start does not either."""
-    with _GROUPING:
-        if _grouping or find_spec("pyarrow") is None:
-            return
-        thread = threading.Thread(target=_load_grouping, name="arrow-grouping", daemon=True)
-        _grouping.append(thread)
-    thread.start()
-
-
-def _load_grouping() -> None:
-    import pyarrow.acero  # noqa: F401  # lazy: the Host preloads it once it serves
-
 
 KINDS: Final = {"staging": "staging", "blobs": "blob", "data": "file"}
 """The deletion queue's kind for each top folder a deleted file may live in."""

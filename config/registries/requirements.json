@@ -4100,6 +4100,13 @@
       "seconds": 2,
       "lower_layer": "It reads an operating-system pipe another thread writes or closes, the launcher's real channel, which a pure unit cannot stand in for."
     },
+    "product_host.a_first_answer_waits_on_no_start_up_work_it_does_not_need": {
+      "description": "If a cold Host loaded packages, or built or started owners, pools or threads, its first answer does not need before that answer, every start would make the agent's first request wait on later consumers' work.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "What a Host imports and starts before its first answer is seen only in a cold Host process serving a real request, through the work census's rows."
+    },
     "product_host.a_first_use_briefs_its_date_beside_its_book": {
       "description": "If a first use's road did not brief the published date beside the book and read it again when the carry fails, its Analysts would run a second round or reuse unread carries.",
       "owner": "alphalattice.control.product_host",
@@ -4120,6 +4127,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It opens a real floor in a goal's ledger and files a stance from another thread, which needs the goal store's files and its events together."
+    },
+    "product_host.a_host_start_queues_no_forward_portfolio_read": {
+      "description": "If the forward Portfolio prewarm queued a read at the Host's start, that read would compete with the agent's first answer; its first read follows a completed eligible update, of the latest authoritative active book only.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), and the forward prewarm is that module's owner."
     },
     "product_host.a_host_stop_leaves_a_held_history_reading": {
       "description": "A Host's stop closes the process's work pools without closing the reader of a history another Host still holds, so that history reads again after it.",

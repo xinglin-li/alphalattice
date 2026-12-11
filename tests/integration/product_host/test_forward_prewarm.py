@@ -1,4 +1,4 @@
-"""Startup and update warming use the ordinary verified Forward read owner."""
+"""Update warming uses the ordinary verified Forward read owner; a Host's start queues none."""
 
 from pathlib import Path
 from threading import Event
@@ -46,7 +46,10 @@ def _active(task_id, when="2026-10-05T10:00:00+00:00"):
     return {"status": "ACTIVE", "book_task_id": str(task_id), "activated_at": when}
 
 
-def test_startup_queues_only_the_latest_authoritative_active_book(monkeypatch):
+@pytest.mark.proves("product_host.a_host_start_queues_no_forward_portfolio_read")
+def test_start_queues_no_read_and_a_wake_reads_only_the_latest_active_book(monkeypatch):
+    """requirement: the forward prewarm queues no read at the Host's start, so none competes with
+    its first answer; a later wake reads only the latest authoritative active book."""
     earlier, latest = uuid4(), uuid4()
     operations = _operations(
         {
@@ -71,9 +74,14 @@ def test_startup_queues_only_the_latest_authoritative_active_book(monkeypatch):
         read,
     )
     prewarm = PortfolioForwardPrewarm(operations)
+    woken = []
+    prewarm.wake = lambda: woken.append("wake")
     prewarm.start()
+    assert woken == []  # no startup read competes with the Host's first answer
+    del prewarm.wake
+    prewarm.wake()
     try:
-        # start returned while the read is held, and the retained activation
+        # the wake returned while the read is held, and the retained activation
         # owner selected the exact book rather than a newest Task or package.
         assert entered.wait(5)
         assert calls == [
@@ -134,6 +142,7 @@ def test_pending_wakes_coalesce_and_reads_remain_serial(monkeypatch):
     )
     prewarm = PortfolioForwardPrewarm(operations)
     prewarm.start()
+    prewarm.wake()
     try:
         assert entered[0].wait(5)
         for _ in range(100):
@@ -171,6 +180,7 @@ def test_bounded_stop_retains_session_until_the_read_has_ended(tmp_path: Path, m
     session.session = retained
     session.forward_prewarm = PortfolioForwardPrewarm(operations)
     session.forward_prewarm.start()
+    session.forward_prewarm.wake()
     try:
         assert entered.wait(5)
         with pytest.raises(LocalWebSessionError, match=r"local_web_session\.writer_still_live"):
@@ -294,6 +304,7 @@ def test_failed_verification_leaves_foreground_readable_and_worker_wakeable(monk
     )
     prewarm = PortfolioForwardPrewarm(operations)
     prewarm.start()
+    prewarm.wake()
     try:
         assert entered.wait(5)
         deadline = monotonic() + 5
@@ -395,6 +406,7 @@ def test_returned_refusal_is_a_failed_prewarm_cycle():
     operations.execute = execute
     prewarm = PortfolioForwardPrewarm(operations)
     prewarm.start()
+    prewarm.wake()
     try:
         assert entered.wait(5)
         deadline = monotonic() + 5

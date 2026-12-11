@@ -118,7 +118,6 @@ from alphalattice.foundation.data_layer.history import (
     render_in_background,
 )
 from alphalattice.foundation.data_layer.history_runtime import release_log_reader
-from alphalattice.foundation.data_layer.store import preload_grouping
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.interface.local_application import native_setup
 from alphalattice.interface.local_application.activity import (
@@ -527,10 +526,10 @@ class PortfolioForwardPrewarm:
             self.wake()
 
     def start(self) -> None:
-        """Start the serial reader and queue the initial startup read."""
+        """Start the serial reader, with no read queued: its first read follows a completed
+        eligible update, so none competes with the Host's first answer."""
         self._host.start()
         self._started = True
-        self.wake()
 
     def wake(self) -> None:
         """Coalesce another read request without doing any read in the caller."""
@@ -1040,7 +1039,6 @@ class LocalPortfolioWebSession:
         )
         publish_client_connection(connection, serving_host=serving_host)
         self.client_connection = connection
-        preload_grouping()  # the admission's grouping engine loads once the Host serves
 
     def _upgrade_in_background(self) -> None:
         """Run the acknowledged upgrade off the request thread, then compose and serve in full."""
