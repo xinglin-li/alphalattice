@@ -532,16 +532,21 @@ def _nested_fit_plan_inputs():  # type: ignore[no-untyped-def]
 
 
 def test_nested_fit_plan_binds_exact_partitions_and_readonly_values() -> None:
+    from alphalattice.capabilities.domain_contracts.spans import collect
+
     fold, training_input, domain, numerical_binding = _nested_fit_plan_inputs()
 
-    plan, bound = build_alpha_model_fit_plan(
-        fold=fold,
-        training_input=training_input,
-        domain=domain,
-        numerical_binding=numerical_binding,
-        protocol="NESTED_EARLY_STOPPING_REFIT",
-    )
+    with collect() as mints:
+        plan, bound = build_alpha_model_fit_plan(
+            fold=fold,
+            training_input=training_input,
+            domain=domain,
+            numerical_binding=numerical_binding,
+            protocol="NESTED_EARLY_STOPPING_REFIT",
+        )
 
+    assert sum(row["count"] for row in mints.rows() if row["detail"] == "ordered_axis") == 1
+    assert plan.outer_training_sessions_hash == fold.commitment.train_sessions_hash
     assert AlphaModelFitPlan.model_validate(plan.model_dump()) == plan
     assert plan.protocol_id == "NESTED_EARLY_STOPPING_REFIT"
     assert plan.tuning_training_sessions is not None
@@ -558,13 +563,20 @@ def test_nested_fit_plan_binds_exact_partitions_and_readonly_values() -> None:
     assert not bound.tuning_validation_features.flags.writeable
 
 
-@pytest.mark.parametrize("mutation", ("parent", "row_order", "window"))
+@pytest.mark.parametrize("mutation", ("parent", "row_order", "window", "training_axis"))
 def test_nested_fit_plan_rejects_authority_mismatch_before_fit(mutation: str) -> None:
     fold, training_input, domain, numerical_binding = _nested_fit_plan_inputs()
     if mutation == "parent":
         training_input = replace(training_input, training_binding_hash="blake3:" + "f" * 64)
     elif mutation == "row_order":
         fold = replace(fold, training_row_sessions=tuple(reversed(fold.training_row_sessions)))
+    elif mutation == "training_axis":
+        fold = replace(
+            fold,
+            commitment=fold.commitment.model_copy(
+                update={"train_sessions_hash": "blake3:" + "f" * 64}
+            ),
+        )
     else:
         constraints = dict(domain.constraints)
         constraints["inner_training_sessions"] = int(constraints["inner_training_sessions"]) - 1

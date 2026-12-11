@@ -717,6 +717,57 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         ],
         {},
     ),
+    "a-local-rename-helper-does-not-hide-an-unrecorded-seal": (
+        _STORE,
+        _RECORDS + "import os\nclass Store:\n    @staticmethod\n"
+        "    def _place(path, staged):\n        os.replace(staged, path)\n"
+        "    def put(self, staged, path, body):\n        self._place(path, staged)\n"
+        "        return blake3_digest(body)\n",
+        [
+            f"{_STORE}:8: owner-bypass unrecorded-seal Store.put; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
+    "a-caller-can-record-the-local-rename-helpers-seal": (
+        _STORE,
+        _RECORDS + "import os\ndef _place(staged, path):\n    os.replace(staged, path)\n"
+        "def put(staged, path, body):\n    _place(staged, path)\n"
+        "    record_sealed(path, blake3_digest(body))\n",
+        [],
+        {},
+    ),
+    "a-local-encoded-wire-still-needs-its-file-seal": (
+        _STORE,
+        _RECORDS + "import os\ndef _place(path, text):\n"
+        "    staged = path.with_suffix('.tmp')\n"
+        "    wire = text.encode()\n"
+        "    staged.write_bytes(wire)\n"
+        "    os.replace(staged, path)\n"
+        "def put(path, text):\n"
+        "    wire_source = text\n"
+        "    _place(path, wire_source)\n"
+        "    return blake3_digest(text.encode())\n",
+        [
+            f"{_STORE}:10: owner-bypass unrecorded-seal put; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
+    "a-local-manifest-rename-is-separate-from-the-caller-data-digest": (
+        _STORE,
+        _RECORDS + "import os\nfrom alphalattice.kernel.identity import blake3_filename\n"
+        "def _place(path, manifest):\n"
+        "    staged = path.with_suffix('.tmp')\n"
+        "    staged.write_text(str(manifest))\n"
+        "    os.replace(staged, path)\n"
+        "def put(path, manifest, columns):\n"
+        "    name = blake3_filename(manifest.overlay_hash)\n"
+        "    _place(path, manifest)\n"
+        "    return blake3_digest(columns)\n",
+        [],
+        {},
+    ),
     "a-placement-that-records-its-seal-passes": (
         _STORE,
         _RECORDS + "import os\ndef put(staged, path, body):\n    os.replace(staged, path)\n"

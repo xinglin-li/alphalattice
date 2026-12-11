@@ -1548,3 +1548,154 @@ def test_the_compute_array_owners_refuse_python_row_work() -> None:
                     for line, work in _array_row_sites(function)
                 )
     assert not findings, "\n".join(sorted(set(findings)))
+
+
+_MINT_OWNERS = (
+    "capabilities/causal_inputs/admission.py",
+    "control/data_platform/maintenance/data_changes.py",
+    "control/product_host/composition/decision_advancement.py",
+    "control/product_host/composition/portfolio_updates.py",
+    "control/product_host/data_preparation/application.py",
+    "control/product_host/data_preparation/feature_research.py",
+    "control/product_host/data_preparation/input_capture.py",
+    "control/product_host/data_preparation/model_training.py",
+    "control/product_host/data_preparation/research_strategy.py",
+    "control/product_host/research_authoring/panel_methodology_sources.py",
+    "foundation/factor_research/publication/artifacts.py",
+    "foundation/research_foundation/runtime/delta_service.py",
+    "investment/alpha_research/calibration/stock_returns.py",
+    "investment/alpha_research/experiments/campaign.py",
+    "investment/alpha_research/experiments/fit_plan.py",
+    "investment/alpha_research/experiments/panel_methodology_models.py",
+    "investment/alpha_research/inputs/panel_feature_materialization.py",
+    "investment/alpha_research/publication/artifacts.py",
+)
+_DIRECT_MINTS = frozenset(
+    {"canonical_hash", "identity_blake3", "integrity_blake3", "blake3_digest"}
+)
+
+
+def _same_path_mints(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[tuple[int, int, str]]:
+    """Track identical calls through a branch join until their inputs are reassigned."""
+    repeats: set[tuple[int, int, str]] = set()
+    type Mint = tuple[int, frozenset[str]]
+    type Seen = dict[str, Mint]
+
+    def stored_names(node: ast.AST) -> set[str]:
+        return {
+            child.id
+            for child in ast.walk(node)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store | ast.Del)
+        }
+
+    def read(node: ast.AST, seen: Seen) -> None:
+        if isinstance(node, ast.IfExp):
+            read(node.test, seen)
+            alternate = seen.copy()
+            read(node.body, seen)
+            read(node.orelse, alternate)
+            seen.update(alternate)
+            return
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+            return
+        for child in ast.iter_child_nodes(node):
+            read(child, seen)
+        if not isinstance(node, ast.Call) or not (node.args or node.keywords):
+            return
+        name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if name not in _DIRECT_MINTS:
+            return
+        call = ast.unparse(node)
+        if call in seen:
+            repeats.add((seen[call][0], node.lineno, call))
+        seen[call] = (
+            node.lineno,
+            frozenset(
+                child.id
+                for argument in (*node.args, *node.keywords)
+                for child in ast.walk(argument)
+                if isinstance(child, ast.Name)
+            ),
+        )
+
+    def block(
+        statements: list[ast.stmt], seen: Seen, continues: list[Seen] | None = None
+    ) -> Seen | None:
+        for statement in statements:
+            if isinstance(statement, ast.If):
+                read(statement.test, seen)
+                first = block(statement.body, seen.copy(), continues)
+                other = block(statement.orelse, seen.copy(), continues)
+                if first is None and other is None:
+                    return None
+                seen = (first or {}) | (other or {})
+                continue
+            if isinstance(statement, ast.For | ast.AsyncFor | ast.While):
+                read(statement.test if isinstance(statement, ast.While) else statement.iter, seen)
+                writes = stored_names(statement)
+                carried = {call: mint for call, mint in seen.items() if writes.isdisjoint(mint[1])}
+                next_iteration: list[Seen] = []
+                once = block(statement.body, carried.copy(), next_iteration)
+                if once is not None:
+                    next_iteration.append(once)
+                for edge in next_iteration:
+                    stable = {
+                        call: mint for call, mint in edge.items() if writes.isdisjoint(mint[1])
+                    }
+                    block(statement.body, stable.copy(), [])
+                    seen.update(stable)
+                block(statement.orelse, seen.copy(), continues)
+            else:
+                read(statement, seen)
+            if isinstance(statement, ast.Continue) and continues is not None:
+                continues.append(seen)
+            if isinstance(statement, ast.Return | ast.Raise | ast.Break | ast.Continue):
+                return None
+            writes = stored_names(statement)
+            seen = {call: mint for call, mint in seen.items() if writes.isdisjoint(mint[1])}
+        return seen
+
+    block(function.body, {})
+    return sorted(repeats)
+
+
+@pytest.mark.proves("testing.key_and_axis_owners_carry_proofs")
+def test_the_key_and_axis_owners_carry_their_direct_mints() -> None:
+    """Reject a second direct mint of the same input on one reachable path."""
+
+    def scan(source: str) -> list[tuple[int, int, str]]:
+        return [
+            repeat
+            for function in ast.walk(ast.parse(source))
+            if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+            for repeat in _same_path_mints(function)
+        ]
+
+    assert scan(
+        "def publish(axis):\n    first = canonical_hash(axis)\n    return canonical_hash(axis)"
+    ) == [(2, 3, "canonical_hash(axis)")]
+    assert not scan(
+        "def publish(axis, ready):\n    if ready:\n        return canonical_hash(axis)\n"
+        "    return canonical_hash(axis)"
+    )
+    assert scan(
+        "def publish(axis, trials):\n    for trial in trials:\n        send(canonical_hash(axis))"
+    )
+    assert scan(
+        "def publish(axis, trials):\n    for trial in trials:\n"
+        "        if trial.eligible:\n            send(canonical_hash(axis))\n"
+        "            continue\n        return"
+    ) == [(4, 4, "canonical_hash(axis)")]
+    assert not scan(
+        "def publish(axis, trials):\n"
+        "    for trial in trials:\n        send(canonical_hash(trial.axis))"
+    )
+    root = PLAYPEN_ROOT / "src" / "alphalattice"
+    failures = {
+        path: repeats
+        for path in _MINT_OWNERS
+        if (repeats := scan((root / path).read_text(encoding="utf-8")))
+    }
+    assert not failures, failures

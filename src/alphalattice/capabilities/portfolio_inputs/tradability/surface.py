@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -22,13 +21,13 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
     utf8_value_hashes,
 )
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactDescriptor,
     artifact_metadata_hash,
 )
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes, write_sealed_file
 from alphalattice.foundation.causal_outcomes.execution.compile import (
     ExecutionOpenColumns,
     execution_session_status,
@@ -42,7 +41,6 @@ from alphalattice.kernel.identity import (
     canonical_hash,
     canonical_json,
     identity_blake3,
-    integrity_blake3,
     is_blake3,
     tagged_blake3,
 )
@@ -329,14 +327,6 @@ class TradabilityArtifactStore:
         if not is_blake3(value):
             raise TradabilitySurfaceError("data_tradability.artifact_identity_invalid")
 
-    @staticmethod
-    def _atomic_write(target: Path, content: bytes) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        staged.write_bytes(content)
-        replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
-
     def _path(self, category: str, content_hash: str, suffix: str) -> Path:
         self._require_hash(content_hash)
         return self.root / category / f"{blake3_filename(content_hash)}.{suffix}"
@@ -480,14 +470,17 @@ class TradabilityArtifactStore:
             raise TradabilitySurfaceError("data_tradability.json_identity_invalid")
         content = canonical_json(payload).encode("utf-8")
         target = self._path(category, content_hash, "json")
-        if target.exists() and target.read_bytes() != content:
-            raise TradabilitySurfaceError("data_tradability.json_identity_reused")
-        if not target.exists():
-            self._atomic_write(target, content)
+        if target.exists():
+            existing, metadata_hash = verified_bytes(target)
+            if existing != content:
+                raise TradabilitySurfaceError("data_tradability.json_identity_reused")
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            metadata_hash = write_sealed_file(target, content, published=True)
         return ArtifactDescriptor(
             kind=f"data-tradability-{category.replace('/', '-')}",
             content_hash=content_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(content)),
+            metadata_hash=metadata_hash,
             uri=self.uri(category, content_hash),
         )
 

@@ -203,10 +203,11 @@ def _task_contract(
         deliverable_kind="PortfolioUpdatePublication",
         summary="Publish a conditional QA proposal and observed settlement.",
     )
+    workflow_hash = canonical_hash(STAGES)
     workflow = ResearchPlan.create(
         goal_hash=goal.goal_hash,
-        workflow_definition_hash=canonical_hash(STAGES),
-        verifier_catalog_hash=canonical_hash(STAGES),
+        workflow_definition_hash=workflow_hash,
+        verifier_catalog_hash=workflow_hash,
         work_items=tuple(
             WorkItemDefinition.create(
                 stage_id=s, dependency_ids=STAGES[:i], verifier_id=f"portfolio_update.{s}"

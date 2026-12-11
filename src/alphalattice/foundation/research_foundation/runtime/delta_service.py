@@ -890,7 +890,8 @@ class PreResearchDeltaService:
         if str(panel["snapshot_hash"]) != str(snapshot["snapshot_hash"]):
             raise ValueError("PRE_RESEARCH_FINALIZATION_PANEL_READBACK_MISMATCH")
         listing_ids = tuple(sorted(value.listing_id for value in manifest.listings))
-        if panel_as_of_listing_identity(panel)[0] != canonical_hash(listing_ids):
+        listing_set_hash = canonical_hash(listing_ids)
+        if panel_as_of_listing_identity(panel)[0] != listing_set_hash:
             raise ValueError("PRE_RESEARCH_FINALIZATION_LISTING_SET_MISMATCH")
 
         projection = PreResearchDeskSafeProjection.model_validate(
@@ -975,7 +976,7 @@ class PreResearchDeltaService:
             membership_fingerprint=candidate.source_membership_fingerprint,
             ordered_source_candidate_listing_ids=candidate.ordered_candidate_listing_ids,
             ordered_listing_ids=listing_ids,
-            listing_set_hash=canonical_hash(listing_ids),
+            listing_set_hash=listing_set_hash,
             research_history_start=delta.research_history_start,
             target_market_session=delta.target_market_session,
             sector_revision=str(lineage["sector_revision"]),

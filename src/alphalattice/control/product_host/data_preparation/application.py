@@ -1463,10 +1463,11 @@ class WorkspacePreparationApplication:
                 deliverable_kind="FactorInputBundle",
                 summary="Prepare current-universe research inputs, not a strategy or Foundation.",
             )
+            workflow_hash = canonical_hash(STAGES)
             workflow = ResearchPlan.create(
                 goal_hash=goal.goal_hash,
-                workflow_definition_hash=canonical_hash(STAGES),
-                verifier_catalog_hash=canonical_hash(STAGES),
+                workflow_definition_hash=workflow_hash,
+                verifier_catalog_hash=workflow_hash,
                 work_items=tuple(
                     WorkItemDefinition.create(
                         stage_id=s,

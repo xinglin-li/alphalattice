@@ -82,7 +82,22 @@ def _sealed_metadata(workspace):
 
 
 def test_summary_opens_only_exact_sealed_metadata_without_parent_evidence(tmp_path, monkeypatch):
+    from alphalattice.foundation.factor_research.publication import artifacts
+    from alphalattice.kernel.identity import blake3_digest
+
+    sealed = {}
+    write = artifacts.write_sealed_file
+
+    def witness(path, content, **fields):
+        receipt = write(path, content, **fields)
+        assert receipt == blake3_digest(content)
+        sealed[path] = receipt
+        return receipt
+
+    monkeypatch.setattr(artifacts, "write_sealed_file", witness)
     admission, paths = _sealed_metadata(tmp_path)
+    assert set(paths) == set(sealed)
+    assert all(blake3_digest(path.read_bytes()) == sealed[path] for path in paths)
     allowed = {p.resolve() for p in paths}
     opened = Counter()
     actual_open = Path.open

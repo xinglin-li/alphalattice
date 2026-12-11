@@ -20,6 +20,7 @@ from alphalattice.capabilities.domain_contracts.persistence import replace_with_
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
 from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_bytes,
     verified_file_digest,
     write_sealed_file,
 )
@@ -373,14 +374,17 @@ class _ExecutionOutcomeArtifactStore:
         value = str(payload[identity_field])
         content = canonical_json(payload, ensure_ascii=False).encode("utf-8")
         path = self._json_path(category, value)
-        if path.exists() and path.read_bytes() != content:
-            raise ValueError("causal execution identity was reused with different bytes")
-        if not path.exists():
-            self._atomic_write(path, content)
+        if path.exists():
+            existing, metadata_hash = verified_bytes(path)
+            if existing != content:
+                raise ValueError("causal execution identity was reused with different bytes")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            metadata_hash = write_sealed_file(path, content, published=True)
         return ArtifactDescriptor(
             kind=f"causal-execution-{category}",
             content_hash=value,
-            metadata_hash=tagged_blake3(integrity_blake3(content)),
+            metadata_hash=metadata_hash,
             uri=self._uri(category, value),
         )
 

@@ -183,7 +183,7 @@ def test_readiness_before_its_own_source_is_refused() -> None:
     assert _admit(early).refused_relation == "DERIVED_READY_BEFORE_SOURCE_AVAILABLE"
 
 
-def test_a_post_close_source_availability_is_expressible_and_admitted() -> None:
+def test_a_post_close_source_availability_is_expressible_and_admitted(monkeypatch) -> None:
     """A post close source availability is expressible and admitted."""
 
     late = _authority(
@@ -199,6 +199,28 @@ def test_a_post_close_source_availability_is_expressible_and_admitted() -> None:
     assert result.disposition == "ADMITTED"
     assert result.observation_staleness_at_decision_minutes == 0.0
     assert result.ready_to_submission_deadline_minutes == pytest.approx(1020.0 - 90.0)
+
+    from alphalattice.capabilities.causal_inputs import admission
+
+    axis = [value.isoformat() for value in sorted(FORMATIONS)]
+    mints = []
+
+    def count(values):
+        if values == axis:
+            mints.append(values)
+        return canonical_hash(values)
+
+    monkeypatch.setattr(admission, "canonical_hash", count)
+    accepted = admit_decision_input_set(
+        authorities=(late,),
+        schedule=_installed_schedule(),
+        formation_sessions=FORMATIONS,
+        ordered_axis=AXIS,
+        session_clocks=CLOCKS,
+    )
+    assert accepted.disposition == "ADMITTED"
+    assert accepted.admitted_sessions_hash == accepted.formation_axis_hash == canonical_hash(axis)
+    assert mints == [axis]
 
 
 def test_the_two_reported_minutes_are_named_for_where_they_start() -> None:

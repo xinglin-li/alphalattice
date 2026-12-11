@@ -11,7 +11,7 @@ from typing import Final
 from uuid import uuid4
 from weakref import ref
 
-from alphalattice.capabilities.domain_contracts.spans import SpanLedger, active_ledger
+from alphalattice.capabilities.domain_contracts.spans import SpanLedger, active_ledger, span
 from alphalattice.kernel.identity import (
     Blake3Digest,
     blake3_digest,
@@ -266,8 +266,12 @@ _MAX_CANONICAL_PROOF_BYTES = 32_768
 
 
 @contextmanager
-def stage_digests(digests: StageDigests | None = None) -> Iterator[None]:
-    """Open the stage's digest holder in the thread running its current phase."""
+def stage_digests(
+    digests: StageDigests | None = None, *, use_current: bool = False
+) -> Iterator[None]:
+    """Use an explicit holder, join the current stage, or open a new holder."""
+    if digests is None and use_current:
+        digests = _STAGE_DIGESTS.get()
     current = ScopedStageDigests() if digests is None else digests
     token = _STAGE_DIGESTS.set(current)
     try:
@@ -379,6 +383,18 @@ def stage_digest[T](
         value = digest(inputs)
     held[slot] = bound, value
     return value
+
+
+def stage_axis_digest(kind: str, axis: tuple[object, ...]) -> str:
+    """Name one ordered axis in the stage, using its exact values and canonical encoding."""
+
+    def mint(values: tuple[object, ...]) -> str:
+        with span("hash", "ordered_axis"):
+            digest = canonical_hash(values)
+            _axis_identity = (kind, digest)
+        return digest
+
+    return stage_digest(("ordered-axis", kind, axis), axis, mint)
 
 
 def stage_blake3_digest(data: bytes | bytearray | memoryview, *, threaded: bool = False) -> str:

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
+from alphalattice.control.workspace_runtime.verified_facts import (
+    verified_bytes,
+    write_sealed_file,
+)
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -128,14 +130,6 @@ class FactorResearchArtifactStore:
             default=str,
         ).encode("utf-8")
 
-    @staticmethod
-    def _atomic_write(target: Path, content: bytes) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        staged.write_bytes(content)
-        replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
-
     def _publish_identity_json(
         self,
         *,
@@ -153,14 +147,16 @@ class FactorResearchArtifactStore:
         serialized = self._json_bytes(payload)
         target = self._path(category, content_hash, "json")
         if target.exists():
-            if target.read_bytes() != serialized:
+            existing, metadata_hash = verified_bytes(target)
+            if existing != serialized:
                 raise ValueError("Factor Research identity was reused with new content")
         else:
-            self._atomic_write(target, serialized)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            metadata_hash = write_sealed_file(target, serialized, published=True)
         return ArtifactDescriptor(
             kind=f"factor-research-{category.replace('/', '-')}",
             content_hash=content_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(serialized)),
+            metadata_hash=metadata_hash,
             uri=self.uri(category, content_hash),
         )
 
@@ -512,10 +508,9 @@ class FactorResearchArtifactStore:
             payload: Safe projection body to persist.
 
         """
-        self._atomic_write(
-            self.root / "research-desk" / "pre-research-projection.json",
-            self._json_bytes(payload),
-        )
+        target = self.root / "research-desk" / "pre-research-projection.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(target, self._json_bytes(payload))
 
     def publish_foundation_admission(
         self, *, payload: Mapping[str, object], admission_hash: str

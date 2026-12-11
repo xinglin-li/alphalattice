@@ -42,6 +42,7 @@ from alphalattice.capabilities.alpha_modeling.runtime.service import (
     AlphaModelExecutionResult,
     AlphaModelRuntimeService,
 )
+from alphalattice.capabilities.domain_contracts.bounded_memo import stage_axis_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.investment.alpha_research.experiments.panel_methodology_authoring import (
     PanelResearchMethodologyRequest,
@@ -397,13 +398,16 @@ def _fit_plan(
         "FIXED_ITERATION": "fixed_iteration",
     }[policy]
     codes = _session_codes(projection.row_sessions)
+    validation_session_axis_hash = stage_axis_digest(
+        "panel-fit-validation", tuple(int(value) for value in codes)
+    )
     identity = {
         "protocol_id": "NESTED_EARLY_STOPPING_REFIT",
         "parent_training_binding_hash": binding_hash,
         "ordered_feature_ids": list(projection.ordered_feature_ids),
         "tuning_training_row_axis_hash": projection.common_training_row_axis_hash,
         "tuning_validation_row_axis_hash": projection.common_transform_row_axis_hash,
-        "tuning_validation_session_axis_hash": canonical_hash([int(value) for value in codes]),
+        "tuning_validation_session_axis_hash": validation_session_axis_hash,
         "selection_metric_id": selection_metric,
         "maximum_iterations": 500,
         "early_stopping_rounds": 50,
@@ -434,9 +438,7 @@ def _fit_plan(
         tuning_validation_targets=projection.transformed_targets,
         tuning_validation_session_codes=(codes if selection_metric == "session_rank_ic" else None),
         tuning_validation_session_axis_hash=(
-            str(canonical_hash([int(value) for value in codes]))
-            if selection_metric == "session_rank_ic"
-            else None
+            str(validation_session_axis_hash) if selection_metric == "session_rank_ic" else None
         ),
         selection_metric_id=selection_metric,
         maximum_iterations=500,

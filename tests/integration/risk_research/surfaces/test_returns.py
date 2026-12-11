@@ -21,9 +21,9 @@ TEST_SOURCE = "src/alphalattice/investment/risk_research/surfaces/returns.py"
 
 
 @pytest.mark.proves("risk_research.return_manifest_named_once")
-@pytest.mark.parametrize("origin", ["held", "none", "other bytes"])
+@pytest.mark.parametrize("origin", ["held", "copy", "none", "other bytes"])
 def test_a_return_manifest_taken_with_its_chunks_is_named_not_written_again(
-    tmp_path: Path, origin: str
+    tmp_path: Path, origin: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A strategy's inputs take the risk task's return manifest as they take its chunks: its equal
     file is named again; with no origin, or another release's bytes there, it is written."""
@@ -56,6 +56,24 @@ def test_a_return_manifest_taken_with_its_chunks_is_named_not_written_again(
     body = held.read_bytes()
     if origin == "other bytes":
         held.write_bytes(b"[" + body[1:])  # the same length, another first byte
+    if origin == "copy":
+
+        def refuse_link(_source, _target):
+            raise OSError("fixture volume cannot link")
+
+        monkeypatch.setattr(os, "link", refuse_link)
+    from alphalattice.foundation.data_layer import root
+
+    recorded = []
+    record_seal = root.record_sealed_file
+
+    def record(path, sealed, **fields):
+        assert path == taken
+        recorded.append(sealed.digest)
+        return record_seal(path, sealed, **fields)
+
+    monkeypatch.setattr(root, "record_sealed_file", record)
     second = strategy.publish_manifest(surface, origin=None if origin == "none" else risk)
     assert second.metadata_hash == first.metadata_hash and taken.read_bytes() == body
     assert os.path.samefile(held, taken) is (origin == "held")
+    assert recorded == ([first.metadata_hash] if origin in {"copy", "held"} else [])

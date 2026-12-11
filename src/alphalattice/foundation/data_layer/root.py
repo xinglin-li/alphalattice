@@ -262,9 +262,9 @@ def publish_body(
 ) -> None:
     """Publish a staged body or generation. A log writer syncs before it records the body. A body
     its writer hashed as it wrote it (`sealed`: ``SealingOutput``, ``seal_bytes``) is recorded
-    under that digest once named, so no read hashes it again; a copy, a link, a database or a
-    generation folder is published with none. A body is named a published body for the file
-    scope, never rewritten in place, so its first proof answers its later reads there."""
+    under that digest once named, so no read hashes it again. A byte-equal copy or link can
+    carry the same proof under the staged file's stamp. A published body is never rewritten in
+    place, so its first proof answers later reads in that file scope."""
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
@@ -452,6 +452,7 @@ def link_body(
     *,
     verify: Callable[[Path], None] | None = None,
     equal_to: bytes | memoryview | None = None,
+    equal_to_digest: str | None = None,
 ) -> bool:
     """Name a published body again: a link verified and synced before it is named, where the
     volume allows and the body's durable write-open succeeds, else `copy_body`. Nothing rewrites a
@@ -461,46 +462,66 @@ def link_body(
     not remove from a read-only body without changing the body, and the body is copied with its
     permissions kept. Only that open falls back: a verification, sync or publication error
     raises. With `equal_to`, a body whose bytes are not exactly those is named nowhere and the
-    answer is False, compared block by block so no second body is held; True once named."""
-    if equal_to is not None and not _holds(source, equal_to):
+    answer is False, compared block by block so no second body is held; True once named.
+    ``equal_to_digest`` carries the digest of those expected bytes into the publication of the
+    verified staged name, whether linked or copied."""
+    if equal_to_digest is not None and equal_to is None:
+        raise ValueError("a carried seal requires the expected bytes")
+    if equal_to is not None and equal_to_digest is None and not _holds(source, equal_to):
         return False
     make_body_directory(target.parent)
+    staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
     try:
-        written = source.open("r+b", buffering=0)  # the durable write-open the link would need
-    except OSError:  # any refusal of the write-open: a permission, an ACL, a read-only mount
-        copy_body(source, target, verify=verify)
-        return True
-    with written:
-        staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
-        published_body(source)  # the link names the same published file: one proof answers both
-        try:
-            os.link(source, staged)
-        except OSError:  # another volume, or a file system without links
-            copy_body(source, target, verify=verify)
-            return True
-        published_body(staged)
-        try:
-            if verify is not None:
-                verify(staged)
-            os.fsync(written.fileno())  # the link's body: one file under two names
-            fsync_directory(staged.parent)
-            publish_body(staged, target, synced=True)
-        except BaseException:
-            staged.unlink(missing_ok=True)
-            raise
+        with ExitStack() as stack:
+            written: BinaryIO | None
+            try:
+                written = stack.enter_context(source.open("r+b", buffering=0))
+            except OSError:  # a permission, an ACL, or a read-only mount
+                written = None
+            if written is not None:
+                published_body(source)
+                try:
+                    os.link(source, staged)
+                except OSError:  # another volume or no file links
+                    written = None
+            if written is None:
+                stage_body_copy(source, staged, verify=verify)
+            else:
+                published_body(staged)
+                if verify is not None:
+                    verify(staged)
+            sealed = None
+            if equal_to_digest is not None and equal_to is not None:
+                with staged.open("rb") as handle:
+                    stamp = FileDigestTrust.stamp(staged, handle=handle)
+                    if not _equal_bytes(handle, equal_to):
+                        return False
+                    if FileDigestTrust.stamp(staged, handle=handle) != stamp:
+                        return False
+                    sealed = Sealed(equal_to_digest, stamp)
+            if written is not None:
+                os.fsync(written.fileno())
+                fsync_directory(staged.parent)
+            publish_body(staged, target, sealed=sealed, synced=True)
+    finally:
+        staged.unlink(missing_ok=True)
     return True
 
 
 def _holds(path: Path, expected: bytes | memoryview) -> bool:
     """Whether a file's bytes are exactly `expected`, read in bounded blocks."""
-    view, offset = memoryview(expected).cast("B"), 0
     with path.open("rb") as stream:
-        if os.fstat(stream.fileno()).st_size != len(view):
+        return _equal_bytes(stream, expected)
+
+
+def _equal_bytes(stream: BinaryIO, expected: bytes | memoryview) -> bool:
+    view, offset = memoryview(expected).cast("B"), 0
+    if os.fstat(stream.fileno()).st_size != len(view):
+        return False
+    for block in iter(lambda: stream.read(COMPARE_BLOCK_BYTES), b""):
+        if block != view[offset : offset + len(block)]:
             return False
-        for block in iter(lambda: stream.read(COMPARE_BLOCK_BYTES), b""):
-            if block != view[offset : offset + len(block)]:
-                return False
-            offset += len(block)
+        offset += len(block)
     return offset == len(view)
 
 

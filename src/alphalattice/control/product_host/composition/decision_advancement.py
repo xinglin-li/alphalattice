@@ -1722,9 +1722,8 @@ class DecisionAdvancementApplication:
                 key = "book_" + day.isoformat()
                 held = self._step(plan, key)
                 if held is None:
-                    orphan = self.index.open(
-                        _DECISION_CANDIDATES, canonical_hash([plan.content_hash, day])
-                    )
+                    candidate_key = canonical_hash([plan.content_hash, day])
+                    orphan = self.index.open(_DECISION_CANDIDATES, candidate_key)
                     if orphan is not None:
                         held = self._commit(plan, key, (orphan.content_hash,), source)
                 if held is None:
@@ -1793,9 +1792,7 @@ class DecisionAdvancementApplication:
                     )
                     # Timestamped value is committed under the request before it
                     # becomes reachable from the public Portfolio parent.
-                    self.index.commit(
-                        _DECISION_CANDIDATES, canonical_hash([plan.content_hash, day]), value
-                    )
+                    self.index.commit(_DECISION_CANDIDATES, candidate_key, value)
                     held = self._commit(plan, key, (value.content_hash,), source)
                 value = self._load(
                     "decision-candidates", held.products[0], PortfolioUpdatePublication

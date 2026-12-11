@@ -2983,6 +2983,16 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                 names.setdefault((n.asname or n.name).partition(".")[0], []).append(None)
             elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                 names.setdefault(n.name, []).append(None)
+    local_writes: dict[str, tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]]] = {}
+    for function in nodes:
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            own = f"{scope(function)}.{function.name}".removeprefix("<module>.")
+            local_write_parameter = _local_unsealed_parameter(
+                function, bodies.get(own, ()), resolved, module
+            )
+            if local_write_parameter is not None:
+                local_writes[own] = local_write_parameter
+
     sites: list[list[Any]] = []
     for own, body in bodies.items():
         values: dict[str, list[ast.AST]] = {}  # each local name's assigned values
@@ -3216,9 +3226,8 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                     for head in sql
                 ):
                     sites.append([_line(n), "batched-owner-sql", own])
-        if (module, own) != _RESULT_SEAL_WRITER and not any(
-            isinstance(n, ast.Call) and called(n) in _SEALS for n in body
-        ):
+        seals = [n for n in body if isinstance(n, ast.Call) and called(n) in _SEALS]
+        if (module, own) != _RESULT_SEAL_WRITER and not seals:
             continue  # a function that takes no byte digest places no seal
         open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
         calls = sorted(
@@ -3227,6 +3236,38 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         )
         for n in calls:
             destination = _placed(n, resolved, module)
+            if destination is None:
+                name = ast.unparse(n.func)
+                if name.startswith(("self.", "cls.")):
+                    name = f"{own.rpartition('.')[0]}.{name.partition('.')[2]}"
+                if (caller_write_parameter := local_writes.get(name)) is not None:
+                    target_argument, wire_arguments = caller_write_parameter
+                    wire_inputs = {
+                        ast.unparse(actual)
+                        for position in wire_arguments
+                        if (actual := _argument(n, *position)) is not None
+                    }
+                    if wire_inputs:
+                        while (
+                            definitions := {
+                                ast.unparse(value)
+                                for expression in wire_inputs
+                                for value in values.get(expression, ())
+                            }
+                            - wire_inputs
+                        ):
+                            wire_inputs.update(definitions)
+
+                        def wire_input(candidate: ast.AST, inputs: set[str] = wire_inputs) -> bool:
+                            return ast.unparse(candidate) in inputs
+
+                        aliases = carried(wire_input, values)
+                        if not any(
+                            called(seal) in _BYTE_DIGESTS and holds(seal, wire_input, aliases)
+                            for seal in seals
+                        ):
+                            continue
+                    destination = _argument(n, *target_argument)
             if destination is not None:
                 open_.setdefault(ast.unparse(destination), []).append(n)
             elif (path := _argument(n, 0, "path")) is not None and (
@@ -3408,6 +3449,66 @@ call."""
 _SEALING_WRITER = "alphalattice.control.workspace_runtime.content_store"
 """The module whose ``ContentAddressedStore.atomic_write`` seals the bytes it writes and records
 them, so its own ``self.atomic_write`` places a sealed file."""
+
+type _ArgumentPosition = tuple[int, str]
+
+
+def _local_unsealed_parameter(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    body: Iterable[ast.AST],
+    resolved: Callable[[ast.Call], str],
+    module: str,
+) -> tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]] | None:
+    """Find the rename destination and the arguments supplying its staged wire."""
+    params = [arg.arg for arg in (*function.args.posonlyargs, *function.args.args)]
+    if params and params[0] in {"self", "cls"}:
+        params = params[1:]
+    calls = [node for node in body if isinstance(node, ast.Call)]
+    if any(
+        (getattr(node.func, "id", None) or getattr(node.func, "attr", None))
+        in _SEAL_RECORDS | {"record_file_fact"}
+        for node in calls
+    ):
+        return None
+    placements = [
+        (call, target.id)
+        for call in calls
+        if isinstance(target := _placed(call, resolved, module), ast.Name) and target.id in params
+    ]
+    destinations = {target for _, target in placements}
+    if len(destinations) != 1:
+        return None
+    (name,) = destinations
+    staged = {
+        ast.unparse(source)
+        for call, _ in placements
+        if (source := _argument(call, 0, "src" if resolved(call) == "os.replace" else "source"))
+        is not None
+    }
+    wire_names = {
+        node.id
+        for call in calls
+        if isinstance(call.func, ast.Attribute)
+        and call.func.attr in {"write_bytes", "write_text"}
+        and ast.unparse(call.func.value) in staged
+        and (wire := _argument(call, 0, "data")) is not None
+        for node in ast.walk(wire)
+        if isinstance(node, ast.Name)
+    }
+    # Follow local encodings as well as direct parameter writes. A bare rename
+    # has no known wire here, so the caller still owes the conservative check.
+    while upstream := {
+        child.id
+        for node in body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id in wire_names for target in node.targets)
+        for child in ast.walk(node.value)
+        if isinstance(child, ast.Name) and child.id not in wire_names
+    }:
+        wire_names.update(upstream)
+    return (params.index(name), name), tuple(
+        (index, param) for index, param in enumerate(params) if param in wire_names
+    )
 
 
 def _placed(

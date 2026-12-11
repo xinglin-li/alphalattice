@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -20,10 +19,10 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes, write_sealed_file
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.foundation.feature_engine.contracts import panel_source_manifest_revision
@@ -53,10 +52,10 @@ from alphalattice.investment.risk_research.contracts import (
     seal_contract,
 )
 from alphalattice.kernel.identity import (
+    blake3_digest,
     blake3_filename,
     blake3_from_filename,
     identity_blake3,
-    integrity_blake3,
     is_blake3,
     tagged_blake3,
 )
@@ -148,14 +147,6 @@ class RiskReturnArtifactStore:
             artifact_root: Caller root containing the data-operations/risk-returns store.
         """
         self.root = artifact_root.resolve() / "data-operations" / "risk-returns"
-
-    @staticmethod
-    def _atomic_write(target: Path, content: bytes) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        staged.write_bytes(content)
-        replace_with_retry(staged, target)
-        staged.unlink(missing_ok=True)
 
     @staticmethod
     def _require_hash(value: str) -> None:
@@ -253,17 +244,26 @@ class RiskReturnArtifactStore:
         """
         content = canonical_json(surface.model_dump(mode="json")).encode("utf-8")
         target = self._manifest_path(surface.surface_hash)
-        if target.exists() and target.read_bytes() != content:
-            raise RiskReturnSurfaceError("risk_research.return_surface_identity_reused")
         held = origin._manifest_path(surface.surface_hash) if origin is not None else None
-        if not target.exists() and held is not None and held.is_file():
-            link_body(held, target, equal_to=content)  # another release's bytes: written below
-        if not target.exists():
-            self._atomic_write(target, content)
+        if target.exists():
+            existing, metadata_hash = verified_bytes(target)
+            if existing != content:
+                raise RiskReturnSurfaceError("risk_research.return_surface_identity_reused")
+        else:
+            digest = blake3_digest(content) if held is not None and held.is_file() else None
+            if (
+                held is not None
+                and digest is not None
+                and link_body(held, target, equal_to=content, equal_to_digest=digest)
+            ):
+                metadata_hash = digest
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                metadata_hash = write_sealed_file(target, content, digest=digest, published=True)
         return ArtifactDescriptor(
             kind="causal-risk-return-surface",
             content_hash=surface.surface_hash,
-            metadata_hash=tagged_blake3(integrity_blake3(content)),
+            metadata_hash=metadata_hash,
             uri=self.manifest_uri(surface.surface_hash),
         )
 

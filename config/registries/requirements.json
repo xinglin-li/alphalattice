@@ -5156,6 +5156,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "testing.key_and_axis_owners_carry_proofs": {
+      "description": "Research key and axis owners carry a digest through each reachable path and use the shared proof when writing and reading a sealed result.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The guard reads the registered key and axis owners from the checkout."
+    },
     "testing.layer_contract": {
       "description": "Registered unit layers obey resource and own-phase time boundaries, while integration layers retain their declared database and file access.",
       "owner": "devtools.testing",

@@ -153,8 +153,14 @@ def _program(
 
 def test_program_seals_the_complete_approved_search_surface() -> None:
     """requirement: the approved Ridge/Lasso/ElasticNet/LightGBM surface is sealed."""
+    from alphalattice.capabilities.domain_contracts.spans import collect
 
-    program, _ = _program()
+    with collect() as mints:
+        program, _ = _program()
+    axes = {program.ordered_factor_ids}
+    axes.update(trial.ordered_feature_ids for trial in program.ordered_trials)
+    axes.update(plan.ordered_feature_ids for plan in program.conditional_method_plans)
+    assert sum(row["count"] for row in mints.rows() if row["detail"] == "ordered_axis") == len(axes)
     counts: dict[str, int] = {}
     for trial in program.ordered_trials:
         counts[trial.method_id] = counts.get(trial.method_id, 0) + 1
@@ -444,22 +450,30 @@ def _canonical_materialization(
 def test_calibration_shrinkage_is_dimensionless() -> None:
     """Calibration shrinkage is dimensionless."""
 
+    from alphalattice.capabilities.domain_contracts.spans import collect
+
     sessions = tuple(date(2026, 1, 1) + timedelta(days=index) for index in range(8))
     scores = np.asarray([0.1, 0.2, -0.1, 0.3, 0.2, -0.2, 0.4, 0.1], dtype=np.float64)
     returns = np.asarray([0.02, 0.03, -0.01, 0.04, 0.01, -0.03, 0.05, 0.02])
     folds = ((np.arange(4), np.arange(4, 8)),)
     for values in (scores, returns):
         values.setflags(write=False)
-    _, base = calibrate_stock_returns_cross_fitted(
-        recipe=StockCalibrationRecipe.create(),
-        horizon_sessions=1,
-        target_identity=fixture_digest("1"),
-        score_identity=fixture_digest("2"),
-        ordered_formation_sessions=sessions,
-        scores=scores,
-        raw_economic_returns=returns,
-        folds=folds,
-    )
+    with collect() as mints:
+        _, base = calibrate_stock_returns_cross_fitted(
+            recipe=StockCalibrationRecipe.create(),
+            horizon_sessions=1,
+            target_identity=fixture_digest("1"),
+            score_identity=fixture_digest("2"),
+            ordered_formation_sessions=sessions,
+            scores=scores,
+            raw_economic_returns=returns,
+            folds=folds,
+        )
+    assert sum(row["count"] for row in mints.rows() if row["detail"] == "ordered_axis") == 1
+    payload = base.model_dump()
+    payload["transformed_values_hex"] = (*base.transformed_values_hex[:-1], "0x1.0p+0")
+    with pytest.raises(ValueError, match="ALPHA_STOCK_CALIBRATION_VALUES_INVALID"):
+        type(base).model_validate(payload)
     scaled_scores = scores * 100.0
     scaled_returns = returns * 100.0
     scaled_scores.setflags(write=False)
