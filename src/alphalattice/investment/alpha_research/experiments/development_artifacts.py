@@ -15,7 +15,7 @@ from dataclasses import field as data_field
 from datetime import date
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, Self, TypeVar, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Self, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -55,7 +55,11 @@ from alphalattice.control.workspace_runtime.content_store import (
     verified_request_value,
     verified_source_value,
 )
-from alphalattice.control.workspace_runtime.verified_facts import file_proof_observation
+from alphalattice.control.workspace_runtime.verified_facts import (
+    file_proof_observation,
+    file_read_stamp,
+    verified_file_digest,
+)
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
 from alphalattice.foundation.data_layer.history_alpha_arrays import keep_packed_alpha_part
@@ -113,6 +117,7 @@ from alphalattice.investment.alpha_research.targets.total_return import (
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
+    Stamp,
     blake3_filename,
     blake3_from_filename,
     integrity_blake3,
@@ -604,7 +609,11 @@ class AlphaDevelopmentArtifactStore:
         return self.uri(category, content_hash)
 
     def _publish_packed_bytes(
-        self, *, category: str, payload: bytes | memoryview, durable: bool = True
+        self,
+        *,
+        category: str,
+        payload: bytes | memoryview,
+        durable: bool = True,
     ) -> str:
         if category.startswith("current/") and self._packed_is_door(
             category.removeprefix("current/")
@@ -632,9 +641,9 @@ class AlphaDevelopmentArtifactStore:
         """Keep an independently retained path to verified immutable input bytes.
 
         Sharing is opt-in and confined to one Host-bound workspace. A link's
-        staged bytes are checked before publication; unsupported filesystems
-        copy through the usual capacity-checked publisher. No artifact, receipt
-        or reader identity changes, and no existing file is replaced.
+        staged bytes are checked before publication. When the source cannot be
+        linked, its open file supplies the verified bytes for a capacity-checked
+        copy. An existing destination is independently admitted.
         """
         origin = source._path("current/" + category, content_hash, "bin")
         target = self._path("current/" + category, content_hash, "bin")
@@ -642,26 +651,76 @@ class AlphaDevelopmentArtifactStore:
             path.resolve().is_relative_to(self._sharing_workspace) for path in (origin, target)
         ):
             raise self._packed_readback_error("alpha_research.shared_input_outside_workspace")
-        payload = source._frozen_payload(category, content_hash)
+
         if self._packed_is_door(category):
+            payload = source._frozen_payload(category, content_hash)
             return self._publish_packed_bytes(category="current/" + category, payload=payload)
-        if target.exists() or self._sharing_workspace is None:
-            return self._publish_packed_bytes(category="current/" + category, payload=payload)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with staging_directory(target.parent, ".input-") as temporary:
-            staged = Path(temporary) / "payload"
+        if not origin.resolve().is_relative_to(source.root.parent):
+            raise self._packed_readback_error("alpha_research.frozen_input_path_outside_root")
+
+        proved: Stamp | None
+        with origin.open("rb") as opened:
+            if target.exists():
+                proved = self._prove_packed_file(origin, opened, content_hash)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with staging_directory(target.parent, ".input-") as temporary:
+                    staged = temporary / "payload"
+                    proved = self._stage_packed_import(origin, opened, staged, content_hash)
+                    try:
+                        # Windows rename refuses a held name, while POSIX link creates only
+                        # an absent name. The copy stage is already on the destination volume.
+                        if proved is None and os.name == "nt":
+                            staged.rename(target)
+                        else:
+                            os.link(staged, target)
+                    except FileExistsError:
+                        pass
+                    else:
+                        return content_hash
+            with target.open("rb") as held:
+                self._prove_packed_file(target, held, content_hash, proved=proved)
+        return content_hash
+
+    def _stage_packed_import(
+        self, origin: Path, opened: BinaryIO, staged: Path, content_hash: str
+    ) -> Stamp | None:
+        if self._sharing_workspace is not None:
             try:
                 os.link(origin, staged)
             except OSError:
-                return self._publish_packed_bytes(category="current/" + category, payload=payload)
-            if tagged_blake3(integrity_blake3(staged.read_bytes())) != content_hash:
+                pass
+            else:
+                source_stamp = file_read_stamp(opened)
+                with staged.open("rb") as handle:
+                    proved = self._prove_packed_file(staged, handle, content_hash)
+                if source_stamp != proved:
+                    raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+                return proved
+        kept: list[bytes] = []
+        self._prove_packed_file(origin, opened, content_hash, kept=kept)
+        payload = kept[0]
+        self._packed_capacity(len(payload))
+        with span("write", "alpha_artifact"):
+            staged.write_bytes(payload)
+        return None
+
+    def _prove_packed_file(
+        self,
+        path: Path,
+        handle: BinaryIO,
+        content_hash: str,
+        *,
+        proved: Stamp | None = None,
+        kept: list[bytes] | None = None,
+    ) -> Stamp:
+        stamp: Stamp = file_read_stamp(handle)
+        if not stamp[1] or stamp != proved:
+            with span("verify", "alpha_import_packed_body"):
+                digest = verified_file_digest(path, handle=handle, kept=kept)
+            if digest != content_hash or file_read_stamp(handle) != stamp:
                 raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
-            try:
-                # link, not replace: a concurrently present name must be proved.
-                os.link(staged, target)
-            except FileExistsError:
-                return self._publish_packed_bytes(category="current/" + category, payload=payload)
-        return content_hash
+        return stamp
 
     _packed_readback_error = AlphaDevelopmentArtifactReadbackError
 
@@ -672,8 +731,17 @@ class AlphaDevelopmentArtifactStore:
             "lifecycle-arrays",
         }
 
-    def _publish_lane(self, *, category: str, columns: Mapping[str, npt.NDArray[Any]]) -> str:
-        described = arrays.describe(columns)
+    def _publish_lane(
+        self,
+        *,
+        category: str,
+        columns: Mapping[str, npt.NDArray[Any]],
+        expected_hash: str | None = None,
+    ) -> str:
+        with span("hash", "alpha_publication_lane"):
+            described = arrays.describe(columns)
+        if expected_hash is not None and described.content_digest != expected_hash:
+            raise ValueError("alpha_research.fixed_alpha_row_axis_lane_invalid")
         history.keep_alpha_part(
             described.content_digest,
             category + "/parquet",
@@ -786,25 +854,26 @@ class AlphaDevelopmentArtifactStore:
         if not resolved.is_relative_to(self.root.parent):
             raise self._packed_readback_error("alpha_research.frozen_input_path_outside_root")
 
-        with span("read", "alpha_packed"):
-            payload, before, after = FileDigestTrust.read_snapshot(path)
-        if full_proof():
-            with span("hash", "alpha_packed"):
-                observed_hash = tagged_blake3(integrity_blake3(payload))
-        else:
-            observed_hash = content_hash
-        if (
-            observed_hash != content_hash
-            or len(payload) != before.st_size
-            or (before.st_dev, before.st_ino, before.st_size)
-            != (after.st_dev, after.st_ino, after.st_size)
-        ):
-            raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
+        with span("read", "alpha_packed"), path.open("rb") as handle:
+            stamp = file_read_stamp(handle)
+            if full_proof():
+                kept: list[bytes] = []
+                observed_hash = verified_file_digest(path, handle=handle, kept=kept)
+                payload = kept[0]
+            else:
+                observed_hash = content_hash
+                payload = handle.read()
+            if (
+                observed_hash != content_hash
+                or len(payload) != stamp[2]
+                or file_read_stamp(handle) != stamp
+            ):
+                raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
         identity = (
             str(resolved),
-            str(after.st_dev),
-            str(after.st_ino),
-            str(after.st_size),
+            str(stamp[0]),
+            str(stamp[1]),
+            str(stamp[2]),
             observed_hash,
             content_hash,
         )
@@ -1401,17 +1470,25 @@ class AlphaDevelopmentArtifactStore:
             or artifact_hash != surface.artifact_hash
         ):
             raise ValueError("ALPHA_CAMPAIGN_PREDICTION_IDENTITY_MISMATCH")
-        table = pa.table(
-            {
-                "row_id": pa.array(surface.validation_row_ids, type=pa.string()),
-                "prediction": pa.array(values, type=pa.float64()),
-            }
-        )
+        row_ids = pa.array(surface.validation_row_ids, type=pa.string())
+        if row_ids.null_count:
+            raise ValueError("ALPHA_CAMPAIGN_PREDICTION_IDENTITY_MISMATCH")
+        table = pa.table({"row_id": row_ids, "prediction": pa.array(values, type=pa.float64())})
 
-        history.keep_alpha_part(
-            artifact_hash, "development/campaign/prediction-surfaces", history.parquet_body(table)
+        written: str | None = None
+
+        def accept_write(digest: str) -> None:
+            nonlocal written
+            written = digest
+
+        kept = history.keep_alpha_part(
+            artifact_hash,
+            "development/campaign/prediction-surfaces",
+            history.parquet_body(table),
+            when_written=accept_write,
         )
-        self.load_campaign_prediction_surface(evidence=evidence)
+        if written != kept:
+            self.load_campaign_prediction_surface(evidence=evidence)
         return self.uri("development/campaign/prediction-surfaces", artifact_hash)
 
     def load_campaign_prediction_surface(
@@ -1422,13 +1499,14 @@ class AlphaDevelopmentArtifactStore:
             alpha_campaign_prediction_artifact_hash,
         )
 
-        table = arrays.parquet_table(
-            self._score_body(
-                evidence.prediction_artifact_hash,
-                "development/campaign/prediction-surfaces",
-                "Alpha campaign prediction surface",
+        with span("serialize", "alpha_prediction_readback"):
+            table = arrays.parquet_table(
+                self._score_body(
+                    evidence.prediction_artifact_hash,
+                    "development/campaign/prediction-surfaces",
+                    "Alpha campaign prediction surface",
+                )
             )
-        )
         if table.column_names != ["row_id", "prediction"]:
             raise AlphaDevelopmentArtifactReadbackError(
                 "Alpha campaign prediction surface schema is invalid"
@@ -1591,20 +1669,14 @@ class AlphaDevelopmentArtifactStore:
         ):
             raise ValueError("alpha_research.panel_score_authority_group_invalid")
         for fold, payload in zip(row_axis_receipt.folds, row_axis_lane_payloads, strict=True):
-            if (
-                len(payload) != fold.row_count * np.dtype(fold.listing_position_dtype).itemsize
-                or tagged_blake3(integrity_blake3(payload)) != fold.listing_position_lane_hash
-                or self._publish_lane(
-                    category=FIXED_ALPHA_ROW_AXIS_LANE_CATEGORY,
-                    columns={
-                        "listing_position": np.frombuffer(
-                            payload, dtype=np.dtype(fold.listing_position_dtype)
-                        )
-                    },
-                )
-                != fold.listing_position_lane_hash
-            ):
+            dtype = np.dtype(fold.listing_position_dtype)
+            if len(payload) != fold.row_count * dtype.itemsize:
                 raise ValueError("alpha_research.fixed_alpha_row_axis_lane_invalid")
+            self._publish_lane(
+                category=FIXED_ALPHA_ROW_AXIS_LANE_CATEGORY,
+                columns={"listing_position": np.frombuffer(payload, dtype=dtype)},
+                expected_hash=fold.listing_position_lane_hash,
+            )
         self._publish_identity_json(
             category=FIXED_ALPHA_ROW_AXIS_RECEIPT_CATEGORY,
             value=row_axis_receipt,

@@ -624,6 +624,8 @@ def _keep(
     workspace: str | None,
     durable: bool,
     capacity: Callable[[int], None] | None = None,
+    *,
+    when_written: Callable[[str], None] | None = None,
 ) -> str:
     described, content_digest, artifact = array.profile, array.content_digest, array.artifact_id
     target = root / "blobs" / artifact
@@ -677,6 +679,8 @@ def _keep(
             except BaseException:
                 del _unplaced[target]  # refused: its staged body goes at the next start
                 raise
+            if when_written is not None:
+                when_written(content_digest)
         if durable:
             log.flush()
     return content_digest

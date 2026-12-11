@@ -776,6 +776,8 @@ def test_calibration_shrinkage_is_dimensionless() -> None:
 
 
 def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> None:
+    from alphalattice.capabilities.domain_contracts.spans import collect
+
     values = np.asarray([0.1, -0.2, -0.0], dtype=np.float64)
     values.setflags(write=False)
     rows = ("2026-01-02|B|C", "2026-01-01|A", "2026-01-02|A")
@@ -815,7 +817,19 @@ def test_prediction_surface_is_durable_and_identity_bound(tmp_path: Path) -> Non
         predictions=values,
     )
     store = AlphaDevelopmentArtifactStore(tmp_path)
-    store.publish_campaign_prediction_surface(evidence=evidence, surface=surface)
+    with collect() as first_publish:
+        uri = store.publish_campaign_prediction_surface(evidence=evidence, surface=surface)
+    assert not any(row["detail"] == "alpha_prediction_readback" for row in first_publish.rows())
+    with collect() as held_publish:
+        assert store.publish_campaign_prediction_surface(evidence=evidence, surface=surface) == uri
+    assert (
+        sum(
+            row["count"]
+            for row in held_publish.rows()
+            if row["detail"] == "alpha_prediction_readback"
+        )
+        == 1
+    )
     loaded_rows, loaded_values = store.load_campaign_prediction_surface(evidence=evidence)
     assert loaded_rows == rows
     assert loaded_values == pytest.approx(values)

@@ -192,6 +192,7 @@ def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
 ):
     from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent
     from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digests
+    from alphalattice.capabilities.domain_contracts.spans import collect
     from alphalattice.investment.alpha_research.scores import product_lifecycle
     from alphalattice.investment.alpha_research.scores.model_renewal import AlphaImportedChild
 
@@ -340,10 +341,85 @@ def test_admission_verifies_unique_arrays_in_parallel_after_serial_bindings(
             == imported
         )
 
+    category = "imported-models"
+    with full_content_proof(), collect() as readback:
+        assert store._frozen_payload(category, payload_hash) == wire
+    assert sum(row["count"] for row in readback.rows() if row["detail"] == "full_proof") == 1
+
+    shared = AlphaCurrentArtifactStore(root / "shared-import", sharing_workspace=root.parent)
+    with collect() as imported_work:
+        assert (
+            shared.import_packed(store, category=category, content_hash=payload_hash)
+            == payload_hash
+        )
+    proof_rows = [
+        row for row in imported_work.rows() if row["detail"] == "alpha_import_packed_body"
+    ]
+    assert [row["count"] for row in proof_rows] == [1]
+    origin = store._packed_source_path(category, payload_hash)
+    assert shared._packed_source_path(category, payload_hash).samefile(origin)
+    copied = AlphaCurrentArtifactStore(root / "copied-import", sharing_workspace=root.parent)
+    link, opened = os.link, Path.open
+    origin_opens = 0
+
+    def count_origin(path, *args, **kwargs):
+        nonlocal origin_opens
+        origin_opens += path == origin
+        return opened(path, *args, **kwargs)
+
+    def refuse_origin_link(source, destination):
+        if source == origin:
+            raise OSError("fixture refuses links from the source")
+        link(source, destination)
+
+    with monkeypatch.context() as forced_copy, collect() as copy_work:
+        forced_copy.setattr(Path, "open", count_origin)
+        forced_copy.setattr(os, "link", refuse_origin_link)
+        assert (
+            copied.import_packed(store, category=category, content_hash=payload_hash)
+            == payload_hash
+        )
+    assert origin_opens == 1
+    assert not any(
+        row["detail"] == "alpha_packed" and row["category"] == "hash" for row in copy_work.rows()
+    )
+    copied_path = copied._packed_source_path(category, payload_hash)
+    assert copied_path.read_bytes() == wire and not copied_path.samefile(origin)
+
     changed = wire.replace(b"\n", b"\t", 1)
     assert blake3_digest(changed) != payload_hash
     assert AlphaEstimatorContent.model_validate_json(changed) == estimator
-    store._packed_source_path("imported-models", payload_hash).write_bytes(changed)
+    rename, replace_file = os.rename, os.replace
+
+    def reject_winner(copy_input):
+        destination_root = root / f"concurrent-import-{copy_input}"
+        concurrent = AlphaCurrentArtifactStore(destination_root, sharing_workspace=root.parent)
+        target = concurrent._packed_source_path(category, payload_hash)
+
+        def with_winner(place):
+            def publish(source, destination):
+                if destination == target:
+                    target.write_bytes(changed)
+                return place(source, destination)
+
+            return publish
+
+        with monkeypatch.context() as interleaved:
+            interleaved.setattr(os, "link", with_winner(refuse_origin_link if copy_input else link))
+            interleaved.setattr(os, "rename", with_winner(rename))
+            interleaved.setattr(os, "replace", with_winner(replace_file))
+            with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+                concurrent.import_packed(store, category=category, content_hash=payload_hash)
+        assert target.read_bytes() == changed
+        return destination_root
+
+    reject_winner(False)
+    copy_destination = reject_winner(True)
+    with pytest.raises(ValueError, match="frozen_input_content_invalid"):
+        AlphaCurrentArtifactStore(copy_destination).import_packed(
+            store, category=category, content_hash=payload_hash
+        )
+    store._packed_source_path(category, payload_hash).write_bytes(changed)
     with (
         verified_lifecycle_admissions(),
         pytest.raises(ValueError, match="frozen_input_content_invalid"),

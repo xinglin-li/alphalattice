@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:aa01baaa83c736bd62a4aa4270a1fd95b710490f10e4acc5470258d4f533869e",
+   "successor": "blake3:f6a803c5df825d3bb4b87c922abbbc7e20967daf7385a558fff08fe33feb94ce",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:272e20154198533e7899666cd93805f2b6f17e1533b78fc2f9e25af6dac0bcbc",
+   "successor": "blake3:0f46c891ba45e6d62dd3d653e03202f7afe29343414f28adf144c57e46c90fe2",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:bf0cb4145cf4a78cbd082a7f96f15d6870c8dd822f8cdf14e4c7b4066bb5b0a5",
+   "successor": "blake3:962d41018e30a16f17bbf87b204395cc6de1d0921f63c195542fe9ce73bf021f",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:5a5bdc9327f69f791d5668234273853bf504818f81887cb660104a52fbc78292",
+   "successor": "blake3:1bdbab337870146ad50303bcd6a9a2ea5243461c3313c0b01223f0442ee631a6",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:277d4f2c275c21907dafebee29c499075617fb65b02b0f891852b67c8e02f9db",
+   "successor": "blake3:248f6056ee7a7e33ad3c7b10c9238abaa74f53b6b8b36179ec5c9b447a1d1aaa",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:1bf332e91b92dd9f5a3abc762449ab3d8aff3805095b1e1e35d0070c37fa8baf",
+   "successor": "blake3:91ccceb62bbe0bab603187f62561987538fd4380e5170d14a651441ec975bace",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:577da78e43e931abc7f925ea2d123e960c96f1d72de9da5575a00312b2954408",
+   "successor": "blake3:199638c634a82ade1f04ca7fa5037f489748456aba389b915ee59159fd167d97",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:4270c24e231996ffc519ab055d48479a288cadc2c6495c6a26a1ca4bace9af16",
+   "successor": "blake3:d92b4d6d7dfca817247e265cc60e17288e8440cef8a0b7285819a379dfca2973",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:4270c24e231996ffc519ab055d48479a288cadc2c6495c6a26a1ca4bace9af16",
+   "successor": "blake3:d92b4d6d7dfca817247e265cc60e17288e8440cef8a0b7285819a379dfca2973",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:09f43144caa3981a8567f89dc67f56898f666a51e54dd5eeb58c9699bbc1ba36",
+   "successor": "blake3:8037e0d96261745e489d528ab3c57779c8ac2090966f676d888a38a31e177613",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:44923a58302fbb1ea99f8f9ea0bab3ac9862d4fd44e6e11795982833a51e98b8",
+   "successor": "blake3:c759ef94ccae1ee5ee83247e16c9cbdd08af8bef091e9856c4c86eced601df36",
+   "change": "Carry verified Alpha artifact bytes through imports and readback",
+   "reason": "Alpha development readback carries its written proof; results unchanged"
+  }
+ ]
+}

@@ -51,6 +51,7 @@ from alphalattice.capabilities.alpha_modeling.runtime.service import (
     AlphaModelRuntimeService,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.data_layer.arrays import (
     immutable_npy_array,
     immutable_npz_arrays,
@@ -81,8 +82,6 @@ from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
     Stamp,
-    integrity_blake3,
-    tagged_blake3,
 )
 
 type FloatArray = npt.NDArray[np.float64]
@@ -156,10 +155,10 @@ def read_successor_evidence(root: Path) -> HeterogeneousHistoricalScoreEvidence:
 
 def _immutable_scores(path: Path, *, shape: tuple[int, ...], expected: str) -> FloatArray:
     try:
-        payload = path.read_bytes()
+        payload, digest = verified_bytes(path)
     except OSError as error:
         raise HeterogeneousReplayError("alpha_research.heterogeneous_evidence_absent") from error
-    if tagged_blake3(integrity_blake3(payload)) != expected:
+    if digest != expected:
         raise HeterogeneousReplayError("alpha_research.heterogeneous_array_hash_invalid")
     try:
         value = immutable_npy_array(payload)

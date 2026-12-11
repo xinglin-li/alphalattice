@@ -138,6 +138,7 @@ def _collect_alpha_part(
     body: Callable[[], bytes | memoryview],
     capacity: Callable[[int], None] | None,
     described: Described | None,
+    when_written: Callable[[str], None] | None,
 ) -> str:
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
@@ -154,8 +155,12 @@ def _collect_alpha_part(
         if capacity is not None:
             capacity(len(payload))
     path = folder / f"alpha-part-{len(parts)}"
-    path.write_bytes(payload)
+    if path.write_bytes(payload) != len(payload):
+        path.unlink(missing_ok=True)
+        raise DataError("the staged Alpha part is incomplete", code="data_layer.part_invalid")
     parts[key] = (digest, path)
+    if kept is None and when_written is not None:
+        when_written(digest)
     return digest
 
 
@@ -167,11 +172,15 @@ def keep_alpha_part(
     capacity: Callable[[int], None] | None = None,
     durable: bool = True,
     upgrade_owner: tuple[HostLog, Path, str | None] | None = None,
+    when_written: Callable[[str], None] | None = None,
 ) -> str:
     """Relate a body to its unchanged content and layout identities and return its digest. The
     body already related to the pair is held and linked, with `body` never called; else `body()`
-    is encoded once and kept."""
-    return _keep_alpha_part(content_hash, layout, body, capacity, durable, upgrade_owner)
+    is encoded once and kept. The optional writer proof names only a newly written body of the
+    supplied value; callers use it only after a successful keep."""
+    return _keep_alpha_part(
+        content_hash, layout, body, capacity, durable, upgrade_owner, when_written=when_written
+    )
 
 
 def keep_packed_alpha_part(
@@ -221,10 +230,13 @@ def _keep_alpha_part(
     upgrade_owner: tuple[HostLog, Path, str | None] | None,
     *,
     described: Described | None = None,
+    when_written: Callable[[str], None] | None = None,
 ) -> str:
     collected = _ALPHA_PARTS.get()
     if collected is not None and upgrade_owner is None:
-        return _collect_alpha_part(*collected, content_hash, layout, body, capacity, described)
+        return _collect_alpha_part(
+            *collected, content_hash, layout, body, capacity, described, when_written
+        )
 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
@@ -240,7 +252,9 @@ def _keep_alpha_part(
             return existing
         if described is None:
             described = arrays.describe_packed(body())
-        digest = arrays._keep(root, log, described, workspace, False, capacity)
+        digest = arrays._keep(
+            root, log, described, workspace, False, capacity, when_written=when_written
+        )
         name = "alpha_part"
         versions = log.read(
             "SELECT version FROM definition_current WHERE family = 'artifact_type' AND name = ?",
