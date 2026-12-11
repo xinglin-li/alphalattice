@@ -60,6 +60,7 @@ from alphalattice.foundation.data_layer.result_receipts import (
     RESULT_RECEIPTS,
     RESULT_VALUE_ORDER,
     ResultExtent,
+    ResultReceiptFrontier,
     read_result_receipts,
     write_result_receipts,
 )
@@ -323,6 +324,7 @@ class StorePort:
         """Hold the data root, its log and the Host's DuckDB session; `open` makes one."""
         self.root, self.log, self.lake = root, log, lake
         self.catalog_identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
+        self.receipt_frontier = ResultReceiptFrontier()
         with log.reading() as con:
             self.table_ids = world_table_ids(con)
         self._writer = threading.RLock()
@@ -570,7 +572,7 @@ class StorePort:
         with self._writer:
             if self._block is not None:
                 return {}
-            return read_result_receipts(self.lake, self.root, requested)
+            return read_result_receipts(self.lake, self.root, requested, self.receipt_frontier)
 
     def catalog_read(
         self, tables: Collection[str], snapshot: int | str | None = None
@@ -2638,7 +2640,7 @@ def collect_unheld(
         with log.unit():
             found = governance.unheld(log.read, before)
             log.record_set(
-                "artifact.collected", [(("artifact", artifact), {}, None) for artifact, _ in found]
+                [("artifact.collected", ("artifact", artifact), {}, None) for artifact, _ in found]
             )
             bodies = [
                 (f"{folder}/{artifact}", kind)

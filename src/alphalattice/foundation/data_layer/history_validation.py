@@ -16,7 +16,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     define,
     store,
 )
-from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.foundation.data_layer.log import LogSetEvent, uuid7
 
 _VALIDATION_TYPE: Final = "protected_validation_receipt"
 
@@ -157,6 +157,7 @@ def write_validation_receipts(
                 if requested_holds
                 else set()
             )
+            events: list[LogSetEvent] = []
             for row in rows:
                 digest = str(row["receipt_hash"])
                 artifact = found.get(digest)
@@ -166,36 +167,32 @@ def write_validation_receipts(
                         "receipt has no workspace owner", code="data_layer.validation_invalid"
                     )
                 new_artifact = artifact is None
-                if new_artifact:
+                if artifact is None:
                     artifact = found[digest] = uuid7()
-                    log.record(
-                        "artifact.produced",
-                        ("artifact", artifact),
-                        {
-                            "type": _VALIDATION_TYPE,
-                            "type_version": 1,
-                            "identity_kind": "content",
-                            "storage": "table",
-                            "meaning": "A sealed protected validation receipt.",
-                            "content_digest": digest,
-                            "shape": {"permit_hash": row["permit_hash"]},
-                            "row_count": 1,
-                            "held": True,
-                        },
-                        workspace=held_by[0],
-                        node="host",
+                    events.append(
+                        (
+                            "artifact.produced",
+                            ("artifact", artifact),
+                            {
+                                "type": _VALIDATION_TYPE,
+                                "type_version": 1,
+                                "identity_kind": "content",
+                                "storage": "table",
+                                "meaning": "A sealed protected validation receipt.",
+                                "content_digest": digest,
+                                "shape": {"permit_hash": row["permit_hash"]},
+                                "row_count": 1,
+                                "held": True,
+                            },
+                            held_by[0],
+                        )
                     )
                     held.add((artifact, held_by[0]))
                 for workspace_id in held_by[1:] if new_artifact else held_by:
                     if (artifact, workspace_id) not in held:
-                        log.record(
-                            "artifact.held",
-                            ("artifact", artifact),
-                            {},
-                            workspace=workspace_id,
-                            node="host",
-                        )
+                        events.append(("artifact.held", ("artifact", artifact), {}, workspace_id))
                         held.add((artifact, workspace_id))
+            log.record_set(events, node="host")
         log.flush()
         expected = validation_receipt_table(rows, found)
         missing = expected
@@ -364,7 +361,7 @@ def record_validation_claims(values: Sequence[tuple[str, Mapping[str, Any]]]) ->
             prior_claims = _claim_rows(
                 log, [(owner, str(value["permit_hash"])) for owner, value in values]
             )
-            decided = []
+            decided: list[LogSetEvent] = []
             for owner, claims in by_owner.items():
                 existing = _claims(prior_claims.get(owner, []))
                 for value in claims:
@@ -376,9 +373,11 @@ def record_validation_claims(values: Sequence[tuple[str, Mapping[str, Any]]]) ->
                         )
                     if prior is None:
                         claim = dict(value)
-                        decided.append((("validation_permit", permit), claim, owner))
+                        decided.append(
+                            (_VALIDATION_CLAIM, ("validation_permit", permit), claim, owner)
+                        )
                         existing[permit] = claim
-            log.record_set(_VALIDATION_CLAIM, decided, node="host")
+            log.record_set(decided, node="host")
 
 
 def record_validation_claim(value: Mapping[str, Any], *, workspace: str | None = None) -> None:

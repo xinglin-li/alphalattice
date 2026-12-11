@@ -356,31 +356,46 @@ def test_existing_release_index_requires_an_exact_schema(
             split="DEVELOPMENT", table=pa.Table.from_pylist([other], schema=_schema())
         )
         unrelated.append(history.execution_outcome_extent(appended.content_hash)[0])
+    newer = row | {"listing_id": "unread-tail"}
+    newer["row_hash"] = canonical_hash(
+        {key: value for key, value in newer.items() if key != "row_hash"}
+    )
+    outcomes.publish_chunk(
+        split="DEVELOPMENT", table=pa.Table.from_pylist([newer], schema=_schema())
+    )
 
     from alphalattice.foundation.data_layer import history_execution_outcomes as extent_owner
     from alphalattice.foundation.data_layer import store as store_owner
 
     transferred = []
+    visited = []
     read_receipts = store_owner.read_result_receipts
 
-    def observe_receipts(reader, root, requested):
+    def observe_receipts(reader, root, requested, frontier):
         class CapturedResult:
             def __init__(self, result):
                 self.result = result
 
             def fetchone(self):
                 record = self.result.fetchone()
-                transferred.append(str(record))
-                return record
+                count, *receipt = record
+                visited.append(count)
+                transferred.append(str(receipt))
+                return tuple(receipt)
 
             def complete(self):
                 self.result.complete()
 
         class CapturedReader:
             def execute(self, query, params):
-                return CapturedResult(reader.execute(query, params))
+                projected = query.replace(
+                    "SELECT tip, gap,",
+                    "SELECT (SELECT count(*) FROM recent), tip, gap,",
+                )
+                assert projected != query
+                return CapturedResult(reader.execute(projected, params))
 
-        return read_receipts(CapturedReader(), root, requested)
+        return read_receipts(CapturedReader(), root, requested, frontier)
 
     with monkeypatch.context() as observed, collect() as ledger:
         observed.setattr(store_owner, "read_result_receipts", observe_receipts)
@@ -388,6 +403,7 @@ def test_existing_release_index_requires_an_exact_schema(
         assert outcomes.publish_chunk(split="DEVELOPMENT", table=values) == chunk
         artifact, extent = history.execution_outcome_extent(chunk.content_hash)
         assert extent == chunk.row_count
+    assert visited == [1, 0]
     assert len(transferred) == 2
     assert all(artifact in record for record in transferred)
     assert all(key not in record for key in unrelated for record in transferred)
@@ -403,6 +419,17 @@ def test_existing_release_index_requires_an_exact_schema(
         outcomes.publish_chunk(split="DEVELOPMENT", table=different)
     assert not outcomes._parquet_path(chunk.split, chunk.content_hash).exists()
     assert outcomes.read_chunk(chunk).equals(values)
+
+    port = history.store()
+    assert port is not None
+    port.lake.execute(
+        "DELETE FROM lake.results.execution_outcome WHERE artifact_id = ?", (unrelated[0],)
+    ).complete()
+    with collect() as ledger:
+        assert history.execution_outcome_extent(chunk.content_hash) == (artifact, chunk.row_count)
+        assert history.execution_outcome_extent(chunk.content_hash) == (artifact, chunk.row_count)
+    reads = {event["detail"]: event["count"] for event in ledger.rows()}
+    assert reads.get("result_body_rows") == 2
 
     # The upgrade runner maps and compares an old file before switching readers.
     from pyarrow import parquet as pq

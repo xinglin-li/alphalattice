@@ -406,6 +406,39 @@ def test_the_validation_receipt_carries_no_metric_and_the_handoff_copies_none(
             **receipt.model_dump(mode="python", exclude={"receipt_hash", "permit_hash"}),
             permit_hash=fixture_digest("finalization 6"),
         )
+        second = PortfolioValidationReceipt.create(
+            **receipt.model_dump(mode="python", exclude={"receipt_hash", "permit_hash"}),
+            permit_hash=fixture_digest("finalization 7"),
+        )
+        cohort = (other, second)
+        with log_statements(log) as writes:
+            artifacts = history.write_validation_receipts(
+                [item.model_dump(mode="python") for item in cohort],
+                owners={item.receipt_hash: ("validation-ws", "validation-peer") for item in cohort},
+            )
+        # One INSERT for the cohort, one for the separate catalog admission.
+        assert sum(sql.startswith("INSERT INTO event (") for sql in writes) == 2
+        assert writes.count("SAVEPOINT event") == 1
+        superseded_lookup = (
+            "SELECT 1 FROM definition WHERE family = ? AND name = ? AND version = ? "
+            "AND status = 'superseded'"
+        )
+        # Produced, held, and the receipt artifact type, plus the catalog admission.
+        assert writes.count(superseded_lookup) == 4
+        ids = tuple(artifacts[item.receipt_hash] for item in cohort)
+        events = log.read(
+            "SELECT type, subject_id, workspace_id FROM event"
+            " WHERE subject_id IN (?, ?) ORDER BY seq",
+            ids,
+        )
+        assert [tuple(row) for row in events] == [
+            event
+            for identity in ids
+            for event in (
+                ("artifact.produced", identity, "validation-ws"),
+                ("artifact.held", identity, "validation-peer"),
+            )
+        ]
         claims = [
             PermitClaimRecord.create(
                 **claim.model_dump(mode="python", exclude={"claim_hash", "permit_hash"}),
@@ -416,6 +449,7 @@ def test_the_validation_receipt_carries_no_metric_and_the_handoff_copies_none(
         with log_statements(log) as statements:
             history.record_validation_claims([("validation-ws", value) for value in claims])
         assert sum(sql.startswith("INSERT INTO event (") for sql in statements) == 1
+        assert statements.count(superseded_lookup) == 1
         assert history.validation_claims([value["permit_hash"] for value in claims]) == {
             value["permit_hash"]: value for value in claims
         }

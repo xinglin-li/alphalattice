@@ -294,8 +294,8 @@ class _Log:
             return []
         return self.queued if "deletion_queue" in sql else self.found
 
-    def record_set(self, type_, rows):
-        self.done.extend((type_, subject[1]) for subject, _, _ in rows)
+    def record_set(self, rows):
+        self.done.extend((type_, subject[1]) for type_, subject, _, _ in rows)
 
     def queue_deletions(self, bodies, error):
         self.done.extend(("queued", handle, kind) for handle, kind in bodies)

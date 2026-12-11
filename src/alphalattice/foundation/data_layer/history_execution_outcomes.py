@@ -274,7 +274,7 @@ def execution_outcome_rows(
 def execution_outcome_extent(content_hash: str) -> tuple[str, int]:
     """Verify the selected outcome's body exists and give its artifact id and exact row count."""
     root = catalog_root()
-    with catalog_session(root) as reader:
+    with catalog_session(root, with_receipt_frontier=True) as (reader, frontier):
         if reader is None:
             raise DataError(
                 "the outcome catalog is unavailable", code="data_layer.history_unavailable"
@@ -283,7 +283,9 @@ def execution_outcome_extent(content_hash: str) -> tuple[str, int]:
         if artifact is None:
             raise _missing_outcome()
         with storage.transaction(reader, begin="BEGIN"):
-            receipts = read_result_receipts(reader, root, {"execution_outcome": [artifact]})
+            receipts = read_result_receipts(
+                reader, root, {"execution_outcome": [artifact]}, frontier
+            )
             if (receipt := receipts.get(("execution_outcome", artifact))) is not None:
                 return artifact, receipt.rows
             with span("read", "result_body_rows"):

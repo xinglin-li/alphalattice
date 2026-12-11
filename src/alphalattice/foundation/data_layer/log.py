@@ -38,6 +38,7 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, suppress
+from functools import lru_cache
 from pathlib import Path
 from threading import RLock
 from typing import IO, Any, Final, cast
@@ -97,6 +98,9 @@ WORKERS: Final = "workers"
 """Beside the lock: one record per Task worker a Host started on the root (`record_worker`)."""
 WORKER_END_SECONDS: Final = 10.0
 """How long a Host's start waits for the workers of a Host that ended to end with it."""
+
+
+type LogSetEvent = tuple[str, tuple[str, str], Mapping[str, Any], str | None]
 
 
 def envelope(
@@ -392,31 +396,37 @@ class HostLog:
                 return self.append(row, text, body, committed=committed)
         return self.append(row, text, body, committed=committed)
 
-    def record_set(
-        self,
-        type_: str,
-        rows: Sequence[tuple[tuple[str, str], Mapping[str, Any], str | None]],
-        *,
-        node: str = "kernel",
-    ) -> None:
+    def record_set(self, rows: Sequence[LogSetEvent], *, node: str = "kernel") -> None:
         """Record one decision's ordered, textless collection or validation events."""
         if not rows:
             return
-        if type_ not in {"artifact.collected", "protected_validation.claimed"}:
-            raise ValueError("event type cannot be recorded as a set")
-        if type_ == "artifact.collected" and any(attrs for _, attrs, _ in rows):
-            raise ValueError("collection set events carry only their artifact identity")
+        kinds = {type_ for type_, _, _, _ in rows}
+        if kinds <= {"artifact.produced", "artifact.held"}:
+            if any(
+                (type_ == "artifact.produced" and attrs.get("storage") != "table")
+                or (type_ == "artifact.held" and attrs)
+                for type_, _, attrs, _ in rows
+            ):
+                raise ValueError("receipt set events carry table profiles and plain holds")
+        elif kinds == {"artifact.collected"}:
+            if any(attrs for _, _, attrs, _ in rows):
+                raise ValueError("collection set events carry only their artifact identity")
+        elif kinds != {"protected_validation.claimed"}:
+            raise ValueError("event types cannot be recorded together as a set")
         with self.unit() as con:
-            version = _current(con, type_)
-            spec = _spec(con, {"type": type_, "type_version": version})
-            retired = _superseded(con)("event_type", type_, version)
+            definitions = {}
+            for kind in kinds:
+                version = _current(con, kind)
+                definitions[kind] = (version, _spec(con, {"type": kind, "type_version": version}))
+            superseded = lru_cache(maxsize=None, typed=True)(_superseded(con))
             envelopes = []
-            for subject, attrs, workspace in rows:
+            for type_, subject, attrs, workspace in rows:
+                version, spec = definitions[type_]
                 row = envelope(
                     type_, subject, attrs, workspace=workspace, node=node, version=version
                 )
                 row["recorded_us"] = self.clock()
-                admitted = admit(row, None, spec, lambda *_: retired)
+                admitted = admit(row, None, spec, superseded)
                 envelopes.append(_mint_definition_ids(con, row, admitted, None))
             columns = ENVELOPE[1:]
             values = ", ".join(f"json_extract(value, '$.{column}')" for column in columns)
@@ -432,7 +442,7 @@ class HostLog:
             for seq, envelope_row in enumerate(envelopes, start=last - len(envelopes) + 1):
                 row = dict(envelope_row) | {"seq": seq}
                 head = LINKS[CHAIN_VERSION](head, row)
-                if type_ == "artifact.collected":
+                if row["type"] == "artifact.collected":
                     collected.append((row["subject_id"], seq))
                 else:
                     project(con, row, None)
@@ -442,11 +452,11 @@ class HostLog:
                 "INSERT OR REPLACE INTO chain_head VALUES (1, ?, ?, ?)",
                 (last, head, CHAIN_VERSION),
             )
-            durable = bool(spec.get("durable"))
+            durable = any(spec.get("durable") for _, spec in definitions.values())
             self._pending += len(rows)
             self._durable |= durable
             self._owed |= durable
-            for subject, _, _ in rows:
+            for _, subject, _, _ in rows:
                 EVENTS.publish(subject)
 
     def _register_bound_text(self, con: sqlite3.Connection, kind: str, version: int) -> None:

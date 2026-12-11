@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
+from threading import Lock
 from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.spans import span
@@ -36,6 +37,17 @@ class ResultExtent(NamedTuple):
 
     rows: int
     values: str | None
+
+
+class ResultReceiptFrontier:
+    """Continuity and latest blocking changes on one held catalog's snapshot stream."""
+
+    def __init__(self) -> None:
+        """Start without knowledge about any committed snapshot."""
+        self.lock = Lock()
+        self.tip = -1
+        self.gap = -1
+        self.blocked: dict[str, int] = {}
 
 
 def write_result_receipts(
@@ -152,7 +164,10 @@ def _written_values(
 
 
 def read_result_receipts(
-    reader: Any, root: Path, requested: Mapping[str, Sequence[str]]
+    reader: Any,
+    root: Path,
+    requested: Mapping[str, Sequence[str]],
+    frontier: ResultReceiptFrontier,
 ) -> dict[tuple[str, str], ResultExtent]:
     """Read only the writer proofs that can cover each requested artifact.
 
@@ -166,23 +181,28 @@ def read_result_receipts(
         {(table, artifact) for table, artifacts in requested.items() for artifact in artifacts}
     )
     with span("read", "result_commit_receipt"):
-        tables, artifacts, proofs = storage.first(
-            reader.execute(
-                f"""WITH wanted AS (
+        with frontier.lock:
+            tip, gap, blocked, tables, artifacts, snapshots, proofs = storage.first(
+                reader.execute(
+                    f"""WITH wanted AS (
                     SELECT pair[1] AS table_name, pair[2] AS artifact
-                    FROM (SELECT unnest(CAST(? AS JSON)::VARCHAR[][]) AS pair)
+                    FROM (SELECT unnest(?::VARCHAR[][]) AS pair)
+                ), receipt_tables AS MATERIALIZED (
+                    SELECT t.table_name, t.table_id
+                    FROM {_METADATA}.ducklake_table t
+                    JOIN {_METADATA}.ducklake_schema s USING (schema_id)
+                    WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL
+                      AND s.schema_name = 'results'
+                      AND t.table_name IN (SELECT unnest(?::VARCHAR[]))
                 ), active AS (
                     SELECT wanted.*, t.table_id, col.column_id,
                            '/tables/' || replace(replace(wanted.table_name, '~', '~0'), '/', '~1')
                                AS table_path,
                            '/' || replace(replace(wanted.artifact, '~', '~0'), '/', '~1')
                                AS artifact_path
-                    FROM wanted JOIN {_METADATA}.ducklake_table t USING (table_name)
-                    JOIN {_METADATA}.ducklake_schema s USING (schema_id)
+                    FROM wanted JOIN receipt_tables t USING (table_name)
                     JOIN {_METADATA}.ducklake_column col USING (table_id)
-                    WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL
-                      AND col.end_snapshot IS NULL AND s.schema_name = 'results'
-                      AND col.column_name = 'artifact_id'
+                    WHERE col.end_snapshot IS NULL AND col.column_name = 'artifact_id'
                 ), possible AS MATERIALIZED (
                     SELECT a.*, f.begin_snapshot AS snapshot_id,
                            bool_or(f.partial_max IS NOT NULL OR EXISTS (
@@ -221,46 +241,73 @@ def read_result_receipts(
                         PARTITION BY table_name, artifact ORDER BY snapshot_id DESC
                     ) = 1
                 ), boundary AS (
-                    SELECT (SELECT max(snapshot_id) FROM {_METADATA}.ducklake_snapshot) AS tip,
-                           (SELECT min(snapshot_id) FROM selected WHERE usable) AS first
+                    SELECT max(snapshot_id) AS tip FROM {_METADATA}.ducklake_snapshot
                 ), recent AS MATERIALIZED (
-                    SELECT c.snapshot_id, string_split(c.changes_made, ',') AS changes
-                    FROM {_CHANGES} c CROSS JOIN boundary
-                    WHERE c.snapshot_id >= first AND c.snapshot_id <= tip
-                ), blocked AS (
-                    SELECT a.table_id, max(r.snapshot_id) AS last
-                    FROM (SELECT DISTINCT table_id FROM active) a CROSS JOIN recent r
-                    WHERE r.changes IS NULL OR list_has_any(
-                        list_transform(r.changes, lambda x: CASE
-                            WHEN split_part(x, ':', 1) <> 'inserted_into_table'
-                            THEN try_cast(split_part(x, ':', 2) AS BIGINT) END),
-                        [a.table_id]
-                    )
-                    GROUP BY a.table_id
-                ), safe AS (
-                    SELECT selected.* FROM selected CROSS JOIN boundary
-                    LEFT JOIN blocked USING (table_id)
-                    WHERE usable AND proof IS NOT NULL
-                      AND (blocked.last IS NULL OR blocked.last < selected.snapshot_id)
-                      AND (SELECT count(*) FROM recent) = tip - first + 1
+                    SELECT c.snapshot_id, c.changes_made, lag(c.snapshot_id, 1, ?::BIGINT)
+                        OVER (ORDER BY c.snapshot_id) AS previous
+                    FROM {_CHANGES} c
+                    WHERE c.snapshot_id > ? AND c.snapshot_id <= (SELECT tip FROM boundary)
+                ), continuity AS (
+                    SELECT tip, greatest(
+                        ?::BIGINT,
+                        max(CASE WHEN changes_made IS NULL THEN snapshot_id
+                                 WHEN snapshot_id > previous + 1 THEN snapshot_id - 1 END),
+                        CASE WHEN coalesce(max(snapshot_id), ?::BIGINT) < tip THEN tip END
+                    ) AS gap
+                    FROM boundary LEFT JOIN recent ON true GROUP BY tip
+                ), changed_tables AS (
+                    SELECT t.table_name, max(r.snapshot_id) AS last
+                    FROM recent r
+                    CROSS JOIN unnest(string_split(r.changes_made, ',')) AS u(change)
+                    JOIN receipt_tables t
+                        ON t.table_id = try_cast(split_part(change, ':', 2) AS BIGINT)
+                    WHERE split_part(change, ':', 1) <> 'inserted_into_table'
+                    GROUP BY t.table_name
+                ), file_paths AS (
+                    SELECT table_name, artifact, snapshot_id, proof, files,
+                           list_transform(list_filter(
+                               try_cast(json_extract(proof, '$[2]') AS JSON[]),
+                               lambda path: json_type(path) = 'VARCHAR'),
+                               lambda path: json_extract_string(path, '$')) AS names
+                    FROM selected WHERE usable AND proof IS NOT NULL
+                ), results AS (
+                    SELECT list(table_name) AS tables, list(artifact) AS artifacts,
+                           list(snapshot_id) AS snapshots,
+                           list(json_object('extent', proof, 'names', names, 'stamps',
+                               list_transform(names, lambda name: json_extract(
+                                   files, '/' || replace(replace(name, '~', '~0'), '/', '~1')
+                               )))) AS proofs
+                    FROM file_paths
                 )
-                SELECT list(table_name), list(artifact),
-                       list(json_object('extent', proof, 'files', (
-                           SELECT json_group_object(
-                               json_extract_string(path.value, '$'),
-                               json_extract(files, '/' || replace(replace(
-                                   json_extract_string(path.value, '$'), '~', '~0'), '/', '~1'))
-                           )
-                           FROM json_each(proof, '$[2]') path
-                           WHERE json_type(path.value) = 'VARCHAR'
-                       )))
-                FROM safe""",
-                (json.dumps(wanted),),
+                SELECT tip, gap, (SELECT map(list(table_name), list(last)) FROM changed_tables),
+                       tables, artifacts, snapshots, proofs
+                FROM continuity CROSS JOIN results""",
+                    (
+                        wanted,
+                        sorted(RESULT_RECEIPT_TABLES),
+                        frontier.tip,
+                        frontier.tip,
+                        frontier.gap,
+                        frontier.tip,
+                    ),
+                )
             )
-        )
+            # An older read transaction may still hold a snapshot before this prefix.
+            # Its caller takes the body proof, and its read does not move the held frontier.
+            if tip is None or tip < frontier.tip:
+                return {}
+            frontier.tip = tip
+            frontier.gap = gap
+            if blocked:
+                frontier.blocked = frontier.blocked | blocked
+            blockers = frontier.blocked
         found = {}
         stamps: dict[str, Stamp | None] = {}
-        for table, artifact, proof in zip(tables or (), artifacts or (), proofs or (), strict=True):
+        for table, artifact, snapshot, proof in zip(
+            tables or (), artifacts or (), snapshots or (), proofs or (), strict=True
+        ):
+            if snapshot <= max(gap, blockers.get(table, -1)):
+                continue
             body = json.loads(proof)
             match body["extent"]:
                 case [int() as rows, values, list() as paths] if (
@@ -268,8 +315,10 @@ def read_result_receipts(
                     and rows > 0
                     and paths
                     and all(isinstance(name, str) for name in paths)
-                    and isinstance(body["files"], dict)
-                    and _unchanged_files(root, paths, body["files"], stamps)
+                    and body["names"] == paths
+                    and _unchanged_files(
+                        root, paths, dict(zip(paths, body["stamps"], strict=True)), stamps
+                    )
                 ):
                     found[table, artifact] = ResultExtent(
                         rows, values if isinstance(values, str) else None

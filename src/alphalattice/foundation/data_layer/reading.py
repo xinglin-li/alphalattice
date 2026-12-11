@@ -129,6 +129,11 @@ class CatalogReader:
         catalog_identity: tuple[object, ...] | None = None,
     ) -> None:
         """Take ownership of the catalog connection and its prepared statements."""
+        from alphalattice.foundation.data_layer.result_receipts import (  # lazy: live catalog
+            ResultReceiptFrontier,
+        )
+
+        self.receipt_frontier = ResultReceiptFrontier()
         self._connection = connection
         self._catalog = catalog
         self.catalog_identity = catalog_identity

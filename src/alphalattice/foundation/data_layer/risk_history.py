@@ -16,7 +16,10 @@ from alphalattice.control.workspace_runtime.verified_facts import file_proof_ver
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import catalog_archive_sources
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
-from alphalattice.foundation.data_layer.result_receipts import read_result_receipts
+from alphalattice.foundation.data_layer.result_receipts import (
+    ResultReceiptFrontier,
+    read_result_receipts,
+)
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel.identity import Stamp
 
@@ -178,10 +181,10 @@ def _held_covariance_profiles(
 
 
 def _coordinate_counts(
-    cursor: Any, root: Path, identities: Sequence[str]
+    cursor: Any, root: Path, identities: Sequence[str], frontier: ResultReceiptFrontier
 ) -> list[tuple[str, int, int]]:
     order, cell = "risk_covariance_order", "risk_covariance_cell"
-    proved = read_result_receipts(cursor, root, {order: identities, cell: identities})
+    proved = read_result_receipts(cursor, root, {order: identities, cell: identities}, frontier)
     counts = {
         artifact: (proved[order, artifact].rows, proved[cell, artifact].rows)
         for artifact in identities
@@ -235,7 +238,7 @@ def read_risk_covariance(
             )
         ids.append(profile[0])
 
-    with history.catalog_session(where) as cursor:
+    with history.catalog_session(where, with_receipt_frontier=True) as (cursor, frontier):
         if cursor is None:
             raise DataError(
                 "the catalog holding this Risk chunk is unavailable",
@@ -261,7 +264,8 @@ def read_risk_covariance(
             and not len(result)
             and len(profiles) == len(ids)
             and all(
-                order == cells == 0 for _, order, cells in _coordinate_counts(cursor, where, ids)
+                order == cells == 0
+                for _, order, cells in _coordinate_counts(cursor, where, ids, frontier)
             )
         ):
             return None
@@ -413,12 +417,12 @@ def write_risk_covariance(
         held = set()
         if existing:
             ids = [profile[0] for profile in existing.values()]
-            with history.catalog_session() as cursor:
+            with history.catalog_session(with_receipt_frontier=True) as (cursor, frontier):
                 if cursor is None:
                     raise DataError(
                         "the Risk catalog is unavailable", code="data_layer.history_unavailable"
                     )
-                counts = _coordinate_counts(cursor, port.root, ids)
+                counts = _coordinate_counts(cursor, port.root, ids, frontier)
             for identity, order_count, cell_count in counts:
                 if order_count == cell_count == 0:
                     continue  # the profile survived an interrupted first admission
