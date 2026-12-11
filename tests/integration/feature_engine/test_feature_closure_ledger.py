@@ -881,7 +881,6 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
 def test_closure_artifact_replace_failure_cleans_staging_and_retry_reuses_bytes(
     tmp_path, monkeypatch, kind
 ):
-    from alphalattice.capabilities.domain_contracts import persistence
     from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 
     store = PanelClosureArtifactStore(ArtifactResolver(root=tmp_path))
@@ -895,12 +894,16 @@ def test_closure_artifact_replace_failure_cleans_staging_and_retry_reuses_bytes(
             category="test", content_hash=content_hash, kind="test", table=pa.table({"a": [1]})
         )
 
+    retry_held = kernel_files.retry_held
+
+    def blocked() -> None:
+        raise PermissionError("fixture sharing violation")
+
+    def retry_blocked(_replace, destination, **options) -> None:
+        retry_held(blocked, destination, **options)
+
     with monkeypatch.context() as fault:
-
-        def blocked(*_args):
-            raise PermissionError("fixture sharing violation")
-
-        fault.setattr(persistence.os, "replace", blocked)
+        fault.setattr(kernel_files, "retry_held", retry_blocked)
         fault.setattr(kernel_files, "pause", lambda _: None)
         with pytest.raises(WorkspaceConflictError):
             publish()
@@ -908,7 +911,9 @@ def test_closure_artifact_replace_failure_cleans_staging_and_retry_reuses_bytes(
     assert list(target.parent.iterdir()) == []
     reference = publish()
     before = target.read_bytes(), target.stat().st_mtime_ns
-    monkeypatch.setattr(persistence.os, "replace", lambda *_: pytest.fail("rewrote artifact"))
+    monkeypatch.setattr(
+        kernel_files, "retry_held", lambda *_, **__: pytest.fail("rewrote artifact")
+    )
     assert publish() == reference
     assert (target.read_bytes(), target.stat().st_mtime_ns) == before
 
