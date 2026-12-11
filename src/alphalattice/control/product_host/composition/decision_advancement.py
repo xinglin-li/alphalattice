@@ -9,9 +9,11 @@ the existing advancement store until the Portfolio branch is ready to expose.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from sys import getsizeof
 from typing import Any, Literal, Protocol, Self, cast
@@ -21,6 +23,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.calendar import calendar_read_scope
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -98,6 +101,8 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.maintenance.data_update import (
     InputStatus,
     WorkspaceDataUpdateApplication,
+    carried_input_statuses,
+    carrying_input_status,
     owner_answer,
     read_workspace_inputs,
     score_source_identity,
@@ -179,6 +184,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.advancement_ledg
     AdvancementLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.kernel.resources import register_task_resource
 
 SCHEMA = DECISION_ADVANCEMENT_SCHEMA
 STAGES = (
@@ -519,6 +525,9 @@ class DecisionAdvancementApplication:
         # Each running Task's Feature steps as its current execution verified them, carried to
         # that execution's later stages in this process (task_control.carried).
         self._verified: dict[UUID, tuple[UUID, _VerifiedFeatures]] = {}
+        # One execution's input statuses as it read them, rechecked by their revisions in its later
+        # stages in this process; its resource lifetime's end, whatever ends it, releases them.
+        self._inputs: tuple[UUID, BoundedMemo[tuple[Path, object, bool], InputStatus]] | None = None
 
     def implementation(self) -> str:
         """Bind advancement rule syntax and its scoring, calibration and decision owner identities.
@@ -1280,8 +1289,14 @@ class DecisionAdvancementApplication:
             refusal code.
         """
         plan, stage = self._plan_of(task), work_item.stage_id
+        if self._inputs is None or self._inputs[0] != execution.execution_id:
+            self._inputs = None  # carried only where the execution's lifetime can release it
+            release = partial(self._release_inputs, execution.execution_id)
+            if register_task_resource("carried_input_status", release, settle_on_success=release):
+                self._inputs = (execution.execution_id, carried_input_statuses())
+        carried = carrying_input_status(self._inputs[1]) if self._inputs else nullcontext()
         try:
-            with verified_lifecycle_admissions():
+            with verified_lifecycle_admissions(), carried:
                 self._cancel(task)
                 value = self._step(plan, stage)
                 if value is None:
@@ -1295,6 +1310,11 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
             )
+
+    def _release_inputs(self, execution_id: UUID) -> None:
+        """End an execution's carried input statuses (`execute_stage`), as its lifetime ends."""
+        if self._inputs is not None and self._inputs[0] == execution_id:
+            self._inputs = None
 
     def _execute(
         self,

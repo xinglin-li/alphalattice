@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import numpy as np
@@ -37,7 +38,12 @@ from alphalattice.investment.alpha_research.targets.component_training import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import KeptWorkerAdmission, execution_port
 from alphalattice.kernel.identity import file_stamp
-from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from alphalattice.kernel.resources import (
+    ResourceAmounts,
+    ResourceLease,
+    task_resource_lifetime,
+    use_resource_lease,
+)
 from tests._support.researcher_methodology_session_fixtures import (
     real_risk_workspace,
 )
@@ -467,6 +473,7 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
     """requirement: a stage's capture and every later check that carry its input status read the
     status whole once; a writer that moves a recorded revision makes the next recheck read it
     whole, which answers or refuses by the same code as a whole read, before the capture is used."""
+    from alphalattice.control.product_host.composition import decision_advancement
     from alphalattice.control.product_host.composition.strategy_score_inputs import (
         read_workspace_component_inputs,
         workspace_input_status,
@@ -535,6 +542,36 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         assert (whole["read"], whole["hash"]) == (2, 2)
         return
     if written is None:
+        # A Task execution's holder reads it whole once and rechecks it on each later read.
+        with data_update.carrying_input_status(data_update.carried_input_statuses()):
+            carried = workspace_input_status(input_workspace)
+            assert workspace_input_status(input_workspace) is carried
+        assert (whole["read"], whole["hash"]) == (3, 2)
+        # An advancement execution carries it across its stages; its lifetime's end releases it.
+        stages = decision_advancement.DecisionAdvancementApplication
+        owner, seen = object.__new__(stages), []
+        owner._inputs = None
+        owner._plan_of, owner._cancel, owner._step = (lambda *_: None,) * 3
+        owner._evidence = lambda _: ()
+        owner._execute = lambda *_: seen.append(workspace_input_status(input_workspace))
+
+        def run(execution, stages_run, ended=None):
+            lease = ResourceLease(uuid4(), ResourceAmounts(cpu=4, workers=1))
+            with use_resource_lease(lease), task_resource_lifetime(strict=True):
+                for stage in stages_run:
+                    work = SimpleNamespace(stage_id=stage)
+                    ran = SimpleNamespace(execution_id=execution)
+                    stages.execute_stage(owner, task=None, execution=ran, work_item=work)
+                    assert owner._inputs is not None
+                if ended is not None:
+                    raise ended  # a verifier's exit ends the execution
+
+        with pytest.raises(RuntimeError, match="verifier"):
+            run(1, ("verify_request", "update_inputs"), RuntimeError("verifier"))
+        assert owner._inputs is None
+        run(2, ("verify_request",))
+        assert owner._inputs is None and seen[0] is seen[1] is not seen[2]
+        assert whole["hash"] == 4  # each execution's one whole read
         return
     market = MarketDataRepository(input_workspace)
     if written == "SPY":  # the reference's refresh, written before its Panel is rebuilt

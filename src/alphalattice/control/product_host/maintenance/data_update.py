@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from os.path import lexists
@@ -13,6 +14,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import duckdb
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.data_platform.contracts import DataRemediationExecutionReceipt
@@ -158,6 +160,13 @@ _STAGES = ("validate_update_request", "maintain_data_feature", "publish_update_r
 # One cycle advances one network chunk of listings: its preflight, capacity walk, cancel check
 # and engine checkpoint are paid per chunk; each listing still commits alone.
 _MAINTENANCE_CYCLE_LISTINGS = CurrentUniverseMaintenance.chunk_size
+type _CarriedInputs = BoundedMemo[tuple[Path, object, bool], InputStatus]
+_CARRIED_INPUTS: ContextVar[_CarriedInputs | None] = ContextVar(
+    "carried_input_status", default=None
+)
+_CARRIED_STATUSES = 4
+"""A Task execution reads one workspace's status under its binding, with and without a transition;
+an evicted one is only read whole again."""
 _MEMBERSHIP_REVIEW = "workspace_data_update.membership_changed_review_required"
 """A plan without a declared change met a changed membership; a new plan, not a retry."""
 _RECOVERABLE_BLOCKS = {
@@ -354,10 +363,17 @@ def read_input_status(
     allow_transition: bool = False,
     through: date | None = None,
 ) -> InputStatus:
-    """The input status read whole once, as the handle a stage or request carries."""
+    """The input status read whole once, as the handle a stage or request carries: inside
+    `carrying_input_status`, a status its holder read before is rechecked by its revisions
+    (`InputStatus.recheck`) instead."""
     root = _confined_workspace(root)
     if binding != installed_data_update_binding(root):
         raise ValueError("workspace_data_update.installed_binding_mismatch")
+    held, key = _CARRIED_INPUTS.get(), (root, binding, allow_transition)
+    if held is not None and through is None and key in held:
+        # Taken out first: a recheck that reads whole again finds none and carries its own read.
+        status = held[key] = held.pop(key).recheck()
+        return status
     market = MarketDataRepository(root)
     # Dozens of small reads over one database: one retained read-only instance serves them all;
     # a write inside is refused, not upgraded. Its byte proofs read the Panel's chunk files, never
@@ -383,7 +399,25 @@ def read_input_status(
             latest = max(physical[0], state.status.panel_through)
             if latest > through:
                 raise PreparationInputAfterDate(latest, state.status)
+        if held is not None and through is None:
+            held[key] = state
         return state
+
+
+def carried_input_statuses() -> _CarriedInputs:
+    """A holder for `carrying_input_status`, kept by its owner across one Task execution."""
+    return BoundedMemo(capacity=_CARRIED_STATUSES, owner_lifetime=True)
+
+
+@contextmanager
+def carrying_input_status(held: _CarriedInputs) -> Iterator[None]:
+    """Within it, `read_input_status` carries each status it reads in `held`, as one stage or
+    request carries its handle, and rechecks it on a later read instead of reading it whole."""
+    token = _CARRIED_INPUTS.set(held)
+    try:
+        yield
+    finally:
+        _CARRIED_INPUTS.reset(token)
 
 
 def read_archived_workspace_inputs(

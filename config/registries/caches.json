@@ -4336,6 +4336,26 @@
         "path_expression": "In-memory _BODY_PROOFS"
       },
       "description": "Keeps verified Evidence bodies scoped to the file proof that admitted them."
+    },
+    "src/alphalattice/control/product_host/maintenance/data_update.py::<module>._CARRIED_INPUTS::task-execution-input-statuses": {
+      "owner": "alphalattice.control.product_host",
+      "defined_by": [
+        "src/alphalattice/control/product_host/maintenance/data_update.py::_CARRIED_INPUTS"
+      ],
+      "definition_line": 164,
+      "key": "confined workspace root, data update binding and transition flag",
+      "dependency_coverage": "Each later read rechecks the held status by its recorded revisions (InputStatus.recheck) and reads it whole when one moved",
+      "invalidation_rule": "a moved readiness record, data revision, active Panel or readiness input; the end of the Task execution's resource lifetime",
+      "size_bound": "4 entries",
+      "bound_scope": "one Task execution",
+      "eviction": "LRU at the bound; released when its execution's resource lifetime ends, whatever ends it",
+      "safe_to_drop": "Yes",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory holder the advancement keeps for its one current Task execution, bound to _CARRIED_INPUTS"
+      },
+      "source_commit": "0aa95337f5c5c30427664dd33f9e2f4cc0075325",
+      "description": "Carries each input status a Task execution read whole to its later stages, which recheck it instead of reading it whole again."
     }
   }
 }
