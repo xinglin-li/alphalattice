@@ -39,11 +39,16 @@ one tool call's output, counted at four bytes a token, and cuts the middle of th
 BUNDLE_FILE_LINES: int = 1500
 BUNDLE_LINE_CHARACTERS: int = 1000
 BUNDLE_INDEX = "README.md"
+BUNDLE_ON_REQUEST = "more.md"
+"""Excerpts the index lists for reading on request; the brief is sized without them."""
 BUNDLE_MATERIAL = "## Material"
 NATIVE_READ_BYTES = 40_000
 NATIVE_READ_LINES = 2_000
 NATIVE_READ_TOKENS = 10_000
-PACKING_RULE = "One Markdown file holds the task and all material."
+PACKING_RULE = (
+    "One Markdown file holds the task and the material; an Analyst's routine excerpts wait in "
+    "more.md, each listed in it where it stands."
+)
 READING_RULE = (
     "Read this file in full before you answer. When it gives line ranges, read each range once."
 )
@@ -256,9 +261,14 @@ class AgentBundle:
 
 
 def analyst_prompt_estimate(bundle: AgentBundle) -> int:
-    """Estimate the complete Analyst prompt, including space for the native session."""
+    """Estimate the Analyst prompt it must read, with space for the native session.
+
+    `BUNDLE_ON_REQUEST` is read only on request, so a brief that fit before still fits.
+    """
     return ANALYST_PROMPT_RESERVE + sum(
-        int(estimate_cl100k_proxy_tokens(body)) for _name, body in bundle.files
+        int(estimate_cl100k_proxy_tokens(body))
+        for name, body in bundle.files
+        if name != BUNDLE_ON_REQUEST
     )
 
 

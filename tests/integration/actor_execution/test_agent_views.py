@@ -7,9 +7,11 @@ from dataclasses import replace
 from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.evidence.alternative_evidence.analysis import views
 from alphalattice.evidence.alternative_evidence.analysis.packet import (
     AlternativeEvidencePacket,
     span_aliases,
@@ -391,6 +393,99 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
         assert sorted(material_aliases) == sorted(
             alias for alias, span in aliases.items() if span.entity_id in scope
         )
+
+
+CONTROLS = (
+    "Disclosure controls and procedures were{} effective as of the end of the period "
+    "covered by this report, as management concluded."
+)
+
+
+@pytest.mark.proves("alternative_evidence.routine_excerpts_wait_in_more_md_listed_where_they_stand")
+def test_routine_excerpts_wait_in_more_md_listed_where_they_stand(tmp_path, monkeypatch):
+    """requirement: README carries each excerpt the review reads; a routine one waits in more.md,
+    listed where it stands by alias, why and its lines there, which hold it whole."""
+    packet = _packet(tmp_path)
+    base = next(span for span in packet.spans if span.entity_id == "AAPL")
+    kinds = {  # handle: (excerpt, its matter item or typed reading, whether it waits)
+        "SPAN-S81-R01": ("Item 2.02 results: revenue rose 4 per cent in the quarter.", "2.02", 1),
+        "SPAN-S82-R01": ("Item 5.02: the chief financial officer resigned on May 2.", "5.02", 0),
+        "SPAN-S83-R01": ("Part II Item 2 states no unregistered sales of equity.", "NOT_FOUND", 1),
+        # A near-identical pair: routine and adverse readings of one statement stay together.
+        "SPAN-S85-R01": (CONTROLS.format(""), "EFFECTIVE", None),
+        "SPAN-S84-R01": (CONTROLS.format(" not"), "NOT_EFFECTIVE", None),
+        "SPAN-S86-R01": ("[Table of 4 rows not carried into the canonical text.]", None, 1),
+        "SPAN-S87-R01": ("Pursuant to the requirements of the Securities Exchange Act.", None, 1),
+        "SPAN-S88-R01": ("Item 9.01 Financial Statements and Exhibits", None, 0),  # never alone
+        "SPAN-S89-R01": ("A supplier halted shipments of the main component in June.", None, 0),
+        "SPAN-S90-R01": ("Item 2.06 Material Impairments. We expect a material charge.", None, 0),
+    }
+    older = {"SPAN-S84-R01": base.available_at - timedelta(days=30)}  # the adverse one, earlier
+    spans = tuple(
+        base.model_copy(
+            update={
+                "span_handle": handle,
+                "excerpt": " ".join([text] * 8) if waits else text,  # moving them saves room
+                "table_view": None,
+                "available_at": older.get(handle, base.available_at),
+            }
+        )
+        for handle, (text, _reading, waits) in kinds.items()
+    )
+    (pair,) = [group for group in excerpt_groups(spans, ("AAPL",)) if group.members]
+    # The routine reading represents the adverse one, which waits only if it would alone.
+    assert (pair.representative.span_handle, pair.members[0].span_handle) == (
+        "SPAN-S85-R01",
+        "SPAN-S84-R01",
+    )
+    window = SimpleNamespace(part=1, part_count=1)
+    matters = {
+        handle: (None, SimpleNamespace(family="CORPORATE_EVENT", title=f"Item {item}"), window)
+        for handle, (_text, item, _waits) in kinds.items()
+        if item in {"2.02", "5.02"}
+    }
+
+    def reading(value: str) -> tuple[SimpleNamespace, SimpleNamespace | None]:
+        observation = SimpleNamespace(family="DISCLOSURES", state=value, reason="read")
+        instance = SimpleNamespace(
+            subject="controls", action="CONCLUDED", period_text="", polarity=value
+        )
+        return observation, None if value == "NOT_FOUND" else instance
+
+    typed = {
+        handle: reading(value)
+        for handle, (_text, value, _waits) in kinds.items()
+        if value in {"NOT_FOUND", "NOT_EFFECTIVE", "EFFECTIVE"}
+    }
+    monkeypatch.setattr(views, "matter_views", lambda _receipt: matters)
+    monkeypatch.setattr(views, "typed_views", lambda _receipt: typed)
+
+    bundle = render_analyst_bundle(replace(packet, spans=spans), task_procedure="")
+
+    index, more = bundle.text("README.md"), bundle.text("more.md").splitlines()
+    aliases = {span.span_handle: alias for alias, span in span_aliases(spans, ("AAPL",)).items()}
+    for handle, (text, _reading, waits) in kinds.items():
+        alias = aliases[handle]
+        listed = re.search(rf"^- {alias} · waits in more\.md lines (\d+)-(\d+) · ", index, re.M)
+        if waits is None:  # the mixed pair stays in README: one whole, one by its difference
+            assert listed is None
+            assert f"#### {alias}\n" in index or f"\n- {alias} · " in index
+            continue
+        assert (listed is not None, f"#### {alias}\n" in index) == (bool(waits), not waits)
+        if listed:
+            held = more[int(listed[1]) - 1 : int(listed[2])]
+            assert held[0] == f"#### {alias}" and text in " ".join(held)
+    # more.md is read only on request, so it is no part of the brief's required read.
+    readme_only = replace(bundle, files=bundle.files[:1])
+    assert analyst_prompt_estimate(bundle) == analyst_prompt_estimate(readme_only)
+    # A routine excerpt too short for its stub to save room stays whole in README, the brief
+    # rendered as before: the required read never grows, so a brief that fit still fits.
+    table = next(span for span in spans if span.span_handle == "SPAN-S86-R01")
+    short = table.model_copy(update={"excerpt": kinds["SPAN-S86-R01"][0]})
+    alone = render_analyst_bundle(replace(packet, spans=(short,)), task_procedure="")
+    assert [name for name, _text in alone.files] == ["README.md"]
+    (only,) = span_aliases((short,), ("AAPL",))
+    assert f"#### {only}" in alone.text("README.md").splitlines()
 
 
 def test_the_review_header_keeps_positions_date_apart_from_evidence_clock(host_local_clock):

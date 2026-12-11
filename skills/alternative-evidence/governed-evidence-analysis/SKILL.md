@@ -11,7 +11,9 @@ description: Turn one Host-selected packet of exact official-source excerpts int
 What to report
 
 1. Read the bundle's `README.md` in full. It holds the task, answer fields
-   and all material. When it gives line ranges, read each range once.
+   and the material. When it gives line ranges, read each range once. An
+   excerpt the Host read as routine waits in `more.md`, listed where it stands
+   with its lines there: read it when its line names what you need.
 2. Report what a holder of these positions would act on: an issuer-specific
    fact the excerpts establish at or before the cutoff --
    - an adverse event or condition: doubt about continuing as a going concern;

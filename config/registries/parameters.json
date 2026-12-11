@@ -1797,6 +1797,11 @@
 "class": "LIMIT",
 "count": 1
 },
+"src/alphalattice/evidence/alternative_evidence/analysis/views.py::_FIRST_WORDS::100": {
+"class": "LIMIT",
+"count": 1,
+"description": "Show at most a hundred characters of a waiting excerpt's first words on its README line."
+},
 "src/alphalattice/evidence/alternative_evidence/analysis/views.py::_common_limitations::2": {
 "class": "LIMIT",
 "count": 1

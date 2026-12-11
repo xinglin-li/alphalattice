@@ -344,6 +344,13 @@
       "layer": "integration",
       "seconds": 1
     },
+    "alternative_evidence.routine_excerpts_wait_in_more_md_listed_where_they_stand": {
+      "description": "An Analyst bundle's README carries each excerpt the review reads; a routine one waits in more.md, listed where it stands by alias, why and its lines there, which hold it whole.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "lower_layer": "The bundle renders from a packet the Host's retrieval store selects; no lower layer builds such a packet without that store.",
+      "seconds": 10
+    },
     "alternative_evidence.runtime_identity_binds_what_decides_selection": {
       "description": "If the Evidence runtime's identity left out an owner of selection or a capability, reviews could reuse retrieval from a different runtime.",
       "owner": "alphalattice.evidence.alternative_evidence",

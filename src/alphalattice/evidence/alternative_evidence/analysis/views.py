@@ -2,7 +2,8 @@
 
 What the Analyst reads is processed by the Host first -- clean, packed and
 deduplicated -- so its reading goes to judgment, not to sorting. Every
-delivered excerpt appears verbatim under its alias (`S12`), by issuer in the
+delivered excerpt appears verbatim under its alias (`S12`) -- one the Host read as
+routine in `more.md`, listed in README.md where it stands (`SECTION_RULE_ID`) -- by issuer in the
 request's order and by filing, latest first; excerpts that say nearly the same
 thing are one group: the representative in full, then each member on one line
 with its alias, its filing and the words it states differently, so no distinct
@@ -16,15 +17,17 @@ import difflib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from alphalattice.protocols.actor_execution.bundles import (
     BUNDLE_LINE_CHARACTERS,
+    BUNDLE_ON_REQUEST,
     AgentBundle,
     AnalystAnswerLimits,
     BundleBlock,
     BundleRoute,
     BundleSection,
+    analyst_prompt_estimate,
     compose_bundle,
     moment_text,
     pack_sections,
@@ -63,6 +66,24 @@ EXCERPT_GROUP_SIMILARITY = 0.7
 MAXIMUM_DIFFERENCE_PLACES = 8
 """The distinct places a member's differing words are shown at; the count of
 all places follows."""
+
+SECTION_RULE_ID = "alternative-evidence.analyst-sections.v1"
+"""README.md carries in full every excerpt the review's questions read; an excerpt
+the Host already read as routine waits in `MORE_FILE`, listed in README.md where it
+stands by its alias, why it waits, its lines there and its first words. It waits when
+it is an 8-K's Item 2.02, 7.01 or 5.07 matter; a typed statement the Host read as
+negative or routine (the scope states nothing or negates; controls effective, none
+stated, concentration absent, each unqualified); or, tied to no matter and no typed
+reading, a table, an exhibit list or signature. A heading never waits on its own; and
+excerpts move only when README, with its stubs, is the smaller read."""
+
+MORE_FILE = BUNDLE_ON_REQUEST
+_ROUTINE_8K_ITEMS = frozenset({"2.02", "7.01", "5.07"})
+_NEGATIVE_SCOPE_STATES = frozenset({"EXPLICIT_NONE", "NOT_FOUND"})
+_ROUTINE_POLARITIES = frozenset({"EFFECTIVE", "NONE", "ABSENT"})
+_ITEM_NUMBER = re.compile(r"\s*Item\s*(\d+\.\d+)", re.IGNORECASE)
+_SIGNATURE = re.compile(r"Pursuant to the requirements of the Securities Exchange Act|\bBy: /s/")
+_FIRST_WORDS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +156,7 @@ def render_analyst_bundle(
     issuers: tuple[str, ...] | None = None,
     limits: AnalystAnswerLimits | None = None,
 ) -> AgentBundle:
-    """The whole view: a task and its evidence in one file.
+    """The view: the task and its evidence in README.md, routine excerpts in `MORE_FILE`.
 
     `earlier` is one line, by issuer, per finding an earlier reading made in a
     filing still in the window that this packet passes over: context in
@@ -159,75 +180,178 @@ def render_analyst_bundle(
     )
     groups = excerpt_groups(spans, entity_ids)
     common = _common_limitations(spans)
-    sections = []
+    sections, wholes = [], []
     subjects = (
         (*entity_ids, *sorted({s.entity_id for s in spans} - set(entity_ids)))
         if issuers is None
         else issuers
     )
+    # `SECTION_RULE_ID`: a routine excerpt's group waits in MORE_FILE, at lines README names.
+    more = [
+        "# Excerpts read on request",
+        "",
+        *wrap_text(
+            "README.md lists each excerpt here where it stands, with its lines in this file. "
+            "Read the lines of one you need; cite it by its alias."
+        ),
+        "",
+    ]
+    waiting = 0
     for entity_id in subjects:
         own = [group for group in groups if group.representative.entity_id == entity_id]
         if not own:
             continue
         blocks: list[BundleBlock] = []
+        whole: list[BundleBlock] = []  # every excerpt in README, as without the rule
         by_document: dict[str, list[ExcerptGroup]] = {}
         for group in own:
             by_document.setdefault(group.representative.document_handle, []).append(group)
+        placed = False
         for document_handle, document_groups in by_document.items():
-            blocks.append(
-                BundleBlock((f"### {_filing(documents.get(document_handle))}",), {"filings": 1})
-            )
+            filing = f"### {_filing(documents.get(document_handle))}"
+            blocks.append(BundleBlock((filing,), {"filings": 1}))
+            whole.append(blocks[-1])
+            filed = False
             for group in document_groups:
-                span = group.representative
-                alias = alias_of[span.span_handle]
-                lines = [f"#### {alias}"]
-                lines += _notes(span, matters, typed, stands_for, common)
-                lines += ["", *_excerpt_lines(span)]
-                if group.members:
-                    lines += [
-                        "",
-                        f"Near-identical excerpts ({len(group.members)}), each citable by its "
-                        "alias; shown by the words that differ:",
-                    ]
-                blocks.append(
-                    BundleBlock(tuple(lines), {"excerpts": 1}, f"#### {alias} (continued)")
+                rendered = _group_lines(
+                    group, alias_of, documents, matters, typed, stands_for, common
                 )
-                for member in group.members:
-                    alias = alias_of[member.span_handle]
-                    shown, count = differing_words(span.excerpt, member.excerpt)
-                    where = _filing(documents.get(member.document_handle), short=True)
-                    difference = (
-                        "same words"
-                        if not shown
-                        else " · ".join(f"“{value}”" for value in shown)
-                        + (f" ({count} places)" if count > len(shown) else "")
-                    )
-                    lines = wrap_text(f"- {alias} · {where} · differs: {difference}")
-                    if count > len(shown):
-                        lines += wrap_text(
-                            f"{count - len(shown)} differing place(s) are not shown above; "
-                            f"read {alias} in full immediately below."
-                        )
-                        lines += ["", f"#### {alias} (full excerpt)", *_excerpt_lines(member)]
-                    blocks.append(
-                        BundleBlock(tuple(lines), {"excerpts": 1}, f"#### {alias} (continued)")
-                    )
+                # A group waits only when each of its excerpts would wait on its own.
+                members = (group.representative, *group.members)
+                whys = [_waits(span, matters, typed) for span in members]
+                full = [
+                    BundleBlock(tuple(lines), {"excerpts": 1}, f"#### {alias} (continued)")
+                    for alias, lines in rendered
+                ]
+                whole += full
+                if None in whys:
+                    blocks += full
+                    continue
+                if not placed:
+                    more += [f"## {entity_id}", ""]
+                    placed = True
+                if not filed:
+                    more += [filing, ""]
+                    filed = True
+                representative = alias_of[group.representative.span_handle]
+                for (alias, lines), why, span in zip(rendered, whys, members, strict=True):
+                    first = len(more) + 1
+                    more += [*lines, ""]
+                    where = f"waits in {MORE_FILE} lines {first}-{len(more) - 1}"
+                    said = f"{why}: {_first_words(span.excerpt)}"
+                    if alias != representative:
+                        said += f" (near-identical to {representative})"
+                    row = wrap_text(f"- {alias} · {where} · {said}")
+                    blocks.append(BundleBlock(tuple(row), {"excerpts": 1}))
+                    waiting += 1
         sections.append(
             BundleSection(key=entity_id, heading=f"## {entity_id}", blocks=tuple(blocks))
         )
-    files = pack_sections(sections, stem="material")
-    task = _index(
-        packet,
-        groups,
-        task_procedure,
-        common,
-        earlier,
-        issuers=issuers,
-        spans=spans,
-        alias_of=alias_of,
-        limits=limits,
-    )
-    return compose_bundle([*task, "", *instructions], files)
+        wholes.append(BundleSection(key=entity_id, heading=f"## {entity_id}", blocks=tuple(whole)))
+
+    def composed(chosen: Sequence[BundleSection], waits: int) -> AgentBundle:
+        task = _index(
+            packet,
+            groups,
+            task_procedure,
+            common,
+            earlier,
+            issuers=issuers,
+            spans=spans,
+            alias_of=alias_of,
+            limits=limits,
+            waiting=waits,
+        )
+        return compose_bundle([*task, "", *instructions], pack_sections(chosen, stem="material"))
+
+    unmoved = composed(wholes, 0)
+    if not waiting:
+        return unmoved
+    # Excerpts move only when README, its stubs and Coverage line included, is the smaller read,
+    # so a brief that fit before still fits.
+    moved = composed(sections, waiting)
+    if analyst_prompt_estimate(moved) >= analyst_prompt_estimate(unmoved):
+        return unmoved
+    return replace(moved, files=(*moved.files, (MORE_FILE, "\n".join(more).rstrip() + "\n")))
+
+
+def _group_lines(
+    group: ExcerptGroup,
+    alias_of: Mapping[str, str],
+    documents: Mapping[str, AlternativeEvidenceDocumentReference],
+    matters: Mapping[
+        str, tuple[LitigationMatterDocument, ProvisionalMatterRecord | None, MatterWindowRecord]
+    ],
+    typed: Mapping[str, tuple[TypedDisclosureObservation, TypedDisclosureInstance | None]],
+    stands_for: Mapping[str, int],
+    common: Sequence[str],
+) -> list[tuple[str, list[str]]]:
+    """A group's lines, by alias: the representative in full, then each member's difference."""
+    span = group.representative
+    alias = alias_of[span.span_handle]
+    lines = [f"#### {alias}"]
+    lines += _notes(span, matters, typed, stands_for, common)
+    lines += ["", *_excerpt_lines(span)]
+    if group.members:
+        lines += [
+            "",
+            f"Near-identical excerpts ({len(group.members)}), each citable by its "
+            "alias; shown by the words that differ:",
+        ]
+    rendered = [(alias, lines)]
+    for member in group.members:
+        alias = alias_of[member.span_handle]
+        shown, count = differing_words(span.excerpt, member.excerpt)
+        where = _filing(documents.get(member.document_handle), short=True)
+        difference = (
+            "same words"
+            if not shown
+            else " · ".join(f"“{value}”" for value in shown)
+            + (f" ({count} places)" if count > len(shown) else "")
+        )
+        lines = wrap_text(f"- {alias} · {where} · differs: {difference}")
+        if count > len(shown):
+            lines += wrap_text(
+                f"{count - len(shown)} differing place(s) are not shown above; "
+                f"read {alias} in full immediately below."
+            )
+            lines += ["", f"#### {alias} (full excerpt)", *_excerpt_lines(member)]
+        rendered.append((alias, lines))
+    return rendered
+
+
+def _waits(
+    span: AlternativeEvidenceResolvedSpan,
+    matters: Mapping[
+        str, tuple[LitigationMatterDocument, ProvisionalMatterRecord | None, MatterWindowRecord]
+    ],
+    typed: Mapping[str, tuple[TypedDisclosureObservation, TypedDisclosureInstance | None]],
+) -> str | None:
+    """Why an excerpt waits in `MORE_FILE` under `SECTION_RULE_ID`; None when README carries it."""
+    if span.span_handle in matters:
+        _document, matter, _window = matters[span.span_handle]
+        if matter is None or not span.document_type.upper().startswith("8-K"):
+            return None
+        item = _ITEM_NUMBER.match(matter.title)
+        return f"8-K Item {item[1]}" if item and item[1] in _ROUTINE_8K_ITEMS else None
+    if span.span_handle in typed:
+        observation, instance = typed[span.span_handle]
+        if instance is None and observation.state in _NEGATIVE_SCOPE_STATES:
+            return f"{observation.family} read as {observation.state}"
+        if instance is not None and instance.polarity in _ROUTINE_POLARITIES:
+            return f"{observation.family} read as {instance.action}"
+        return None
+    text = span.excerpt.strip()
+    if span.table_view is not None or text.startswith("[Table of"):
+        return "a table tied to no matter"
+    if text.startswith("Exhibit") or _SIGNATURE.search(text):
+        return "an exhibit list or signature"
+    return None
+
+
+def _first_words(excerpt: str) -> str:
+    text = " ".join(excerpt.split())
+    return text if len(text) <= _FIRST_WORDS else text[:_FIRST_WORDS].rsplit(" ", 1)[0] + " …"
 
 
 def _index(
@@ -241,6 +365,7 @@ def _index(
     spans: Sequence[AlternativeEvidenceResolvedSpan],
     alias_of: Mapping[str, str],
     limits: AnalystAnswerLimits | None,
+    waiting: int,
 ) -> list[str]:
     obligation = packet.obligation
     entity_ids = packet.request.ordered_entity_ids if issuers is None else issuers
@@ -351,6 +476,13 @@ def _index(
         else "- The Host selected these excerpts from the admitted filings; a filing's other "
         "passages are not here, and their absence says nothing either way."
     )
+    if waiting:
+        lines.append(
+            f"- {waiting} excerpt(s) the Host read as routine wait in {MORE_FILE} "
+            f"(`{SECTION_RULE_ID}`): each is listed where it stands, by alias, with why it "
+            "waits and its lines there. Read one whose line names what you need; cite it by "
+            "its alias."
+        )
     return lines
 
 
@@ -453,6 +585,8 @@ def _shingles(text: str) -> set[tuple[str, ...]]:
 __all__ = [
     "EXCERPT_GROUP_RULES_ID",
     "EXCERPT_GROUP_SIMILARITY",
+    "MORE_FILE",
+    "SECTION_RULE_ID",
     "ExcerptGroup",
     "differing_words",
     "excerpt_groups",

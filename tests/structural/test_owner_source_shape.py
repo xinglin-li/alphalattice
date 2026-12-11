@@ -214,6 +214,11 @@ def test_every_specialist_bundle_slice_has_a_named_disposition() -> None:
         ("analyst", "_marked_cuts", "text[:1]"): "first character, read to mark a cut",
         (
             "analyst",
+            "_first_words",
+            "text[:_FIRST_WORDS]",
+        ): "first words; the excerpt whole in more.md",
+        (
+            "analyst",
             "_index",
             "[alias_of[span.span_handle] for span in spans "
             "if span.entity_id == example_issuer][:2]",
