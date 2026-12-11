@@ -34,7 +34,8 @@ whether the science is valid or preferred.
 
 from __future__ import annotations
 
-from functools import cache
+import atexit
+from functools import lru_cache
 from pathlib import Path
 from typing import Final, cast
 
@@ -101,7 +102,7 @@ DECISION_POLICY_ROLE = "factor_research.review_decision_policy"
 curation sealed under a value recorded there as a predecessor is current authority."""
 
 
-@cache
+@lru_cache(maxsize=8)
 def _policy_hash_for(root: Path) -> str:
     return cast(
         str,
@@ -122,6 +123,9 @@ def _policy_hash_for(root: Path) -> str:
             }
         ),
     )
+
+
+atexit.register(_policy_hash_for.cache_clear)
 
 
 def factor_research_decision_policy_hash(playpen_root: Path | None = None) -> str:

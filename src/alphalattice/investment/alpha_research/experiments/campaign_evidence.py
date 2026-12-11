@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import atexit
 from collections.abc import Sequence
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final, Literal, Self, cast
 
@@ -409,7 +410,7 @@ CAMPAIGN_DECISION_POLICY_ROLE = "alpha_research.campaign_decision_policy"
 """The role this policy is recorded under in the identity successors."""
 
 
-@cache
+@lru_cache(maxsize=8)
 def _policy_hash_for(root: Path) -> str:
     return cast(
         str,
@@ -431,6 +432,9 @@ def _policy_hash_for(root: Path) -> str:
             }
         ),
     )
+
+
+atexit.register(_policy_hash_for.cache_clear)
 
 
 def alpha_campaign_decision_policy_hash(playpen_root: Path | None = None) -> str:

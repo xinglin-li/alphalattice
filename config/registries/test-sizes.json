@@ -84,7 +84,7 @@
       ]
     },
     "tests/integration/resources/test_caches.py::test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_holds": {
-      "facet": "cache_holdings",
+      "facet": "cache_contract",
       "within": [
         "src/alphalattice/*.py"
       ],

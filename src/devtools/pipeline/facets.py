@@ -374,7 +374,7 @@ def _measured_maps(tree: ast.Module) -> set[str]:
     return held
 
 
-def cache_holdings(source: str) -> set[tuple[str, CacheBound, str]]:
+def cache_holdings(source: str | ast.Module) -> set[tuple[str, CacheBound, str]]:
     """Each cache a module holds, by the name the cache register's ``defined_by`` gives it after
     its path, with the bound its source declares and the kind that declares it: functools caches
     by their dotted scope (kind ``functools``), and module-level stateful maps (their class's name)
@@ -382,7 +382,7 @@ def cache_holdings(source: str) -> set[tuple[str, CacheBound, str]]:
     function writes by key (``dict``, no bound the scan can read). The cache census
     builds its answer from this, so it selects exactly the edits that change the answer: a bound
     named through a module constant or a type alias, or a map's kind, included."""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     constants = {
         target.id: _count(node.value, {})
         for node in tree.body
@@ -446,12 +446,37 @@ def cache_holdings(source: str) -> set[tuple[str, CacheBound, str]]:
     return {(name, bound, kind) for name, (bound, kind) in held.items()}
 
 
+def cache_teardowns(tree: ast.Module) -> set[str]:
+    """Clear operations registered directly with the process exit owner."""
+    return {
+        ast.unparse(callback)
+        for statement in tree.body
+        if isinstance(statement, ast.Expr)
+        and isinstance(call := statement.value, ast.Call)
+        and ast.unparse(call.func) == "atexit.register"
+        and len(call.args) == 1
+        and not call.keywords
+        and isinstance(callback := call.args[0], ast.Attribute)
+        and isinstance(callback.value, ast.Name)
+        and callback.attr in {"clear", "cache_clear"}
+    }
+
+
+def cache_contract(source: str) -> set[object]:
+    """The cache holdings plus teardown facts for the caches this file owns."""
+    tree = ast.parse(source)
+    held = cache_holdings(tree)
+    names = {name for name, _, _ in held}
+    return {*held, *(call for call in cache_teardowns(tree) if call.split(".", 1)[0] in names)}
+
+
 FACETS: dict[str, Callable[[str], AbstractSet[object]]] = {
     "deadline_owners": deadline_names,
     "lifecycle_sets": lifecycle_sets,
     "class_declarations": class_declarations,
     "defined_tests": defined_tests,
     "cache_holdings": cache_holdings,
+    "cache_contract": cache_contract,
 }
 """The facets a ``selection_readers`` row may name, each a function of one file's text."""
 

@@ -201,20 +201,20 @@
       "defined_by": [
         "src/alphalattice/foundation/factor_research/research_loop/decisions.py::_policy_hash_for"
       ],
-      "definition_line": 105,
+      "definition_line": 106,
       "key": "root",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(_policy_hash_for.cache_clear)",
+      "size_bound": "8 entries",
+      "bound_scope": "8 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _policy_hash_for in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each checkout root's Factor review policy source hash until process restart."
+      "description": "Caches each checkout root's Factor review policy source hash within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/catalog/contracts.py::_resource_payload::module-resource-payload": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -241,10 +241,10 @@
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::control_arithmetic_content_hash"
       ],
-      "definition_line": 225,
+      "definition_line": 252,
       "key": "unit key; installed module namespace",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
+      "invalidation_rule": "Process exit runs atexit.register(control_arithmetic_content_hash.cache_clear)",
       "size_bound": "1 entries",
       "bound_scope": "1 entries",
       "eviction": "LRU",
@@ -254,47 +254,47 @@
         "path_expression": "In-memory control_arithmetic_content_hash in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches the installed base-control arithmetic identity until process restart."
+      "description": "Caches the installed base-control arithmetic identity within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_rule_identity::module-method-family-rule-identity": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_rule_identity"
       ],
-      "definition_line": 242,
+      "definition_line": 272,
       "key": "method_family, owners",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(method_family_rule_identity.cache_clear)",
+      "size_bound": "64 entries",
+      "bound_scope": "64 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory method_family_rule_identity in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each factor method family's rule identity by its name and owner modules until process restart."
+      "description": "Caches each factor method family's rule identity by its name and owner modules within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_content_hash::module-method-family-content-hash": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
         "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::method_family_content_hash"
       ],
-      "definition_line": 268,
+      "definition_line": 300,
       "key": "method_family, owners",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(method_family_content_hash.cache_clear)",
+      "size_bound": "64 entries",
+      "bound_scope": "64 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory method_family_content_hash in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each factor method family's recorded value identity by its name and owner modules until process restart."
+      "description": "Caches each factor method family's recorded value identity by its name and owner modules within its entry bound."
     },
     "src/alphalattice/foundation/feature_engine/producers/factors/formula.py::reference_value.at::reference-value-at": {
       "owner": "alphalattice.foundation.feature_engine",
@@ -602,20 +602,20 @@
       "defined_by": [
         "src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py::_policy_hash_for"
       ],
-      "definition_line": 402,
+      "definition_line": 414,
       "key": "root",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(_policy_hash_for.cache_clear)",
+      "size_bound": "8 entries",
+      "bound_scope": "8 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _policy_hash_for in its module, instance, or call namespace"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches each checkout root's Alpha campaign decision-policy source hash until process restart."
+      "description": "Caches each checkout root's Alpha campaign decision-policy source hash within its entry bound."
     },
     "src/alphalattice/investment/alpha_research/scaling/adapters.py::_implementation_content_hash::module-implementation-content-hash": {
       "owner": "alphalattice.investment.alpha_research",
@@ -802,10 +802,10 @@
       "defined_by": [
         "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_audit_digest"
       ],
-      "definition_line": 35,
+      "definition_line": 36,
       "key": "exact digest spelling",
       "dependency_coverage": "Complete for the installed digest format rules",
-      "invalidation_rule": "Process restart when digest format rules change",
+      "invalidation_rule": "Process exit runs atexit.register(_audit_digest.cache_clear)",
       "size_bound": "4096 entries",
       "bound_scope": "4096 entries",
       "eviction": "LRU",
@@ -822,20 +822,20 @@
       "defined_by": [
         "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_ledger"
       ],
-      "definition_line": 112,
+      "definition_line": 116,
       "key": "root",
       "dependency_coverage": "No external resource digest in key; fixed-install/process assumption",
-      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "none; process/closure end",
+      "invalidation_rule": "Process exit runs atexit.register(_ledger.cache_clear)",
+      "size_bound": "4 entries",
+      "bound_scope": "4 entries",
+      "eviction": "LRU",
       "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _ledger in identity_successors"
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Keeps the admitted moves and their lookup indexes per checkout root until process restart."
+      "description": "Keeps the admitted moves and their lookup indexes per checkout root within its entry bound."
     },
     "src/alphalattice/capabilities/domain_contracts/source_identity.py::<module>._ROLE_CLOSURES::source-role-closures": {
       "owner": "alphalattice.capabilities.domain_contracts",

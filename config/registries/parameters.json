@@ -105,6 +105,26 @@
 "count": 1,
 "description": "Bound retention of raw digest format decisions across long-lived Workbench queries."
 },
+"src/alphalattice/capabilities/domain_contracts/identity_successors.py::maxsize::4": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the installed successor ledger and three checkout ledgers warm while bounding the retained indexes."
+},
+"src/alphalattice/foundation/factor_research/research_loop/decisions.py::maxsize::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the installed Factor review policy and seven checkout fingerprints warm."
+},
+"src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py::maxsize::64": {
+"class": "LIMIT",
+"count": 2,
+"description": "Keep nine installed arithmetic families and room for external owner tuples in each of the two method identity caches."
+},
+"src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py::maxsize::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the installed Alpha campaign policy and seven checkout fingerprints warm."
+},
 "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_audit_digest::64": {
 "class": "METHOD",
 "count": 1,

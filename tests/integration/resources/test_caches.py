@@ -10,15 +10,18 @@ One table holds the register's inputs, each run against the product as it is:
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 import numpy as np
 import pytest
 
 from alphalattice.kernel.resources import cache_bound, cache_register
 from devtools.architecture.registries import CACHES_REGISTRY, _unbounded_cache
-from devtools.pipeline.facets import CacheBound, cache_holdings
+from devtools.pipeline.facets import CacheBound, cache_holdings, cache_teardowns
+from devtools.pipeline.stage import facet_holders, selection_readers
 
 TEST_SOURCE = "src/alphalattice/kernel/resources/caches.py"
 ROOT = Path(__file__).resolve().parents[3]
@@ -97,6 +100,12 @@ _NAMED_MEMOS = {
         "one entry per workspace a process opens, cleared at a move"
     ),
 }
+_PROCESS_CACHE_OWNERS = (
+    "src/alphalattice/capabilities/domain_contracts/identity_successors.py",
+    "src/alphalattice/foundation/factor_research/research_loop/decisions.py",
+    "src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py",
+    "src/alphalattice/investment/alpha_research/experiments/campaign_evidence.py",
+)
 
 type Declared = CacheBound
 
@@ -151,6 +160,23 @@ def _product_caches() -> dict[str, Declared]:
     return held
 
 
+def _process_cache_refusals(source: str) -> list[tuple[str, str]]:
+    """Check module-owned caches through the census, and bind their process-exit callbacks."""
+    tree = ast.parse(source)
+    registered = cache_teardowns(tree)
+    failures = []
+    for name, bound, kind in sorted(cache_holdings(tree)):
+        if "." in name or kind == "ContextVar":
+            continue
+        bounded = kind == "BoundedMemo" and bound == "capacity"
+        if not bounded and (not isinstance(bound, int) or bound <= 0):
+            failures.append((name, "missing cache bound"))
+        clear = "cache_clear" if kind == "functools" else "clear"
+        if f"{name}.{clear}" not in registered:
+            failures.append((name, "missing process teardown"))
+    return failures
+
+
 @pytest.mark.proves("resources.every_cache_is_registered_with_a_bound")
 def test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_holds() -> None:
     """Each functools cache, module-level stateful map and context variable holding one under
@@ -158,6 +184,11 @@ def test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_h
     held = _product_caches()
     assert _unregistered(held) == []
     assert _unreconciled(held, _entries()) == []
+    assert {
+        path: failures
+        for path in _PROCESS_CACHE_OWNERS
+        if (failures := _process_cache_refusals((ROOT / path).read_text(encoding="utf-8")))
+    } == {}
 
 
 def _deleted() -> None:
@@ -375,12 +406,127 @@ def _evicted() -> None:
     assert Backend.calls == owner._DATASETS_HELD + 2
 
 
+def _held_then_evicted(read, first: tuple, other_keys, capacity: int) -> None:
+    read.cache_clear()
+    try:
+        value = read(*first)
+        assert read(*first) == value and read.cache_info().hits == 1
+        for key in other_keys:
+            read(*key)
+        assert read.cache_info().currsize == capacity
+        assert read(*first) == value and read.cache_info().misses == capacity + 2
+    finally:
+        read.cache_clear()
+
+
+def _policy_roots() -> None:
+    from alphalattice.foundation.factor_research.research_loop import decisions
+    from alphalattice.investment.alpha_research.experiments import campaign_evidence
+
+    with pytest.MonkeyPatch.context() as patch:
+        for owner in (decisions, campaign_evidence):
+            patch.setattr(owner, "source_rule_closure_hash", lambda *, root, **_: str(root))
+            roots = ((Path(f"checkout-{index}"),) for index in range(8))
+            _held_then_evicted(owner._policy_hash_for, (Path("installed"),), roots, 8)
+
+
+def _successor_roots(tmp_path: Path) -> None:
+    from alphalattice.capabilities.domain_contracts import identity_successors
+
+    installed = tmp_path / "installed"
+    records = installed / identity_successors.IDENTITY_SUCCESSORS_PATH
+    records.mkdir(parents=True)
+    predecessor = "blake3:" + "1" * 64
+    successor = "blake3:" + "2" * 64
+    (records / "1-sample.json").write_text(
+        json.dumps(
+            {
+                "schema": "identity-successors",
+                "version": 1,
+                "moves": [
+                    {
+                        "role": "cache.fixture",
+                        "predecessor": predecessor,
+                        "successor": successor,
+                        "change": "Move the fixture role",
+                        "reason": "The fixture value is identical.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    roots = ((tmp_path / f"checkout-{index}",) for index in range(4))
+    _held_then_evicted(identity_successors._ledger, (installed,), roots, 4)
+
+
+def _method_families() -> None:
+    from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+    from alphalattice.foundation.feature_engine.producers import arithmetic_identity
+
+    assert isinstance(arithmetic_identity.FACTOR_METHOD_FAMILY_OWNERS, MappingProxyType)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            arithmetic_identity,
+            "feature_component_identity",
+            lambda *, owners, **_: canonical_hash(owners),
+        )
+        for read in (
+            arithmetic_identity.method_family_rule_identity,
+            arithmetic_identity.method_family_content_hash,
+        ):
+            keys = (("external", (f"extension.module_{index}",)) for index in range(64))
+            _held_then_evicted(read, ("external", ("extension.first",)), keys, 64)
+        arithmetic_identity.method_family_rule_identity.cache_clear()
+
+
+def _process_cache_guard() -> None:
+    source = """import atexit
+from functools import lru_cache
+from types import MappingProxyType
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+
+_INSTALLED = MappingProxyType({"family": ("owner",)})
+_DEFAULT = BoundedMemo()
+_BYTES = BoundedMemo(byte_capacity=256, retained_size_estimate=lambda key, value: len(value))
+
+@lru_cache(maxsize=8)
+def kept(key):
+    return _INSTALLED[key]
+
+atexit.register(kept.cache_clear)
+atexit.register(_DEFAULT.clear)
+atexit.register(_BYTES.clear)
+"""
+    assert _process_cache_refusals(source) == []
+    assert _process_cache_refusals(source.replace("maxsize=8", "maxsize=None")) == [
+        ("kept", "missing cache bound")
+    ]
+    without_cleanup = source.replace("atexit.register(kept.cache_clear)", "")
+    assert _process_cache_refusals(without_cleanup) == [("kept", "missing process teardown")]
+    policy = json.loads((ROOT / "config/registries/test-sizes.json").read_text(encoding="utf-8"))
+    node = "tests/integration/resources/test_caches.py::" + (
+        test_every_cache_the_product_holds_is_registered_with_the_bound_its_source_holds.__name__
+    )
+    assert facet_holders(
+        [([":100644", "100644", "base", "head", "M"], _PROCESS_CACHE_OWNERS[0])],
+        {"base": source, "head": without_cleanup},
+        {node: selection_readers(policy)[node]},
+    ) == (node,)
+
+
 _TABLE = {
     "a cache whose owner already holds the value is deleted": _deleted,
     "a cache with no bound is registered with a bound": _bounded,
     "a cache keyed without its invalidation input is keyed by it": _keyed,
     "a new unbounded cache is refused": _refused,
     "a cache at its bound evicts and reads the value again": _evicted,
+    "review policy checkout roots evict after warming": _policy_roots,
+    "identity successor checkout roots evict without changing the ledger": _successor_roots,
+    "external arithmetic owner tuples evict without changing identities": _method_families,
+    "process caches require bounds and teardown and allow a finite immutable table": (
+        _process_cache_guard
+    ),
 }
 
 
@@ -389,7 +535,7 @@ _TABLE = {
 def test_the_cache_register_holds_each_cache_to_its_bound(case: str, tmp_path: Path) -> None:
     """Each input of the register's table, run against the product's own caches."""
     run = _TABLE[case]
-    if case == "a cache keyed without its invalidation input is keyed by it":
+    if run in {_keyed, _successor_roots}:
         run(tmp_path)
     else:
         run()

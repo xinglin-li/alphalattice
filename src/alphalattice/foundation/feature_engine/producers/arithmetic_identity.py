@@ -29,10 +29,12 @@ every change the hold absorbs.
 
 from __future__ import annotations
 
+import atexit
 from collections.abc import Mapping
-from functools import cache, lru_cache
+from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final, cast
 
 from alphalattice.capabilities.domain_contracts import source_identity
@@ -77,33 +79,41 @@ invalidate unrelated methods. Which kernels a build installs is a real identity
 and it has its own home: ``FeatureKernelRegistry.installed_capability_hash``.
 """
 
-FACTOR_METHOD_FAMILY_OWNERS: Final[Mapping[str, tuple[str, ...]]] = {
-    "OPEN_INTRADAY": ("alphalattice.foundation.feature_engine.producers.factors.open_intraday",),
-    "ABSOLUTE_STATE": ("alphalattice.foundation.feature_engine.producers.factors.absolute_state",),
-    "DOWNSIDE_TAIL": (
-        "alphalattice.foundation.feature_engine.producers.factors.downside_tail",
-        "alphalattice.foundation.feature_engine.producers.factors.series_math",
-    ),
-    "RESIDUAL_REVERSAL": (
-        "alphalattice.foundation.feature_engine.producers.factors.residual_reversal",
-        "alphalattice.foundation.feature_engine.producers.factors.series_math",
-    ),
-    "STATE_INTERACTION": (
-        "alphalattice.foundation.feature_engine.producers.factors.interactions",
-        "alphalattice.foundation.feature_engine.producers.factors.series_math",
-    ),
-    "SECTOR_LEADER_LAG": ("alphalattice.foundation.feature_engine.producers.factors.leader_lag",),
-    "SESSION_OBSERVATION": (
-        "alphalattice.foundation.feature_engine.producers.factors.session_observation",
-    ),
-    "SESSION_LIQUIDITY": (
-        "alphalattice.foundation.feature_engine.producers.factors.session_liquidity",
-    ),
-    "FACTOR_FORMULA": (
-        "alphalattice.foundation.feature_engine.producers.factors.formula",
-        "alphalattice.foundation.feature_engine.producers.factors.formula_language",
-    ),
-}
+FACTOR_METHOD_FAMILY_OWNERS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
+    {
+        "OPEN_INTRADAY": (
+            "alphalattice.foundation.feature_engine.producers.factors.open_intraday",
+        ),
+        "ABSOLUTE_STATE": (
+            "alphalattice.foundation.feature_engine.producers.factors.absolute_state",
+        ),
+        "DOWNSIDE_TAIL": (
+            "alphalattice.foundation.feature_engine.producers.factors.downside_tail",
+            "alphalattice.foundation.feature_engine.producers.factors.series_math",
+        ),
+        "RESIDUAL_REVERSAL": (
+            "alphalattice.foundation.feature_engine.producers.factors.residual_reversal",
+            "alphalattice.foundation.feature_engine.producers.factors.series_math",
+        ),
+        "STATE_INTERACTION": (
+            "alphalattice.foundation.feature_engine.producers.factors.interactions",
+            "alphalattice.foundation.feature_engine.producers.factors.series_math",
+        ),
+        "SECTOR_LEADER_LAG": (
+            "alphalattice.foundation.feature_engine.producers.factors.leader_lag",
+        ),
+        "SESSION_OBSERVATION": (
+            "alphalattice.foundation.feature_engine.producers.factors.session_observation",
+        ),
+        "SESSION_LIQUIDITY": (
+            "alphalattice.foundation.feature_engine.producers.factors.session_liquidity",
+        ),
+        "FACTOR_FORMULA": (
+            "alphalattice.foundation.feature_engine.producers.factors.formula",
+            "alphalattice.foundation.feature_engine.producers.factors.formula_language",
+        ),
+    }
+)
 """Every method family this *product* installs, and the modules that compute it.
 
 Explicit and closed. A product family is added by naming it here and writing its
@@ -255,7 +265,10 @@ def control_arithmetic_content_hash() -> str:
     )
 
 
-@cache
+atexit.register(control_arithmetic_content_hash.cache_clear)
+
+
+@lru_cache(maxsize=64)
 def method_family_rule_identity(method_family: str, owners: tuple[str, ...]) -> str:
     """One method family's identity as the rule measures this tree, before recorded moves hold it.
 
@@ -280,7 +293,10 @@ def method_family_rule_identity(method_family: str, owners: tuple[str, ...]) -> 
     )
 
 
-@cache
+atexit.register(method_family_rule_identity.cache_clear)
+
+
+@lru_cache(maxsize=64)
 def method_family_content_hash(method_family: str, owners: tuple[str, ...]) -> str:
     """The identity of the code that computes one extension method family's values.
 
@@ -306,6 +322,9 @@ def method_family_content_hash(method_family: str, owners: tuple[str, ...]) -> s
         method_family_rule_identity(method_family, owners),
         root=_ROOT,
     )
+
+
+atexit.register(method_family_content_hash.cache_clear)
 
 
 def installed_method_family_owners(method_family: str) -> tuple[str, ...]:
