@@ -18,6 +18,53 @@ class Denied(Exception):
     pass
 
 
+@pytest.mark.parametrize(
+    ("readings", "covered", "expected"),
+    [
+        pytest.param((4, 9), True, (9, 2, 0, []), id="all-complete"),
+        pytest.param((4, None, 9), True, (9, 2, 1, []), id="child-exits-during-sample"),
+        pytest.param((4, None), True, (4, 1, 1, []), id="half-complete"),
+        pytest.param(
+            (None, None),
+            True,
+            (None, 0, 2, ["SAMPLE_COVERAGE_BELOW_MINIMUM"]),
+            id="all-incomplete",
+        ),
+        pytest.param(
+            (4, None, None),
+            True,
+            (4, 1, 2, ["SAMPLE_COVERAGE_BELOW_MINIMUM"]),
+            id="below-half",
+        ),
+        pytest.param(
+            (4, 9),
+            False,
+            (9, 2, 0, ["LISTENER_COVERAGE_INCOMPLETE"]),
+            id="uncovered-listener-span",
+        ),
+    ],
+)
+def test_replay_peak_requires_enough_complete_tree_samples(tmp_path, readings, covered, expected):
+    """Keep only complete Host-tree readings and refuse insufficient coverage by name."""
+    from devtools.evaluation.resource_budget import replay_memory_meter
+
+    rows = [
+        dict(
+            host_tree_observed=True,
+            host_tree_complete=value is not None,
+            host_private_commit_bytes=value if value is not None else 99,
+        )
+        for value in readings
+    ]
+    meter = replay_memory_meter(tmp_path, rows, (), covered=covered, aligned=True)
+    assert (
+        meter["peak_host_private_commit_bytes"],
+        meter.get("complete_samples"),
+        meter.get("dropped_samples"),
+        meter["gaps"],
+    ) == expected
+
+
 @pytest.mark.parametrize("failure", [Gone, Denied])
 def test_snapshot_skips_process_that_cannot_be_opened(failure):
     def open_process(pid):
