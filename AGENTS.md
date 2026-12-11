@@ -214,8 +214,8 @@ each command, with nothing to approve. Use the **alphalattice-research** Skill
 ## Run the first use from the person's sentence
 
 Reads accept `summary`, `compact` and `full`; on both hosts use `--view summary`.
-Its complete envelope fits 32 KiB with whole offers and a `full_answer` pointer; its
-`summary_detail` names what it leaves out and how to read it.
+`summary`/`compact` print within 29,000 bytes, progress included; `full` prints whole;
+`full_answer` and `summary_detail` name what they leave out.
 Save exact owner bytes with `--output "<workspace>/output/<session>/answer.json"` for any answer you
 continue, cite or hand on, independently of summary. In summary mode give
 `--output` before reading stdin or sending a write. Goal-profile displays stay

@@ -75,6 +75,7 @@ def summary_display(
     from alphalattice.interface.local_application import client  # lazy: bound summary
 
     note_loaded(client.__name__)
+    budget = client.answer_budget()  # what this command's progress lines left
 
     def size(value: object) -> int:
         return len(json.dumps(value, default=default).encode("utf-8"))
@@ -102,7 +103,7 @@ def summary_display(
         pointer = {"file": saved} if saved else {"request": read} if read else {"command": line}
         if not saved and not read and not line:
             pointer = {"available": False, "local_failure": answer.get("local_failure")}
-        if size(pointer) > client.COMPACT_ANSWER_BYTES // 8:
+        if size(pointer) > budget // 8:
             pointer = {"argument": "--output" if saved else "command_line", "view": "full"}
         return pointer
 
@@ -117,10 +118,10 @@ def summary_display(
     views = ("next_requests", "next_commands", "next_templates")
     skip = (*views, "data", *shown)
     for key, value in answer.items():
-        if key not in skip and size(shown | {key: value}) < client.COMPACT_ANSWER_BYTES // 2:
+        if key not in skip and size(shown | {key: value}) < budget // 2:
             shown[key] = value
     shown.update({key: answer.get(key) for key in views})
-    client._hold_next(shown, client.COMPACT_NEXT_BYTES, strict=True)
+    client._hold_next(shown, client.next_share(budget), strict=True)
     if left := shown.get("next_left"):
         shown["next_page"] = {"full_answer": pointer, **left}
     # The step and its commands right after the summary's own keys, as a whole answer leads.
@@ -153,7 +154,7 @@ def summary_display(
             if (
                 key not in views
                 # A part larger than the whole bound never fits: no need to draw it.
-                and part_size(value) < client.COMPACT_ANSWER_BYTES
+                and part_size(value) < budget
                 and size({**shown, "data": candidate}) < room
             ):
                 shown["data"] = candidate
@@ -161,11 +162,11 @@ def summary_display(
     # What the next move reads leads, whole (`client.step_payload`); the rest fills after it.
     # The floor's original messages stay where they fit beside the other selected parts; their
     # reduced drawing only where they do not.
-    payload, marks = client.step_payload(data, client.COMPACT_ANSWER_BYTES)
+    payload, marks = client.step_payload(data, budget)
     # The omission names' room, held back from the fill so naming a part never costs one it kept:
     # the names of every part that may be left out, within their eighth of the bound, and a count.
-    held = min(size([*data, *marks]), client.COMPACT_ANSWER_BYTES // 8)
-    room = client.COMPACT_ANSWER_BYTES - held - size({"omitted_left": len(data) + len(marks)})
+    held = min(size([*data, *marks]), budget // 8)
+    room = budget - held - size({"omitted_left": len(data) + len(marks)})
     digest = data.get("summary")
     if isinstance(digest, dict) and "positions_count" in digest:
         # A positions readback: the rows its report to the person reads lead after its digest.
@@ -182,7 +183,7 @@ def summary_display(
             {**data, **payload, "error_info": client.bounded_error_info(info)},
             first=("error_info", *payload),
         )
-    return _name_omissions(shown, data, marks, size, client.COMPACT_ANSWER_BYTES)
+    return _name_omissions(shown, data, marks, size, budget)
 
 
 POSITION_TABLES = ("position_rows", "exit_rows")

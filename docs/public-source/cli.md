@@ -247,11 +247,14 @@ coverage gaps. Follow the Goal's profile read and use `--output` for the complet
 profile. Missing observations stay unobserved; unattributed elapsed time is not
 agent time, and incomplete clocks do not establish a critical path. The
 [0.2.3 release notes](release-notes.md#023) describe the scope of these diagnostics.
-Reads accept `summary`, `compact` and `full`. `summary` keeps the complete envelope
-within 32 KiB, with whole offers, a `full_answer` pointer and `omitted_sections`
+Reads accept `summary`, `compact` and `full`. In the bounded views, `summary` and `compact`, a
+command's whole print, its progress lines and its envelope together, stays within 29,000 bytes:
+progress past its share ends in one `WITHHELD` line, and the envelope keeps at least 6 KiB, with a
+`full_answer` pointer and `omitted_sections`
 naming each part of `data` it leaves out, read with `--section <path>` (`omitted_left`
 counts any more; `next_page` counts the offers left and gives the option that lists
-them); full stdout from `--view full` is deprecated in favour of the summary and a saved answer
+them). `--view full` prints the complete answer whole, past that bound; its stdout is
+deprecated in favour of the summary and a saved answer
 ([0.2.4 notes](release-notes.md#024)).
 
 ## Inspect and reclaim storage

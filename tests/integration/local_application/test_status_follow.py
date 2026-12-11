@@ -64,6 +64,7 @@ def test_a_status_wait_outside_zero_to_twenty_seconds_is_refused(wait: Any) -> N
         PortfolioResearchOperationRequest(operation="STATUS", task_id=uuid4(), wait_seconds=wait)
 
 
+@pytest.mark.proves("local_application.one_command_prints_within_an_agents_inline_read")
 def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")  # shlex replays the printed line
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
@@ -131,6 +132,32 @@ def test_the_follow_asks_the_host_to_wait_instead_of_polling(capsys, monkeypatch
     # On Codex it names both ways: the queued wake when idle, this one call under a goal.
     codex = AGENT_HOST_WAITS["codex"]
     assert "--notify codex-queue" in codex and "get_goal" in codex
+    # A long follow's progress lines and its compact or summary answer together fit one inline
+    # read: past their share the progress says once that the rest is left out, and the answer
+    # leads with its step and names each part it leaves out.
+    moves = [{**running, "current_stage": f"stage_{i:02d}_" + "s" * 900} for i in range(60)]
+    ended = {
+        **running,
+        "status": "SUCCEEDED",
+        "lifecycle": "SUCCEEDED",
+        "next_action": "READ_THE_BOOK",
+        **{f"part_{i:02d}": "p" * 1_500 for i in range(30)},
+    }
+    monkeypatch.setattr(client_module, "pause", lambda _s: None)
+    for view in ("compact", "summary"):
+        stub = _Admitting({}, [*moves, ended], tmp_path)
+        monkeypatch.setattr(client_module, "attached", lambda *a, stub=stub, **k: stub)
+        command = ["--workspace", str(tmp_path), "--view", view, "task", "show", task_id, "--wait"]
+        assert main(command, serve=lambda _: pytest.fail("no serve")) == 0
+        printed = capsys.readouterr()
+        lines = [json.loads(line) for line in printed.err.splitlines()]
+        assert lines[-1]["progress"] == "WITHHELD" and len(lines) < len(moves)
+        total = len(printed.err.encode()) + len(printed.out.encode())
+        assert total <= client_module.PRINTED_BYTES < 30_000, (view, total)
+        answer = json.loads(printed.out)
+        assert (answer["status"], answer["next_action"]) == ("SUCCEEDED", "READ_THE_BOOK")
+        assert answer.get("omitted_sections"), view
+        assert client_module._PRINT.get() is None
 
 
 @pytest.mark.parametrize(
@@ -558,6 +585,7 @@ def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys
         client_module._wait(stub, SimpleNamespace(**vars(goal), each_stage=True))  # type: ignore[arg-type]
 
 
+@pytest.mark.proves("local_application.a_capped_wait_offers_a_wait_that_waits")
 @pytest.mark.parametrize("end", ["cap", "host-loss", "replacement"])
 def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) -> None:
     """The CLI keeps the follow outcome and reads storage only from its answering Host."""
@@ -619,6 +647,35 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
         assert event["event"] == "MAX_WAIT_REACHED" and task_id in event["read"]
         assert final["lifecycle"] == "RUNNING" and outcome_of(final) == "PENDING"
         assert "storage" not in final and exit_code == 3
+        # The wait at its cap leads with its own step: read its status, then the same wait.
+        assert final["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
+        assert reported["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
+        # Its progress lines bounded only this command's print: the next command counts afresh.
+        assert client_module._PRINT.get() is None
+        # The offered wait is a command that waits: run as given, it waits at the Host on the
+        # Task to its own cap, and ends with the same step; the plain read stays the event's.
+        words = shlex.split(reported["next_commands"]["wait"])
+        again = _Admitting({}, [running, running, running], tmp_path)
+        asked: list[dict[str, Any]] = []
+
+        def waits(document, timeout=None):
+            nonlocal now
+            asked.append(document)
+            if document.get("wait_seconds"):
+                now += 1.0
+            return _Admitting.request(again, document, timeout)
+
+        monkeypatch.setattr(again, "request", waits)
+        monkeypatch.setattr(client_module, "attached", lambda *a, **k: again)
+        # It keeps the caller's cap (a host's shell limit) and runs exactly as printed.
+        offered = words[words.index("activity") :]
+        assert offered[-2:] == ["--max-wait", "1"]
+        assert main(["--workspace", str(tmp_path), *offered], serve=lambda _: 99) == 3
+        waited = json.loads(capsys.readouterr().out)
+        assert any(d.get("wait_seconds") for d in asked), asked
+        assert waited["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
+        assert waited["next_commands"]["wait"] == reported["next_commands"]["wait"]
+        assert "--wait" not in shlex.split(event["read"])
     assert [d.get("status_section") for d in stub.sent] == [None, None]
     if end != "cap":
         return
@@ -637,6 +694,54 @@ def test_max_wait_is_the_waiters_only_timer(monkeypatch, tmp_path, capsys, end) 
     except client_module.LocalResearchClientError as refused:  # it refused its own deadline
         stopped = refused.args
     assert stopped is None and chain.followed_answer["lifecycle"] == "SUCCEEDED"
+    # A goal's wait at its cap, and a Task's whose cap came before its first status, lead with
+    # their own step and offer the command that waits again, never the plain read.
+    goal = str(uuid4())
+    narrative = {
+        "status": "GOAL_NARRATIVE",
+        "narrative_mark": "0" * 16,
+        "state": "OPEN",
+        "record": {"tasks": [], "conversation": []},
+    }
+    stub = _Admitting({}, [narrative] * 4, tmp_path)
+    now = 0.0
+    read = stub.request
+
+    def request(document, timeout=None):
+        nonlocal now
+        now += 1.0
+        return read(document, timeout)
+
+    monkeypatch.setattr(stub, "request", request)
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now)
+    monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(client_module, "attached", lambda *a, **k: stub)
+    line = ["--workspace", str(tmp_path), "activity", "wait", "--goal", goal, "--max-wait", "1"]
+    assert main(line, serve=lambda _: 99) == 3
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["next_action"] == "READ_ITS_STATUS_AND_WAIT_AGAIN"
+    offer = ["activity", "wait", "--goal", goal, "--max-wait", "1"]
+    assert shlex.split(answer["next_commands"]["wait"])[-6:] == offer
+
+    task = str(uuid4())
+    pending = client_module.LocalResearchClientError("local_client.service_not_running")
+    pending.__cause__ = TimeoutError()  # its first status still on its way at the cap
+
+    def unanswered(document, timeout=None):
+        nonlocal now
+        now += 2.0
+        raise pending
+
+    monkeypatch.setattr(stub, "request", unanswered)
+    line = ["--workspace", str(tmp_path), "activity", "wait", "--task", task, "--max-wait", "1"]
+    assert main(line, serve=lambda _: 99) == 3
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["status"], answer["next_action"]) == (
+        "STILL_RUNNING",
+        "READ_ITS_STATUS_AND_WAIT_AGAIN",
+    )
+    offer = ["activity", "wait", "--task", task, "--max-wait", "1"]
+    assert shlex.split(answer["next_commands"]["wait"])[-6:] == offer
 
 
 def test_a_goal_wait_ends_on_the_next_task_end_it_did_not_see_begin(monkeypatch) -> None:

@@ -632,8 +632,9 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     # The stances addressed to a member show whole in each view, past the compact display's
     # cut of a long text, each message with all its fields while they fit (`step_payload`), and
     # the printed wait's cursor passes what the view delivers, the summary's projection too; a
-    # stance longer than the compact step payload's share keeps its read offer, and the cursor
-    # stays before it, so the next wait returns it.
+    # stance longer than the compact step payload's share, or than one inline read holds beside
+    # the rest (the summary's), keeps its read offer, and the cursor stays before it, so the next
+    # wait returns it.
     submit = ["committee", "submit", *keyed, "--file", str(stance)]
     for length in (4_000, 30_000):
         said = (("ALPHA", "Hold."), ("RISK", "R" * length), ("CRO", "Keep."), ("PM", "Mine."))
@@ -649,14 +650,15 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
                 line += ["--output", str(tmp_path / f"floor-{length}.json")]
             assert cli.main(line, serve=lambda _: 99) == 0
             printed = json.loads(capsys.readouterr().out)
-            cut = shown_view == "compact" and length > 4_000
+            cut = shown_view != "full" and length > 4_000
             cursor = member.replace("--seen 3", f"--seen {1 if cut else 4}")
             assert printed["next_commands"]["wait"].endswith(cursor), (shown_view, length)
             assert ("messages.1.text" in printed.get("omitted_sections", [])) == cut
             shown = printed["data"]["messages"]
             assert shown[1]["text"]["_omitted"] == "text" if cut else shown == revealed
     # A PM's receipt the size of a measured one (six addressed messages, 28,399 bytes with their
-    # rows) keeps its original messages in the summary, which they fit beside the rest.
+    # rows) keeps every addressed text whole in the summary, within one inline read beside its
+    # envelope, each row it leaves out named; the cursor passes them all.
     sizes = ((4_553, 3_520), (2_517, 1_320), (5_970, 1_710), (736, 930), (1_071, 1_270))
     revealed = [
         {"id": f"M{n}", "role": "CRO", "kind": "REPLY", "text": "t" * text, "row": {"s": "r" * row}}
@@ -668,8 +670,13 @@ def test_an_accepted_bundle_heads_the_compact_answer_before_its_queued_task_deta
     fake_host.answer = waiting | {"seen": 7, "for_you": ids, "messages": revealed}
     line = ["--workspace", str(tmp_path), "--view", "summary", *submit]
     assert cli.main([*line, "--output", str(tmp_path / "receipt.json")], serve=lambda _: 99) == 0
-    printed = json.loads(capsys.readouterr().out)
-    assert printed["data"]["messages"] == revealed
+    out = capsys.readouterr().out
+    printed = json.loads(out)
+    assert len(out.encode()) <= 29_000
+    shown = printed["data"]["messages"]
+    assert [m["text"] for m in shown] == [m["text"] for m in revealed]
+    cut = {f"messages.{i}.row" for i, m in enumerate(shown) if m["row"] != revealed[i]["row"]}
+    assert cut and cut <= set(printed["omitted_sections"])
     assert printed["next_commands"]["wait"].endswith(member.replace("--seen 3", "--seen 7"))
 
 

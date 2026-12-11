@@ -14,13 +14,14 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
 from itertools import count
 from pathlib import Path
-from threading import Timer
-from typing import Any, BinaryIO, Final, Literal, Self, cast
+from threading import Lock, Timer
+from typing import Any, BinaryIO, Final, Literal, Self, TextIO, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
@@ -436,20 +437,18 @@ class LocalResearchClient:
                     if operation.startswith("EXPERIMENT_")
                     else "Validating the request and its owner's prerequisites."
                 )
+                allowance = _PRINT.get()  # the timer's thread writes within the command's print
                 progress = Timer(
                     5.0,
-                    lambda: print(
-                        json.dumps(
-                            {
-                                "operation": operation,
-                                "task_id": named.get("task_id"),
-                                "status": "VALIDATING",
-                                "detail": detail,
-                                "elapsed_seconds": round(time.perf_counter() - started, 3),
-                            }
-                        ),
-                        file=sys.stderr,  # noqa: TID251
-                        flush=True,
+                    lambda: _write_progress(
+                        {
+                            "operation": operation,
+                            "task_id": named.get("task_id"),
+                            "status": "VALIDATING",
+                            "detail": detail,
+                            "elapsed_seconds": round(time.perf_counter() - started, 3),
+                        },
+                        allowance,
                     ),
                 )
                 progress.daemon = True
@@ -1662,7 +1661,69 @@ def _context(
 
 COMPACT_ANSWER_BYTES = 32 * 1024
 """The stdout byte budget, shared by data, envelope metadata and whole offered requests."""
-COMPACT_DATA_FLOOR_BYTES = 8 * 1024
+_DATA_FLOOR_BYTES = 1024
+"""What a compact answer's data keeps at least: the names of the parts it leaves out."""
+PRINTED_BYTES = 29_000
+"""What one command prints in all, its progress lines and its answer: under the 30,000 characters
+an agent host shows inline (Claude Code's Bash), past which the host saves the print to a file the
+agent must then parse."""
+_ANSWER_FLOOR_BYTES = 6 * 1024
+"""The room a command's answer always keeps: its progress lines stop short of it."""
+_WITHHELD = json.dumps(
+    {
+        "progress": "WITHHELD",
+        "detail": "Later progress lines are left out so this command's answer prints whole.",
+    }
+)
+_PROGRESS_ROOM = PRINTED_BYTES - _ANSWER_FLOOR_BYTES - len(_WITHHELD) - 1
+
+
+class _PrintAllowance:
+    """One command's print (`PRINTED_BYTES`): what its progress lines spent, so its answer keeps
+    the rest. Its lines print while they leave the answer `_ANSWER_FLOOR_BYTES`; past that, one
+    line says the rest are left out and none prints. A timer's thread writes through the same
+    allowance."""
+
+    def __init__(self) -> None:
+        self.spent, self._withheld, self._lock = 0, False, Lock()
+
+    def emit(self, line: str, output: TextIO) -> None:
+        with self._lock:
+            if self._withheld:
+                return
+            if self.spent + len(line) + 1 > _PROGRESS_ROOM:
+                self._withheld, line = True, _WITHHELD
+            self.spent += len(line) + 1
+            print(line, file=output, flush=True)
+
+
+_PRINT: ContextVar[_PrintAllowance | None] = ContextVar("command_print", default=None)
+"""The running command's print allowance (`run`); none outside a command."""
+_STILL_RUNNING: Final = {
+    "status": "STILL_RUNNING",
+    "next_action": "READ_ITS_STATUS_AND_WAIT_AGAIN",
+    "detail": "shared.wait.timeout",
+}
+"""A wait's own step at its cap: its work goes on; read its status, then wait again."""
+
+
+def _capped(body: dict[str, Any]) -> dict[str, Any]:
+    """A wait's answer at its cap (``MAX_WAIT_REACHED``) with its own step where the read names
+    none (`_STILL_RUNNING`); any other answer as it is."""
+    event = body.get("wait_event")
+    if not isinstance(event, dict) or event.get("event") != "MAX_WAIT_REACHED":
+        return body
+    return {**{key: value for key, value in _STILL_RUNNING.items() if key not in body}, **body}
+
+
+def answer_budget() -> int:
+    """A compact or summary answer's bound, its envelope, offers and data together: what
+    `PRINTED_BYTES` leaves after this command's progress lines (at least `_ANSWER_FLOOR_BYTES`,
+    which they never spend), at most `COMPACT_ANSWER_BYTES`."""
+    allowance = _PRINT.get()
+    return min(COMPACT_ANSWER_BYTES, PRINTED_BYTES - (allowance.spent if allowance else 0))
+
+
 _MARK_BYTES = 192
 """Reserved bytes for an omission and its path, so every waiting part fits."""
 _REPRESENTATION = "COMPACT_DISPLAY_NOT_AN_AUTHORITY_DOCUMENT"
@@ -1681,6 +1742,14 @@ def _size(value: Any) -> int:
 
 
 COMPACT_NEXT_BYTES = COMPACT_ANSWER_BYTES // 4
+
+
+def next_share(budget: int) -> int:
+    """What an answer bounded by ``budget`` gives its next requests: a quarter, at most
+    `COMPACT_NEXT_BYTES`; `next_left` and --list-next read the rest."""
+    return min(COMPACT_NEXT_BYTES, budget // 4)
+
+
 """What a compact answer's next requests print at most, their requests, commands and templates
 together: the owner's first, in its order, while they fit; `next_left` counts the rest, which
 `--list-next` lists a page at a time."""
@@ -1884,7 +1953,8 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
     still has; a part past it draws as any other.
 
     The floor's messages claim their room in their leanest drawing first, the texts `for_you`
-    names whole, so the parts after them keep theirs; the room left then gives them back their
+    names whole but one past half that room, which is left out by its read, so the parts after
+    them keep theirs; the room left then gives them back their
     other fields, every field where the originals fit (`_addressed`). A keyed member's wait
     reads exactly the messages shown whole as delivered (`_delivered`)."""
     drawn: dict[str, list[tuple[Any, list[str], int]]] = {}
@@ -1897,7 +1967,9 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
             addressed = set(body.get("for_you") or ())
             if not addressed or not isinstance(body[key], list):
                 continue
-            drawings = [_addressed(body[key], addressed, cut) for cut in (3, 2, 1, 0)]
+            drawings = [
+                _addressed(body[key], addressed, cut, over=room // 2) for cut in (4, 3, 2, 1, 0)
+            ]
         sized = [(value, marks, _size(value) + _size(marks)) for value, marks in drawings]
         if sized[0][2] <= room:
             drawn[key], room = sized, room - sized[0][2]
@@ -1909,9 +1981,12 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
     return kept, [mark for drawings in drawn.values() for mark in drawings[0][1]]
 
 
-def _addressed(messages: list[Any], addressed: set[str], cut: int) -> tuple[list[Any], list[str]]:
+def _addressed(
+    messages: list[Any], addressed: set[str], cut: int, *, over: int
+) -> tuple[list[Any], list[str]]:
     """The floor's messages with ``cut`` of their parts left out, in the order the addressed
-    keep theirs longest: none, the others' rows, also their texts, also the addressed rows;
+    keep theirs longest: none, the others' rows, also their texts, also the addressed rows, also
+    an addressed text longer than ``over`` bytes, which no drawing holds whole beside the rest;
     and the section paths of what is left out."""
     shown: list[Any] = []
     marks: list[str] = []
@@ -1924,7 +1999,9 @@ def _addressed(messages: list[Any], addressed: set[str], cut: int) -> tuple[list
         if isinstance(row, dict) and (cut >= 3 or (other and cut >= 1)):
             message["row"] = {"_omitted": "collection", "item_count": len(row)}
             marks.append(f"messages.{index}.row")
-        if isinstance(text, str) and other and cut >= 2:
+        if isinstance(text, str) and (
+            (other and cut >= 2) or (cut >= 4 and len(text.encode("utf-8")) > over)
+        ):
             message["text"] = {"_omitted": "text", "utf8_bytes": len(text.encode("utf-8"))}
             marks.append(f"messages.{index}.text")
         shown.append(message)
@@ -2440,10 +2517,16 @@ def _entry_of(client: LocalResearchClient) -> tuple[str, ...]:
 _FollowReceipt = Callable[[LocalResearchClient, dict[str, Any] | None, dict[str, Any]], None]
 
 
-def _write_progress(body: dict[str, Any]) -> None:
+def _write_progress(body: dict[str, Any], allowance: _PrintAllowance | None = None) -> None:
+    """One progress line on the command's stderr, within its print allowance (`_PRINT`, or
+    ``allowance``, the one a timer's thread carries)."""
     output = cli_invocation.stream(error=True)
+    allowance = allowance or _PRINT.get()
     try:
-        print(json.dumps(body), file=output, flush=True)
+        if allowance is None:
+            print(json.dumps(body), file=output, flush=True)
+        else:
+            allowance.emit(json.dumps(body), output)
     except OSError as error:
         if not cli_invocation.closed_output_pipe(error, output):
             raise
@@ -2545,6 +2628,12 @@ def _follow(
                 verified_stage_count=current.get("verified_stage_count")
                 if kind == "STAGE_VERIFIED"
                 else None,
+            ),
+            # A wait at its cap says its own step where an answer leads (`_capped`).
+            **(
+                {k: v for k, v in _STILL_RUNNING.items() if k not in current}
+                if kind == "MAX_WAIT_REACHED"
+                else {}
             ),
             **extra,
         }
@@ -2659,7 +2748,7 @@ def _said(
         said["listings_loaded"] = f"{loaded} listings loaded; preliminary"
     if preview:
         said["preview"] = preview
-    print(json.dumps(said), file=sys.stderr, flush=True)  # noqa: TID251
+    _write_progress(said)
     return True
 
 
@@ -4572,7 +4661,7 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
                         lifecycle=state,
                     ),
                 }
-    return body
+    return _capped(body)
 
 
 def _committee_wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
@@ -4765,6 +4854,7 @@ def run(
 ) -> int:
     """Print the envelope; lazy documents share errors, before/after_send observe transport."""
     started = time.perf_counter()
+    counted = _PRINT.set(_PrintAllowance())  # this command's print, from its first line
     body: dict[str, Any] | None = None
     raw_body: bytes | None = None
     saved_output: list[Path | None] = [None]
@@ -4802,6 +4892,22 @@ def run(
         if member_wait:
             wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
+        event = body.get("wait_event")
+        if isinstance(event, dict) and event.get("event") == "MAX_WAIT_REACHED":
+            # A wait at its cap offers a command that waits again, on its goal or its Task, under
+            # the caller's own cap (a host's shell limit); the event's read stays the plain read.
+            subject = (
+                ("--goal", str(event["goal_id"]))
+                if event.get("goal_id")
+                else ("--task", str(event["task_id"]))
+                if event.get("task_id")
+                else None
+            )
+            if subject is not None:
+                cap = getattr(args, "max_wait", None)
+                capped = ("--max-wait", f"{cap:g}") if isinstance(cap, int | float) else ()
+                wait = (*entry(client.workspace, options), "activity", "wait", *subject, *capped)
+                commands = {**(commands or {}), "wait": join(list(wait), shell())}
         templates = _next_commands(
             body, client.workspace, listed=listed, left=True, options=options
         )
@@ -4836,25 +4942,26 @@ def run(
                 answer.update(dict.fromkeys((*_NEXT_KEYS, "next_left")))
             elif next_from:
                 answer["data"] = _listing_page(listing, next_from, None)[0]
+        budget = answer_budget()  # envelope, offers and data together, after the progress
         if compact:
-            _hold_next(answer, COMPACT_NEXT_BYTES)
+            _hold_next(answer, next_share(budget))
             # Envelope and body that fit together print whole (compact_display's test); only a
             # refusal that does not fit holds the envelope's error_info to its share.
             if isinstance(answer.get("error_info"), dict):
                 head = _size(short_references({**answer, "data": None}))
-                if head + _size(body) + len(_FULL_RESPONSE) + 160 > COMPACT_ANSWER_BYTES:
-                    answer["error_info"] = bounded_error_info(answer["error_info"])
+                if head + _size(body) + len(_FULL_RESPONSE) + 160 > budget:
+                    answer["error_info"] = bounded_error_info(
+                        answer["error_info"], min(ERROR_INFO_BYTES, budget // 4)
+                    )
         if compact and listing is not None and not selected:
             room = max(
-                COMPACT_DATA_FLOOR_BYTES,
-                COMPACT_ANSWER_BYTES - _size(short_references({**answer, "data": None})),
+                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
             )
             answer["data"], left = _listing_page(listing, next_from, room)
             answer["next_left"] = left
         if compact and (selected or not viewed):
             room = max(
-                COMPACT_DATA_FLOOR_BYTES,
-                COMPACT_ANSWER_BYTES - _size(short_references({**answer, "data": None})),
+                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
             )
             if not viewed:
                 answer.update(
@@ -5087,3 +5194,5 @@ def run(
             )
         )
         return EXIT_CODES[refusal.outcome]
+    finally:
+        _PRINT.reset(counted)

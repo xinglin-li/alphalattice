@@ -2749,6 +2749,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_capped_wait_offers_a_wait_that_waits": {
+      "description": "If a wait at its cap offered the plain status read as its wait, the agent would run a read that returns at once and loop on its status.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The offer is the CLI entry's printed command, parsed and run again through the command parser; the Host is a stub, so no process or socket runs."
+    },
     "local_application.a_disconnected_waiter_reports_the_task_continues": {
       "description": "An interrupted saved wait preserves the original admission document, the full Task identifier, and a recovery read in its JSON output.",
       "owner": "alphalattice.interface.local_application",
@@ -3044,6 +3051,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1.313
+    },
+    "local_application.one_command_prints_within_an_agents_inline_read": {
+      "description": "If a command's progress lines and its answer together printed past what an agent host shows inline, the host would save the print to a file and the agent would spend a model call parsing each field out of it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The print is the CLI entry's whole stdout and stderr across a followed wait, read through the command parser and its envelope; the Host is a stub, so no process or socket runs."
     },
     "local_application.one_host_serves_its_data_root": {
       "description": "If a command no Host answers did not start one, or one started a Host where another answers, each command would pay a Host start or meet the data root's lock.",
