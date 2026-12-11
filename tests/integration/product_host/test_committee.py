@@ -1868,6 +1868,8 @@ def test_the_daily_committee_is_the_persons_and_the_first_use_asks_it_once(
     from alphalattice.interface.local_application.questions import person_question
 
     assert "ask_now" not in reads.analyst_reads_answer(tmp_path, 1)  # one: nothing to choose
+    first_use = reads.analyst_reads_answer(tmp_path, 1, require_choice=True)
+    assert first_use["person_questions"][0]["analyst_reads_bundles"] == 1
     asked = reads.analyst_reads_answer(tmp_path, 14, bundle_bytes=140_000)
     question = person_question("review.analyst_reads")
     assert (asked["analyst_reads"], asked["next_requests"]) == ("UNANSWERED", {})  # no default

@@ -609,8 +609,8 @@ def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
     issuers = _issuer_listings(ready.preview).values()
     listings = frozenset(one for held in issuers for one in held)
     early = _early_date(walk, listings)
-    if early is not None and early.get("status") == WAITING:
-        return early  # the date's preparation runs: the book's briefs follow it
+    if early is not None and early.get("status") != "BOOK_REVIEW_READY":
+        return early  # the date's source choices can still change the pool
     book = _prepared(walk, _root(walk), ask=False)
     if book.get("status") not in ASSEMBLED:
         return book
@@ -630,22 +630,20 @@ def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
 def _early_date(walk: RoadWalk, listings: frozenset[str]) -> dict[str, Any] | None:
     """A first use's date briefed at the book's briefs: its Evidence prepared counting what the
     book's packets brief as read (`BRIEFED`), so its Analysts join the book's. The date's
-    bundles and its preparation, `WAITING` while that runs; None where it is not briefed now --
-    no update handed or published yet, a book with no packet, nothing for an Analyst to read,
-    or any stop -- and the date is read after the book's answers, as it always was."""
+    bundles and its preparation. Until the update is handed over and published, or its Evidence
+    can prepare, the book has no final pool to offer. Without a book packet to carry, the
+    date prepares with its own sources. None when there is no date bundle to read."""
     if not walk.inputs.get("update_task_id"):
-        return None
+        return {"status": WAITING}
     book_found, book_ready = walk.state["found"], walk.state["ready"]
     walk.state["update"] = walk.late("update_task_id")
-    if _published_positions(walk) is not None:
-        return None
+    if (waiting := _published_positions(walk)) is not None:
+        return waiting
     from alphalattice.evidence.alternative_evidence.runtime.reuse import (  # lazy: Evidence scope
         BRIEFED,
     )
 
     briefed = walk.chain.operations.review.briefed_by(str(book_ready.prepared.get("task_id")))
-    if briefed is None:
-        return None
     token = BRIEFED.set(briefed)
     try:
         date = _date_read(walk, listings, ask=False)  # its reading is asked over the pool
@@ -653,10 +651,10 @@ def _early_date(walk: RoadWalk, listings: frozenset[str]) -> dict[str, Any] | No
     finally:
         BRIEFED.reset(token)
         walk.state.update(found=book_found, ready=book_ready)
-    if date.get("status") == WAITING:
-        return date
-    if date.get("status") != "BOOK_REVIEW_READY" or not date.get("analyst_bundles"):
+    if date.get("status") == "EVIDENCE_PREPARED":
         return None
+    if date.get("status") != "BOOK_REVIEW_READY":
+        return date
     return {**date, "prepared_task_id": str(prepared)}
 
 
@@ -801,6 +799,7 @@ _KEPT: Final = (
     "task_id",
     "lifecycle",
     "next_requests",
+    "source_ways",
 )
 """What a checkpoint keeps of the review's own answer: its kind's words, the Task it names and
 the requests it offers next (a published review's committee or activation)."""
@@ -1028,17 +1027,20 @@ EVIDENCE_REVIEW = RoadSpec(
     refs=_refs,
     asked=_asked,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
-    handed={"update_task_id": ("book_task_id", "date")},  # a first use's, from the Host alone
+    # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
+    handed={"update_task_id": ("book_task_id", "briefs", "date")},
     selectors=(
         "strategy_package_id",
         "update_task_id",
         "evidence_as_of",
         "preparation_binding_hash",
     ),
-    owed={  # an install blocked for want of network: the person's allowance, read for its way
-        "evidence_review.workspace_network_not_allowed": {
-            "network": {"operation": "NETWORK_ACCESS"}
-        }
+    owed={
+        code: {"network": {"operation": "NETWORK_ACCESS"}}
+        for code in (
+            "evidence_review.workspace_network_not_allowed",
+            "evidence_review.explicit_sec_network_consent_required",
+        )
     },
 )
 """The review as a road: its preparation, the Analysts' answers, the CRO's and the publication."""

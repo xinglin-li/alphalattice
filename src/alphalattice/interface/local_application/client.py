@@ -3961,9 +3961,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         first_use_asks,
         target_sessions,
     )
-    from alphalattice.interface.local_application.questions import (  # lazy: first use
-        ANALYST_READS_QUESTION,
-    )
 
     chain = _chain(client, args, "first_use")
     try:
@@ -3990,8 +3987,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     asks: dict[str, Any] = {}
 
     def ask(opened: dict[str, Any]) -> None:
-        """The person's questions for the whole road, said once as the goal opens, before
-        anything runs: one yes covers it, and the agent waits once."""
+        """Expose the opening network question before preparation starts."""
         asks.update(
             first_use_asks(
                 client.selected_url({"operation": "GOAL_SHOW"}, opened),
@@ -4021,17 +4017,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             chain.person_questions,
         )
     road = asks["road"]
-
-    def asked(answer: dict[str, Any]) -> dict[str, Any]:
-        """The answer with the first use's questions, its own on who reads left out once the
-        answer offers its review's: one decision is asked, and relayed, in one set of words."""
-        relay = offered_requests(answer).get("relay") or {}
-        if relay.get("operation") != "ANALYST_READS_SET":
-            return answer
-        kept = [q for q in chain.person_questions if q.get("code") != ANALYST_READS_QUESTION]
-        once = first_use_asks(None, prefix, _FIRST_USE_ROAD, kept)
-        once["ask_now"][0] = asks["ask_now"][0]  # the same Workbench line
-        return {**answer, chain.name: {**answer[chain.name], **once}}
 
     answer[chain.name] = {
         **answer.get(chain.name, {"steps": chain.steps}),
@@ -4065,7 +4050,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 }
                 if "next_command" in answer:
                     answer["next_command_launch"] = FIRST_USE_LAUNCH
-                return asked(answer)
+                return answer
         forward: dict[str, Any] = forwards[0] if forwards else {}
         package = forward.get("strategy_package_id")
         if package and forward.get("status") != "NO_BOOK_YET":

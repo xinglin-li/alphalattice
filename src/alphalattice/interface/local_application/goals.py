@@ -39,7 +39,6 @@ from alphalattice.interface.local_application.portfolio_research import (
     decision_hash,
 )
 from alphalattice.interface.local_application.questions import (
-    ANALYST_READS_QUESTION,
     person_question,
     relayed_question,
 )
@@ -67,40 +66,6 @@ FIRST_USE_ASK_NOW: Final = (
 )
 """What a first use answers at its start: its delegated steps, said in one line, and the one
 question only the person answers; the client adds the relay's commands."""
-FIRST_USE_ANALYST_BUNDLES: Final = 512
-"""The Analyst bundles a first use's answer on who reads covers: every review one run prepares
-(the Evidence runtime's `RUN_UNIT_LIMIT`), so its review never stops mid-day to ask."""
-FIRST_USE_ANALYST_ASK: Final = catalog_words()["first_use.analyst_reads_ask"]["en"]
-"""Who reads the review's Analyst bundles, asked at the first use's start."""
-
-
-def first_use_analyst_question() -> dict[str, Any]:
-    """Who reads the review's Analyst bundles, asked at the first use's start beside its network
-    question, so the review never stops for it: subagents, for every later review too."""
-    question = person_question(ANALYST_READS_QUESTION)
-    return question | {
-        "analyst_reads_bundles": FIRST_USE_ANALYST_BUNDLES,
-        "words": FIRST_USE_ANALYST_ASK,
-        "words_zh": catalog_words()["first_use.analyst_reads_ask"]["zh-CN"],
-        "choices": {"SUBAGENTS": question["choices"]["SUBAGENTS"]},
-    }
-
-
-FIRST_USE_ANALYST_RELAY: Final = (
-    "analyst-reads",
-    "set",
-    "--mode",
-    "SUBAGENTS",
-    "--bundles",
-    str(FIRST_USE_ANALYST_BUNDLES),
-    "--person-said",
-    "<their words>",
-    "--asked",
-    FIRST_USE_ANALYST_ASK,
-    "--question-code",
-    ANALYST_READS_QUESTION,
-)
-"""The command that relays the person's yes to `FIRST_USE_ANALYST_ASK`, verbatim but its words."""
 WATCH_IN_WORKBENCH: Final = "You can watch this run in the Workbench: {link}"
 """The first line a first use asks the lead to relay, with its Workbench link."""
 
@@ -180,15 +145,14 @@ def opened_goal(
     declaration: Mapping[str, Any] | None,
     *,
     daily_answered: bool = False,
-    analysts_answered: bool = False,
 ) -> dict[str, Any]:
-    """Project the first-use questions the person has not answered: the daily network, and who
-    reads its review's Analyst bundles."""
-    if answer.get("goal_id") and (declaration or {}).get("kind") == "FIRST_USE":
-        asked = [] if daily_answered else [person_question("network.daily_updates")]
-        asked += [] if analysts_answered else [first_use_analyst_question()]
-        if asked:
-            answer["person_questions"] = asked
+    """Project the unanswered daily question; the review offers its own reading choice."""
+    if (
+        not daily_answered
+        and answer.get("goal_id")
+        and (declaration or {}).get("kind") == "FIRST_USE"
+    ):
+        answer["person_questions"] = [person_question("network.daily_updates")]
     return answer
 
 
@@ -233,8 +197,6 @@ def first_use_asks(
         if "network.daily_updates" in codes
         else []
     )
-    if ANALYST_READS_QUESTION in codes:
-        relays += [FIRST_USE_ANALYST_ASK, join([*prefix, *FIRST_USE_ANALYST_RELAY], selected_shell)]
     return {
         "road": [
             {

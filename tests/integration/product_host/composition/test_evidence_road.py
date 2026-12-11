@@ -1965,12 +1965,12 @@ def _read_and_send(roads: Roads, answer: dict[str, Any], filed: set[str] | None 
             time.sleep(0.05)
 
 
-def _approve(roads: Roads, folder: Path, book: str) -> dict[str, Any]:
+def _approve(roads: Roads, folder: Path, book: str, *, wait_seconds: float = 20) -> dict[str, Any]:
     """The Host's approval at the activation: the road bound to the activated book alone."""
     given = {"strategy_package_id": "BAL", "bundle_directory": str(folder), "book_task_id": book}
     return roads.run(
         road="evidence-review", given=given, road_id=None, decision=None, checkpoint=None,
-        wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+        wake=None, wait_seconds=wait_seconds, caller="EXTERNAL_AUTOMATION",
     )  # fmt: skip
 
 
@@ -2002,40 +2002,47 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     held: bool,
     rebriefed: list[str],
 ) -> None:
-    """A lead sending only run requests gets the book's briefs before the update publishes,
-    then only the changed holding's, and the CRO's on the date's book to the published review."""
+    """The book prepares while the update waits. Briefs cover the book and the changed dated
+    holdings once it publishes, then the CRO's dated judgment leads to publication."""
     host, roads = scripted({"u01", "u02", "u03"}, date, **changes)
-    answer = _approve(roads, tmp_path / "ws" / "review", host.book)
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
+    road = answer["road_id"]
+    assert answer["status"] == "STILL_RUNNING" and not host.briefed and not host.asked
+    if not held:
+        assert roads.given(road, {"update_task_id": host.update}) is None
+        running = _ran(roads, road, None, wait_seconds=1)
+        assert running["status"] == "STILL_RUNNING" and not host.briefed and not host.asked
+    assert "RESEARCH_UPDATE_READBACK" not in host.sent
+    host.states[host.update] = "SUCCEEDED"
+    if held:  # the update is handed over only once the data is ready
+        assert roads.given(road, {"update_task_id": host.update}) is None
+    else:
+        roads.task_moved(host.update)
+    answer = _ran(roads, road, None)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
         answer.get("failure_code"),
         answer.get("checkpoint"),
     )
-    assert host.briefed == [("result_hash", unit) for unit in ("u01", "u02", "u03")]
-    if not held:  # admitted beside the book: the road is handed it while it runs
-        assert roads.given(answer["road_id"], {"update_task_id": host.update}) is None
-    seen = [answer["step"]]
+    assert [unit for kind, unit in host.briefed if kind == "result_hash"] == ["u01", "u02", "u03"]
+    book_previews = host.previewed.count("result_hash")
+    refs = answer["checkpoint"]
+    book_bundles = [b for b in refs["analyst_bundles"] if not b.get("date")]
+    book_answer = {**answer, "checkpoint": {**refs, "analyst_bundles": book_bundles}}
+    _read_and_send(roads, book_answer, host.read)
+    roads.advance(road)  # finish the Host's walk before reading the active checkpoint
+    answer = _ran(roads, road, None)
+    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "date"), answer
+    again = roads.given(road, {"update_task_id": str(uuid4())})
+    assert again is not None and again["failure_code"] == "road.input_used"
+    seen = ["briefs", "date"]
     for _turn in range(6):
         if held and "cro_bundle" in answer["checkpoint"]:  # as a road stored before it kept the
             refs = {**answer["checkpoint"], "book": {}}  # update's selector left it: read again
             seq = roads.ledger.checkpoint(answer["road_id"], answer["status"], answer["step"], refs)
             run = {**answer["next_requests"]["run"], "road_checkpoint": seq}
             answer = {**answer, "checkpoint_seq": seq, "next_requests": {"run": run}}
-        _read_and_send(roads, answer, host.read if seen == ["briefs"] else None)
+        _read_and_send(roads, answer)
         run = answer["next_requests"]["run"]
-        if seen == ["briefs"]:  # its answers filed, the road waits on the update's publication
-            deadline = time.monotonic() + 20
-            while host.read != {"u01", "u02", "u03"} and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert "RESEARCH_UPDATE_READBACK" not in host.sent
-            host.states[host.update] = "SUCCEEDED"
-            if held:  # admitted at its data-ready time, its Task's end already known
-                assert roads.given(run["road_id"], {"update_task_id": host.update}) is None
-                deadline = time.monotonic() + 20  # the hand-over alone moves it, no run read
-                while ("update_task_id", "u04") not in host.briefed:
-                    assert time.monotonic() < deadline, host.briefed
-                    time.sleep(0.05)
-            else:
-                roads.task_moved(host.update)
         answer = roads.run(
             road=None, given=None, road_id=run["road_id"], decision=None,
             checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
@@ -2048,15 +2055,16 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
             answer.get("checkpoint"),
         )
         seen.append(answer["step"])
-        if answer["step"] == "date":  # the update it took: no other is handed over now
-            again = roads.given(answer["road_id"], {"update_task_id": str(uuid4())})
-            assert again is not None and again["failure_code"] == "road.input_used"
     assert seen == steps, seen
     assert (answer["status"], answer["checkpoint"]["status"]) == ("ENDED", "REVIEW_PUBLISHED")
     assert answer["checkpoint"]["publication"]["subject"] == host.dated  # its publication too
-    assert [unit for subject, unit in host.briefed if subject == "update_task_id"] == rebriefed
+    assert [
+        unit
+        for subject, unit in host.folders.values()
+        if "update_task_id" in subject and unit != "CRO"
+    ] == rebriefed
     assert not host.partial  # no holding is briefed on an earlier read it reuses
-    assert host.previewed.count("result_hash") == 1  # the date reads the listings the briefs kept
+    assert host.previewed.count("result_hash") == book_previews
 
 
 @pytest.mark.proves("product_host.a_first_use_briefs_its_date_beside_its_book")
@@ -2068,13 +2076,32 @@ def test_a_first_use_review_reads_its_book_beside_the_update_and_rereads_only_wh
     ],
 )
 def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its_carry_fails(
-    scripted: Any, tmp_path: Path, skipped: set[str], answered: bool, again: list[str]
+    scripted: Any,
+    tmp_path: Path,
+    skipped: set[str],
+    answered: bool,
+    again: list[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A date published by the book's briefs is read in the book's round of Analysts, and again
     in a collection of its own when a book answer leaves a filing it counted on unread."""
     host, roads = scripted({"u01", "u02", "u03"}, _ONE_CHANGED, skipped=skipped)
     host.states[host.install] = "RUNNING"  # the road holds on the install, as a first use's does
     host.standing = 3  # read here for the book's three alone: the pool of four is not
+    pending = answered  # vary the date's source readiness in the one-round case
+    execute = host.execute
+
+    def preview(request: Any, caller: str = "HUMAN") -> dict[str, Any]:
+        if pending and request.operation == "EVIDENCE_PREVIEW" and request.update_task_id:
+            return {
+                "status": "EVIDENCE_PREREQUISITES_MISSING",
+                "failure_code": "evidence_review.explicit_sec_network_consent_required",
+                "source_ways": {"official": {"before": "The person's source decision is pending."}},
+                "next_requests": {"network": {"operation": "NETWORK_ACCESS"}},
+            }
+        return execute(request, caller)
+
+    monkeypatch.setattr(host, "execute", preview)
     folder = tmp_path / "ws" / "review"
     given = {
         "strategy_package_id": "BAL",
@@ -2091,6 +2118,12 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
     host.states[host.update] = host.states[host.install] = "SUCCEEDED"
     roads.task_moved(host.install)
     answer = _ran(roads, road, None)
+    if pending:
+        assert answer["status"] == "REFUSED", answer
+        assert answer["next_requests"]["network"] == {"operation": "NETWORK_ACCESS"}
+        assert host.asked == []
+        pending = False  # the source owner can now prepare the date's new holding
+        answer = _ran(roads, road, None)
     assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), answer
     pool = [
         (b.get("date", False), Path(b["bundle_directory"]).name)
@@ -2122,11 +2155,13 @@ def test_a_first_use_briefs_its_date_beside_its_book_and_reads_it_again_when_its
     assert [unit for unit in second if unit != "CRO"] == again
 
 
-def _ran(roads: Roads, road: str, checkpoint: int | None) -> dict[str, Any]:
+def _ran(
+    roads: Roads, road: str, checkpoint: int | None, *, wait_seconds: float = 20
+) -> dict[str, Any]:
     """The road's next answer, as the lead's `run` reads it."""
     return roads.run(
         road=None, given=None, road_id=road, decision=None, checkpoint=checkpoint,
-        wake=None, wait_seconds=20, caller="EXTERNAL_AUTOMATION",
+        wake=None, wait_seconds=wait_seconds, caller="EXTERNAL_AUTOMATION",
     )  # fmt: skip
 
 
@@ -2141,8 +2176,9 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
 ) -> None:
     """A follower sending only offered requests meets its update's refused start and replans."""
     host, roads = scripted({"u01", "u02", "u03"}, {"u01", "u02", "u03"})
-    answer = _approve(roads, tmp_path / "ws" / "review", host.book)  # the book's briefs
-    assert roads.given(answer["road_id"], {"update_task_id": host.update}) is None
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
+    assert answer["status"] == "STILL_RUNNING", answer
+    road = answer["road_id"]
 
     host.states[host.update] = "BLOCKED"  # Task Control's end, as the worker met its start
     host.started[host.update] = None if when != "blocked-after-it-ran" else "2026-12-07T20:01:00Z"
@@ -2151,18 +2187,10 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     host.stops[host.update] = {"failure_code": code, "latest_failure_code": code}
     host.stops[host.update]["next_requests"] = way
     host.unread = when != "refused-at-its-start"  # it published nothing: its readback refuses
-    for _turn in range(4):
-        if answer["status"] != "JUDGEMENT":
-            break
-        _read_and_send(roads, answer)
-        run = answer["next_requests"]["run"]
-        answer = roads.run(
-            road=None, given=None, road_id=run["road_id"], decision=None,
-            checkpoint=run["road_checkpoint"], wake=None, wait_seconds=20,
-            caller="EXTERNAL_AUTOMATION",
-        )  # fmt: skip
+    assert roads.given(road, {"update_task_id": host.update}) is None
+    answer = _ran(roads, road, None)
     if when != "refused-at-its-start":  # the readback's own refusal, as before
-        assert (answer["status"], answer["step"]) == ("REFUSED", "date"), answer
+        assert (answer["status"], answer["step"]) == ("REFUSED", "briefs"), answer
         assert answer["failure_code"] != _MOVED, answer
         assert roads.ledger.read(answer["road_id"]).ended is None  # its caller's step moves it
         return
@@ -2173,6 +2201,48 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     (request,) = answer["next_requests"].values()  # the follower sends what it was offered
     sent = host.execute(validate_request_document(request).to_operation_request())
     assert sent == {"status": "PLANNED"}, sent
+
+
+@pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+def test_a_saved_first_use_briefs_accepts_its_first_dated_handoff(
+    scripted: Any, tmp_path: Path
+) -> None:
+    """A version-3 book already briefed before its date arrived keeps its first Host handoff."""
+    from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+
+    host, roads = scripted({"u01"}, {"u01"})
+    review = tmp_path / "ws" / "review"
+    folder = str(review / "analyst-u01")
+    inputs = {
+        "strategy_package_id": "BAL",
+        "bundle_directory": str(review),
+        "book_task_id": host.book,
+    }
+    road = roads.ledger.approve(
+        EVIDENCE_REVIEW, inputs, caller="EXTERNAL_AUTOMATION", wake=None, requester={}
+    )
+    seq = roads.ledger.checkpoint(
+        road,
+        "JUDGEMENT",
+        "briefs",
+        {
+            "next_action": "DISPATCH_ANALYSTS",
+            "analyst_bundles": [{"unit": "u01", "bundle_directory": folder}],
+            "answer_folders": [folder],
+        },
+    )
+    assert roads.ledger.read(road).version == 3
+    before = _ran(roads, road, None)
+    assert (before["status"], before["checkpoint_seq"]) == ("JUDGEMENT", seq)
+    assert roads.ledger.read(road).inputs == inputs
+
+    given = {"update_task_id": host.update}
+    assert roads.given(road, given) is None
+    assert roads.ledger.read(road).inputs == {**inputs, **given}
+    assert roads.given(road, given) is None
+    changed = roads.given(road, {"update_task_id": str(uuid4())})
+    assert changed is not None and changed["failure_code"] == "road.input_used"
+    assert _ran(roads, road, None) == before
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
@@ -2192,7 +2262,7 @@ def test_a_date_only_review_keeps_its_update_and_a_first_use_takes_its_own_from_
     assert identity(update_task_id="a") != identity(update_task_id="b")
     assert identity(book_task_id="k", update_task_id="a") == identity(book_task_id="k")
     host, roads = scripted({"u01"}, {"u01"})
-    answer = _approve(roads, tmp_path / "ws" / "review", host.book)
+    answer = _approve(roads, tmp_path / "ws" / "review", host.book, wait_seconds=1)
     given = {"update_task_id": host.update}
     by_id = roads.run(
         road=None, given=given, road_id=answer["road_id"], decision=None, checkpoint=None,

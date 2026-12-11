@@ -908,6 +908,7 @@ def analyst_reads_answer(
     *,
     bundle_bytes: int | None = None,
     bundle_directory: str | None = None,
+    require_choice: bool = False,
 ) -> dict[str, object]:
     """The setting as `analyst-reads show` and its set read it, asking when a review needs it.
 
@@ -915,6 +916,7 @@ def analyst_reads_answer(
         workspace: The workspace root.
         bundles: The Analyst bundles a review hands out now, when a review reads it.
         bundle_directory: The prepared collection the question is offered for.
+        require_choice: The first-use review asks even for a single small bundle.
 
     Returns:
         Its standing, the count it covers and the request that turns it; with more than one
@@ -947,7 +949,7 @@ def analyst_reads_answer(
     fits = bundle_bytes is not None and bundle_bytes <= ANALYST_SESSION_BYTES
     modes = ANALYST_READS_MODES if fits else ("SUBAGENTS",)
     if (mode in modes and (count or 0) >= bundles) or (
-        bundles == 1 and (fits or bundle_bytes is None)
+        not require_choice and bundles == 1 and (fits or bundle_bytes is None)
     ):
         return answer
     provenance = REQUEST_PROVENANCE.get()

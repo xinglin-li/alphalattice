@@ -421,13 +421,19 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             from . import evidence_review_bundles  # lazy: analyst read settings
 
             if operation == "ANALYST_READS":
+                provenance = REQUEST_PROVENANCE.get()
+                goal = (
+                    self.goals.attributed_goal(provenance)
+                    if request.analyst_reads_bundles == 1 and provenance and provenance.goal_id
+                    else None
+                )
                 reading = evidence_review_bundles.analyst_reads_answer(
                     self.workspace_session.workspace,
                     request.analyst_reads_bundles,
                     bundle_bytes=request.analyst_reads_bytes,
                     bundle_directory=request.bundle_directory,
+                    require_choice=goal is not None and goal.declaration.kind == "FIRST_USE",
                 )
-                provenance = REQUEST_PROVENANCE.get()
                 if (
                     request.analyst_reads_bundles is None
                     and request.bundle_directory is not None

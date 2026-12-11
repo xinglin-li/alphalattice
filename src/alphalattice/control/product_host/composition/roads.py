@@ -217,10 +217,11 @@ class RoadSpec:
     owed: Mapping[str, Mapping[str, dict[str, Any]]] = field(default_factory=dict)
     """Refusals whose remedy is a request its caller sends before the run that walks the refused
     step again, by failure code: the requests that answer owes."""
-    handed: Mapping[str, tuple[str, str]] = field(default_factory=dict)
-    """Inputs late only on a road that binds another input, each with that input and the step
-    that first reads it: the Host alone hands one over (`Roads.given`). On any other road the
-    input is bound, as any other."""
+    handed: Mapping[str, tuple[str, str, str]] = field(default_factory=dict)
+    """Inputs late only when a road binds another input. Each names that input, the step that
+    locks a handed value, and the last step before which the Host can give an absent value.
+    The latter lets a saved road admit its first handoff when its old walk reached the new
+    lock step with no value. The Host alone hands one over (`Roads.given`)."""
     selectors: tuple[str, ...] = ()
     """Inputs that name what the road works on: an approval by name whose every given selector is
     an unended road's own joins that road, whatever its other inputs (a folder) say, so one
@@ -233,7 +234,11 @@ class RoadSpec:
     def late_of(self, inputs: Mapping[str, Any]) -> dict[str, str]:
         """The road's late inputs for these bound inputs, each to the step that first reads it:
         its own, and each handed input where the input that makes it late is bound."""
-        handed = {name: step for name, (when, step) in self.handed.items() if inputs.get(when)}
+        handed = {
+            name: step if inputs.get(name) is not None else first
+            for name, (when, step, first) in self.handed.items()
+            if inputs.get(when)
+        }
         return {**self.late, **handed}
 
     def __post_init__(self) -> None:

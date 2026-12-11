@@ -2396,7 +2396,9 @@ def test_first_use_offers_delegated_network_before_daily_consent(tmp_path, setup
     at = steps.index("network")
     assert steps[at - 1 : at + 2] == ["plan", "network", "plan"], steps
     assert answer["first_use"]["person_questions"][0]["code"] == "network.daily_updates"
-    assert "without waiting" in answer["first_use"]["ask_now"][1].lower()
+    notice = answer["first_use"]["ask_now"][1]
+    assert "without waiting" in notice.lower()
+    assert {"Analyst", "dated", "bundles"} <= set(notice.split())
 
 
 @pytest.mark.parametrize(
@@ -2557,7 +2559,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
     codes = [q["code"] for q in answer["first_use"]["person_questions"]]
-    assert codes == ["network.daily_updates", "review.analyst_reads"]
+    assert codes == ["network.daily_updates"]
     book = {"operation": "RUN", "spec": {"strategy_package_id": "pkg-2"}}
     assert answer["first_use"]["other_packages"] == [{"strategy_package_id": "pkg-2", "book": book}]
     said = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
@@ -2659,12 +2661,12 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     held = _first_use(host, bundle_root=tmp_path / "analysts-6")
     assert held["first_use"]["stopped_at"] == "activate"
     assert not any(d["operation"] == "ROAD_RUN" for d in host.sent)
-    # A road stopped at its own question on who reads is the one asked: the first use's own
-    # leaves the answer, so the person's answer is relayed in that question's words alone.
+    # The review exposes the Analyst relay while the first-use opening retains the network question.
     host = _RoadHost(tmp_path / "workspace-7")
     host.asks_analysts = True
     asked = _first_use(host, bundle_root=tmp_path / "analysts-7")
     assert asked["status"] == "PERSON_DECISION", asked
+    assert asked["next_requests"]["relay"]["operation"] == "ANALYST_READS_SET"
     assert [q["code"] for q in asked["first_use"]["person_questions"]] == ["network.daily_updates"]
     said = asked["first_use"]["ask_now"]
     assert said[0].startswith("You can watch this run in the Workbench") and len(said) > 1, said
@@ -2672,7 +2674,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
     questions = stopped["first_use"].get("person_questions", [])
-    assert [q["code"] for q in questions] == ["network.daily_updates", "review.analyst_reads"]
+    assert [q["code"] for q in questions] == ["network.daily_updates"]
     assert questions[0]["words"] in stopped["first_use"]["ask_now"]
     assert questions[0]["words_zh"] and questions[0]["words_zh"] != questions[0]["words"]
     assert stopped["first_use"]["stopped_at"] == "issues"
