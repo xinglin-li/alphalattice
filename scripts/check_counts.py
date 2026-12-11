@@ -6,7 +6,8 @@ Each ratchet counts its findings per ``path::rule`` against its own baseline: th
 (devtools.architecture.type_ignores, over every tracked Python file), each ``to_pylist()`` and
 ``fetchall()`` call (devtools.architecture.row_crossings, over src/alphalattice/) and each other
 form that turns columnar data into Python rows, a single-record read credited by its named form
-(row_crossings.conversions, over src/alphalattice/). A commit's
+(row_crossings.conversions, over src/alphalattice/) and each identity antipattern the audit names
+(devtools.architecture.identity_antipatterns, over src/alphalattice/ and scripts/). A commit's
 staged files are read as staged, in one Git read for all; a file's findings above its baseline are
 refused, each by line with its repair. A baseline holds the cases that existed when its rules came
 in: it only falls,
@@ -41,7 +42,12 @@ from scripts.release.public_manifest import classify  # noqa: E402
 
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
 from alphalattice.kernel.config import maintainer_entry  # noqa: E402
-from devtools.architecture import row_crossings, type_ignores, waits  # noqa: E402
+from devtools.architecture import (  # noqa: E402
+    identity_antipatterns,
+    row_crossings,
+    type_ignores,
+    waits,
+)
 from devtools.architecture.git_inputs import read_blobs, staged_changes, staged_moves  # noqa: E402
 
 
@@ -106,7 +112,17 @@ ROW_CONVERSIONS = Ratchet(
     "keep the data columnar (Arrow or NumPy), read one record by a credited form "
     f"({'; '.join(row_crossings.SINGLE_RECORD)}), never raise the baseline",
 )
-RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS, ROW_CONVERSIONS)
+IDENTITY_ANTIPATTERNS = Ratchet(
+    "identity_antipatterns",
+    "config/identity-antipattern-baseline.json",
+    ("src/alphalattice/", "scripts/"),
+    identity_antipatterns.findings,
+    "devtools.architecture.identity_antipatterns over src/alphalattice/ and scripts/; "
+    "path::Class.kind[scope]@owner counts; lower only",
+    "repair each by its credited form (devtools.architecture.identity_antipatterns.KINDS), "
+    "never raise the baseline",
+)
+RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS, ROW_CONVERSIONS, IDENTITY_ANTIPATTERNS)
 ROW_BASELINES = {
     "config/concurrency-baseline.json": {
         "sites": (("path", "scope", "what"), True),

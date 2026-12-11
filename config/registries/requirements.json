@@ -451,6 +451,13 @@
       "lower_layer": "The scan reads planted module files and the product's source through the cached per-file facts store, which a unit test cannot reach.",
       "seconds": 2
     },
+    "architecture.an_identity_antipattern_never_grows": {
+      "description": "If code minted one value's digest twice, copied or published bytes without their seal, or keyed a proof by a path, the same identity work would repeat unseen.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The scan reads the product's and the scripts' source through the cached per-file facts store, which a unit test cannot reach.",
+      "seconds": 2
+    },
     "architecture.an_unbounded_process_cache_is_a_baseline_row": {
       "description": "If a cache the process holds named no bound and no baseline row held it, it could grow with every root, name or key until the Host ran out of memory.",
       "owner": "devtools.architecture",

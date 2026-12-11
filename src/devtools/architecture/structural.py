@@ -2587,12 +2587,7 @@ def owner_bypass_refusals(
             continue
         path = f"src/{qualified.replace('.', '/')}.py"
         for line, kind, scope in rows:
-            owners = _BYPASS_OWNERS[kind]
-            if (
-                module in owners
-                or f"{module}::{scope}" in owners
-                or any(module.startswith(o[:-1]) for o in owners if o.endswith(".*"))
-            ):
+            if bypass_owner(kind, module, scope):
                 continue
             key = f"{path}::{scope}::{kind}"
             if left[key] < 1:
@@ -2605,6 +2600,17 @@ def owner_bypass_refusals(
         if count > 0 and key.split("::", 1)[0] in paths
     )
     return out
+
+
+def bypass_owner(kind: str, module: str, scope: str) -> bool:
+    """Whether ``module`` (its unit ``scope``) is an owner of the bypass ``kind``
+    (``_BYPASS_OWNERS``): the module, the module's unit, or a package's ``.*``."""
+    owners = _BYPASS_OWNERS[kind]
+    return (
+        module in owners
+        or f"{module}::{scope}" in owners
+        or any(module.startswith(o[:-1]) for o in owners if o.endswith(".*"))
+    )
 
 
 def vacated_bypasses(named: Iterable[str], present: Collection[str]) -> list[str]:
@@ -2791,7 +2797,7 @@ def _import_bindings(nodes: Iterable[ast.AST], module: str) -> dict[str, str]:
     return bindings
 
 
-def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
+def _owner_sites(data: bytes, module: str = "", *, publications: bool = False) -> list[list[Any]]:
     """One module's converged-owner bypass sites from its bytes: [line, kind, scope], each kind
     one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
     name resolved through the module's imports. ``digest-tag``: a ``blake3:`` string written in
@@ -2804,7 +2810,10 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
     fed them, or the opened handle itself. ``unrecorded-seal``: a
     function that takes a byte digest or a digest filename and places a file (``os.replace``, a
     one-argument ``replace`` or ``rename``, or a store's ``atomic_write``) without recording its
-    seal; the content store's own ``self.atomic_write`` records its seal itself.
+    seal; the content store's own ``self.atomic_write`` records its seal itself. With
+    ``publications`` (the identity antipatterns' E9 reading), a function that holds a digest it
+    did not take here (a parameter or binding named for one, ``_DIGEST_HOLDER``, or a logical
+    digest call, ``_LOGICAL_DIGESTS``) is read for its placements the same way.
     ``catalog-write``: an SQL text that
     inserts, updates, deletes or merges into the catalog (``lake.``). ``transaction``: an
     ``execute`` call, or a call of a name bound to one, whose statement is BEGIN, COMMIT or
@@ -2864,14 +2873,7 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
         bound = bindings.get(head, head)
         return f"{bound}.{rest}" if rest else bound
 
-    def scope(node: ast.AST) -> str:
-        names = []
-        parent = parents.get(node)
-        while parent is not None:
-            if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-                names.append(parent.name)
-            parent = parents.get(parent)
-        return ".".join(reversed(names)) or "<module>"
+    scope = partial(_scope_name, parents=parents)
 
     def operation(node: ast.AST) -> bool:  # a digest taken, or a file read by mapping
         return isinstance(node, ast.Call) and called(node) in _DIGEST_OPERATIONS
@@ -3326,7 +3328,17 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                 ):
                     sites.append([_line(n), "batched-owner-sql", own])
         seals = [n for n in body if isinstance(n, ast.Call) and called(n) in _SEALS]
-        if (module, own) != _RESULT_SEAL_WRITER and not seals:
+        holds_digest = publications and any(
+            (isinstance(n, ast.arg) and _DIGEST_HOLDER.search(n.arg))
+            or (
+                isinstance(n, ast.Name)
+                and isinstance(n.ctx, ast.Store)
+                and _DIGEST_HOLDER.search(n.id)
+            )
+            or (isinstance(n, ast.Call) and called(n) in _LOGICAL_DIGESTS)
+            for n in body
+        )
+        if (module, own) != _RESULT_SEAL_WRITER and not seals and not holds_digest:
             continue  # a function that takes no byte digest places no seal
         open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
         calls = sorted(
@@ -3416,10 +3428,25 @@ _INTO_READS = frozenset({"readinto", "readinto1"})
 """Reads that write the stored bytes into their buffer argument and return a count."""
 _DIGEST_OPERATIONS = _BYTE_DIGESTS | {"hexdigest", "update_mmap"}
 _SEALS = _BYTE_DIGESTS | {"blake3_filename"}
+_DIGEST_HOLDER = re.compile(r"(digest|_hash)$|^hash$")
+"""A name that holds a digest, as ``_owner_sites``' publications reading takes it."""
+_LOGICAL_DIGESTS = frozenset({"canonical_hash", "canonical_digest"})
+"""Digests of a value, not of bytes: a function that takes one holds a digest to publish by."""
 
 
 def _line(node: ast.AST) -> int:
     return int(getattr(node, "lineno", 0))
+
+
+def _scope_name(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> str:
+    """The dotted names of the functions and classes that hold ``node``; ``<module>`` for none."""
+    names = []
+    parent = parents.get(node)
+    while parent is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.append(parent.name)
+        parent = parents.get(parent)
+    return ".".join(reversed(names)) or "<module>"
 
 
 def _within(
