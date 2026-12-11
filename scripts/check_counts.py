@@ -17,7 +17,9 @@ move keeps its old path's counts; the commit
 that moves a counted file carries them to its new path with ``--update``. A file the public
 manifest's rules make private has its count in the baseline's private side, its name ending
 ``-baseline-private.json``, which the manifest's PRIVATE_ALLOWANCE rule keeps private; the public
-baseline names no private file, and a checkout without private files has no private side.
+baseline names no private file, and a checkout without private files has no private side. A
+site baseline its structural tests hold exactly to the tree (``ROW_BASELINES``) is judged here
+against the base too: each row's count only falls.
 """
 
 from __future__ import annotations
@@ -105,6 +107,42 @@ ROW_CONVERSIONS = Ratchet(
     f"({'; '.join(row_crossings.SINGLE_RECORD)}), never raise the baseline",
 )
 RATCHETS = (WAITS, TYPE_IGNORES, ROW_CROSSINGS, ROW_CONVERSIONS)
+ROW_BASELINES = {
+    "config/concurrency-baseline.json": {
+        "sites": (("path", "scope", "what"), True),
+        "browser": (("path", "scope", "what"), True),
+        "caches": (("key",), False),
+    }
+}
+"""Baselines of sites whose structural tests hold them exactly to the tree (owner waits, browser
+delays, process caches), by section: the fields that name a row, and whether its holder reads its
+count. Each has its private side as a ratchet's (`Ratchet.sides`). Here a counted row weighs its
+count (1 when it names none), any other row weighs one whatever count it carries, and each row's
+weight only falls against the base: a new row or a heavier one is refused."""
+ROW_SIDES = [
+    side for name in ROW_BASELINES for side in (name, name.removesuffix(".json") + "-private.json")
+]
+"""Every file the site baselines may be held in: each public baseline and its private side."""
+
+
+def risen_rows(
+    now: str | None, before: str | None, sections: dict[str, tuple[tuple[str, ...], bool]]
+) -> list:
+    """Each row of ``now`` weighed above ``before``'s, a new one included, as (section, key, now,
+    before); none when either holds no such baseline (a tree before its first commit)."""
+    if now is None or before is None:
+        return []
+
+    def counts(text: str) -> Counter:
+        held: Counter = Counter()
+        for section, (fields, counted) in sections.items():
+            for row in json.loads(text).get(section, []):
+                weight = row.get("count", 1) if counted else 1
+                held[(section, " | ".join(str(row[f]) for f in fields))] += weight
+        return held
+
+    later, earlier = counts(now), counts(before)
+    return [(*key, n, earlier[key]) for key, n in sorted(later.items()) if n > earlier[key]]
 
 
 def _git(*words: str) -> str:
@@ -256,10 +294,10 @@ def main(argv: list[str] | None = None) -> int:
     gone = {path for meta, path in pairs if meta[4] == "D"} if not args.staged else set()
     sources = sorted({p for paths in scanned.values() for p in paths})
     sides = [name for ratchet in RATCHETS for name in ratchet.sides]
-    specs = [f"{base}:{name}" for name in sides]
+    specs = [f"{base}:{name}" for name in [*sides, *ROW_SIDES]]
     specs += [f"{base}:{p}" for paths in old_scanned.values() for p in paths]
     if args.staged:  # one read for both baselines, here and at the base, and every staged file
-        specs += [":" + name for name in sides] + [":" + path for path in sources]
+        specs += [":" + name for name in [*sides, *ROW_SIDES]] + [":" + p for p in sources]
     blobs = read_blobs(specs, ROOT, timeout=60)
     if args.staged:
         texts = {path: blobs[":" + path] for path in sources if ":" + path in blobs}
@@ -314,6 +352,19 @@ def main(argv: list[str] | None = None) -> int:
             gone=gone,
             update=args.update,
         )
+    for name in ROW_SIDES:
+        sections = ROW_BASELINES[name.replace("-private.json", ".json")]
+        if args.staged:
+            now = blobs.get(":" + name)
+        else:
+            now = (ROOT / name).read_text(encoding="utf-8") if (ROOT / name).is_file() else None
+        for section, key, n, held in risen_rows(now, blobs.get(f"{base}:{name}"), sections):
+            print(
+                f"{name}: {section} {key} rose to {n} above its base's {held}; it only falls: "
+                "repair the site where it is written",
+                file=sys.stderr,
+            )
+            passed = False
     return 0 if passed else 1
 
 

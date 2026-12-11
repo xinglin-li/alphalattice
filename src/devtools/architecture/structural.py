@@ -1337,6 +1337,16 @@ _SAMPLED_READS: Final = (
 )
 """What a wait that samples instead of blocking reads, by the call that samples it: pairs, so
 the scan's loaded identity holds them and a change to them is a fresh scan."""
+_TIMED_PAUSES = frozenset({"sleep", "pause", "spaced"})
+"""The calls that pause for a time: `time.sleep`, `waits.pause` and `waits.spaced`. A loop that
+pauses samples what it waits for; only a pause after a refused attempt is a retry's backoff."""
+_WAIT_OWNER = (
+    Path(__file__).resolve().parents[2] / "alphalattice/capabilities/domain_contracts/waits.py"
+)
+"""The one module that may sample: the bounded wait the rest of the tree calls, at its canonical
+path in this tree. A copy of its bytes anywhere else is an ordinary module."""
+_OWNER_SAMPLES: Final = frozenset({"a sampled wait", "a pausing loop"})
+"""The rows the wait owner may hold: the wait itself samples between pauses."""
 
 
 def _called_name(node: ast.AST | None) -> str | None:
@@ -1347,13 +1357,50 @@ def _called_name(node: ast.AST | None) -> str | None:
     return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
 
 
+def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """A node's descendants outside any function, lambda or class it defines."""
+    stack = list(ast.iter_child_nodes(node))
+    while stack:
+        child = stack.pop()
+        if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            continue
+        yield child
+        stack.extend(ast.iter_child_nodes(child))
+
+
+def _scopes(tree: ast.Module) -> dict[ast.AST, str]:
+    """Each node's enclosing definitions, dotted (`Class.method`); a module-level node's is
+    `<module>`. A site keyed by its scope keeps its row when lines above it move."""
+    scope: dict[ast.AST, str] = {}
+
+    def visit(node: ast.AST, name: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = name
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                inner = child.name if name == "<module>" else f"{name}.{child.name}"
+            scope[child] = inner
+            visit(child, inner)
+
+    visit(tree, "<module>")
+    return scope
+
+
 def _owner_wait_rows(data: bytes) -> list[list[Any]]:
-    """Each wait on an Event no writer holds, and each readiness wait that samples a file, with
-    its line: an Event made and waited on in one call, or made in a function that only waits on
-    it, looks at or clears it; a wait helper's predicate, positional or `check=`, or a sleeping
-    loop's test, that reads a file's presence or polls a process's exit (a loop that sleeps
-    between polls; one that blocks on the process's own wait is its owner's)."""
-    rows: set[tuple[int, str]] = set()
+    """Each wait no owner's event ends, with its line and scope.
+
+    - An Event made and waited on in one call, or made in a function that only waits on it,
+      looks at or clears it (`a fresh Event`).
+    - A wait helper's predicate, positional or `check=`, or a pausing loop's test, that reads a
+      file's presence or polls a process's exit (`a sampled file`, `a sampled exit`).
+    - Any other `wait_until`: it samples its predicate between pauses, whether the predicate is
+      a lambda or a named function the scan cannot read into (`a sampled wait`).
+    - Any other loop that pauses, directly or through a function of the same module that
+      pauses (`a pausing loop`): it samples whatever ends it. Only a loop whose every pause sits
+      in an `except` handler, a retry's backoff after a refused attempt, is credited.
+
+    It fails closed: a loop or a wait it cannot read into is a row, never a pass. The rows depend
+    on the bytes alone; the wait owner's credit is its path's (`_owner_wait_facts`)."""
+    rows: set[tuple[int, str, str]] = set()
 
     labels = dict(_SAMPLED_READS)
 
@@ -1364,6 +1411,13 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
         )
 
     tree = ast.parse(file_text(data))
+    scope = _scopes(tree)
+    pausing = {
+        function.name
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+        and _pauses_outside_a_retry(function, set())
+    }
     events = {"Event"} | {
         item.asname
         for node in ast.walk(tree)
@@ -1372,31 +1426,57 @@ def _owner_wait_rows(data: bytes) -> list[list[Any]]:
         if item.name == "Event" and item.asname
     }
     for node in ast.walk(tree):
+        where = scope.get(node, "<module>")
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            rows |= _unwritten_event_waits(node, events)
+            rows |= {
+                (line, what, scope.get(node, "<module>"))
+                for line, what in _unwritten_event_waits(node, events)
+            }
         what = None
         if isinstance(node, ast.Call) and _called_name(node) in _SAMPLED_WAITS:
             given = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "check")]
             predicate = next((part for part in given if isinstance(part, ast.Lambda)), None)
             what = None if predicate is None else sampled(predicate.body)
-        elif isinstance(node, ast.While):
+            if what is None and _called_name(node) == "wait_until":
+                what = "a sampled wait"
+        elif isinstance(node, ast.While | ast.For | ast.AsyncFor):
             pauses = {_called_name(part) for part in ast.walk(node)}
-            what = sampled(node.test)
+            what = sampled(node.test) if isinstance(node, ast.While) else None
             # A timed pause (`sleep`, `waits.pause`) between polls samples; a loop that blocks on
             # the process itself (its `wait`) is its owner's wait.
             timed = bool(pauses & {"sleep", "pause"})
             if not (timed or ("wait" in pauses and what == "a sampled file")):
                 what = None
+            if what is None and _pauses_outside_a_retry(node, pausing):
+                what = "a pausing loop"
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "wait"
             and _called_name(node.func.value) in events
         ):
-            rows.add((node.lineno, "a fresh Event"))
-        elif what is not None and isinstance(node, ast.Call | ast.While):
-            rows.add((node.lineno, what))
+            rows.add((node.lineno, "a fresh Event", where))
+        elif what is not None and isinstance(node, ast.Call | ast.While | ast.For | ast.AsyncFor):
+            rows.add((node.lineno, what, where))
     return [list(row) for row in sorted(rows)]
+
+
+def _pauses_outside_a_retry(node: ast.AST, pausing: set[str]) -> bool:
+    """Whether a loop or a function pauses other than in an `except` handler: a timed pause, or
+    a call to a function of its module that so pauses, in its own body. A retry pauses only after
+    a refused attempt, in its handler; any other pause waits on what the next pass samples."""
+    retried = {
+        id(call)
+        for handler in _own_nodes(node)
+        if isinstance(handler, ast.ExceptHandler)
+        for call in _own_nodes(handler)
+    }
+    return any(
+        isinstance(call, ast.Call)
+        and id(call) not in retried
+        and ((name := _called_name(call)) in _TIMED_PAUSES or name in pausing)
+        for call in _own_nodes(node)
+    )
 
 
 def _unwritten_event_waits(
@@ -1433,36 +1513,55 @@ def _unwritten_event_waits(
     return found
 
 
-def owner_wait_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
-    """Refuse a wait no owner's event ends: a wait on an Event no writer holds, so nothing sets
-    it (`_owner_wait_rows`), and a readiness wait that samples a file's presence, in a wait
-    helper's predicate or a sleeping loop. A readiness or a release comes from its owner: a pipe, a
-    frame, an Event its writer holds, or the end of the tree."""
-    violations: list[str] = []
+def _owner_wait_facts(paths: tuple[Path, ...]) -> Iterator[tuple[Path, int, str, str]]:
+    """Each file's owner-wait rows, kept by its bytes: (path, line, what, scope). The wait owner,
+    at its canonical path only, holds none of its own samples."""
     this = sys.modules[__name__]
-    with kept_facts("owner-waits-v4", this):
+    with kept_facts("owner-waits-v6", this):
         for path in sorted(paths):
             rows = kept_fact(
                 this,
-                "owner-waits-v4",
+                "owner-waits-v6",
                 path.read_bytes(),
                 _owner_wait_rows,
                 lambda rows: (
                     isinstance(rows, list)
                     and all(
                         isinstance(row, list)
-                        and len(row) == 2
+                        and len(row) == 3
                         and type(row[0]) is int
                         and isinstance(row[1], str)
+                        and isinstance(row[2], str)
                         for row in rows
                     )
                 ),
             )
-            violations.extend(
-                f"{path.as_posix()}:{line}: host.owner_event_required: {what}"
-                for line, what in sorted(rows)
-            )
-    return tuple(violations)
+            owner = path.resolve() == _WAIT_OWNER
+            for line, what, scope in sorted(rows):
+                if not (owner and what in _OWNER_SAMPLES):
+                    yield path, line, what, scope
+
+
+def owner_wait_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
+    """Refuse a wait no owner's event ends (`_owner_wait_rows`): a wait on an Event no writer
+    holds, a readiness wait that samples a file or an exit, any other `wait_until`, and a loop
+    that pauses outside a retry's backoff. A readiness or a release comes from its owner: a pipe,
+    a frame, an Event its writer holds, a blocking wait, or the end of the tree."""
+    return tuple(
+        f"{path.as_posix()}:{line}: host.owner_event_required: {what}"
+        for path, line, what, _scope in _owner_wait_facts(paths)
+    )
+
+
+def owner_wait_sites(paths: tuple[Path, ...], *, root: Path) -> dict[tuple[str, str, str], int]:
+    """The owner-wait rows counted by site: (path relative to `root`, scope, what) to how many.
+    A baseline keyed by them holds a site while the lines above it move."""
+    return dict(
+        Counter(
+            (path.relative_to(root).as_posix(), scope, what)
+            for path, _line, what, scope in _owner_wait_facts(paths)
+        )
+    )
 
 
 def gate_after_instance_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:

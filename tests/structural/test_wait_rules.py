@@ -114,6 +114,29 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
     assert check_counts.main(["--staged"]) == 1
     assert "rose above its base's count" in capsys.readouterr().err
 
+    # A site baseline's row only falls against the base: a raised row and a new one with it.
+    spawn.run([*git, "reset", "-q", "--hard"], check=True, timeout=30)
+    sites = tmp_path / check_counts.ROW_SIDES[1]  # the private side, where the tree's rows live
+    site = {"path": "scripts/x.py", "scope": "main", "what": "a pausing loop", "count": 1}
+    sites.write_text(json.dumps({"sites": [site], "caches": [{"key": "k"}]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "sites"], check=True, timeout=30)
+    grown = {
+        "sites": [site | {"count": 2}],
+        "caches": [{"key": "k"}, {"key": "new"}, {"key": "weightless", "count": 0}],
+    }
+    sites.write_text(json.dumps(grown), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    assert check_counts.main(["--staged"]) == 1
+    risen = capsys.readouterr().err
+    assert "sites scripts/x.py | main | a pausing loop rose to 2 above its base's 1" in risen
+    assert "caches new rose to 1 above its base's 0" in risen
+    # A cache row weighs one whatever count it carries: its holder reads keys, not counts.
+    assert "caches weightless rose to 1 above its base's 0" in risen
+    sites.write_text(json.dumps({"sites": [], "caches": [{"key": "k"}]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    assert check_counts.main(["--staged"]) == 0
+
     crossings = tmp_path / check_counts.ROW_CROSSINGS.baseline
     ledger = json.loads(crossings.read_text(encoding="utf-8"))
     kept = "src/alphalattice/c.py::row-crossing[fetchall]"

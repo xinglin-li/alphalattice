@@ -1226,6 +1226,28 @@ def _has_description(row: Any) -> bool:
 CACHES_REGISTRY = "config/registries/caches.json"
 
 
+PERSISTED_CACHE_SCOPES = frozenset({"workspace", "outside", "installation", "cross-invocation"})
+"""The cache locations a process does not hold: files in a workspace, outside it, in the
+installation or kept across invocations. Every other location, or none, is process memory."""
+
+
+def unbounded_process_caches(entries: dict[str, Any]) -> dict[str, str]:
+    """Each cache the process holds in memory that names no bound, by its row key, with its
+    owner. It fails closed: a row with no location, or one the scopes above do not name, is
+    held by the process; a bound is only what `cache_bound` reads as one."""
+    held: dict[str, str] = {}
+    for key, row in entries.items():
+        if not isinstance(row, dict):
+            held[key] = ""
+            continue
+        location = row.get("location")
+        scope = location.get("scope") if isinstance(location, dict) else None
+        persisted = isinstance(scope, str) and scope.strip().lower() in PERSISTED_CACHE_SCOPES
+        if not persisted and cache_bound(row.get("size_bound")) is None:
+            held[key] = str(row.get("owner", ""))
+    return held
+
+
 def _undescribed(_path: str, _key: str, row: Any) -> bool:
     return not _has_description(row)
 
