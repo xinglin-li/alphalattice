@@ -1377,6 +1377,27 @@ def _decoded(
     return vectors
 
 
+_SCORE_BLOCK_ROWS: Final = 512
+
+
+def _score_rows(rows: Matrix, query: Matrix, *, out: Matrix | None = None) -> Matrix:
+    """Reduce each row independently of the number and placement of its neighbors."""
+    return np.einsum("ij,j->i", rows, query, out=out, optimize=False)
+
+
+def _score_positions(
+    matrix: Matrix, positions: NDArray[np.int64], query: Matrix, values: Matrix
+) -> None:
+    """Score bounded batches of eligible rows, slicing the matrix when they are contiguous."""
+    for block in range(0, len(positions), _SCORE_BLOCK_ROWS):
+        rows = positions[block : block + _SCORE_BLOCK_ROWS]
+        _score_rows(
+            matrix[rows[0] : rows[-1] + 1] if rows[-1] - rows[0] == len(rows) - 1 else matrix[rows],
+            query,
+            out=values[block : block + len(rows)],
+        )
+
+
 INDEX_FILE: Final = "knowledge-index"
 """The vector index's derived files in its folder, rebuilt from the log and never read for a fact:
 `.npz`, each row's chunk, version, source and ordinal with the stamp of the log they were read
@@ -1925,8 +1946,7 @@ class NumpyVectorIndex:
     def search(
         self, query: Matrix, scope: Scope, *, limit: int = 50, per_source: bool = False
     ) -> tuple[SearchHit, ...]:
-        """Score one matrix with BLAS, then select the eligible top-k (each source's top-k when
-        `per_source`) with stable ties."""
+        """Score the eligible rows and select the top-k with stable ties."""
         with self._guard:
             return self._hits(*self._search(query, scope, limit, per_source))
 
@@ -1998,8 +2018,11 @@ class NumpyVectorIndex:
         eligible = scoped[eligible_mask]
         if not len(eligible):
             return [], []
-        scores = np.concatenate((self.matrix @ query, self._delta[: self._delta_count] @ query))
-        values = scores[eligible]
+        values = np.empty(len(eligible), dtype=np.float32)
+        base_count = len(self.matrix)
+        split = int(np.searchsorted(eligible, base_count))
+        _score_positions(self.matrix, eligible[:split], query, values[:split])
+        _score_positions(self._delta, eligible[split:] - base_count, query, values[split:])
         if per_source:  # each source's best `limit`, in one global order
             order = np.lexsort((eligible, -values))
             sources = self._row_sources[eligible[order]]

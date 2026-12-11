@@ -13150,6 +13150,11 @@
 "count": 1,
 "description": "The number of vectors decoded in one step while derived index files are written."
 },
+"src/alphalattice/foundation/data_layer/knowledge.py::_SCORE_BLOCK_ROWS::512": {
+"class": "LIMIT",
+"count": 1,
+"description": "The maximum number of eligible rows in one Knowledge score batch and its gather when those rows are separated."
+},
 "src/alphalattice/foundation/data_layer/knowledge.py::DELTA::1024": {
 "class": "LIMIT",
 "count": 1,

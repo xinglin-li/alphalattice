@@ -252,6 +252,23 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
     from alphalattice.foundation.data_layer.log import replay
     from alphalattice.foundation.data_layer.project import differences
 
+    rng = np.random.default_rng(20261211)
+    rows = rng.standard_normal((65, 384)).astype(np.float32)
+    rows /= np.linalg.norm(rows, axis=1, keepdims=True)
+    query = rng.standard_normal(384).astype(np.float32)
+    query /= np.linalg.norm(query)
+    selected = [0, 11, 32, 64]
+    all_scores = knowledge._score_rows(rows, query)
+    np.testing.assert_array_equal(
+        knowledge._score_rows(rows[selected], query).view(np.uint32),
+        all_scores[selected].view(np.uint32),
+        err_msg="a row's score bits must survive a batch shape change",
+    )
+    for row in selected:
+        assert knowledge._score_rows(rows[row : row + 1], query)[0].view(np.uint32) == (
+            all_scores[row].view(np.uint32)
+        ), "a row's score bits must survive a batch shape change"
+
     root = tmp_path / "source"
     create_data_root(root)
     metadata = {"document": {"document_id": "reference.guide"}, "revision": 1}
@@ -613,7 +630,30 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                 ranges=((origin.source_id, first_hit.ordinal, first_hit.ordinal),),
             )
             outside = replace(inside, ranges=((origin.source_id, 999, 999),))
-            ranked_inside = index.search(query_vector, inside)
+            scored: list[int] = []
+            einsum = np.einsum
+
+            def count_rows(signature, *operands, **kwargs):
+                if signature == "ij,j->i":
+                    scored.append(len(operands[0]))
+                return einsum(signature, *operands, **kwargs)
+
+            with monkeypatch.context() as count:
+                count.setattr(np, "einsum", count_rows)
+                ranked_inside = index.search(query_vector, inside)
+                assert scored == [1], "vector ranking must only score eligible rows"
+                all_appended = index.search(query_vector, appended_scope)
+                row_order = sorted(
+                    all_appended, key=lambda hit: index._ids.index(hit.chunk.chunk_id)
+                )
+                separated = row_order[:3:2]
+                ranges = tuple((hit.source_id, hit.ordinal, hit.ordinal) for hit in separated)
+                scored.clear()
+                ranked_separated = index.search(
+                    query_vector, replace(appended_scope, ranges=ranges)
+                )
+            assert scored == [2], "score separated eligible rows in one bounded call"
+            assert ranked_separated == tuple(hit for hit in all_appended if hit in separated)
             assert [hit.chunk for hit in ranked_inside] == [first_hit.chunk]
             overlapping = replace(inside, ranges=inside.ranges * 2)
             assert index.search(query_vector, overlapping) == ranked_inside
@@ -715,10 +755,14 @@ def test_a_published_revision_and_snapshot_are_rebuilt_from_the_log(
                     con.set_trace_callback(None)
             assert sum("touched_versions AS" in sql for sql in advanced) == 1
             assert not any("FROM knowledge_workspace_source w" in sql for sql in advanced)
-            assert [
-                hit.version
-                for hit in index.search(query_vector, store.scope(workspace="other", cutoff_us=400))
-            ] == [newest.version]
+            scored.clear()
+            with monkeypatch.context() as count:
+                count.setattr(np, "einsum", count_rows)
+                other_hits = index.search(
+                    query_vector, store.scope(workspace="other", cutoff_us=400)
+                )
+            assert [hit.version for hit in other_hits] == [newest.version]
+            assert scored == [1], "the delta must only score eligible rows"
             assert (
                 store.publish_revision(
                     workspace_id="other", metadata=external, content=body, origin=origin
