@@ -5,13 +5,14 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, wait
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from contextvars import ContextVar, copy_context
 from datetime import date
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Final
+from uuid import UUID
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -24,9 +25,10 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
+    MarketProjection,
     WorkspaceDatabase,
     bind_each_connection,
-    release_market_projections,
+    market_projection_owner,
     table_columns,
 )
 from alphalattice.control.workspace_runtime.verified_facts import file_fact, full_proof
@@ -43,8 +45,9 @@ VERSIONS = "market_catalog_version"
 """The workspace's exact current market version per local market key."""
 ANCHOR = "market_catalog_anchor"
 UNIVERSE_SELECTION: Final = "universe_manifest_selection"
-_READ: BoundedMemo[tuple[str, object], dict[str, pa.Table]] = BoundedMemo(capacity=4)
-"""Up to four projections held across equivalent files, under their catalog root and generation."""
+type _ReadKey = tuple[str, object] | tuple[str, object, str | UUID]
+_READ: BoundedMemo[_ReadKey, MarketProjection] = BoundedMemo(capacity=4)
+"""Up to four projections, reusable across equivalent files within their owning Task."""
 DATES = {
     "raw_bar": "session_date",
     "corporate_action": "effective_date",
@@ -858,22 +861,29 @@ def _require_held(connection: Any, bodies: Mapping[str, pa.Table | str]) -> None
         raise ValueError("market_data_ops.catalog_selection_unavailable")
 
 
-def _read_of(root: Path, selected: object) -> dict[str, pa.Table] | None:
-    """This process's read of the selection `selected` from the catalog at `root`, whichever
-    workspace file or research input copy of one it was read for."""
-    read: dict[str, pa.Table] | None = _READ.get((str(root), selected))
-    return read
+def _read_key(root: Path, selected: object) -> _ReadKey:
+    owner = market_projection_owner()
+    return (str(root), selected) if owner is None else (str(root), selected, owner)
+
+
+def _read_of(root: Path, selected: object) -> MarketProjection | None:
+    """Find this reader's proved selection across equivalent workspace files."""
+    return _READ.get(_read_key(root, selected))
 
 
 def release_selection_reads() -> None:
-    """Release readback tables once the Host has no Tasks using the selection cache."""
-    release_market_projections()
-    _READ.clear()
+    """Release the current reader's selection bodies at the end of its Task."""
+    owner = market_projection_owner()
+    suffix = () if owner is None else (owner,)
+    for key in _READ:
+        if key[2:] == suffix:
+            with suppress(KeyError):
+                del _READ[key]
 
 
 def _read_selection(
     connection: Any, attached: bool, selected: tuple[object, object], *, root: Path
-) -> dict[str, pa.Table] | None:
+) -> MarketProjection | None:
     """Read the selected bodies once. A legacy index falls back to proving its version rows."""
     anchor, generation = selected
     if generation is None:
@@ -885,12 +895,14 @@ def _read_selection(
     if not attached:
         return None
     relations = version_relations(VERSIONS, "workspace_market")
-    bodies = {
-        name: connection.sql(f"SELECT * FROM ({sql}) ORDER BY listing_id").to_arrow_table()
-        for name, sql in relations.items()
-    }
+    bodies = MarketProjection(
+        {
+            name: connection.sql(f"SELECT * FROM ({sql}) ORDER BY listing_id").to_arrow_table()
+            for name, sql in relations.items()
+        }
+    )
     _require_held(connection, bodies)
-    _READ[(str(root), selected)] = bodies
+    _READ[_read_key(root, selected)] = bodies
     return bodies
 
 

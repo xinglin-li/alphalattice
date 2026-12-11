@@ -135,7 +135,6 @@ def _apply_task_reader_policy() -> int:
         if widest is None:
             clear_reader_threads()
             release_idle_workspace_databases()
-            market_snapshots.release_selection_reads()
             return 1  # No Task remains to use the DuckDB grant.
         threads: int = apply_reader_threads(widest)
         return threads
@@ -475,12 +474,14 @@ class WorkspaceApplicationSession:
                 live_workers=bool(processor_ids) and not shares,
                 policy=(budget, machine),
             ) as beside,
+            ExitStack() as after_task_resources,
             below_normal_thread() if shares or beside else nullcontext(False) as lowered,
             task_resource_lifetime(
                 strict=installation() == "checkout",
                 parallel_width=live_width if preparation else None,
             ),
         ):
+            after_task_resources.callback(market_snapshots.release_selection_reads)
             grant = current_resource_lease()
             assert grant is not None
             admitted_budget, admitted_machine, reason = TASK_LEASES.admitted_policy

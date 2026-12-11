@@ -8,7 +8,7 @@ only resolves their axes and delegates; it publishes no Foundation or book.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import groupby
@@ -213,7 +213,9 @@ def _market_source_proof(
     """Reuse a raw closure only while both names still hold its settled native versions."""
     database = market.path
     wal = database.with_suffix(f"{database.suffix}.wal")
-    if held is not None and file_trust() and not full_proof():
+    trusting = file_trust() and not full_proof()
+    unsettled_database = unsettled_wal = None
+    if held is not None and trusting:
         _, database_version, database_settled = file_proof_observation(database)
         wal_present, wal_version, wal_settled = file_proof_observation(wal)
         if (
@@ -222,6 +224,8 @@ def _market_source_proof(
             and (database_version, wal_version) == held.versions
         ):
             return held
+        unsettled_database = None if database_settled else database_version
+        unsettled_wal = None if wal_settled else wal_version
 
     # Allow the database owner to release a handle before observing the pair that will be read.
     with storage.outside(database, wal), ExitStack() as files:
@@ -236,10 +240,28 @@ def _market_source_proof(
             if wal_body is not None
             else (False, None, False)
         )
-        database_digest: str = verified_file_digest(database, handle=database_body)
-        wal_digest: str | None = (
-            verified_file_digest(wal, handle=wal_body) if wal_body is not None else None
+        reproof = held is not None and trusting
+        # The same native version can settle while the storage owner releases its handle.
+        database_unsettled = database_before[1] is not None and (
+            not database_before[2] or database_before[1] == unsettled_database
         )
+        with (
+            span("verify", "file_stamp_unsettled")
+            if reproof and database_unsettled
+            else nullcontext()
+        ):
+            database_digest: str = verified_file_digest(database, handle=database_body)
+        wal_digest: str | None = None
+        if wal_body is not None:
+            wal_unsettled = wal_before[1] is not None and (
+                not wal_before[2] or wal_before[1] == unsettled_wal
+            )
+            with (
+                span("verify", "file_stamp_unsettled")
+                if reproof and wal_unsettled
+                else nullcontext()
+            ):
+                wal_digest = verified_file_digest(wal, handle=wal_body)
         if (
             database_before[:2] != file_proof_observation(database)[:2]
             or wal_before[:2] != file_proof_observation(wal)[:2]

@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:00d25f575fc942ce099d9b99cd7ada5ef853cb1aefcb837baf14f640fafd44e5",
+   "successor": "blake3:53ede77ffb1fd363192fbef0d05f211ef5a0fe4d2d8d2c89b0619621bfcbb2ab",
+   "change": "Release Market data read buffers when their Task finishes",
+   "reason": "Selection projections released at Task end; the re-proof inside its mark; results unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:c12079668e64fae9d658bf9c8474ca48cb1dfa4c39446712d632229f74c100fc",
+   "successor": "blake3:fa0b360fef285a2ebb1c181032eafe0970ea148f5350c533b55baa9aa0ed3ef2",
+   "change": "Release Market data read buffers when their Task finishes",
+   "reason": "Selection projections released at Task end; the re-proof inside its mark; results unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:b4a63d35ef76301f95b93f23c8d24398476a172fa7333ec2974098cb1b73b32a",
+   "successor": "blake3:e2e437b83fa3c21f51e900d4f9de37288f3ea66ecf45b6338fd57707b7739617",
+   "change": "Release Market data read buffers when their Task finishes",
+   "reason": "Selection projections released at Task end; the re-proof inside its mark; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:75319b9f820afddd22d5fd0ea21f772d3f6ff73a56bb46d8d2371d0e0414ebdf",
+   "successor": "blake3:a0da1949ff74737e452edd10646f53c2db1521d90d47e6f35e7d2635d6a58489",
+   "change": "Release Market data read buffers when their Task finishes",
+   "reason": "Selection projections released at Task end; the re-proof inside its mark; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:61aa309e9515ef510dae635b90891f7b71bf87aa30163959458c3d5967d79d27",
+   "successor": "blake3:41372117f2ddcf19f4fc03f005ea76210a890f244f854e353423f0e321739178",
+   "change": "Release Market data read buffers when their Task finishes",
+   "reason": "Selection projections released at Task end; the re-proof inside its mark; results unchanged"
+  }
+ ]
+}

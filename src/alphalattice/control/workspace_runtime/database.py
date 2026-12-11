@@ -42,7 +42,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
+from weakref import ReferenceType, ref
 
 import duckdb
 
@@ -60,10 +61,15 @@ from alphalattice.control.workspace_runtime.reader_threads import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import interruptible
-from alphalattice.kernel.resources import TaskResource, register_task_resource
+from alphalattice.kernel.resources import TaskResource, register_task_resource, task_resource_owner
 
 if TYPE_CHECKING:
     import pyarrow as pa
+
+
+class MarketProjection(dict[str, "pa.Table"]):
+    """A selection's Arrow bodies, held by its reader and indexed weakly by the instance."""
+
 
 WORKSPACE_MARKET_DATA_DATABASE_FILENAME = "market-data.duckdb"
 """The market/feature/sector store. Named so other owners can refuse it by name."""
@@ -478,21 +484,25 @@ class WorkspaceConnection:
     def hold_market_selection[Selection](
         self,
         selection: Callable[[Any], Selection],
-        build: Callable[
-            [duckdb.DuckDBPyConnection, bool, Selection], Mapping[str, pa.Table] | None
-        ],
+        build: Callable[[duckdb.DuckDBPyConnection, bool, Selection], MarketProjection | None],
         root: Path,
-    ) -> Mapping[str, pa.Table] | None:
-        """Hold the selected Arrow bodies so equivalent handles can bind the same projection.
+    ) -> MarketProjection | None:
+        """Hold the selected Arrow bodies for equivalent handles within this Task.
 
         A new selection is proved in its own transaction. The builder asks for a catalog
         attachment by returning None. An open transaction can reuse the held selection,
         or read the live catalog if it cannot wait for a refill.
         """
+        owner = market_projection_owner()
         with self._instance.catalog_lock:
             self._market_root(root)
-            held = self._instance.market_projection
-            if held is not None and selection(self) == self._instance.market_selection:
+            reference = self._instance.market_projection
+            held = reference() if reference is not None else None
+            if (
+                held is not None
+                and self._instance.market_projection_owner == owner
+                and selection(self) == self._instance.market_selection
+            ):
                 return held
             if self._pinned or self.in_transaction():
                 return None
@@ -504,7 +514,8 @@ class WorkspaceConnection:
                     self._attach_catalog()
                     selected, bodies = self._refill(selection, build)
                 self._instance.market_selection = selected
-                self._instance.market_projection = bodies
+                self._instance.market_projection = ref(bodies) if bodies is not None else None
+                self._instance.market_projection_owner = owner
             finally:
                 if self._guarded:
                     self._arm()
@@ -513,10 +524,8 @@ class WorkspaceConnection:
     def _refill[Selection](
         self,
         selection: Callable[[Any], Selection],
-        build: Callable[
-            [duckdb.DuckDBPyConnection, bool, Selection], Mapping[str, pa.Table] | None
-        ],
-    ) -> tuple[Selection, Mapping[str, pa.Table] | None]:
+        build: Callable[[duckdb.DuckDBPyConnection, bool, Selection], MarketProjection | None],
+    ) -> tuple[Selection, MarketProjection | None]:
         """Bind a selection and its bodies in one snapshot."""
         with storage.transaction(self._raw) as transaction:
             held = selection(self._raw)
@@ -856,6 +865,7 @@ class WorkspaceConnection:
         if self._closed:
             return
         self._closed = True
+        self.bind_on_use({})
         if self._ddl:
             self._mark({duckdb.StatementType.TRANSACTION})
         if not self._top:
@@ -1092,7 +1102,8 @@ class _Instance:
     """Whether the instance has attached the catalog at `catalog_root`: only once one of its
     reads must read the catalog itself (`hold_market_selection`)."""
     market_selection: object = None
-    market_projection: Mapping[str, pa.Table] | None = None
+    market_projection: ReferenceType[MarketProjection] | None = None
+    market_projection_owner: str | UUID | None = None
     checkpoint_setting: bool | None = None
     """The automatic checkpoint setting saved by the current hold, if any."""
 
@@ -1160,14 +1171,10 @@ _UNKNOWN_HOLDER = "workspace_database.file_held_by_an_unknown_holder"
 _OUTSIDE_HELD = "workspace_database.outside_access_meets_this_threads_connection"
 
 
-def release_market_projections() -> None:
-    """An idle Host gives back Arrow projections held by its open workspace instances."""
-    with _STATE:
-        instances = tuple(_INSTANCES.values())
-    for instance in instances:
-        with instance.catalog_lock:
-            instance.market_selection = None
-            instance.market_projection = None
+def market_projection_owner() -> str | UUID | None:
+    """Return the Task holding a Market read, if there is a Task in this context."""
+    lease = task_resource_owner()
+    return lease.holder if lease is not None else None
 
 
 def _is_file_lock_refusal(error: duckdb.IOException) -> bool:
