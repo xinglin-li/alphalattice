@@ -253,10 +253,16 @@ class ExecutionOpens:
 
     def evidence_volumes(self, rows: NDArray[np.intp], gathered: ExecutionOpenColumns) -> pa.Array:
         """Keep the gathered volume's original type and the source's nulls."""
-        missing = ~gathered.present
+        return pa.array(gathered.volume, mask=self.volume_missing(rows, gathered.present))
+
+    def volume_missing(
+        self, rows: NDArray[np.intp], present: NDArray[np.bool_]
+    ) -> NDArray[np.bool_]:
+        """Name missing volumes on an already gathered point axis."""
+        missing = ~present
         if self._volume_present is not None:
-            missing[gathered.present] = ~self._volume_present[rows[gathered.present]]
-        return pa.array(gathered.volume, mask=missing)
+            missing[present] = ~self._volume_present[rows[present]]
+        return missing
 
     def observation_at(self, row: int) -> ExecutionOpen | None:
         """Read the original open and volume for an evidence row."""
@@ -585,36 +591,64 @@ class ListingExecutionSchedule:
         entry, holding = bars.columns(entry_rows), bars.columns(holding_rows)
         values = execution_values_for_columns(entry, holding, amounts.values)
         amounts.require_complete()
+        return self._seal_columns(
+            pa.repeat(pa.scalar(listing_id, type=pa.string()), self._length),
+            pa.repeat(pa.scalar(symbol, type=pa.string()), self._length),
+            entry,
+            holding,
+            amounts.values,
+            values,
+            volumes=(
+                bars.evidence_volumes(entry_rows, entry),
+                bars.evidence_volumes(holding_rows, holding),
+            ),
+        )
 
-        listing = pa.repeat(pa.scalar(listing_id, type=pa.string()), self._length)
+    def _seal_columns(
+        self,
+        listing: pa.Array,
+        symbol: pa.Array,
+        entry: ExecutionOpenColumns,
+        holding: ExecutionOpenColumns,
+        dividends: NDArray[np.float64],
+        values: ExecutionValueColumns,
+        *,
+        volumes: tuple[pa.Array, pa.Array],
+    ) -> pa.Table:
+        points, seal_points = self._points, self._seal_points
+        if self._length == 1 and len(listing) != 1:
+            points = {name: pa.repeat(column[0], len(listing)) for name, column in points.items()}
+            seal_points = {
+                name: pa.repeat(column[0], len(listing)) for name, column in seal_points.items()
+            }
         entry_status = pa.array(values.entry_status, type=pa.string())
         holding_status = pa.array(values.holding_status, type=pa.string())
         entry_open = pa.array(entry.open, mask=~entry.present)
         holding_open = pa.array(holding.open, mask=~holding.present)
-        cash = pa.array(amounts.values)
+        cash = pa.array(dividends)
         entry_source = pa.table(
             {
                 "listing_id": listing,
-                "session_date": self._seal_points["entry_session"],
+                "session_date": seal_points["entry_session"],
                 "open_split_adjusted": entry_open,
-                "volume_raw": bars.evidence_volumes(entry_rows, entry),
+                "volume_raw": volumes[0],
                 "status": entry_status,
             }
         )
         holding_source = pa.table(
             {
                 "listing_id": listing,
-                "session_date": self._seal_points["holding_end_session"],
+                "session_date": seal_points["holding_end_session"],
                 "open_split_adjusted": holding_open,
-                "volume_raw": bars.evidence_volumes(holding_rows, holding),
+                "volume_raw": volumes[1],
                 "dividend_split_adjusted": cash,
                 "status": holding_status,
             }
         )
         columns = {
             "listing_id": listing,
-            "symbol": pa.repeat(pa.scalar(symbol, type=pa.string()), self._length),
-            **self._points,
+            "symbol": symbol,
+            **points,
             "entry_status": entry_status,
             "holding_end_status": holding_status,
             "entry_open_split_adjusted": entry_open,
@@ -627,9 +661,56 @@ class ListingExecutionSchedule:
             ),
         }
         columns["row_hash"] = pa.array(
-            canonical_row_hashes(pa.table({**columns, **self._seal_points})), pa.string()
+            canonical_row_hashes(pa.table({**columns, **seal_points})), pa.string()
         )
         return pa.Table.from_pydict(columns, schema=self._schema)
+
+
+def derive_execution_cross_section(
+    schedule: ListingExecutionSchedule,
+    windows: ExecutionDividendWindows,
+    sources: Iterable[tuple[str, str, pa.Table, Mapping[date, float]]],
+    *,
+    listing_count: int,
+) -> pa.Table:
+    """Use one admitted holdout schedule across listings, then seal the aligned columns."""
+    if schedule._length != 1:
+        raise ValueError("policy holdout extension requires one schedule point")
+    dates = np.concatenate((windows.entry_days, windows.holding_days))
+    ids, symbols = [], []
+    shape = (dates.size, listing_count)
+    opens: NDArray[np.float64] = np.empty(shape, dtype=np.float64)
+    volumes: NDArray[np.int64] = np.empty(shape, dtype=np.int64)
+    present: NDArray[np.bool_] = np.empty(shape, dtype=np.bool_)
+    volume_missing: NDArray[np.bool_] = np.empty(shape, dtype=np.bool_)
+    dividends: NDArray[np.float64] = np.empty(listing_count, dtype=np.float64)
+    for index, (listing, symbol, table, events) in zip(range(listing_count), sources, strict=True):
+        bars = ExecutionOpens(table)
+        rows = bars.row_offsets(dates)
+        gathered = bars.columns(rows)
+        window = windows.read(events)
+        window.require_complete()
+        ids.append(listing)
+        symbols.append(symbol)
+        opens[:, index] = gathered.open
+        volumes[:, index] = gathered.volume
+        present[:, index] = gathered.present
+        volume_missing[:, index] = bars.volume_missing(rows, gathered.present)
+        dividends[index] = window.values[0]
+    entry = ExecutionOpenColumns(opens[0], volumes[0], present[0])
+    holding = ExecutionOpenColumns(opens[1], volumes[1], present[1])
+    return schedule._seal_columns(
+        pa.array(ids, type=pa.string()),
+        pa.array(symbols, type=pa.string()),
+        entry,
+        holding,
+        dividends,
+        execution_values_for_columns(entry, holding, dividends),
+        volumes=(
+            pa.array(volumes[0], mask=volume_missing[0]),
+            pa.array(volumes[1], mask=volume_missing[1]),
+        ),
+    )
 
 
 @dataclass(frozen=True)

@@ -433,6 +433,39 @@ def test_availability_and_execution_are_separate_owners_source_shape() -> None:
     assert not any("causal_outcomes" in name for name in imported)
 
 
+@pytest.mark.proves("causal_outcomes.policy_holdout_execution_and_proof_stay_columnar")
+def test_policy_holdout_entries_keep_execution_and_proof_in_columns() -> None:
+    """The fixed holdout schedule's registered execution and proof entries stay in columns."""
+    from alphalattice.foundation.causal_outcomes.execution import compile as execution
+    from alphalattice.foundation.causal_outcomes.execution.artifacts import rows_intact
+    from alphalattice.foundation.causal_outcomes.execution.readers import (
+        CausalExecutionOutcomePolicyHoldoutReader,
+    )
+
+    entries = (
+        CausalExecutionOutcomePolicyHoldoutReader._build_extension_chunk,
+        CausalExecutionOutcomePolicyHoldoutReader._verified_table,
+        execution.derive_execution_cross_section,
+        execution.ListingExecutionSchedule._seal_columns,
+        rows_intact,
+    )
+    forbidden = {
+        "derive_causal_execution_row",
+        "period_dividend_for_point",
+        "canonical_hash",
+        "from_pylist",
+        "to_pylist",
+    }
+    for entry in entries:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(entry)))
+        calls = {
+            getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+        }
+        assert not calls & forbidden, entry.__qualname__
+
+
 def test_the_publisher_owns_the_semantic_index_handoff() -> None:
     """The publisher owns the semantic index handoff."""
 

@@ -15,16 +15,22 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.causal_outcomes.execution.artifacts import (
     _ExecutionOutcomeArtifactStore,
 )
-from alphalattice.foundation.causal_outcomes.execution.compile import _schema
+from alphalattice.foundation.causal_outcomes.execution.compile import (
+    ExecutionOpen,
+    _schema,
+    derive_causal_execution_row,
+)
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionOutcomeManifest,
     PolicyHoldoutExecutionOutcomeAuthority,
     PolicyHoldoutExecutionOutcomeRelease,
 )
+from alphalattice.foundation.causal_outcomes.execution.methods import ExecutionDividendWindows
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
     CausalExecutionOutcomePolicyHoldoutReader,
 )
+from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
@@ -218,8 +224,18 @@ def _outcome_read_cases(artifact_root: Path):
 def test_policy_holdout_reader_releases_only_the_exact_authorized_axis(
     tmp_path: Path, outcome_catalog
 ) -> None:
-    reader, _sealed = _reader(tmp_path)
+    reader, sealed = _reader(tmp_path)
     requested = (date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 4))
+
+    sparse = reader.read_development_sessions(reader.manifest_ref, (requested[0], requested[2]))
+    assert tuple(sparse["formation_session"].to_pylist()) == (requested[0], requested[2])
+    assert sealed.content_hash not in reader._verified_tables
+    assert (
+        reader.available_development_sessions(
+            reader.manifest_ref, holding_end_through=date(2025, 1, 4)
+        )
+        == requested[:2]
+    )
 
     table = reader.read_development_sessions(reader.manifest_ref, requested)
 
@@ -586,7 +602,7 @@ def test_policy_holdout_final_schedule_point_stays_one_session(
             "session_date": session,
             "session_open_timestamp": datetime.combine(session, datetime.min.time(), tzinfo=UTC),
             "session_close_timestamp": datetime.combine(session, datetime.min.time(), tzinfo=UTC)
-            + timedelta(hours=7),
+            + timedelta(hours=7, microseconds=42),
         }
         for session in sessions
         for venue in ("XNYS", "XNAS")
@@ -604,3 +620,75 @@ def test_policy_holdout_final_schedule_point_stays_one_session(
     assert point.holding_end_session == sessions[2]
     assert point.actual_session_span == 2
     assert point.sequence == 1
+
+    # A book's extension uses the same schedule across every listing and seals
+    # original nullable bar values and the exact clock spelling.
+    entry, end = point.entry_session, point.holding_end_session
+    volume = (1 << 53) + 1
+    bars = {
+        "listing-a": pa.table(
+            {
+                "session_date": pa.array([entry, end], pa.date32()),
+                "open": [100.0, 104.0],
+                "volume": pa.array([volume, 11], pa.int64()),
+            }
+        ),
+        "listing-b": pa.table(
+            {
+                "session_date": pa.array([entry], pa.date32()),
+                "open": [99.0],
+                "volume": pa.array([None], pa.int64()),
+            }
+        ),
+    }
+    actions = {
+        "listing-a": (
+            CorporateActionEvent("listing-a", "test", entry, "CASH_DIVIDEND", cash_amount=30.0),
+            CorporateActionEvent("listing-a", "test", end, "CASH_DIVIDEND", cash_amount=2.0),
+        ),
+        "listing-b": (),
+    }
+    reader.market_store = SimpleNamespace(
+        raw_bar_tables=lambda starts, *, through: {key: bars[key] for key in starts},
+        actions_by_listing=lambda ids: {key: actions[key] for key in ids},
+    )
+    current = SimpleNamespace(
+        listings=(
+            SimpleNamespace(listing_id="listing-b", symbol="B"),
+            SimpleNamespace(listing_id="listing-a", symbol="A"),
+        )
+    )
+    initialize = ExecutionDividendWindows.__init__
+    window_initializations = []
+
+    def record_window(self, **kwargs):
+        window_initializations.append(tuple(kwargs["points"]))
+        initialize(self, **kwargs)
+
+    monkeypatch.setattr(ExecutionDividendWindows, "__init__", record_window)
+    chunk = reader._build_extension_chunk(current=current, point=point)
+    actual = reader._verified_table(chunk)
+    assert window_initializations == [(point,)]
+    assert actual.equals(
+        pa.Table.from_pylist(
+            [
+                derive_causal_execution_row(
+                    listing_id="listing-a",
+                    symbol="A",
+                    point=point,
+                    entry_bar=ExecutionOpen(100.0, volume),
+                    holding_bar=ExecutionOpen(104.0, 11),
+                    period_dividend_split_adjusted=2.0,
+                ),
+                derive_causal_execution_row(
+                    listing_id="listing-b",
+                    symbol="B",
+                    point=point,
+                    entry_bar=ExecutionOpen(99.0, None),
+                    holding_bar=None,
+                    period_dividend_split_adjusted=0.0,
+                ),
+            ],
+            schema=_schema(),
+        )
+    )

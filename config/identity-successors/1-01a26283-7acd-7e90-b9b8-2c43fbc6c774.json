@@ -1,0 +1,132 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:ac6667f44d469d87b5a46bec62c945318636188782ddd1f9072ce00da4346832",
+   "successor": "blake3:a59bf654ab07ad298fe4c8fa8e340fc09ec3042d1fcb560d654e440ac45303bf",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:94c3c2eb9e8f8abd307dc09d5843d410ff8904fb95695a413ff518640406ac22",
+   "successor": "blake3:8da39114e17680fd33fafde9aba15aab7cfcf04e6d8a99e1c408c5f39349217e",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6cb32d7f0dfa327f49e5a3352916448f8d73689ca5a5fb5e4b40e0d99b70258b",
+   "successor": "blake3:9d1f59cdbb5d2b46171f15306c3f9477ec3a4b8a15c02c4d4226e0d3a8d6982a",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:897e5bd1fbf3cf49648d8bfa44524d7d474a54e8b1b28e7ea3cc233f7b8701a5",
+   "successor": "blake3:a21bb93689de6161cb33399c32a18e446c9adaafc28a728853e96f428fbac74c",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:0348507e362f2f912f5437446808190919ed13e048d452d4afc07a89d2fbea53",
+   "successor": "blake3:89818d72eddaa9daf14990e6dfdce194cadbe1338b17a90cd8a1247f8d3d6d7a",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:b02c96cc3c4e281597ae293305890d08644304df83ca4665b82185b706aaae98",
+   "successor": "blake3:bd2371079b16f1f3da5005ef42e838e840f09ae7d4da752bb1640f12573265ac",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:0eb76487972e10dd54cf2782dcb72197a390b49d5702159e73cc18ee99bec22f",
+   "successor": "blake3:9897fa653e4b48017aeb9cecaceb4749b0c4109661cf7ecbed2677056ca67aac",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5529f41a1d99149fa3dbcb07714fbc6c084d84e4f817a9514172c9a5cb1f55fd",
+   "successor": "blake3:6acfc670db3fbd6493c59fe1f9ae6473e7ddf23babfc2f51413dec79e6e57fb3",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:75e7a67b5b41ad904c716c0d8797e96fc261e0c0c7c4dd76f4ebf5c5755ae4f2",
+   "successor": "blake3:bdb9803ecc32ea1f73befcb75d9c48293ccd6457085fb065f9ad5808d210c071",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:c97fa1685c8e5d22c0fe9fbdd468ed92df9e6f245879b9ec3b4b5b5ca7027ece",
+   "successor": "blake3:9de190724be92f7233967922c3bb0936491512d0a901cbe0c3331cbe08d2dd19",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:5e509b4735ea50cb9956ed6e3a1a2c650535654abddb540ac5fbb664ca0bf9aa",
+   "successor": "blake3:743e1d349d3bea23625e42a4509e495266e730c0f8076337d206f3e565f0bb4d",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:1ea51029fc6da7d402d9a5602f6be83b25695474ceaee591423e72c58aba6fab",
+   "successor": "blake3:5bfb868008061b3d67ce1ce2742a927139d4deb9378cd9d09b0b0d4a4b361313",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:3372a857183b2750c6433f34721bf997c10f7d6dec58a8f7a165b27645a541fb",
+   "successor": "blake3:bd35abde2016f6cef20bf8d162d7711261524672946faf19eda1de46ba3fede8",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:3372a857183b2750c6433f34721bf997c10f7d6dec58a8f7a165b27645a541fb",
+   "successor": "blake3:bd35abde2016f6cef20bf8d162d7711261524672946faf19eda1de46ba3fede8",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:804c7fc2648eefdeadf7f7bbd0199734c417c6f9e1efdcddaa627f9016e74927",
+   "successor": "blake3:c0af12a8f3bd2f576a3fb8058afac3aedf1f6d686fb49fe851a43c840c74661e",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:60c8bd50d0e0e0ce618f2956c06ccc84fc080ea9676496c5629c84ce1f0c9868",
+   "successor": "blake3:c40ff52f494347de7ac519c3bfb550e021a851b122d8e94449edeff263147f52",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:852299d4e49646fd7f6b16541b595e8bab58bc396ae697c64de922d6cf1b7f11",
+   "successor": "blake3:d6450aea88121941b526ee09a03c87be00a56c7d2774caacbd31e656ff0e2067",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:a9950055f227a0d4abb29dd4ece1c6fc9ac7a9948f5371891afaadce561ee9de",
+   "successor": "blake3:6b1d39c8d90090f72e2c5c8d4bf461016eed9706e344798bde0d9c3a04de06cf",
+   "change": "Read less holdout data during policy validation",
+   "reason": "The policy holdout extension reads Arrow columns with the same row hashes; results unchanged"
+  }
+ ]
+}

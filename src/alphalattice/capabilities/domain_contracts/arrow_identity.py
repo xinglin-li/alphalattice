@@ -48,6 +48,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_blake3_digest,
     stage_canonical_digest,
 )
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.kernel.identity import (
     canonical_hash,
     canonical_json,
@@ -404,8 +405,14 @@ def canonical_row_hashes(table: pa.Table) -> list[str]:
     """
     rows = _row_objects(table)
     if rows is None:
-        return [canonical_hash(row) for row in table.to_pylist()]
-    return tagged_identity_blake3_values(text.encode("ascii") for text in rows.to_pylist())
+        with span("materialize", "canonical_python_rows"):
+            materialized = table.to_pylist()
+        return [canonical_hash(row) for row in materialized]
+    _, offsets, body = rows.buffers()
+    assert rows.null_count == 0 and offsets is not None
+    bounds = memoryview(offsets).cast("i")[rows.offset : rows.offset + len(rows) + 1]
+    data = memoryview(body if body is not None else b"")
+    return tagged_identity_blake3_values(data[start:end] for start, end in pairwise(bounds))
 
 
 def canonical_value_group_items(column: pa.ChunkedArray, lengths: Sequence[int]) -> pa.Array:

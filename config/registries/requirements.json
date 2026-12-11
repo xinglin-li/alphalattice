@@ -597,6 +597,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "causal_outcomes.policy_holdout_execution_and_proof_stay_columnar": {
+      "description": "The policy holdout extension and its committed row proof stay on Arrow columns without scalar outcome calls or Python row objects.",
+      "owner": "alphalattice.foundation.causal_outcomes",
+      "layer": "contract",
+      "seconds": 1
+    },
     "composition.a_book_is_sealed_at_the_product_floors": {
       "description": "The product's own recipe seals the sufficient set's strategy book on Alpha's 1,260-session window, over at least 100 listings, with calibration's 80-member rule and a top-k inside its range.",
       "owner": "alphalattice.control.product_host.composition",
