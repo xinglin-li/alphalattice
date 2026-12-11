@@ -217,7 +217,7 @@ def body(
     return Served(None, held)
 
 
-def known(port: Any, content: bytes, as_of: datetime) -> bool | None:
+def known(port: Any, content_digest: str, as_of: datetime) -> bool | None:
     """Whether world knew a body at `as_of`, by its digest whichever reference names it: True,
     False when world holds it but learned it only later, None when world does not hold it. A
     body world admitted once under another source is that same document's body (one row per
@@ -227,7 +227,7 @@ def known(port: Any, content: bytes, as_of: datetime) -> bool | None:
             cursor.execute(
                 f"SELECT count(*) > 0, coalesce(bool_or({KNOWN}), false)"
                 " FROM lake.world.evidence_doc d WHERE doc_digest = ?",
-                [as_of, identity_blake3(content).hexdigest()],
+                [as_of, blake3_hex(content_digest)],
             )
         )
     return bool(knew) if held else None

@@ -46,6 +46,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     WORLD_OBJECT,
     verified_body,
     verified_body_file,
+    write_sealed_file,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
@@ -95,7 +96,7 @@ MARKS_VERSION: Final = 1
 
 @dataclass(frozen=True)
 class _Body:
-    """One acquired document's provenance with its original bytes, or None when unreadable."""
+    """An acquired document and its body. A referenced body came from a verified reader."""
 
     reference: AcquiredEvidenceDocumentReference | AcquiredEvidenceDocument
     content: bytes | None
@@ -321,13 +322,13 @@ def _bodies(
         if isinstance(reference, AcquiredEvidenceDocument):
             yield _Body(reference, reference.content)
             continue
-        if carried:
-            _import_original(sources, root, reference)
-        path = sources / reference.content_object_path
-        try:
-            content = workspace_body(path, reference, root=root)
-        except (DataError, OSError, ValueError):  # missing or altered bodies are retried
-            content = None
+        content = _import_original(sources, root, reference) if carried else None
+        if content is None:
+            path = sources / reference.content_object_path
+            try:
+                content = workspace_body(path, reference, root=root)
+            except (DataError, OSError, ValueError):  # missing or altered bodies are retried
+                content = None
         yield _Body(reference, content)
 
 
@@ -381,7 +382,13 @@ def _admit(port: Any, bodies: list[_Body], amended: dict[str, str]) -> dict[str,
     next version: no body is read for it."""
     providers = {name: port.log.require_lineage("provider", name) for name in PROVIDERS}
     readable = [
-        (body.reference, body.content, identity_blake3(body.content).hexdigest())
+        (
+            body.reference,
+            body.content,
+            blake3_hex(body.reference.content_digest)
+            if isinstance(body.reference, AcquiredEvidenceDocumentReference)
+            else identity_blake3(body.content).hexdigest(),
+        )
         for body in bodies
         if body.content is not None
     ]
@@ -570,22 +577,29 @@ def carry_originals(workspace: Path, copy: Path, *, root: Path | None = None) ->
         relative = f"{_EVIDENCE_WORKSPACE}/{_CARRIED_ORIGINALS}/{filename}"
         make_confined_parents(copy, relative)
         target = resolve_confined(copy, relative)
-        _keep(target.parent, filename, content)
-        if verified_body(target.read_bytes(), name, form="raw", size=len(content)) is None:
-            raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
+        _place_original(target, content, name)
         yield target
+
+
+def _place_original(target: Path, content: bytes, digest: str) -> None:
+    """Place the verified bytes, or admit the independent body already at the destination."""
+    if target.is_file():
+        if target.read_bytes() != content:
+            raise ValueError(f"alternative_evidence.source_object_tampered: {digest}")
+    else:
+        write_sealed_file(target, content, digest=digest, published=True)
 
 
 def _import_original(
     sources: Path, root: Path, reference: AcquiredEvidenceDocumentReference
-) -> None:
-    """Rehome a verified carried body and remove its transport file when durable."""
+) -> bytes | None:
+    """Rehome a verified carried body and return its bytes once the new names are durable."""
     name = reference.content_digest
     filename = blake3_filename(name)
     member = resolve_confined(sources, f"{_CARRIED_ORIGINALS}/{filename}")
     if not member.is_file():
-        return
-    content = verified_body_file(
+        return None
+    content: bytes | None = verified_body_file(
         member,
         ("carried-original", name, reference.content_bytes),
         lambda stored: verified_body(stored, name, form="raw", size=reference.content_bytes),
@@ -594,15 +608,17 @@ def _import_original(
         raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
     digest = blake3_hex(name)
     locator = WORLD_OBJECT + digest.encode("ascii")
-    _keep(root / "blobs", digest, content)
-    locator_body(locator, root)
+    _place_original(root / "blobs" / digest, content, name)
     make_confined_parents(sources, reference.content_object_path)
     target = resolve_confined(sources, reference.content_object_path)
-    _keep(target.parent, filename, locator)
-    if target.read_bytes() != locator:
-        raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
+    if target.is_file():
+        if target.read_bytes() != locator:
+            raise ValueError(f"alternative_evidence.source_object_tampered: {name}")
+    else:
+        write_sealed_file(target, locator)
     member.unlink()
     fsync_directory(member.parent)
+    return content
 
 
 def keep_original(root: Path, content: bytes) -> bytes:

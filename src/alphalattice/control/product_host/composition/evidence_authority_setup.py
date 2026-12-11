@@ -77,7 +77,7 @@ from alphalattice.control.task_control.runner import StageDisposition, StageExec
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.control.workspace_runtime.verified_facts import (
-    verified_file_digest,
+    verified_bytes,
     write_sealed_file,
 )
 from alphalattice.evidence.alternative_evidence.contracts import (
@@ -347,14 +347,15 @@ def _publish(
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = value.model_dump_json(indent=2).encode("utf-8") + b"\n"  # type: ignore[attr-defined]
     if path.exists():
-        if path.read_bytes() != payload:
+        existing_body, file_digest = verified_bytes(path)
+        if existing_body != payload:
             raise ValueError("evidence_review.immutable_package_conflict")
         return EvidenceReviewArtifactBinding(
             relative_path=path.relative_to(workspace).as_posix(),
-            file_digest=verified_file_digest(path),
+            file_digest=file_digest,
             content_hash=identity,
         )
-    return EvidenceReviewArtifactBinding(  # its writer records the digest of what it wrote
+    return EvidenceReviewArtifactBinding(
         relative_path=path.relative_to(workspace).as_posix(),
         file_digest=write_sealed_file(path, payload),
         content_hash=identity,

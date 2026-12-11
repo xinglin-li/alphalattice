@@ -3590,7 +3590,9 @@
       "bytes": null,
       "writers": [
         "alternative_evidence.documents.workspace:AlternativeEvidenceDocumentPublisher",
-        "alternative_evidence.storage.world:_keep"
+        "alternative_evidence.storage.world:_import_original",
+        "alternative_evidence.storage.world:_keep",
+        "alternative_evidence.storage.world:_place_original"
       ],
       "readers": [
         "alternative_evidence.retrieval.service",

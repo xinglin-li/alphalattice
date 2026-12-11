@@ -16,6 +16,7 @@ from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.control.workspace_runtime import verified_facts
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceClass,
@@ -37,6 +38,7 @@ from alphalattice.evidence.alternative_evidence.sources.contracts import (
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import plan_sec_filing_selection
 from alphalattice.evidence.alternative_evidence.storage import world, world_reads
 from alphalattice.foundation.data_layer import history, recall
+from alphalattice.kernel.identity import file_facts
 from tests.alternative_evidence_desk.document_intelligence_support import _registry, _request
 from tests.alternative_evidence_desk.planted_corpus import _NOW, _recorded_document, _runtime
 
@@ -377,7 +379,13 @@ def test_an_acquisition_admits_its_documents_and_they_are_read_through_world(
     ):
         with pytest.raises(ValueError, match="source_object_missing"):
             early()
-    early_held = runtime.documents.holds_source_object(other, as_of=before)
+    with monkeypatch.context() as known_lookup:
+
+        def repeated_hash(_content):
+            pytest.fail("world availability must use the already verified digest")
+
+        known_lookup.setattr(world_reads, "identity_blake3", repeated_hash)
+        early_held = runtime.documents.holds_source_object(other, as_of=before)
     for kept in (tmp_path / "evidence" / "workspace").rglob("*"):
         if kept.is_file() and kept.parent.name == "source-objects":
             kept.unlink()  # only world holds the body now
@@ -389,6 +397,46 @@ def test_an_acquisition_admits_its_documents_and_they_are_read_through_world(
     refused.append(runtime.documents.holds_source_object(reference, as_of=before))
     assert "blake3:" + blake3(served).hexdigest() == reference.content_digest
     assert refused == [False, False]
+
+    restored = tmp_path / "restored"
+    content = b"<html>a filing from a workspace backup</html>"
+    acquire(restored, filing(ORIGINAL, "10-K", content, ACCEPTED))
+    (source,) = source_objects(restored).iterdir()
+    name = blake3(content).hexdigest()
+    carried = source.parents[2] / world._CARRIED_ORIGINALS / source.name
+    carried.parent.mkdir()
+    source.replace(carried)
+    destination = host / "blobs" / name
+    destination.write_bytes(content)  # an independently existing, equal world body
+    hashes = []
+
+    def count(digest):
+        def observed(body=b"", *args, **kwargs):
+            if body == content:
+                hashes.append(body)
+            return digest(body, *args, **kwargs)
+
+        return observed
+
+    with monkeypatch.context() as proof:
+        proof.setattr(world, "identity_blake3", count(world.identity_blake3))
+        proof.setattr(verified_facts, "integrity_blake3", count(verified_facts.integrity_blake3))
+        proof.setattr(file_facts, "integrity_blake3", count(file_facts.integrity_blake3))
+        restored_admission = admit(restored, "restored")
+    assert restored_admission is not None and restored_admission["rows"] == {"SEC_EDGAR": 1}
+    assert hashes == [content]
+    assert source.read_bytes() == world_reads.WORLD_OBJECT + name.encode("ascii")
+    assert not carried.exists()
+
+    # On a repeat import the existing destination still has to match the proved source.
+    carried.write_bytes(content)
+    destination.write_bytes(b"changed")
+    try:
+        with pytest.raises(ValueError, match="source_object_tampered"):
+            admit(restored, "restored")
+        assert carried.read_bytes() == content
+    finally:
+        destination.write_bytes(content)
 
 
 @pytest.mark.proves("alternative_evidence.evidence_reads_through_world")
