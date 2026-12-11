@@ -11,6 +11,7 @@ from alphalattice.capabilities.domain_contracts import spawn
 from devtools.architecture import row_crossings, type_ignores, waits
 
 TEST_SCOPE = "whole-tree"
+STORAGE = "config/storage-compute-baseline.json"  # a site baseline a classifier measures
 
 CASES = {  # rule: (a refused form, the lines the rule refuses in it, its repair)
     "while-true": (
@@ -136,6 +137,51 @@ def test_the_commit_refuses_a_new_case_and_a_raised_baseline(tmp_path, monkeypat
     sites.write_text(json.dumps({"sites": [], "caches": [{"key": "k"}]}), "utf-8")
     spawn.run([*git, "add", "-A"], check=True, timeout=30)
     assert check_counts.main(["--staged"]) == 0
+
+    # A risen site row is measured in the base tree's copy of its file: a site the base already
+    # held (a widened classifier's, or a merged target's) is admitted; one the commit adds is not.
+    spawn.run([*git, "reset", "-q", "--hard"], check=True, timeout=30)
+    helper = (
+        "def store(con, item):\n"
+        "    con.execute('SELECT ?', [item])\n"
+        "def main(con, items):\n"
+        "    for item in items:\n"
+        "        store(con, item)\n"
+    )
+    (tmp_path / "scripts").mkdir(exist_ok=True)
+    (tmp_path / "scripts/y.py").write_text(helper, "utf-8")
+    storage = tmp_path / STORAGE.replace(".json", "-private.json")
+    storage.write_text(json.dumps({"sites": []}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    spawn.run([*git, "commit", "-qm", "an unseen site"], check=True, timeout=30)
+    row = {
+        "path": "scripts/y.py",
+        "scope": "main",
+        "class": "per-item",
+        "what": "sql helper in a loop",
+        "count": 1,
+    }
+    storage.write_text(json.dumps({"sites": [row]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    assert check_counts.main(["--staged"]) == 0  # the base tree held it
+    (tmp_path / "scripts/z.py").write_text(helper, "utf-8")
+    added = row | {"path": "scripts/z.py"}
+    storage.write_text(json.dumps({"sites": [row, added]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    assert check_counts.main(["--staged"]) == 1  # a new file's site
+    assert (
+        "sites scripts/z.py | main | per-item | sql helper in a loop rose to 1 above its base's 0"
+        in capsys.readouterr().err
+    )
+    (tmp_path / "scripts/z.py").unlink()
+    (tmp_path / "scripts/y.py").write_text(helper + "        store(con, item)\n", "utf-8")
+    storage.write_text(json.dumps({"sites": [row | {"count": 2}]}), "utf-8")
+    spawn.run([*git, "add", "-A"], check=True, timeout=30)
+    assert check_counts.main(["--staged"]) == 1  # a call the commit adds
+    assert (
+        "sites scripts/y.py | main | per-item | sql helper in a loop rose to 2 above its base's 1"
+        in capsys.readouterr().err
+    )
 
     crossings = tmp_path / check_counts.ROW_CROSSINGS.baseline
     ledger = json.loads(crossings.read_text(encoding="utf-8"))

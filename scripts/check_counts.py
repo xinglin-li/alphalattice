@@ -128,24 +128,62 @@ ROW_BASELINES = {
         "sites": (("path", "scope", "what"), True),
         "browser": (("path", "scope", "what"), True),
         "caches": (("key",), False),
-    }
+    },
+    "config/storage-compute-baseline.json": {
+        "sites": (("path", "scope", "class", "what"), True),
+    },
 }
 """Baselines of sites whose structural tests hold them exactly to the tree (owner waits, browser
-delays, process caches), by section: the fields that name a row, and whether its holder reads its
-count. Each has its private side as a ratchet's (`Ratchet.sides`). Here a counted row weighs its
-count (1 when it names none), any other row weighs one whatever count it carries, and each row's
-weight only falls against the base: a new row or a heavier one is refused."""
+delays, process caches, storage and compute shapes), by section: the fields that name a row, and
+whether its holder reads its count. Each has its private side as a ratchet's (`Ratchet.sides`).
+Here a counted row weighs its count (1 when it names none), any other row weighs one whatever
+count it carries, and each row's weight only falls against the base: a new row or a heavier one
+is refused."""
 ROW_SIDES = [
     side for name in ROW_BASELINES for side in (name, name.removesuffix(".json") + "-private.json")
 ]
+
+
 """Every file the site baselines may be held in: each public baseline and its private side."""
 
 
+@dataclass(frozen=True)
+class SiteClassifier:
+    """The classifier that finds a site baseline's rows: its function (``module:name``, given
+    files' bytes by path, each row's count by its fields) and its section."""
+
+    function: str
+    section: str
+
+    def measure(self, files: dict[str, bytes]) -> Counter:
+        """Each row's weight in ``files``, keyed as ``risen_rows`` keys it."""
+        import importlib  # here only: the commit imports a classifier only when a row rose
+
+        module, _, name = self.function.partition(":")
+        sites = getattr(importlib.import_module(module), name)(files)
+        return Counter({(self.section, " | ".join(map(str, key))): n for key, n in sites.items()})
+
+
+ROW_CLASSIFIERS = {
+    "config/storage-compute-baseline.json": SiteClassifier(
+        "devtools.architecture.storage_compute:sites_in", "sites"
+    ),
+}
+"""Each site baseline whose rows a classifier finds. A row that rose is measured, with the
+classifier as it stands, in the base tree's copy of the file it names, and is admitted at that
+count: a site the base tree already held (newly seen by a changed classifier, or brought by a
+merge of the target) is recognized, and a site the change itself adds is refused."""
+
+
 def risen_rows(
-    now: str | None, before: str | None, sections: dict[str, tuple[tuple[str, ...], bool]]
+    now: str | None,
+    before: str | None,
+    sections: dict[str, tuple[tuple[str, ...], bool]],
+    measured: Counter | None = None,
 ) -> list:
     """Each row of ``now`` weighed above ``before``'s, a new one included, as (section, key, now,
-    before); none when either holds no such baseline (a tree before its first commit)."""
+    before); none when either holds no such baseline (a tree before its first commit). A row
+    ``measured`` in the base tree's files weighs there the larger of the two."""
     if now is None or before is None:
         return []
 
@@ -158,6 +196,8 @@ def risen_rows(
         return held
 
     later, earlier = counts(now), counts(before)
+    for key, weight in (measured or Counter()).items():
+        earlier[key] = max(earlier[key], weight)
     return [(*key, n, earlier[key]) for key, n in sorted(later.items()) if n > earlier[key]]
 
 
@@ -369,12 +409,25 @@ def main(argv: list[str] | None = None) -> int:
             update=args.update,
         )
     for name in ROW_SIDES:
-        sections = ROW_BASELINES[name.replace("-private.json", ".json")]
+        public = name.replace("-private.json", ".json")
+        sections = ROW_BASELINES[public]
         if args.staged:
             now = blobs.get(":" + name)
         else:
             now = (ROOT / name).read_text(encoding="utf-8") if (ROOT / name).is_file() else None
-        for section, key, n, held in risen_rows(now, blobs.get(f"{base}:{name}"), sections):
+        before = blobs.get(f"{base}:{name}")
+        risen = risen_rows(now, before, sections)
+        classifier = ROW_CLASSIFIERS.get(public)
+        if risen and classifier is not None:  # did the base tree hold each risen row's site?
+            named = sorted(
+                {key.split(" | ")[0] for kind, key, _, _ in risen if kind == classifier.section}
+            )
+            held_then = read_blobs([f"{base}:{path}" for path in named], ROOT, timeout=60)
+            measured = classifier.measure(
+                {spec.partition(":")[2]: text.encode("utf-8") for spec, text in held_then.items()}
+            )
+            risen = risen_rows(now, before, sections, measured)
+        for section, key, n, held in risen:
             print(
                 f"{name}: {section} {key} rose to {n} above its base's {held}; it only falls: "
                 "repair the site where it is written",

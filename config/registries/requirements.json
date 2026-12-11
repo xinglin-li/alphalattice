@@ -437,6 +437,13 @@
       "layer": "contract",
       "seconds": 8
     },
+    "architecture.a_storage_or_compute_shape_is_a_baseline_row": {
+      "description": "If a loop ran SQL per item, a script opened a codec itself, rows became Python objects or a recurrence ran per row, work would grow unseen.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The scan reads planted module files and the product's source through the cached per-file facts store, which a unit test cannot reach.",
+      "seconds": 2
+    },
     "architecture.a_wait_ends_on_its_owners_event": {
       "description": "If code or a script waited on an Event nothing sets, or sampled state between pauses where an owner could signal it, a stop or a start would come late or never.",
       "owner": "devtools.architecture",

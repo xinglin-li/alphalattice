@@ -2797,7 +2797,13 @@ def _import_bindings(nodes: Iterable[ast.AST], module: str) -> dict[str, str]:
     return bindings
 
 
-def _owner_sites(data: bytes, module: str = "", *, publications: bool = False) -> list[list[Any]]:
+def _owner_sites(
+    data: bytes,
+    module: str = "",
+    tree: ast.Module | None = None,
+    *,
+    publications: bool = False,
+) -> list[list[Any]]:
     """One module's converged-owner bypass sites from its bytes: [line, kind, scope], each kind
     one form read with ast. ``connect``: a ``sqlite3.connect`` or ``duckdb.connect`` call, its
     name resolved through the module's imports. ``digest-tag``: a ``blake3:`` string written in
@@ -2840,8 +2846,9 @@ def _owner_sites(data: bytes, module: str = "", *, publications: bool = False) -
     reads one, unless its target is ``':memory:'``, or a statement held in a name its innermost
     binding scope binds to SQL text and also otherwise (``heads``), which cannot be read and
     fails closed. Its limit: a statement that reaches ``execute`` only through a parameter or a
-    call's result is not seen here; the SQL owner's runtime check holds that path."""
-    tree = ast.parse(data.decode("utf-8"))
+    call's result is not seen here; the SQL owner's runtime check holds that path. ``tree`` is
+    the module already parsed from ``data``, when the caller holds it."""
+    tree = ast.parse(data.decode("utf-8")) if tree is None else tree
     nodes = list(ast.walk(tree))
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     home = module.removesuffix(".__init__")
