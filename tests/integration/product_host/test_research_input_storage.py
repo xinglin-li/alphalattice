@@ -1658,3 +1658,13 @@ def test_the_plan_links_a_retained_retrieval_model_copy_to_the_store(
         assert not model_store.retained_copy(model)
         assert (model / "reranker" / "onnx" / "model.onnx").read_bytes() == b"reranker graph"
         assert "relinks" not in storage.plan()
+
+        loose = model / "sentencepiece.bpe.model"
+        loose.unlink()
+        loose.write_bytes(b"spm")
+        plan = storage.plan()
+        assert plan["relinks"] == {"evidence-cro-authority/semantic-model": len(b"spm")}
+        done = storage.confirm(plan["plan_hash"], caller="HUMAN")
+        assert done["relinked"] == {"evidence-cro-authority/semantic-model": len(b"spm")}
+        assert loose.samefile(model_store.pack_directory(store, packs[0]) / loose.name)
+        assert "relinks" not in storage.plan()

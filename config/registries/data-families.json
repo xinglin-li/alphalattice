@@ -3610,7 +3610,7 @@
       "bytes": null,
       "writers": [
         "knowledge.model_store:_transfer",
-        "knowledge.model_store:bind_retained_recipe",
+        "knowledge.model_store:_bind_pack_file",
         "knowledge.model_store:hub_fetcher",
         "knowledge.model_store:install_pack",
         "knowledge.model_store:remember_store"

@@ -648,14 +648,16 @@ class ResearchInputStorage:
             return {}
         manifest = EvidenceReviewWorkspaceManifest.model_validate_json(payload)
         root = confined(self.workspace, manifest.semantic_model_relative_path)
-        if manifest.retrieval_recipe != RECIPE_MINILM_CPU or not model_store.retained_copy(root):
+        if manifest.retrieval_recipe != RECIPE_MINILM_CPU:
+            return {}
+        held = model_store.retained_copy_bytes(root)
+        if not held:
             return {}
         statuses = model_store.recipe_pack_statuses(
             model_store.default_store_root(), RECIPE_MINILM_CPU
         )
         if any(status.status != model_store.PACK_INSTALLED for status in statuses):
             return {}
-        held = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
         return {manifest.semantic_model_relative_path: held}
 
     def confirm(self, plan_hash: str, *, caller: str) -> dict[str, object]:

@@ -409,9 +409,10 @@ def _staging_directory(store: Path, pack: PackDefinition) -> Path:
     return store / pack.directory_name / f".staging-{pack.revision_directory}"
 
 
-def _sha256(path: Path) -> str:
-    with path.open("rb") as handle:
-        return integrity_sha256_model_release(handle)
+def _sha256(path: Path, *, handle: BinaryIO | None = None) -> str:
+    """Read the pack's external hash from the file its caller already holds, when supplied."""
+    with nullcontext(handle) if handle is not None else path.open("rb") as body:
+        return integrity_sha256_model_release(body)
 
 
 _PACK_CHECK = threading.Lock()
@@ -434,16 +435,34 @@ def verify_directory(
     Returns:
         None for an exact verified pack, otherwise the first verification problem.
     """
+    return _verify_pack(directory, pack, reuse_installed=reuse_installed)
+
+
+def _pack_layout_problem(directory: Path, expected: frozenset[str]) -> str | None:
+    """Name the first missing or unadmitted file before any pack proof is used."""
     if not directory.is_dir():
         return "directory is absent"
     present = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
-    expected = frozenset(name for name, _digest in pack.files)
     missing = sorted(expected - present)
     if missing:
         return f"missing {missing[0]}"
     unexpected = sorted(present - expected)
     if unexpected:
         return f"unadmitted file {unexpected[0]}"
+    return None
+
+
+def _verify_pack(
+    directory: Path,
+    pack: PackDefinition,
+    *,
+    reuse_installed: bool = True,
+    promoted: dict[str, Stamp] | None = None,
+) -> str | None:
+    """Prove the named files or record proofs carried from this install's staging directory."""
+    expected = frozenset(name for name, _digest in pack.files)
+    if problem := _pack_layout_problem(directory, expected):
+        return problem
     installed = reuse_installed and directory == pack_directory(directory.parent.parent, pack)
     root = directory.resolve()
     with (
@@ -458,16 +477,19 @@ def verify_directory(
             handle = opened_files.enter_context(path.open("rb"))
             seal = blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
             reusable, stamp, _racy = (
-                seal_read(path, seal, handle) if installed else (False, None, False)
+                seal_read(path, seal, handle)
+                if installed and promoted is None
+                else (False, None, False)
             )
-            stamps[path] = (
-                stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
-            )
-            if reusable:
-                continue
-            if integrity_sha256_model_release(handle) != pin:
+            observed = stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
+            stamps[path] = observed
+            if promoted is not None:
+                if observed != promoted[name]:
+                    return f"pack changed during promotion: {name}"
+                fresh.append((path, seal, handle, observed))
+            elif not reusable and _sha256(path, handle=handle) != pin:
                 return f"hash differs for {name}"
-            if stamp is not None:
+            elif not reusable and stamp is not None:
                 fresh.append((path, seal, handle, stamp))
         if any(FileDigestTrust.stamp(path) != stamp for path, stamp in stamps.items()):
             return "pack changed during verification"
@@ -533,6 +555,19 @@ Received = Callable[[str, int, int | None], None]
 """`(file name, bytes held, the file's size when the server says it)`, as bytes arrive."""
 
 
+def _staged_stamp(path: Path, digest: str) -> Stamp | None:
+    """Bind a checked external SHA-256 to the native stamp of the file hashed."""
+    with path.open("rb") as handle:
+        opened = FileDigestTrust.stamp(path, handle=handle)
+        if (
+            opened[1]
+            and _sha256(path, handle=handle) == digest
+            and FileDigestTrust.stamp(path) == opened
+        ):
+            return opened
+    return None
+
+
 def install_pack(
     store: Path,
     pack: PackDefinition,
@@ -570,34 +605,48 @@ def install_pack(
         return current
     staging = _staging_directory(writable_store(store), pack)
     staging.mkdir(parents=True, exist_ok=True)
-    expected = {name for name, _digest in pack.files}
+    expected = frozenset(name for name, _digest in pack.files)
     for path in [p for p in staging.rglob("*") if p.is_file()]:
         name = path.relative_to(staging).as_posix()
         if name not in expected and name.removesuffix(PARTIAL_SUFFIX) not in expected:
             path.unlink()
+    admitted: dict[str, Stamp] = {}
     for index, (name, digest) in enumerate(pack.files, start=1):
         if cancelled is not None and cancelled():
             raise ModelStoreError("model_store.install_cancelled")
         if progress is not None:
             progress(name, index, len(pack.files))
         destination = staging / name
-        if destination.is_file() and _sha256(destination) == digest:
+        if destination.is_file() and (stamp := _staged_stamp(destination, digest)) is not None:
+            admitted[name] = stamp
             continue
         fetched = fetch(pack, name, staging)
         if fetched.resolve() != destination.resolve():
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(fetched, destination)
-        if _sha256(destination) != digest:
+        stamp = _staged_stamp(destination, digest)
+        if stamp is None:
             destination.unlink(missing_ok=True)
             raise ModelStoreError(f"model_store.file_identity_invalid:{name}")
-    problem = verify_directory(staging, pack)
-    if problem is not None:
+        admitted[name] = stamp
+    if problem := _pack_layout_problem(staging, expected):
         raise ModelStoreError(f"model_store.pack_incomplete:{problem}")
+    for name, stamp in admitted.items():
+        if FileDigestTrust.stamp(staging / name) != stamp:
+            raise ModelStoreError(
+                f"model_store.pack_incomplete:pack changed before promotion: {name}"
+            )
     final = pack_directory(store, pack)
     if final.exists():
         shutil.rmtree(final)
     staging.rename(final)
-    return pack_status(store, pack)
+    try:
+        if problem := _verify_pack(final, pack, promoted=admitted):
+            raise ModelStoreError(f"model_store.pack_incomplete:{problem}")
+    except BaseException:
+        replace_with_retry(final, staging)
+        raise
+    return PackStatus(pack, PACK_INSTALLED, None, final)
 
 
 def local_directory_fetcher(source: Path) -> Fetcher:
@@ -799,6 +848,24 @@ def _tree_bytes(root: Path) -> int:
     return sum(p.stat().st_size for p in root.rglob("*") if p.is_file()) if root.exists() else 0
 
 
+def _bind_pack_file(source: Path, target: Path, staged: Path, *, allow_copy: bool = True) -> bool:
+    """Replace a loose layout file, returning whether a new link or copy took its place."""
+    source = source.resolve(strict=True)
+    if target.is_file() and target.samefile(source):
+        return False
+    try:
+        staged.symlink_to(source)
+    except OSError:
+        try:
+            os.link(source, staged)
+        except OSError:
+            if not allow_copy:
+                return False
+            shutil.copy2(source, staged)
+    replace_with_retry(staged, target)
+    return True
+
+
 def bind_retained_recipe(
     store: Path,
     root: Path,
@@ -808,9 +875,8 @@ def bind_retained_recipe(
     """Compose the retained recipe's layout from the store's verified packs.
 
     The retained `hybrid-v2-minilm` reads its encoder at the root and its reranker under
-    `reranker/`: each of the encoder's directories and the reranker are links to the store's
-    packs, the encoder's loose files (its tokenizer) are copies, since a file takes no
-    junction. The bytes the capability hash binds are the packs' own.
+    `reranker/`. The directories and loose files alias the store's packs where links work.
+    The bytes the capability hash binds are the packs' own.
 
     Args:
         store: The application model store.
@@ -834,18 +900,78 @@ def bind_retained_recipe(
                 f"model_store.pack_not_installed:{status.pack.pack_id}:{status.status}"
             )
     root.mkdir(parents=True, exist_ok=True)
-    for top in sorted({name.split("/")[0] for name, _digest in encoder.pack.files}):
-        if (encoder.directory / top).is_dir():
-            _link_directory(root / top, encoder.directory / top)
-        else:
-            shutil.copy2(encoder.directory / top, root / top)
+    with tempfile.TemporaryDirectory(prefix=".pack-files-", dir=root) as temp:
+        for top in sorted({name.split("/")[0] for name, _digest in encoder.pack.files}):
+            source = encoder.directory / top
+            if source.is_dir():
+                _link_directory(root / top, source)
+            else:
+                _bind_pack_file(source, root / top, Path(temp) / top)
     _link_directory(root / "reranker", reranker.directory)
     return root
 
 
-def retained_copy(root: Path) -> bool:
-    """Whether a retained recipe's directory holds its own copy of the encoder, not links."""
+def _has_copied_encoder(root: Path) -> bool:
     return (root / "onnx").is_dir() and not _is_link(root / "onnx")
+
+
+def _retained_loose_copies(root: Path, pack: PackDefinition) -> dict[str, int]:
+    if not (_is_link(root / "onnx") and _is_link(root / "reranker")):
+        return {}
+    copies: dict[str, int] = {}
+    for name, _digest in pack.files:
+        path = root / name
+        if "/" not in name and not _is_link(path) and path.is_file():
+            info = path.stat()
+            if info.st_nlink == 1:
+                copies[name] = info.st_size
+    return copies
+
+
+def retained_copy(root: Path) -> bool:
+    """Whether a retained recipe holds a complete copy or loose copies beside its links."""
+    return _has_copied_encoder(root) or bool(_retained_loose_copies(root, MINILM_ENCODER))
+
+
+def retained_copy_bytes(root: Path) -> int:
+    """Count the copied bodies in a retained recipe's layout."""
+    if _has_copied_encoder(root):
+        return _tree_bytes(root)
+    return sum(_retained_loose_copies(root, MINILM_ENCODER).values())
+
+
+def _relink_loose_copies(
+    root: Path, encoder: PackStatus, reranker: PackStatus, copies: dict[str, int]
+) -> int:
+    if not (root / "onnx").samefile(encoder.directory / "onnx"):
+        raise ModelStoreError(f"model_store.retained_copy_differs:{encoder.pack.pack_id}")
+    if not (root / "reranker").samefile(reranker.directory):
+        raise ModelStoreError(f"model_store.retained_copy_differs:{reranker.pack.pack_id}")
+    pins = dict(encoder.pack.files)
+    stamps: dict[str, Stamp] = {}
+    for name in copies:
+        if name not in pins or (stamp := _staged_stamp(root / name, pins[name])) is None:
+            raise ModelStoreError(
+                f"model_store.retained_copy_differs:{encoder.pack.pack_id}:{name}"
+            )
+        stamps[name] = stamp
+    released = 0
+    with tempfile.TemporaryDirectory(prefix=".pack-files-", dir=root) as temporary:
+        for name, size in copies.items():
+            path = root / name
+            if FileDigestTrust.stamp(path) != stamps[name]:
+                raise ModelStoreError(
+                    f"model_store.retained_copy_differs:{encoder.pack.pack_id}:{name}"
+                )
+            try:
+                replaced = _bind_pack_file(
+                    encoder.directory / name, path, Path(temporary) / name, allow_copy=False
+                )
+            except OSError as error:
+                raise ModelStoreError("model_store.retained_copy_in_use") from error
+            if replaced:
+                released += size
+    return released
 
 
 def relink_retained_copy(
@@ -857,9 +983,9 @@ def relink_retained_copy(
     """Replace a retained recipe's own copy with its linked layout, the bytes released.
 
     Refused unless the store's packs are installed and verified and the copy holds, file by
-    file, the bytes they hold, so the capability hash sealed indexes bind does not move. The
-    layout is staged beside the copy and swapped in by two renames; an interrupted relink
-    leaves the copy or the layout whole, and the next call finishes it.
+    file, the bytes they hold, so the capability hash sealed indexes bind does not move. A
+    full copy is swapped for a staged layout by two renames. In an already linked layout,
+    verified loose copies are replaced individually.
 
     Args:
         store: The application model store.
@@ -886,18 +1012,24 @@ def relink_retained_copy(
     if staging.exists():
         _unlink_links(staging)
         shutil.rmtree(staging)
-    if not retained_copy(root):
+    full_copy = _has_copied_encoder(root)
+    encoder_pack = MINILM_ENCODER if packs is None else packs[0]
+    copies = {} if full_copy else _retained_loose_copies(root, encoder_pack)
+    if not full_copy and not copies:
         return 0
     encoder, reranker = (
         recipe_pack_statuses(store, RECIPE_MINILM_CPU)
         if packs is None
         else tuple(pack_status(store, pack) for pack in packs)
     )
-    for status, held in ((encoder, root), (reranker, root / "reranker")):
+    for status in (encoder, reranker):
         if status.status != PACK_INSTALLED:
             raise ModelStoreError(
                 f"model_store.pack_not_installed:{status.pack.pack_id}:{status.status}"
             )
+    if copies:
+        return _relink_loose_copies(root, encoder, reranker, copies)
+    for status, held in ((encoder, root), (reranker, root / "reranker")):
         for name, digest in status.pack.files:
             if not (held / name).is_file() or _sha256(held / name) != digest:
                 raise ModelStoreError(f"model_store.retained_copy_differs:{status.pack.pack_id}")

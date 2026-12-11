@@ -53,6 +53,17 @@ def test_a_pack_is_installed_whole_or_not_at_all(
     pack = _pack(tmp_path, {"onnx/model.onnx": b"graph", "tokenizer.json": b"{}"})
     assert model_store.pack_status(store, pack).status == model_store.PACK_ABSENT
     seen: list[tuple[str, int, int]] = []
+    hashed: list[Path] = []
+    open_path = Path.open
+    digest = model_store.integrity_sha256_model_release
+
+    def watch(handle):
+        path = Path(handle.name)
+        if path.is_relative_to(store):
+            hashed.append(path)
+        return digest(handle)
+
+    monkeypatch.setattr(model_store, "integrity_sha256_model_release", watch)
     status = model_store.install_pack(
         store,
         pack,
@@ -60,24 +71,17 @@ def test_a_pack_is_installed_whole_or_not_at_all(
         progress=lambda name, index, total: seen.append((name, index, total)),
     )
     assert status.status == model_store.PACK_INSTALLED
+    assert [path.relative_to(status.directory.parent).as_posix() for path in hashed] == [
+        f".staging-{pack.revision_directory}/{name}" for name, _ in pack.files
+    ], "fresh pack files must be hashed once in staging"
     assert seen == [("onnx/model.onnx", 1, 2), ("tokenizer.json", 2, 2)]
     assert sorted(p.name for p in status.directory.rglob("*") if p.is_file()) == [
         "model.onnx",
         "tokenizer.json",
     ]
     # Installed again: neither fetch nor hash its pinned bytes again.
-    hashed: list[Path] = []
-    open_path = Path.open
-    digest = model_store.integrity_sha256_model_release
+    hashed.clear()
     physical = status.directory.resolve()
-
-    def watch(handle):
-        path = Path(handle.name)
-        if path.is_relative_to(physical):
-            hashed.append(path)
-        return digest(handle)
-
-    monkeypatch.setattr(model_store, "integrity_sha256_model_release", watch)
     again = model_store.install_pack(
         store, pack, lambda *_args: (_ for _ in ()).throw(AssertionError("must not fetch"))
     )
@@ -145,6 +149,34 @@ assert model_store.pack_status(Path(sys.argv[1]), pack).status == model_store.PA
     (status.directory / "notes.txt").write_bytes(b"x")
     (status.directory / "tokenizer.json").write_bytes(b"{}")
     assert model_store.pack_status(store, pack).detail == "unadmitted file notes.txt"
+
+    rename = Path.rename
+
+    def replace_on_promotion(staging, final):
+        promoted = rename(staging, final)
+        pinned = promoted / "tokenizer.json"
+        stamp = pinned.stat()
+        replacement = promoted / "replacement"
+        replacement.write_bytes(pinned.read_bytes())
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replacement.replace(pinned)
+        return promoted
+
+    with monkeypatch.context() as replaced:
+        replaced.setattr(Path, "rename", replace_on_promotion)
+        with pytest.raises(model_store.ModelStoreError, match=r"promotion: tokenizer\.json"):
+            model_store.install_pack(
+                tmp_path / "replaced-store",
+                pack,
+                model_store.local_directory_fetcher(tmp_path / "source"),
+            )
+    refused = model_store.pack_status(tmp_path / "replaced-store", pack)
+    assert refused.status == model_store.PACK_STAGED, "a refused promotion must return to staging"
+    assert not refused.directory.exists()
+    resumed = model_store.install_pack(
+        tmp_path / "replaced-store", pack, lambda *_args: pytest.fail("must reuse staged files")
+    )
+    assert resumed.status == model_store.PACK_INSTALLED
 
 
 def test_an_interrupted_install_is_continued_and_a_bad_file_is_refused(tmp_path: Path) -> None:
@@ -490,6 +522,9 @@ def test_a_retained_copy_is_linked_to_the_store_only_when_it_holds_the_packs_byt
         return root
 
     root = copy(tmp_path / "workspace" / "semantic-model")
+    installed = model_store.pack_directory(store, encoder) / "sentencepiece.bpe.model"
+    loose = root / "sentencepiece.bpe.model"
+    assert not loose.samefile(installed)
     assert model_store.retained_copy(root)
     released = model_store.relink_retained_copy(store, root, packs=(encoder, reranker))
     assert released == sum(map(len, (*encoder_files.values(), *reranker_files.values()))) + 17
@@ -497,8 +532,31 @@ def test_a_retained_copy_is_linked_to_the_store_only_when_it_holds_the_packs_byt
     assert (root / "onnx" / "model.onnx").read_bytes() == b"encoder graph"
     assert (root / "reranker" / "onnx" / "model.onnx").read_bytes() == b"reranker graph"
     assert (root / "sentencepiece.bpe.model").read_bytes() == b"spm"
+    assert loose.samefile(installed), "the retained loose file duplicated its installed body"
     assert not (root / ".cache").exists()
     assert model_store.pack_status(store, encoder).status == model_store.PACK_INSTALLED
+    assert model_store.relink_retained_copy(store, root, packs=(encoder, reranker)) == 0
+
+    # The former binder linked both directories and left a loose encoder file.
+    loose.unlink()
+    loose.write_bytes(b"bad")
+    metadata = root / "metadata"
+    metadata.write_bytes(b"keep")
+    assert model_store.retained_copy(root)
+    assert model_store.retained_copy_bytes(root) == len(b"spm")
+    with pytest.raises(
+        model_store.ModelStoreError,
+        match=r"retained_copy_differs:encoder:sentencepiece\.bpe\.model",
+    ):
+        model_store.relink_retained_copy(store, root, packs=(encoder, reranker))
+    assert loose.read_bytes() == b"bad" and not loose.samefile(installed)
+    loose.write_bytes(b"spm")
+    assert model_store.relink_retained_copy(store, root, packs=(encoder, reranker)) == len(b"spm")
+    assert loose.samefile(installed)
+    assert (root / "onnx").samefile(installed.parent / "onnx")
+    assert (root / "reranker").samefile(model_store.pack_directory(store, reranker))
+    assert metadata.read_bytes() == b"keep"
+    assert not model_store.retained_copy(root)
     assert model_store.relink_retained_copy(store, root, packs=(encoder, reranker)) == 0
 
     differing = copy(tmp_path / "other" / "semantic-model", differ=True)
