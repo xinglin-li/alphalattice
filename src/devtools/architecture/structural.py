@@ -747,6 +747,7 @@ _PERSISTING_CALLS = frozenset(
         "SealingOutput",
         "seal_bytes",
         "write_sealed_file",
+        "write_parquet_file",
         "publish_json",
         "publish_bytes",
         "publish_keyed_file",

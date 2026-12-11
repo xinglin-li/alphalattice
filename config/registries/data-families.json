@@ -2093,7 +2093,7 @@
         "feature_engine.panels.development_overlay:DevelopmentFeatureOverlayService",
         "data_layer.arrays:parquet_bytes",
         "feature_engine.panels.development_overlay:_write_manifest",
-        "data_layer.arrays:write_parquet_file",
+        "feature_engine.panels.development_overlay:_write_parquet",
         "product_host.research_authoring.feature_materialization:materialize_feature_columns",
         "product_host.research_authoring.feature_preprocessing:prepare_feature_overlay"
       ],
@@ -3940,6 +3940,7 @@
     }
   },
   "helpers": {
+    "data_layer.arrays:write_parquet_file": "shared sealed Parquet writer; the caller owns the data family",
     "domain_contracts.persistence:write_new": "the shared create-only write; each caller is a family's writer",
     "domain_contracts.persistence:replace_with_retry": "the shared atomic replace; each caller is a family's writer",
     "files:replace_with_retry": "the kernel's one file replacement, retried past a reader's brief hold; each caller is a family's writer",

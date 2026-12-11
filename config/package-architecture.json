@@ -1309,14 +1309,6 @@
       "count": 1,
       "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::file-verification": {
-      "count": 1,
-      "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_marker::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"

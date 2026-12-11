@@ -970,13 +970,36 @@ def test_a_changed_sealed_file_reads_at_its_name_and_full_proof_refuses_it(
 
 
 @pytest.mark.proves("workspace_runtime.full_proof_refuses_a_changed_sealed_file")
-def test_a_store_read_takes_sealed_bytes_at_their_name_and_full_proof_refuses_a_change(tmp_path):
-    """tamper: a sealed document rewritten in place reads at its name and is refused by name
-    under full proof."""
+def test_a_store_read_takes_sealed_bytes_at_their_name_and_full_proof_refuses_a_change(
+    tmp_path, monkeypatch
+):
+    """A full proof reads an admitted document once, then refuses a changed body."""
+    from alphalattice.control.workspace_runtime import verified_facts as facts
+
     store = ContentAddressedStore(tmp_path, uri_prefix="artifact://qa")
     digest = store.publish_document(category="pages", payload=b"<p>one</p>", extension="html")
-    (tmp_path / "pages" / f"{blake3_filename(digest)}.html").write_bytes(b"<p>two</p>")
+    target = tmp_path / "pages" / f"{blake3_filename(digest)}.html"
+    _Clock(facts, monkeypatch).settle(target)
     read = {"category": "pages", "content_hash": digest, "extension": "html"}
+    version = facts.FileDigestTrust.version
+
+    def version_without_document_open(path):
+        assert path != target, "the document proof observed a second file handle"
+        return version(path)
+
+    with monkeypatch.context() as observed, full_content_proof(), collect() as timing:
+        observed.setattr(
+            facts.FileDigestTrust, "version", staticmethod(version_without_document_open)
+        )
+        first = store.load_document(**read)
+        assert first == b"<p>one</p>"
+        assert store.load_document(**read) is first
+    assert sum(row["count"] for row in timing.rows() if row["detail"] == "full_proof") == 1
+    loads = [
+        row for row in timing.rows() if (row["category"], row["detail"]) == ("read", "document")
+    ]
+    assert [row["count"] for row in loads] == [1]
+    target.write_bytes(b"<p>two</p>")
     assert store.load_document(**read) == b"<p>two</p>"
     with full_content_proof(), pytest.raises(ContentAddressedStoreError, match="tampered"):
         store.load_document(**read)
@@ -2268,16 +2291,28 @@ def _stored_body_forms(facts, target, clock, tmp_path, monkeypatch) -> str:
     _check_largest_stored_body(facts, target, clock)
 
     target.write_bytes(content)
+    alias = tmp_path / "same-body"
+    alias.hardlink_to(target)
     clock.settle(target)
 
-    def read():
+    with facts.verified_file_scope():
+        raw, digest = facts.verified_bytes(target)
+        same, same_digest = facts.verified_bytes(alias)
+        assert raw == content and digest == same_digest == _ONE
+        assert same is raw
+        with facts.full_content_proof():
+            cold, cold_digest = facts.verified_bytes(alias)
+            assert cold == raw and cold is not raw and cold_digest == _ONE
+
+    def read(path=target):
         return facts.verified_body_file(
-            target, ("raw", _ONE), lambda body: facts.verified_body(body, _ONE, form="raw")
+            path, ("raw", _ONE), lambda body: facts.verified_body(body, _ONE, form="raw")
         )
 
     with facts.verified_file_scope(), collect() as timing:
         first = read()
         assert first == content
+        assert read(alias) is first
         assert read() is first
         replacement = tmp_path / "body-replacement"
         replacement.write_bytes(b"two")

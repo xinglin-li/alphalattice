@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from operator import itemgetter
 from pathlib import Path
 from sys import getsizeof
@@ -30,6 +30,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
     replace_with_retry,
 )
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactDescriptor,
     ArtifactReachabilityReport,
@@ -41,10 +42,10 @@ from alphalattice.control.workspace_runtime.content_store import verified_reques
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     file_value_reuse_stamp,
-    record_sealed_file,
     verified_file_digest,
     write_sealed_file,
 )
+from alphalattice.foundation.data_layer.arrays import write_parquet_file
 from alphalattice.foundation.data_layer.inputs import held_legacy_panel_body, manifest_held
 from alphalattice.foundation.data_layer.panel_catalog import (
     BODY_ROWS,
@@ -70,7 +71,6 @@ from alphalattice.kernel.identity import (
     Stamp,
     blake3_from_filename,
     integrity_blake3,
-    seal_bytes,
     tagged_blake3,
 )
 
@@ -93,6 +93,11 @@ class PanelPartRead:
 _DEFAULT_PANEL_PART_READ = PanelPartRead()
 
 
+def _read_projection(body: MappedBody, stamp: Stamp | None, columns: list[str] | None) -> pa.Table:
+    with span("serialize", "panel_compatibility_parquet_decode"):
+        return body.read(columns)
+
+
 @dataclass(frozen=True, slots=True)
 class PanelChunkFile:
     """A compatibility part admitted against its recorded kind and logical digest."""
@@ -103,29 +108,54 @@ class PanelChunkFile:
     _admission: PanelFileSeal | None
 
     @contextmanager
-    def _held_body(self) -> Iterator[MappedBody]:
-        """The admitted body mapped once: proved from the mapping, then decoded from it."""
+    def _held_body(self) -> Iterator[tuple[MappedBody, Stamp | None]]:
+        """Hold the mapping and the native stamp its admission proved."""
         with mapped_body(self.path) as body:
             if self._admission is None:
-                yield body
+                yield body, None
                 return
             stamp = file_read_stamp(body.handle)
             _require_panel_digest(self.path, self._admission, body=body)
-            yield body
+            yield body, stamp
             if file_read_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
+
+    @contextmanager
+    def _projection_reader(
+        self, body: MappedBody, stamp: Stamp | None
+    ) -> Iterator[Callable[[list[str] | None], pa.Table]]:
+        """Carry the most recent projection inside this one proved mapping."""
+        retained: tuple[tuple[str, ...] | None, pa.Table] | None = None
+
+        def read(columns: list[str] | None) -> pa.Table:
+            nonlocal retained
+            projection = None if columns is None else tuple(columns)
+            if retained is not None and retained[0] == projection:
+                assert stamp is not None
+                if file_read_stamp(body.handle) != stamp:
+                    raise ValueError("feature_panel.chunk_commitment_conflict")
+                return retained[1]
+            retained = None
+            table = _read_projection(body, stamp, columns)
+            if stamp is not None:
+                retained = (projection, table)
+            return table
+
+        try:
+            yield read
+        finally:
+            retained = None
 
     @contextmanager
     def value_reader(
         self,
     ) -> Iterator[tuple[Stamp | None, Callable[[list[str] | None], pa.Table]]]:
         """Share one verified body between row-identity and value checks."""
-        with self._held_body() as body:
+        with (
+            self._held_body() as (body, observed),
+            self._projection_reader(body, observed) as read,
+        ):
             stamp = file_value_reuse_stamp(body.handle)
-
-            def read(columns: list[str] | None) -> pa.Table:
-                return body.read(columns)
-
             yield stamp, read
             if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
@@ -135,21 +165,21 @@ class PanelChunkFile:
         """The physical commitment and the body's rows, both of one held mapping: an admitted
         body's digest is the seal its mapping was just proved against, a legacy body's is taken
         of the mapping its rows decode."""
-        with self._held_body() as body:
+        with self._held_body() as (body, observed):
             digest = (
                 self._admission.body_digest
                 if self._admission is not None
                 else verified_file_digest(self.path, handle=body.handle, mapped=body.view())
             )
             stamp = file_value_reuse_stamp(body.handle)
-            yield digest, body.read
+            yield digest, partial(_read_projection, body, observed)
             if stamp is not None and file_value_reuse_stamp(body.handle) != stamp:
                 raise ValueError("feature_panel.chunk_commitment_conflict")
 
     def rows(self, columns: list[str] | None = None) -> pa.Table:
         """Read the requested columns from the exact compatibility body that was admitted."""
-        with self._held_body() as body:
-            return body.read(columns)
+        with self._held_body() as (body, observed):
+            return _read_projection(body, observed, columns)
 
     def batches(
         self, columns: list[str], read: PanelPartRead = _DEFAULT_PANEL_PART_READ
@@ -176,7 +206,7 @@ class PanelChunkFile:
         predicate = None
         for term in predicates:
             predicate = term if predicate is None else predicate & term
-        with self._held_body() as body:
+        with self._held_body() as (body, _):
             yield from body.batches(
                 columns,
                 filter=predicate,
@@ -295,12 +325,7 @@ def publish_feature_input_file(target: Path, table: pa.Table) -> None:
     """Publish the separately sealed Feature Input compatibility body."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-    try:
-        pq.write_table(table, staged, compression="zstd")
-        replace_with_retry(staged, target)
-    finally:
-        staged.unlink(missing_ok=True)
+    write_parquet_file(target, table)
 
 
 def encode_panel_closure(table: pa.Table, *, content_hash: str, kind: str) -> memoryview:
@@ -426,19 +451,15 @@ def place_panel_closure_file(
     """Place the one compatibility file in a folder-backed closure. A `sealed` body is hashed once
     as it is written and synced, and its digest recorded with no read of the file and returned."""
     target.parent.mkdir(parents=True, exist_ok=True)
+    if sealed:
+        return write_sealed_file(target, body)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        seal = None
-        if sealed:
-            seal = seal_bytes(staged, body)
-            with staged.open("r+b") as handle:
-                os.fsync(handle.fileno())
-        else:
-            staged.write_bytes(body)
+        staged.write_bytes(body)
         replace_with_retry(staged, target, delays=DURABLE_REPLACE_DELAYS)
-        return None if seal is None else record_sealed_file(target, seal)
     finally:
         staged.unlink(missing_ok=True)
+    return None
 
 
 def _feature_input_facts(path: Path, digest: str, *, placed: bool) -> tuple[pa.Schema, int]:
@@ -1626,9 +1647,11 @@ class PanelArtifactResolver(ArtifactResolver):
         exists = target.exists()
         if exists:
             # A prior manifest owns its original proofs for this semantic identity.
-            payload = self.load_feature_panel_manifest(
-                self.feature_panel_manifest_uri(snapshot_hash)
+            payload, metadata_hash = self._admitted_panel_manifest(
+                self.feature_panel_manifest_uri(snapshot_hash), wire_digest=True
             )
+        else:
+            metadata_hash = None
         chunks = payload.get("chunks")
         if not isinstance(chunks, list):
             raise ValueError("feature panel manifest carries no chunk descriptors")
@@ -1637,9 +1660,7 @@ class PanelArtifactResolver(ArtifactResolver):
         for part, chunk in zip(verify_panel_manifest_parts(self, chunks), chunks, strict=True):
             if part.row_count != int(str(chunk["row_count"])):
                 raise ValueError("feature panel chunk row count does not match descriptor")
-        if exists:
-            metadata_hash = verified_file_digest(target)
-        else:
+        if metadata_hash is None:
             serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
             metadata_hash = publish_panel_manifest_file(
                 target, serialized, workspace=self.root.parent

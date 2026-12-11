@@ -606,9 +606,20 @@ class FileDigestTrust:
             return None
         return stamp if stamp[1] and self._settled(stamp) else None
 
-    def proof_observation(self, path: Path) -> tuple[bool, Stamp | None, bool]:
-        """Observe a file version and whether its change clocks have settled."""
-        present, stamp = self.version(path)
+    def proof_observation(
+        self, path: Path, *, handle: BinaryIO | None = None
+    ) -> tuple[bool, Stamp | None, bool]:
+        """Observe the version and settlement of a file, off its held handle when supplied."""
+        if handle is None:
+            present, stamp = self.version(path)
+        else:
+            present = True
+            try:
+                stamp = handle_stamp(handle)
+            except OSError:
+                stamp = None
+            if stamp is not None and not stamp[1]:
+                stamp = None
         return present, stamp, stamp is not None and self._settled(stamp)
 
     def reuse_version(self, path: Path) -> tuple[bool, Stamp | None]:

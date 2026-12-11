@@ -118,6 +118,7 @@ type _BodyKey = tuple[object, ...]
 class _BodyProof:
     stored: bytes | None
     body: bytes
+    physical_digest: str | None = None
 
 
 type _BodyEntry = _BodyProof | _BodyKey
@@ -1251,18 +1252,20 @@ def verified_body_file[T: bytes | None](
 ) -> T:
     """Open a sealed body through this scope, using the current native file stamp.
 
-    The caller binds the expected digest and decoder form in identity. A new file or write
-    changes the stamp, so another read proves the new bytes before it can be kept.
+    The caller binds the expected digest and decoder form in identity. Open the caller's
+    path before looking up its native identity and stamp. A new file or write changes the
+    stamp, so another read proves the new bytes before it can be kept.
     """
     proofs = None if full_proof() else _BODY_PROOFS.get()
     if proofs is None:
         return decode(path.read_bytes())
     with path.open("rb") as handle:
         stamp = _DIGEST_TRUST.reuse_stamp(handle)
-        key = ("file", os.path.normcase(os.path.abspath(path)), stamp, *identity)
+        key = ("file", stamp, *identity)
         if stamp is not None and (held := _kept_body(proofs, key)) is not None:
             return cast(T, held[1].body)
-        body = decode(handle.read())
+        with span("verify", "native_body_file"):
+            body = decode(handle.read())
         if body is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
             owner = _kept_body(proofs, ("body", id(body)))
             proofs[key] = (
@@ -1308,22 +1311,35 @@ def file_proof_version(path: Path) -> tuple[bool, Stamp | None]:
     return _DIGEST_TRUST.reuse_version(path)
 
 
-def file_proof_observation(path: Path) -> tuple[bool, Stamp | None, bool]:
+def file_proof_observation(
+    path: Path, *, handle: BinaryIO | None = None
+) -> tuple[bool, Stamp | None, bool]:
     """Read the proof owner's stamp and settlement decision without reading bytes."""
-    return _DIGEST_TRUST.proof_observation(path)
+    return _DIGEST_TRUST.proof_observation(path, handle=handle)
 
 
 def verified_bytes(path: Path) -> tuple[bytes, str]:
     """A file's bytes and its BLAKE3 through the trust record, both off one open, so the digest
     answered is that of the bytes returned while the file's stamp holds. A miss, and full proof,
     hash the very bytes returned: the file is read once."""
+    proofs = None if full_proof() else _BODY_PROOFS.get()
     kept: list[bytes] = []
     with storage.outside(path), path.open("rb") as handle:
-        digest = verified_file_digest(path, handle=handle, kept=kept)
-        if kept:
-            return kept[-1], digest
-        handle.seek(0)
-        return handle.read(), digest
+        stamp = _DIGEST_TRUST.reuse_stamp(handle) if proofs is not None else None
+        key = ("verified-file-bytes", stamp)
+        if proofs is not None and stamp is not None and (held := _kept_body(proofs, key)):
+            digest = held[1].physical_digest
+            if digest is not None:
+                return held[1].body, digest
+        with span("verify", "native_body_file"):
+            digest = verified_file_digest(path, handle=handle, kept=kept)
+        if not kept:
+            handle.seek(0)
+            kept.append(handle.read())
+        body = kept[-1]
+        if proofs is not None and stamp is not None and stamp == _DIGEST_TRUST.reuse_stamp(handle):
+            proofs[key] = _BodyProof(None, body, digest)
+        return body, digest
 
 
 def _verified(path: Path) -> str:

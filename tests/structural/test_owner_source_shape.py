@@ -1337,6 +1337,48 @@ def test_only_the_foundation_writes_its_rebuild_requirement() -> None:
     assert writers == ["foundation/research_foundation/storage/repository.py"]
 
 
+@pytest.mark.proves("workspace_runtime.panel_bodies_use_one_proof_and_sealed_write")
+@pytest.mark.parametrize(
+    "owner",
+    ("marker-load", "marker-read", "manifest-read", "feature-input-write", "closure-write"),
+)
+def test_panel_readback_carries_proof_and_compatibility_writes_are_sealed(owner: str) -> None:
+    """One admitted Panel read carries its digest, and each writer uses its seal owner."""
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer import panel_storage
+
+    functions = {
+        "marker-load": ArtifactResolver.load_panel_preprocessing_marker,
+        "marker-read": ArtifactResolver.publish_panel_preprocessing_marker,
+        "manifest-read": panel_storage.PanelArtifactResolver.publish_feature_panel_manifest,
+        "feature-input-write": panel_storage.publish_feature_input_file,
+        "closure-write": panel_storage.place_panel_closure_file,
+    }
+    required = {
+        "marker-load": {"read_text", "_verify_panel_preprocessing_marker"},
+        "marker-read": {"verified_bytes", "write_sealed_file"},
+        "manifest-read": {"_admitted_panel_manifest"},
+        "feature-input-write": {"write_parquet_file"},
+        "closure-write": {"write_sealed_file"},
+    }
+    forbidden = {
+        "marker-load": {"verified_bytes", "integrity_blake3", "verified_file_digest"},
+        "marker-read": {"read_bytes", "integrity_blake3", "verified_file_digest"},
+        "manifest-read": {"read_bytes", "integrity_blake3", "verified_file_digest"},
+        "feature-input-write": {"write_table", "replace_with_retry"},
+        "closure-write": {"seal_bytes", "record_sealed_file"},
+    }
+    source = textwrap.dedent(inspect.getsource(functions[owner]))
+    calls = [
+        getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+    ]
+    for call in sorted(required[owner]):
+        assert calls.count(call) == 1, call
+    assert not forbidden[owner].intersection(calls)
+
+
 def test_the_workspace_runtime_composes_the_canonical_store() -> None:
     """The workspace runtime composes the canonical store."""
 

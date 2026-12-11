@@ -53,6 +53,7 @@ from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.control.workspace_runtime.verified_facts import (
     _FULL_PROOF,
     file_fact,
+    file_proof_observation,
     full_content_proof,
     full_proof,
     held_digest,
@@ -62,6 +63,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     record_sealed_file,
     run_model,
     verified_bytes,
+    verified_file_digest,
     verified_model_file_seal,
     write_sealed_file,
 )
@@ -1439,26 +1441,41 @@ class ContentAddressedStore:
         target = self.artifact_path(
             category=category, content_hash=content_hash, extension=extension
         )
+        load: Callable[[], bytes] = functools.partial(
+            self._load_document, target=target, content_hash=content_hash
+        )
+        if full_proof():
+            return load()
         payload: bytes = run_model(
-            target,
-            ("document", content_hash),
-            functools.partial(self._load_document, target=target, content_hash=content_hash),
-            shared=lambda value: isinstance(value, bytes),
+            target, ("document", content_hash), load, shared=lambda value: isinstance(value, bytes)
         )
         return payload
 
     def _load_document(self, *, target: Path, content_hash: str) -> bytes:
-        full = _FULL_PROOF.get() is not None
         try:
-            with span("read", "document"):
-                payload, digest = verified_bytes(target) if full else (target.read_bytes(), None)
+            if not full_proof():
+                with span("read", "document"):
+                    return target.read_bytes()
+            with target.open("rb") as handle:
+                _, stamp, settled = file_proof_observation(target, handle=handle)
+
+                def prove() -> bytes:
+                    kept: list[bytes] = []
+                    with span("read", "document"):
+                        digest = verified_file_digest(target, handle=handle, kept=kept)
+                    if digest != content_hash:
+                        raise ContentAddressedStoreError("content_store.artifact_tampered")
+                    return kept[0]
+
+                if stamp is None or not settled:
+                    return prove()
+                return verified_request_value(
+                    ("document", content_hash, stamp), prove, nbytes=len, _request_only=True
+                )
         except FileNotFoundError as error:
             raise ContentAddressedStoreError(
                 f"content_store.artifact_missing:{content_hash}"
             ) from error
-        if full and digest != content_hash:
-            raise ContentAddressedStoreError("content_store.artifact_tampered")
-        return payload
 
 
 @dataclass(frozen=True, slots=True)

@@ -5467,6 +5467,12 @@
       "lower_layer": "Roots, eviction and collection run through the Host's StorePort and its log, which the unit layer cannot open.",
       "retired": "2026-11-20: the opt-in derived Panel bodies are retired; the stored chunk is the one reader"
     },
+    "workspace_runtime.panel_bodies_use_one_proof_and_sealed_write": {
+      "description": "Panel publication carries the physical digest from the admitted read and sends compatibility body writes through the sealed Parquet or byte writer.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "contract",
+      "seconds": 1
+    },
     "workspace_runtime.panel_chunks_read_from_their_derived_bodies": {
       "description": "Under derived reads the Host keeps each Panel chunk once, byte for byte, and reads take that body; stored reads the workspace's file.",
       "owner": "alphalattice.control.workspace_runtime",
