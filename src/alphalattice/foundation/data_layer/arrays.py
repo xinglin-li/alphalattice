@@ -1297,13 +1297,16 @@ def _require_present(known: dict[str, Any], content_digest: str) -> None:
 
 
 def _packed_batch(reader: Any, content_digest: str) -> Any:
-    """Decode the legacy frame's single value without reading a whole table."""
+    """Decode the legacy frame's single value without reading a whole table. The batch reader is
+    closed before this returns: open, it holds the reader's source, a body's mapping included,
+    and a mapping still held when its read ends refuses to close."""
     schema = reader.schema_arrow
     if reader.metadata.num_rows != 1 or schema.names != [PACKED]:
         raise _mismatch(content_digest, "its packed form")
     if not (pa.types.is_binary(schema[0].type) or pa.types.is_large_binary(schema[0].type)):
         raise _mismatch(content_digest, "its packed form")
-    batch = next(reader.iter_batches(batch_size=1, use_threads=False), None)
+    with closing(reader.iter_batches(batch_size=1, use_threads=False)) as batches:
+        batch = next(batches, None)
     if batch is None:
         raise _mismatch(content_digest, "its packed form")
     return batch
