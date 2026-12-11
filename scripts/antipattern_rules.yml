@@ -620,3 +620,138 @@ rules:
       exclude:
         - "/src/alphalattice/control/workspace_runtime/reader_threads.py"
     pattern: duckdb.connect(...)
+  - id: exclusive-create-lock
+    message: >-
+      An exclusive-create file held as a lock (open(..., "x") or os.open with O_EXCL, then the same
+      path unlinked in a finally) stays held forever when its holder crashes before the finally,
+      and every later writer is refused until someone deletes it by hand. Take an operating-system
+      lock on an opened file instead (alphalattice.kernel.storage.port.lock_byte, taken at once or
+      refused, its caller bounding any wait); the kernel lets it go when its process ends. A
+      create-once record (a receipt, a part file, a fence kept on purpose) is no lock and passes, as
+      does a part file linked into place in its try.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - patterns:  # sentinels made in a loop and kept in a list, the finally unlinking that list's members
+          - pattern-either:
+              - pattern: |
+                  try:
+                      ...
+                      for $L in $LOCKS:
+                          ...
+                          with $L.open($M, ...) as $S:
+                              ...
+                          ...
+                          $HELD.append($L)
+                      ...
+                  finally:
+                      ...
+                      for $K in $ITER:
+                          ...
+                          $CLEAN
+              - pattern: |
+                  try:
+                      ...
+                      for $L in $LOCKS:
+                          ...
+                          with open($L, $M, ...) as $S:
+                              ...
+                          ...
+                          $HELD.append($L)
+                      ...
+                  finally:
+                      ...
+                      for $K in $ITER:
+                          ...
+                          $CLEAN
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^["'][^"']*x
+          - metavariable-pattern:
+              metavariable: $ITER
+              pattern-either:
+                - pattern: $HELD
+                - pattern: reversed($HELD)
+          - metavariable-pattern:
+              metavariable: $CLEAN
+              pattern-either:
+                - pattern: $K.unlink(...)
+                - pattern: os.unlink($K)
+                - pattern: os.remove($K)
+      - patterns:  # one sentinel, the try right after it, the same path unlinked in the finally
+          - pattern-either:
+              - pattern: |
+                  with $P.open($M, ...) as $S:
+                      ...
+                  try:
+                      ...
+                  finally:
+                      ...
+                      $CLEAN
+              - pattern: |
+                  with open($P, $M, ...) as $S:
+                      ...
+                  try:
+                      ...
+                  finally:
+                      ...
+                      $CLEAN
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^["'][^"']*x
+          - metavariable-pattern:
+              metavariable: $CLEAN
+              pattern-either:
+                - pattern: $P.unlink(...)
+                - pattern: os.unlink($P)
+                - pattern: os.remove($P)
+                - pattern: |
+                    if $C:
+                        ...
+                        $P.unlink(...)
+                - pattern: |
+                    if $C:
+                        ...
+                        os.unlink($P)
+                - pattern: |
+                    if $C:
+                        ...
+                        os.remove($P)
+          - pattern-not: |  # a part file published by a link in its try is a temporary
+              with $OPEN as $S:
+                  ...
+              try:
+                  ...
+                  os.link($P, ...)
+                  ...
+              finally:
+                  ...
+      - patterns:  # the low-level token: os.open with O_EXCL, the same path removed in the finally
+          - pattern: |
+              $H = os.open($P, $FLAGS, ...)
+              try:
+                  ...
+              finally:
+                  ...
+                  $CLEAN
+          - metavariable-pattern:
+              metavariable: $FLAGS
+              pattern: <... os.O_EXCL ...>
+          - metavariable-pattern:
+              metavariable: $CLEAN
+              pattern-either:
+                - pattern: $P.unlink(...)
+                - pattern: os.unlink($P)
+                - pattern: os.remove($P)
+                - pattern: |
+                    if $C:
+                        ...
+                        $P.unlink(...)
+                - pattern: |
+                    if $C:
+                        ...
+                        os.unlink($P)
+                - pattern: |
+                    if $C:
+                        ...
+                        os.remove($P)
