@@ -71,6 +71,7 @@ from alphalattice.interface.local_application.call_span import (
 from alphalattice.interface.local_application.cli_contract import (
     BINDING_NOTICE,
     CLIENT_HEADER,
+    CONTROL_OPERATIONS,
     INSTANCE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     REQUEST_PROVENANCE,
@@ -114,6 +115,9 @@ BROWSER_REFUSED_PORTS: Final = frozenset(
 port-0 bind, as the staged gate met at 1720, and the Workbench would not open."""
 BROWSER_SAFE_REBINDS: Final = 16
 """How many refused ports one bind holds while it asks for another, before it keeps one."""
+INGRESS_CAPACITY: Final = 32
+"""Routed requests one Host runs at once: a browser's six connections, three Analysts and the
+lead each in a long wait, with room to spare. Work past it is refused, never queued."""
 SESSION_COOKIE = "alphalattice_local_session"
 """Cookie-name prefix; browsers share cookies across ports on one loopback host."""
 SESSION_HEADER = "X-Alphalattice-Session"
@@ -196,6 +200,8 @@ class Route:
     """Whether a client's call opens a step span; a call's own end opens none."""
     workspace_admission: bool = True
     """Whether the transport admits this route before calling its handler."""
+    control: bool = False
+    """A stop, cancel or a call's end: never held behind the ingress capacity."""
 
     def admits_read(self, operation: object, declared_reads: Collection[str]) -> bool:
         """Recognize a registered read or the bounded carrier at its authenticated door."""
@@ -327,7 +333,9 @@ class LocalWebApplication:
     cookie_name: str = field(default=SESSION_COOKIE, init=False, repr=False)
     routes: dict[tuple[str, str], Route] = field(
         default_factory=lambda: {
-            ("POST", CALL_PATH): Route("POST", CALL_PATH, ended, external_client=True, traced=False)
+            ("POST", CALL_PATH): Route(
+                "POST", CALL_PATH, ended, external_client=True, traced=False, control=True
+            )
         }
     )
     """Each method and path's handler; a CLI call's end is the Host's own, before any other."""
@@ -344,6 +352,10 @@ class LocalWebApplication:
     wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
+    ingress: threading.BoundedSemaphore = field(
+        default_factory=lambda: threading.BoundedSemaphore(INGRESS_CAPACITY), init=False, repr=False
+    )
+    """The routed requests running at once; a stop or cancel takes no place in it."""
     withheld: Callable[[], dict[str, object]] | None = field(default=None, repr=False)
     """While set, every path with no route or asset is refused with this refusal, not as
     unknown: a Host that serves only its upgrade's routes says why, with its progress."""
@@ -359,6 +371,7 @@ class LocalWebApplication:
         otlp: tuple[str, str] | None = None,
         traced: bool = True,
         workspace_admission: bool = True,
+        control: bool = False,
     ) -> Callable[
         [Callable[[Mapping[str, list[str]], dict[str, Any]], object]],
         Callable[[Mapping[str, list[str]], dict[str, Any]], object],
@@ -375,6 +388,7 @@ class LocalWebApplication:
             otlp: Native signal and the Host's catalog workspace id, separate from its header key.
             traced: Whether a client's call opens a step span (a call's own end does not).
             workspace_admission: Whether the transport handles workspace admission for the route.
+            control: Whether the route stops or cancels work, never held behind the capacity.
 
         Returns:
             A decorator that records the handler without changing it.
@@ -393,6 +407,7 @@ class LocalWebApplication:
                 otlp=otlp,
                 traced=traced,
                 workspace_admission=workspace_admission,
+                control=control,
             )
             return handler
 
@@ -697,6 +712,26 @@ class LocalWebApplication:
             if not isinstance(decoded, dict):
                 return self._refuse(HTTPStatus.BAD_REQUEST, "local_web.body_not_an_object")
             payload = decoded
+        operation = payload.get("operation")
+        # Work past the capacity is refused, never queued, so no handler waits on another and a
+        # stop or cancel, which takes no place, is never behind it.
+        control = route.control or (
+            route.path == OPERATIONS_PATH
+            and isinstance(operation, str)
+            and operation in CONTROL_OPERATIONS
+        )
+        held = not control
+        if held and not self.ingress.acquire(blocking=False):
+            return self._refuse(HTTPStatus.SERVICE_UNAVAILABLE, "local_web.ingress_full")
+        try:
+            return self._dispatch_route(admitted, route, payload, operation)
+        finally:
+            if held:
+                self.ingress.release()
+
+    def _dispatch_route(
+        self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
+    ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         called = REQUEST_CALL.set(admitted.call)
         notice = BINDING_NOTICE.set(None)
@@ -714,7 +749,6 @@ class LocalWebApplication:
             ):
                 wake_fields["wake_delivery"] = delivery
             action = partial(route.handler, admitted.query, payload)
-            operation = payload.get("operation")
             writes = route.mutates and not route.admits_read(operation, command_table()["reads"])
             if self.admission is not None and route.workspace_admission:
                 action = partial(self.admission, action, writes)

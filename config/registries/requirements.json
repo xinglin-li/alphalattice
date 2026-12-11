@@ -2879,6 +2879,12 @@
       "seconds": 5,
       "lower_layer": "An isolated Python import proves the process import closure without sharing previously loaded modules."
     },
+    "local_application.controls_reach_the_host_by_name": {
+      "description": "If the thin CLI forwarded a stop or cancel as a command line, the Host would see it as ordinary work, and a full ingress capacity would refuse it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.delegated_preparation_takes_offered_evidence_steps": {
       "description": "The review's preparation takes each Evidence step a first use's delegation gives, the install after its retrieval packs and then the default consent, each once; an undelegated install stays the person's.",
       "owner": "alphalattice.interface.local_application",
@@ -2936,6 +2942,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The holder drives the client transport, recorded Host end and loopback socket."
+    },
+    "local_application.ingress_capacity_never_holds_a_stop": {
+      "description": "If a Host ran every concurrent request on its own handler, local clients could grow its threads without bound; if its capacity held a stop or cancel behind running work, a full Host could not be stopped.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "Dispatch words its refusal from the refusal registry file, which the unit layer refuses to read."
     },
     "local_application.installed_launcher_with_retrieval_needs_no_setup": {
       "description": "An installed launcher given the release's runtime requirements finds the retrieval runtime where it runs, so first use offers no setup and nothing is built.",
@@ -3051,6 +3064,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The smoke module starts its commands through subprocess, which the unit layer refuses; this case calls only its pure diagnostic."
+    },
+    "local_application.stdio_exchanges_run_on_the_connection_grant": {
+      "description": "If the stdio server ran its exchanges on the loop's default executor, a connection had no width of its own; if its width held a cancel behind long waits, an agent could not cancel a Task while it waited.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The grant runs on the execution owner's real worker threads under asyncio's loop, which on Windows needs _winapi, refused at the unit layer."
     },
     "local_application.strategy_build_bounds_flow_requests": {
       "description": "Strategy build sends each operation within its remaining wait allowance and sends no operation after the flow deadline.",

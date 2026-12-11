@@ -10,6 +10,7 @@ import subprocess
 import sys
 import sysconfig
 from contextlib import asynccontextmanager, contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
@@ -33,13 +34,14 @@ from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     LocalResearchClient,
 )
+from alphalattice.interface.local_application.mcp_stdio import CONNECTION_WIDTH, ConnectionGrant
 from alphalattice.interface.local_application.native_bridge import BINDING_NAME
 from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
-from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.execution import EVENTS, execution_port
 from tests._support.committee_fixtures import committee_readback
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.goal_support import DECLARATION
@@ -772,3 +774,74 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
     asyncio.run(replay())
     kept = committee.floor_of(goals.store, task)
     assert [m["author_session"] for m in kept.messages] == ["mcp-wire-owner"]
+
+
+@pytest.mark.proves("local_application.stdio_exchanges_run_on_the_connection_grant")
+def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchange() -> None:
+    """Long waits fill the connection's width: a cancel still runs, a waiting exchange is
+    cancelled before it starts, and the waits finish once released."""
+    work = execution_port().open_threads("mcp-stdio-holder", workers=CONNECTION_WIDTH + 1)
+    release, started = Event(), []
+
+    async def exchange() -> None:
+        loop, full = asyncio.get_running_loop(), asyncio.Event()
+
+        def long_wait(index: int) -> int:
+            started.append(index)
+            if len(started) == CONNECTION_WIDTH:
+                loop.call_soon_threadsafe(full.set)
+            release.wait(10)
+            return index
+
+        grant = ConnectionGrant(work)
+        contact = ContextVar("contact", default=None)
+        contact.set("connection")
+        assert await grant.run(contact.get) == "connection"
+        assert await grant.run(contact.get, control=True) == "connection"
+        width = range(CONNECTION_WIDTH)
+        waits = [asyncio.create_task(grant.run(long_wait, index)) for index in width]
+        queued = asyncio.create_task(grant.run(long_wait, 99))  # one more than the width
+        await asyncio.wait_for(full.wait(), 10)
+        waits[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waits[0]
+        # Cancelling a caller leaves its blocking worker occupied until it returns.
+        assert await asyncio.wait_for(grant.run(str, "CANCEL", control=True), 5) == "CANCEL"
+        queued.cancel()
+        with suppress(asyncio.CancelledError):
+            await queued
+        control_started = asyncio.Event()
+        control_submitted = asyncio.Event()
+        cancellation_delivered = asyncio.Event()
+        disconnected = Event()
+
+        def active_control() -> int:
+            loop.call_soon_threadsafe(control_started.set)
+            return long_wait(100)
+
+        async def queued_control() -> int:
+            loop.call_soon(control_submitted.set)
+            return await grant.run(long_wait, 101, control=True, disconnect=disconnected.set)
+
+        running = asyncio.create_task(grant.run(active_control, control=True))
+        await asyncio.wait_for(control_started.wait(), 5)
+        pending = asyncio.create_task(queued_control())
+        try:
+            await control_submitted.wait()
+            pending.cancel()
+            loop.call_soon(cancellation_delivered.set)
+            await cancellation_delivered.wait()
+            assert not disconnected.is_set(), "a queued control must never start or disconnect"
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        finally:
+            release.set()
+        assert await asyncio.wait_for(running, 5) == 100
+        assert await asyncio.wait_for(asyncio.gather(*waits[1:]), 10) == list(width)[1:]
+
+    try:
+        asyncio.run(exchange())
+    finally:
+        release.set()
+        work.close()
+    assert {99, 101}.isdisjoint(started), "a cancelled exchange never took a worker"

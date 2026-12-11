@@ -1586,6 +1586,15 @@
         "zh-CN": "此主机正在停止，未接纳本次请求。主机停止后，请重新启动此工作区的主机，再重试被拒绝的请求。"
       }
     },
+    "local_web.ingress_full": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The local Host has reached its limit for simultaneous requests. This request did not run. Retry after a current request finishes.",
+        "zh-CN": "本地主机正在处理的请求数已达上限。此次请求未执行。请等正在处理的请求结束一个后再重试。"
+      }
+    },
     "person_confirmation.question_missing": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

@@ -9899,6 +9899,12 @@
 "owner": "local_web",
 "category": "INVALID_ARGUMENT"
 },
+"local_web.ingress_full": {
+"owner": "local_web",
+"category": "RESOURCE_EXHAUSTED",
+"message_id": "local_web.ingress_full",
+"next_action": "RETRY_WHEN_THE_HOST_HAS_CAPACITY"
+},
 "local_web.operation_fields_invalid": {
 "owner": "local_web",
 "category": "INVALID_ARGUMENT"

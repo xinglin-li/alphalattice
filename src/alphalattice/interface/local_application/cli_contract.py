@@ -449,6 +449,9 @@ _PENDING_DISPOSITIONS: Final = frozenset(
 _PENDING_STATES: Final = frozenset(
     {"QUEUED", "RUNNING", "DEFERRED", "REVIEW_PENDING", "CANCEL_REQUESTED", "RECOVERY_REQUIRED"}
 )
+CONTROL_OPERATIONS: Final = frozenset({"CANCEL", "GOAL_ABANDON", "HOST_STOP", "ROAD_CANCEL"})
+"""The operations that stop or cancel work: no ingress capacity holds one behind other work. The
+thin CLI forwards none of them, so each reaches the Host under its own name."""
 _REFUSED_STATES: Final = frozenset({"BLOCKED", "CANCELLED"})
 STOPPED_STATES: Final = _REFUSED_STATES | {"RECOVERY_REQUIRED"}
 """A Task that moves only on a request: its answer offers that way on, never a wait or a wake."""

@@ -1085,6 +1085,7 @@ def _is_duckdb_connect(node: ast.AST) -> bool:
     )
 
 
+_DEFAULT_EXECUTOR = "asyncio.run_in_executor(None)"
 _POOL_CONSTRUCTORS = frozenset(
     {
         "concurrent.futures.ThreadPoolExecutor",
@@ -1103,6 +1104,10 @@ _POOL_CONSTRUCTORS = frozenset(
         "loky.ProcessPoolExecutor",
         "loky.process_executor.ProcessPoolExecutor",
         "loky.get_reusable_executor",
+        # Doors to a loop's implicit default executor or anyio's process-wide thread limiter.
+        "asyncio.to_thread",
+        "anyio.to_thread.run_sync",
+        _DEFAULT_EXECUTOR,
     }
 )
 _PROCESS_OPENERS = frozenset(
@@ -1237,6 +1242,20 @@ def _resource_call_names(data: bytes) -> list[list[Any]]:
     rows: list[list[Any]] = []
     for node in ast.walk(tree):
         name = qualified(node.func) if isinstance(node, ast.Call) else ""
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "run_in_executor"
+        ):
+            executor = (
+                node.args[0]
+                if node.args
+                else next(
+                    (keyword.value for keyword in node.keywords if keyword.arg == "executor"), None
+                )
+            )
+            if isinstance(executor, ast.Constant) and executor.value is None:
+                name = _DEFAULT_EXECUTOR
         if isinstance(node, ast.expr) and (
             cpu_name := _cpu_resource_name(node, parents.get(node), name)
         ):
@@ -1259,12 +1278,12 @@ def resource_owner_violations(paths: tuple[Path, ...]) -> tuple[str, ...]:
     """Refuse resource settings and constructors outside their registered owners."""
     violations: list[str] = []
     this = sys.modules[__name__]
-    with kept_facts("task-resource-openers-v4", this):
+    with kept_facts("task-resource-openers-v5", this):
         for path in sorted(paths):
             filename = path.as_posix()
             rows = kept_fact(
                 this,
-                "task-resource-openers-v4",
+                "task-resource-openers-v5",
                 path.read_bytes(),
                 _resource_call_names,
                 lambda rows: (

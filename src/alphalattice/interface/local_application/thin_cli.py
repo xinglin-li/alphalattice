@@ -155,6 +155,9 @@ _GLOBAL_VALUES: Final = frozenset(
 )
 _VIEW_VALUES: Final = frozenset({"--section", "--next-from"})
 _VIEW_SWITCHES: Final = frozenset({"--list-next"})
+FORWARDED_COMMANDS: Final = frozenset(_COMMANDS)
+"""The command words this client sends to a serving Host as a command line, never a stop or
+cancel: those reach the Host under their own operation."""
 
 
 class Invocation(NamedTuple):

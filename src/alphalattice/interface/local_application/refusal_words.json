@@ -108,6 +108,11 @@
   "detail": "host.closing",
   "next_action": "SERVE_AGAIN_WHEN_WORK_NEEDS_IT"
  },
+ "local_web.ingress_full": {
+  "message_id": "local_web.ingress_full",
+  "detail": "local_web.ingress_full",
+  "next_action": "RETRY_WHEN_THE_HOST_HAS_CAPACITY"
+ },
  "person_confirmation.question_unknown": {
   "detail": "The question code is not registered. Read the offered question and relay its code with the person's words.",
   "next_action": "READ_THE_OFFERED_QUESTION"

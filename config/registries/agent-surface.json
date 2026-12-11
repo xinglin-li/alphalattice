@@ -61596,6 +61596,7 @@
     "refusal:local_web.goal_header_invalid": {},
     "refusal:local_web.goal_id_invalid": {},
     "refusal:local_web.handler_failed": {},
+    "refusal:local_web.ingress_full": {},
     "refusal:local_web.operation_fields_invalid": {},
     "refusal:local_web.query_parameter_invalid": {},
     "refusal:local_web.result_has_no_originating_task": {},

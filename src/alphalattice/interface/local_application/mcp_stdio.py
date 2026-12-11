@@ -6,14 +6,16 @@ import argparse
 import asyncio
 import json
 from collections.abc import Callable
+from concurrent.futures import Future
 from contextlib import AbstractContextManager, suppress
+from contextvars import copy_context
 from importlib import import_module
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 from time import monotonic
-from typing import Any, NamedTuple, Protocol, TextIO, cast
+from typing import Any, Final, NamedTuple, Protocol, TextIO, cast
 from uuid import uuid4
 
 from anyio import CancelScope, wrap_file
@@ -25,9 +27,11 @@ from mcp.shared.exceptions import McpError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
 from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
+from alphalattice.kernel.execution import ThreadWork, execution_port
 
 from .cli import _workspace, workspace_data_root_refusal
 from .cli_contract import (
+    CONTROL_OPERATIONS,
     client_failure,
     command,
     command_table,
@@ -434,10 +438,68 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     return document
 
 
+CONNECTION_WIDTH: Final = 4
+"""Exchanges one stdio connection runs at once: a long wait_task beside reads and calls. Its grant
+keeps one worker more for a stop or cancel, which never waits for a place."""
+
+
+class ConnectionGrant:
+    """The connection's worker grant on the execution owner, for each blocking exchange."""
+
+    def __init__(self, work: ThreadWork) -> None:
+        """Hold the connection's pool, CONNECTION_WIDTH places for work and one for a control."""
+        self._work = work
+        self._places = asyncio.Semaphore(CONNECTION_WIDTH)
+
+    async def run[T](
+        self,
+        call: Callable[..., T],
+        /,
+        *args: Any,
+        control: bool = False,
+        disconnect: Callable[[], None] | None = None,
+        **kwargs: Any,
+    ) -> T:
+        """A waiter can cancel before submission; a submitted worker owns its place until done."""
+        submitted: Future[T] | None = None
+        # The Host read uses the caller's context to observe a disconnect.
+        context = copy_context()
+
+        def submit() -> asyncio.Future[T]:
+            nonlocal submitted
+            submitted = self._work.submit(context.run, call, *args, **kwargs)
+            return asyncio.wrap_future(submitted)
+
+        async def exchange() -> T:
+            async with self._places:
+                return await submit()
+
+        read = submit() if control else asyncio.create_task(exchange())
+        try:
+            return await asyncio.shield(read)
+        except asyncio.CancelledError:
+            if submitted is None or submitted.cancel():
+                read.cancel()
+            elif disconnect is not None:
+                disconnect()
+                with CancelScope(shield=True), suppress(Exception):
+                    await read
+            else:
+                read.add_done_callback(self._acknowledge_cancelled_exchange)
+            raise
+
+    @staticmethod
+    def _acknowledge_cancelled_exchange(read: asyncio.Future[Any]) -> None:
+        """Retrieve a detached worker's error after the caller has cancelled."""
+        if not read.cancelled():
+            read.exception()
+
+
 def _server(
     named: Path | None,
     bind: Callable[[Path], AbstractContextManager[None]],
     resources: _Resources,
+    grant: ConnectionGrant,
 ) -> Server:
     ((_, installed_version),) = package_versions(("alphalattice",))
     server = Server("alphalattice", version=installed_version)
@@ -454,7 +516,7 @@ def _server(
 
     async def read_resource(request: types.ReadResourceRequest) -> types.ServerResult:
         uri = request.params.uri
-        payload = await asyncio.to_thread(resources.read, str(uri), named)
+        payload = await grant.run(resources.read, str(uri), named)
         content = types.TextResourceContents(
             uri=uri, mimeType="application/json", text=payload.decode("utf-8")
         )
@@ -463,6 +525,7 @@ def _server(
     async def call_tool(request: types.CallToolRequest) -> types.ServerResult:
         name, arguments = request.params.name, request.params.arguments or {}
         document = tool_request(name, arguments)
+        control = document["operation"] in CONTROL_OPERATIONS
         deadline = None
         progress = None
         active = True
@@ -487,28 +550,31 @@ def _server(
                 progress = report
         try:
             with host_contact_lifetime() as disconnect:
-                read = asyncio.create_task(
-                    asyncio.to_thread(
+
+                def stop_contact() -> None:
+                    nonlocal active
+                    active = False
+                    disconnect()
+
+                try:
+                    reply = await grant.run(
                         _request,
                         named,
                         bind,
                         document,
+                        control=control,
+                        disconnect=stop_contact,
                         deadline=deadline,
                         progress=progress,
                         approval_task_id=(
                             arguments.get("task_id") if name == "resolve_data_issue" else None
                         ),
                     )
-                )
-                try:
-                    reply = await asyncio.shield(read)
-                except asyncio.CancelledError:
+                finally:
                     active = False
-                    disconnect()
-                    with CancelScope(shield=True), suppress(Exception):
-                        await read
-                    raise
-            return types.ServerResult(await asyncio.to_thread(_tool_result, reply, resources))
+            return types.ServerResult(
+                await grant.run(_tool_result, reply, resources, control=control)
+            )
         except Exception as error:
             raise McpError(
                 types.ErrorData(code=types.INTERNAL_ERROR, message="Unable to read the workspace")
@@ -536,5 +602,10 @@ def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]]) 
     )
     named = parser.parse_args().workspace
     with TemporaryDirectory(prefix="alphalattice-mcp-") as scratch:
-        asyncio.run(_serve(_server(named, bind, _Resources(Path(scratch))), protocol))
+        work = execution_port().open_threads("mcp-stdio", workers=CONNECTION_WIDTH + 1)
+        try:
+            server = _server(named, bind, _Resources(Path(scratch)), ConnectionGrant(work))
+            asyncio.run(_serve(server, protocol))
+        finally:
+            work.close()
     return 0

@@ -130,6 +130,7 @@ from alphalattice.interface.local_application.activity import (
 )
 from alphalattice.interface.local_application.call_span import CALL_PATH
 from alphalattice.interface.local_application.cli_contract import (
+    CONTROL_OPERATIONS,
     REQUEST_PROVENANCE,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     RequestProvenance,
@@ -2513,7 +2514,7 @@ def _planning_routes(web: LocalWebApplication, operations: PortfolioResearchOper
 
 
 def _result_routes(web: LocalWebApplication, operations: PortfolioResearchOperations) -> None:
-    @web.route("POST", "/api/cancel", mutates=True)
+    @web.route("POST", "/api/cancel", mutates=True, control=True)
     def _cancel(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
         task_id = payload.get("task_id")
         if not isinstance(task_id, str):
@@ -2754,9 +2755,12 @@ def _dispatch_routes(
     # beside it (HB): a POST whose operation is not one of the registry's reads
     # takes it. A GET never writes.
     for method, path, operation in OPERATION_ROUTES:
-        web.route(method, path, mutates=method == "POST" and operation not in READ_OPERATIONS)(
-            operation_route(operation)
-        )
+        web.route(
+            method,
+            path,
+            mutates=method == "POST" and operation not in READ_OPERATIONS,
+            control=operation in CONTROL_OPERATIONS,
+        )(operation_route(operation))
 
 
 def _native_session_refusal(code: str) -> dict[str, Any]:
