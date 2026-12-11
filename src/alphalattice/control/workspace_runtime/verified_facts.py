@@ -1236,6 +1236,14 @@ def verified_body(
     return stored
 
 
+def raw_body_matches(stored: Buffer, digest: str) -> bool:
+    """Verify the bytes a writer holds, including an encoder's buffer view."""
+    if isinstance(stored, bytes):
+        return verified_body(stored, digest, form="raw") is not None
+    with _body_proof_span():
+        return tagged_blake3(integrity_blake3(stored)) == digest
+
+
 def verified_body_file[T: bytes | None](
     path: Path,
     identity: tuple[object, ...],

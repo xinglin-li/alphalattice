@@ -294,11 +294,11 @@ class _Log:
             return []
         return self.queued if "deletion_queue" in sql else self.found
 
-    def record(self, type_, subject, attrs):
-        self.done.append((type_, subject[1]))
+    def record_set(self, type_, rows):
+        self.done.extend((type_, subject[1]) for subject, _, _ in rows)
 
-    def queue_deletion(self, handle, kind, error):
-        self.done.append(("queued", handle, kind))
+    def queue_deletions(self, bodies, error):
+        self.done.extend(("queued", handle, kind) for handle, kind in bodies)
 
     def dequeue_deletion(self, handle):
         self.done.append(("dequeued", handle))

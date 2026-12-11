@@ -720,6 +720,38 @@ OWNER_BYPASS_CASES = {  # case: (module, its source, the refusals, the units the
         [],
         {},
     ),
+    "a-sector-placement-needs-its-writer-seal": (
+        "alphalattice.foundation.data_layer.history_sector_results",
+        "from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry\n"
+        "def publish_sector_context(staged, path):\n"
+        "    for item in staged:\n        replace_with_retry(item, path)\n",
+        [
+            "alphalattice.foundation.data_layer.history_sector_results:4: owner-bypass "
+            "unrecorded-seal publish_sector_context; record the placed file's digest "
+            "with record_sealed"
+        ],
+        {},
+    ),
+    "a-result-encoder-keeps-its-arrow-buffer": (
+        "alphalattice.foundation.data_layer.history_execution_outcomes",
+        "def local_qa_part_bytes(sink):\n    return sink.getvalue().to_pybytes()\n",
+        [
+            "alphalattice.foundation.data_layer.history_execution_outcomes:2: owner-bypass "
+            "result-buffer-copy local_qa_part_bytes; pass the Arrow buffer view to the writer"
+        ],
+        {},
+    ),
+    "a-lineage-read-in-the-caller-loop-bypasses-its-set": (
+        "alphalattice.foundation.data_layer.store",
+        "class StorePort:\n    def _registered(self, names):\n"
+        "        for name in names:\n"
+        "            self.log.read('SELECT 1 FROM definition_lineage WHERE name = ?', (name,))\n",
+        [
+            "alphalattice.foundation.data_layer.store:4: owner-bypass batched-owner-sql "
+            "StorePort._registered; run the set through the existing owner's batched statement"
+        ],
+        {},
+    ),
     "the-content-stores-own-atomic-write-records-its-seal": (
         "alphalattice.control.workspace_runtime.content_store",
         _RECORDS + "class Store:\n    def put(self, path, body):\n"

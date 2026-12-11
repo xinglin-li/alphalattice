@@ -313,6 +313,7 @@ def test_existing_release_index_requires_an_exact_schema(
     import pyarrow as pa
 
     from alphalattice.capabilities.data.errors import DataError
+    from alphalattice.capabilities.domain_contracts.spans import collect
     from alphalattice.foundation.data_layer import history
 
     root = history.data_root()
@@ -345,7 +346,54 @@ def test_existing_release_index_requires_an_exact_schema(
     outcomes = _ExecutionOutcomeArtifactStore(tmp_path / "artifacts")
     values = pa.Table.from_pylist([row], schema=_schema())
     chunk = outcomes.publish_chunk(split="DEVELOPMENT", table=values)
-    assert outcomes.publish_chunk(split="DEVELOPMENT", table=values) == chunk
+    unrelated = []
+    for suffix in range(3):
+        other = row | {"listing_id": f"tail-{suffix}"}
+        other["row_hash"] = canonical_hash(
+            {key: value for key, value in other.items() if key != "row_hash"}
+        )
+        appended = outcomes.publish_chunk(
+            split="DEVELOPMENT", table=pa.Table.from_pylist([other], schema=_schema())
+        )
+        unrelated.append(history.execution_outcome_extent(appended.content_hash)[0])
+
+    from alphalattice.foundation.data_layer import history_execution_outcomes as extent_owner
+    from alphalattice.foundation.data_layer import store as store_owner
+
+    transferred = []
+    read_receipts = store_owner.read_result_receipts
+
+    def observe_receipts(reader, root, requested):
+        class CapturedResult:
+            def __init__(self, result):
+                self.result = result
+
+            def fetchone(self):
+                record = self.result.fetchone()
+                transferred.append(str(record))
+                return record
+
+            def complete(self):
+                self.result.complete()
+
+        class CapturedReader:
+            def execute(self, query, params):
+                return CapturedResult(reader.execute(query, params))
+
+        return read_receipts(CapturedReader(), root, requested)
+
+    with monkeypatch.context() as observed, collect() as ledger:
+        observed.setattr(store_owner, "read_result_receipts", observe_receipts)
+        observed.setattr(extent_owner, "read_result_receipts", observe_receipts)
+        assert outcomes.publish_chunk(split="DEVELOPMENT", table=values) == chunk
+        artifact, extent = history.execution_outcome_extent(chunk.content_hash)
+        assert extent == chunk.row_count
+    assert len(transferred) == 2
+    assert all(artifact in record for record in transferred)
+    assert all(key not in record for key in unrelated for record in transferred)
+    reads = {event["detail"]: event["count"] for event in ledger.rows()}
+    assert reads["result_commit_receipt"] == 2
+    assert "result_body_rows" not in reads
     different = values.set_column(
         values.schema.get_field_index("entry_open_split_adjusted"),
         "entry_open_split_adjusted",

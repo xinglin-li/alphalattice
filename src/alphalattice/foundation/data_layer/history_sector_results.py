@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
-    verified_body,
+    raw_body_matches,
     verified_file_digest,
+    write_sealed_file,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
     _hold_existing_result,
@@ -39,14 +38,14 @@ def _sector_context_paths(root: Path, manifest_hash: str) -> tuple[Path, Path]:
     return root / "surfaces" / f"{name}.parquet", root / "manifests" / f"{name}.json"
 
 
-def encode_sector_context_payload(table: pa.Table) -> bytes:
+def encode_sector_context_payload(table: pa.Table) -> memoryview:
     """Write the exact Parquet form named by a Sector context manifest."""
     import pyarrow as pa  # lazy: optional data extra
     import pyarrow.parquet as pq  # lazy: only while encoding the compatibility payload
 
     sink = pa.BufferOutputStream()
     pq.write_table(table, sink, compression="zstd", use_dictionary=False)
-    return cast(bytes, sink.getvalue().to_pybytes())
+    return memoryview(sink.getvalue()).cast("B").toreadonly()
 
 
 def read_sector_context_metadata(root: Path, manifest_hash: str) -> bytes:
@@ -71,21 +70,29 @@ def read_sector_context_payload(
 
 
 def publish_sector_context(
-    root: Path, manifest_hash: str, *, payload_digest: str, payload: bytes, metadata: bytes
+    root: Path,
+    manifest_hash: str,
+    *,
+    payload_digest: str,
+    payload: bytes | memoryview,
+    metadata: bytes,
 ) -> Literal["payload_invalid", "identity_reused"] | None:
     """Place a Sector context body before its sealed metadata, allowing exact replay."""
-    if verified_body(payload, payload_digest, form="raw") is None:
+    if not raw_body_matches(payload, payload_digest):
         return "payload_invalid"
     data, meta = _sector_context_paths(root, manifest_hash)
-    for path, content in ((data, payload), (meta, metadata)):
-        if path.is_file() and path.read_bytes() != content:
+    if data.is_file():
+        if verified_file_digest(data) != payload_digest:
             return "identity_reused"
-        if not path.is_file():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-            staged.write_bytes(content)
-            replace_with_retry(staged, path)
-            staged.unlink(missing_ok=True)
+    else:
+        data.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(data, payload, digest=payload_digest, published=True)
+    if meta.is_file():
+        if meta.read_bytes() != metadata:
+            return "identity_reused"
+    else:
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(meta, metadata, published=True)
     return None
 
 

@@ -1916,20 +1916,7 @@ def traced(rows: Iterable[Mapping[str, Any]] | None) -> None:
     refuses is counted, never raised into the step. Nothing while deferred."""
     exporter = _open.get("exporter")
     if exporter is not None and rows:
-        remote = _open.get("remote")
-        for row in rows:
-            if remote is None:
-                exporter.write((row,))
-                continue
-            try:
-                admitted = remote.log_row(row)
-            except (KeyError, TypeError, ValueError) as error:
-                logging.getLogger(__name__).warning(
-                    "worker span was not recorded: %s", type(error).__name__
-                )
-                continue
-            if exporter.write((admitted,)).name == "SUCCESS":
-                remote.worker_rows((row,))
+        exporter.write(rows, remote=_open.get("remote"))
 
 
 def trace_carrier() -> dict[str, str]:

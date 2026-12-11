@@ -138,6 +138,7 @@ from alphalattice.oversight.model_validation.protected_gate import (
     ProtectedValidationGateError,
     ProtectedValidationStore,
 )
+from tests._support.history_fixtures import log_statements, observe_log_open
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.local_web_support import (
     TEST_PACKAGE,
@@ -378,7 +379,8 @@ def test_the_validation_receipt_carries_no_metric_and_the_handoff_copies_none(
     )
     assert store.publish_receipt(receipt) == receipt.receipt_hash
     assert store.publish_claim(claim) == claim.claim_hash
-    history.open_history("validation-ws", "validation", workspace, root)
+    with observe_log_open(root, monkeypatch):
+        history.open_history("validation-ws", "validation", workspace, root)
     try:
         family = validation_upgrade_family(lambda _: "validation-ws")
         assert family.holds(workspace)
@@ -404,6 +406,19 @@ def test_the_validation_receipt_carries_no_metric_and_the_handoff_copies_none(
             **receipt.model_dump(mode="python", exclude={"receipt_hash", "permit_hash"}),
             permit_hash=fixture_digest("finalization 6"),
         )
+        claims = [
+            PermitClaimRecord.create(
+                **claim.model_dump(mode="python", exclude={"claim_hash", "permit_hash"}),
+                permit_hash=fixture_digest(f"finalization batch {index}"),
+            ).model_dump(mode="json")
+            for index in range(2)
+        ]
+        with log_statements(log) as statements:
+            history.record_validation_claims([("validation-ws", value) for value in claims])
+        assert sum(sql.startswith("INSERT INTO event (") for sql in statements) == 1
+        assert history.validation_claims([value["permit_hash"] for value in claims]) == {
+            value["permit_hash"]: value for value in claims
+        }
         wrong = history.validation_receipt_table(
             [other.model_dump(mode="python")], {other.receipt_hash: "other"}
         )

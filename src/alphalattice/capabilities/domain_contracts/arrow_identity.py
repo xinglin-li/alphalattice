@@ -33,7 +33,7 @@ a null slot.
 from __future__ import annotations
 
 import struct
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import accumulate, pairwise
 from json.encoder import encode_basestring_ascii
 from typing import Literal
@@ -443,7 +443,9 @@ def arrow_ipc_table_change_hash(table: pa.Table) -> str:
     return change_xxh3_128_hex(memoryview(_ipc_table_buffer(table)))
 
 
-def arrow_table_content_hash(table: pa.Table) -> str:
+def arrow_table_content_hash(
+    table: pa.Table | pa.RecordBatchReader, *, row_count: int | None = None
+) -> str:
     """A table's logical content: each field's name, type and nullability, then each column's
     validity and its valid values in row order, never a buffer's bytes as they lie.
 
@@ -451,16 +453,34 @@ def arrow_table_content_hash(table: pa.Table) -> str:
     null slot, which an exporter need not clear. Fixed-width values hash their little-endian
     bytes with every null slot zeroed, booleans one byte each, text and binary their lengths and
     bytes, and a dictionary its decoded values; a nested type is refused by name.
+    A reader hashes those same values batch by batch with its claimed row count.
     """
+    if isinstance(table, pa.Table):
+        batches: Iterable[pa.Table | pa.RecordBatch] = (table,)
+        row_count = len(table)
+    else:
+        batches = table
+        if row_count is None:
+            raise ValueError("Arrow stream content requires its claimed row count")
+    schema = table.schema
+    columns = [(StageBlake3(), StageBlake3(), StageBlake3()) for _ in schema]
+    seen = 0
+    for batch in batches:
+        if batch.schema != schema:
+            raise ValueError("Arrow batch schema differs from its content claim")
+        seen += len(batch)
+        for column, states in zip(batch.columns, columns, strict=True):
+            chunks = column.chunks if isinstance(column, pa.ChunkedArray) else (column,)
+            for chunk in chunks:
+                _column_content(chunk, *states)
+    if seen != row_count:
+        raise ValueError("Arrow batches do not cover the claimed row count")
     digest = StageBlake3()
     digest.update(b"ArrowTableContentV1\0")
-    digest.update(struct.pack("<Q", len(table)))
-    for field, column in zip(table.schema, table.columns, strict=True):
+    digest.update(struct.pack("<Q", row_count))
+    for field, states in zip(schema, columns, strict=True):
         digest.update(canonical_json([field.name, str(field.type), field.nullable]).encode())
-        valid, lengths, values = StageBlake3(), StageBlake3(), StageBlake3()
-        for chunk in column.chunks:
-            _column_content(chunk, valid, lengths, values)
-        for part in (valid, lengths, values):
+        for part in states:
             digest.update(part.digest())
     return digest.tagged_digest()
 

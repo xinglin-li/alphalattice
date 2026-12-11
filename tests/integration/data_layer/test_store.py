@@ -33,7 +33,7 @@ from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history_surfaces import SURFACE_TABLES
-from alphalattice.foundation.data_layer.log import HostLog, envelope
+from alphalattice.foundation.data_layer.log import HostLog, envelope, verify_whole
 from alphalattice.foundation.data_layer.store import (
     RESULTS_KEYS,
     WORLD_KEYS,
@@ -48,7 +48,7 @@ from alphalattice.foundation.data_layer.store import (
 from alphalattice.foundation.data_layer.telemetry import decode
 from alphalattice.kernel.config import Change, override
 from alphalattice.protocols.plugin_contract import CatalogRead
-from tests._support.history_fixtures import open_store_fixture
+from tests._support.history_fixtures import log_statements, observe_log_open, open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store.py"
 LISTING, MOVED = str(uuid.UUID(int=7)), str(uuid.UUID(int=8))
@@ -2074,7 +2074,9 @@ def snapshot(read: CatalogRead) -> int:
 
 
 @pytest.mark.proves("data_layer.legacy_rows_are_known_from_their_lag_rule")
-def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_trip(root):
+def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_trip(
+    root, monkeypatch
+):
     """Every catalog table is admitted, moving its own version alone; a legacy row is known its
     rule's lag after its market's first close on or after its valid date; a batch moving a
     listing's market or naming an unregistered scheme is refused; typed columns read back whole."""
@@ -2101,7 +2103,9 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
         ("sector", [sector], None),  # gics is no registered sector_scheme lineage
     ]
     refused = []
-    with HostLog.open(root) as log:
+    with observe_log_open(root, monkeypatch):
+        opened = HostLog.open(root)
+    with opened as log:
         port = seed(
             root, log, [("2024-01-05", "21:00:00", False), ("2024-01-08", "18:00:00", True)]
         )
@@ -2111,6 +2115,7 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
         reads = [port.catalog_read(watched)]
         versions = [reads[0].input_versions]
         moved = []  # each batch: the watched inputs its commit moved, and those it should
+        sector_lineage_reads = []
         for table, rows, lag in batches:
             if table == "listing":
                 rows = [
@@ -2128,7 +2133,11 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
                 lag=lag,
             ) as staged:
                 try:
-                    port.commit(staged)
+                    if table == "sector":
+                        with log_statements(log) as sector_lineage_reads:
+                            port.commit(staged)
+                    else:
+                        port.commit(staged)
                 except DataError as error:
                     refused.append(error.failure.code)
                 else:
@@ -2326,6 +2335,7 @@ def test_a_legacy_batch_is_known_from_its_lag_rule_and_the_new_columns_round_tri
         "data_layer.result_key_present",
         "data_layer.lineage_unregistered",
     ]
+    assert sum("FROM definition_lineage" in sql for sql in sector_lineage_reads) == 1
 
 
 A, B, C, D = ("a" * 64, "b" * 64, "c" * 64, "d" * 64)  # four bodies' digests
@@ -2968,22 +2978,31 @@ def test_the_collector_takes_a_body_only_when_no_reference_pin_or_window_holds_i
 
 
 @pytest.mark.proves("data_layer.every_body_kind_is_collected_and_a_crash_finishes_at_start")
+@pytest.mark.parametrize("mixed_storage", [False, True], ids=["one-body", "three-bodies"])
 def test_each_body_kind_goes_and_a_crash_after_the_event_is_finished_at_the_next_start(
-    root, monkeypatch
+    root, monkeypatch, mixed_storage
 ):
     """A blob, an inline body and a table's rows are collected; the event commits before a body
     goes, so a crash between them leaves the body queued, removed at the next start, and a
     collected body is never held again."""
     monkeypatch.setattr(governance, "UNHELD", timedelta(0))
-    with HostLog.open(root) as log:
+    with observe_log_open(root, monkeypatch):
+        opened = HostLog.open(root)
+    with opened as log:
         port = open_store_fixture(root, log)
         with stage(root, "execution_outcome", None, arrow([outcome("2024-01-02")])) as staged:
             port.commit(staged)
-        for artifact, storage in (("b", "blob"), ("i", "inline"), ("art-1", "table")):
+        bodies = [("art-1", "table")]
+        if mixed_storage:
+            bodies.extend((("b", "blob"), ("i", "inline")))
+            (root / "blobs" / "b").write_bytes(b"model")
+        for artifact, storage in bodies:
             _produced(log, artifact, storage)
-        (root / "blobs" / "b").write_bytes(b"model")
         monkeypatch.setattr(storeport, "remove_bodies", lambda *_: None)  # a crash: none removed
-        collected = port.collect()
+        with log_statements(log) as statements:
+            collected = port.collect()
+        with log.reading() as con:
+            assert verify_whole(con)
         port.close()
         queued = [row[0] for row in log.read("SELECT handle FROM deletion_queue ORDER BY 1")]
         monkeypatch.undo()
@@ -2991,10 +3010,15 @@ def test_each_body_kind_goes_and_a_crash_after_the_event_is_finished_at_the_next
         rows = port.lake.execute("SELECT count(*) FROM lake.results.execution_outcome").fetchone()
         port.close()
         with pytest.raises(DataError) as refused:
-            log.record("artifact.held", ("artifact", "b"), {})
+            log.record("artifact.held", ("artifact", "art-1"), {})
         left = log.read("SELECT count(*) FROM deletion_queue")[0][0]
         inline = log.read("SELECT count(*) FROM artifact_body")[0][0]
-    assert (collected, queued) == (3, ["blobs/b", "results/art-1"])
+    assert collected == len(bodies)
+    assert queued == (["blobs/b", "results/art-1"] if mixed_storage else ["results/art-1"])
+    assert sum(sql.startswith("INSERT INTO event (") for sql in statements) == 1
+    assert sum(sql.startswith("INSERT INTO deletion_queue") for sql in statements) == 1
+    assert sum("UPDATE artifact AS a SET body_state" in sql for sql in statements) == 1
+    assert sum(sql.startswith("INSERT OR REPLACE INTO chain_head") for sql in statements) == 1
     assert (rows[0], left, inline, (root / "blobs" / "b").exists()) == (0, 0, 0, False)
-    assert sorted(port.started["collected"]) == ["blobs/b", "results/art-1"]
+    assert sorted(port.started["collected"]) == queued
     assert refused.value.failure.code == "data_layer.artifact_held_collected"

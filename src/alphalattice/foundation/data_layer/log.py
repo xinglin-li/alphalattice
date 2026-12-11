@@ -62,6 +62,7 @@ from alphalattice.foundation.data_layer.chain import (
 from alphalattice.foundation.data_layer.project import (
     BOUND_TEXT_EVENTS,
     ENDED,
+    collect_bodies,
     definition_names,
     lineage,
     project,
@@ -391,6 +392,63 @@ class HostLog:
                 return self.append(row, text, body, committed=committed)
         return self.append(row, text, body, committed=committed)
 
+    def record_set(
+        self,
+        type_: str,
+        rows: Sequence[tuple[tuple[str, str], Mapping[str, Any], str | None]],
+        *,
+        node: str = "kernel",
+    ) -> None:
+        """Record one decision's ordered, textless collection or validation events."""
+        if not rows:
+            return
+        if type_ not in {"artifact.collected", "protected_validation.claimed"}:
+            raise ValueError("event type cannot be recorded as a set")
+        if type_ == "artifact.collected" and any(attrs for _, attrs, _ in rows):
+            raise ValueError("collection set events carry only their artifact identity")
+        with self.unit() as con:
+            version = _current(con, type_)
+            spec = _spec(con, {"type": type_, "type_version": version})
+            retired = _superseded(con)("event_type", type_, version)
+            envelopes = []
+            for subject, attrs, workspace in rows:
+                row = envelope(
+                    type_, subject, attrs, workspace=workspace, node=node, version=version
+                )
+                row["recorded_us"] = self.clock()
+                admitted = admit(row, None, spec, lambda *_: retired)
+                envelopes.append(_mint_definition_ids(con, row, admitted, None))
+            columns = ENVELOPE[1:]
+            values = ", ".join(f"json_extract(value, '$.{column}')" for column in columns)
+            previous = con.execute("SELECT head FROM chain_head WHERE id = 1").fetchone()
+            head = previous[0] if previous is not None else ""
+            last = con.execute(
+                f"INSERT INTO event ({', '.join(columns)})"
+                f" SELECT {values} FROM json_each(?) ORDER BY key",
+                (json.dumps(envelopes, ensure_ascii=False),),
+            ).lastrowid
+            assert last is not None  # one contiguous sequence, allocated by the engine
+            collected = []
+            for seq, envelope_row in enumerate(envelopes, start=last - len(envelopes) + 1):
+                row = dict(envelope_row) | {"seq": seq}
+                head = LINKS[CHAIN_VERSION](head, row)
+                if type_ == "artifact.collected":
+                    collected.append((row["subject_id"], seq))
+                else:
+                    project(con, row, None)
+            if collected:
+                collect_bodies(con, collected)
+            con.execute(
+                "INSERT OR REPLACE INTO chain_head VALUES (1, ?, ?, ?)",
+                (last, head, CHAIN_VERSION),
+            )
+            durable = bool(spec.get("durable"))
+            self._pending += len(rows)
+            self._durable |= durable
+            self._owed |= durable
+            for subject, _, _ in rows:
+                EVENTS.publish(subject)
+
     def _register_bound_text(self, con: sqlite3.Connection, kind: str, version: int) -> None:
         """Install a compatible machine-text version through the log at first use."""
         key = {"family": "event_type", "name": kind, "version": version}
@@ -439,6 +497,21 @@ class HostLog:
                 "INSERT INTO deletion_queue VALUES (?, ?, ?, 1, ?) ON CONFLICT (handle) DO UPDATE"
                 " SET attempts = attempts + 1, last_error = excluded.last_error",
                 (handle, kind, self.clock(), error),
+            )
+
+    def queue_deletions(self, bodies: Sequence[tuple[str, str]], error: str) -> None:
+        """Record a set's body deletions in the caller's log unit."""
+        if not bodies:
+            return
+        with self._guard:
+            self._con.execute(
+                """INSERT INTO deletion_queue
+                   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),
+                          json_extract(value, '$[2]'), 1, ?
+                   FROM json_each(?) WHERE true ORDER BY key
+                   ON CONFLICT (handle) DO UPDATE SET attempts = attempts + 1,
+                       last_error = excluded.last_error""",
+                (error, json.dumps([(handle, kind, self.clock()) for handle, kind in bodies])),
             )
 
     def dequeue_deletion(self, handle: str) -> None:

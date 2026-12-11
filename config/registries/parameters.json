@@ -1,5 +1,10 @@
 {
 "entries": {
+"src/alphalattice/foundation/data_layer/result_receipts.py::_VALUE_BATCH_ROWS::4096": {
+"class": "LIMIT",
+"count": 1,
+"description": "Read at most 4096 Arrow result rows at a time while hashing the committed value projection."
+},
 "src/alphalattice/foundation/data_layer/risk_history.py::_COVARIANCE_ORDER_CACHE_ENTRIES::8": {
 "class": "LIMIT",
 "count": 1,

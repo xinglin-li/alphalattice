@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -42,6 +44,57 @@ def open_store_fixture(root: Path, log: HostLog) -> StorePort:
     assert isinstance(port, _FixtureStore)
     port.session = owner
     return port
+
+
+class _StatementConnection(sqlite3.Connection):
+    """Keep each execute call made by the owner, before SQLite runs any triggers."""
+
+    statements: list[str] | None = None
+
+    def execute(self, sql, parameters=(), /):
+        if self.statements is not None:
+            self.statements.append(sql)
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql, parameters, /):
+        if self.statements is None:
+            return super().executemany(sql, parameters)
+
+        def counted():
+            for values in parameters:
+                self.statements.append(sql)
+                yield values
+
+        return super().executemany(sql, counted())
+
+
+@contextmanager
+def observe_log_open(root: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Use the SQLite factory for the fixture root's serving connection only."""
+    connect = sqlite3.connect
+    log_path = root / "machine" / "log.sqlite"
+
+    def observed(database, *args, **kwargs):
+        if Path(database) == log_path and kwargs.get("check_same_thread") is False:
+            kwargs["factory"] = _StatementConnection
+        return connect(database, *args, **kwargs)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(sqlite3, "connect", observed)
+        yield
+
+
+@contextmanager
+def log_statements(log: HostLog) -> Iterator[list[str]]:
+    """Read the fixture connection's top-level calls with multiplicity."""
+    with log.reading() as connection:
+        assert isinstance(connection, _StatementConnection)
+        statements: list[str] = []
+        connection.statements = statements
+        try:
+            yield statements
+        finally:
+            connection.statements = None
 
 
 @pytest.fixture

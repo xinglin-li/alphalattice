@@ -44,7 +44,7 @@
     "src/alphalattice/foundation/data_layer/reading.py::row-crossing[fetchall]": 2,
     "src/alphalattice/foundation/data_layer/risk_history.py::row-crossing[fetchall]": 3,
     "src/alphalattice/foundation/data_layer/root.py::row-crossing[fetchall]": 2,
-    "src/alphalattice/foundation/data_layer/store.py::row-crossing[fetchall]": 27,
+    "src/alphalattice/foundation/data_layer/store.py::row-crossing[fetchall]": 26,
     "src/alphalattice/foundation/data_layer/store.py::row-crossing[to_pylist]": 3,
     "src/alphalattice/foundation/factor_research/evaluation/oos_evidence.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/foundation/factor_research/evaluation/redundancy.py::row-crossing[to_pylist]": 1,

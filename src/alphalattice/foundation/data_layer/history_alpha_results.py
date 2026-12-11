@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
     write_sealed_file,
@@ -305,17 +306,18 @@ def write_alpha_development_chunks(
                 )
         log.flush()
         ids = [artifacts[digest] for digest in profiles]
-        existing = (
-            dict(
-                port.lake.execute(
-                    "SELECT artifact_id, count(*) FROM lake.results.breakdown"
-                    " WHERE list_contains(?::VARCHAR[], artifact_id) GROUP BY artifact_id",
-                    (ids,),
-                ).fetchall()
-            )
-            if ids
-            else {}
-        )
+        proved = port.result_receipts({"breakdown": ids}) if ids else {}
+        existing = {artifact: receipt.rows for (_, artifact), receipt in proved.items()}
+        unproved = [artifact for artifact in ids if artifact not in existing]
+        if unproved:
+            with span("read", "result_body_rows"):
+                existing.update(
+                    port.lake.execute(
+                        "SELECT artifact_id, count(*) FROM lake.results.breakdown"
+                        " WHERE list_contains(?::VARCHAR[], artifact_id) GROUP BY artifact_id",
+                        (unproved,),
+                    ).fetchall()
+                )
         pending = []
         for digest, (_, table) in chunks.items():
             artifact = artifacts[digest]

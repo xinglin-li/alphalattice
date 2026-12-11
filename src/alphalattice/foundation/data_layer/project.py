@@ -17,7 +17,7 @@ import secrets
 import sqlite3
 import struct
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -112,7 +112,7 @@ REFS: Final = {
 becomes a definition_ref row, so a check guards what the JSON alone would not."""
 
 Con = sqlite3.Connection
-Row = sqlite3.Row
+Row = sqlite3.Row | Mapping[str, Any]
 Attrs = dict[str, Any]
 Projection = Callable[[Con, Row, Attrs, str | None], None]
 HANDLERS: Final[dict[str, Projection]] = {}
@@ -132,7 +132,7 @@ def on(*types: str) -> Callable[[Projection], Projection]:
 
 def project(
     con: sqlite3.Connection,
-    event: sqlite3.Row,
+    event: Row,
     text: str | None,
     legacy_identity: Callable[[str, str], str] | None = None,
 ) -> None:
@@ -372,7 +372,7 @@ def _tag_key(con: sqlite3.Connection, key: str, version: int | None) -> tuple[st
     return str(found[0]), int(found[1])
 
 
-def _tag(con: sqlite3.Connection, e: sqlite3.Row, key: tuple[str, int], value: Any) -> None:
+def _tag(con: sqlite3.Connection, e: Row, key: tuple[str, int], value: Any) -> None:
     con.execute(
         "INSERT OR IGNORE INTO tag (subject_kind, subject_id, key_id, tag_version, value, seq)"
         " VALUES (?, ?, ?, ?, ?, ?)",
@@ -380,7 +380,7 @@ def _tag(con: sqlite3.Connection, e: sqlite3.Row, key: tuple[str, int], value: A
     )
 
 
-def _daily(con: sqlite3.Connection, e: sqlite3.Row, a: dict[str, Any]) -> None:
+def _daily(con: sqlite3.Connection, e: Row, a: dict[str, Any]) -> None:
     cost = a.get("cost_usd")
     con.execute(
         "INSERT INTO daily_span VALUES (date(? / 1000000, 'unixepoch'), ?, ?, ?, ?, ?, 1, ?, ?, ?,"
@@ -1231,14 +1231,28 @@ def _result(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 
 @on("artifact.collected")
 def _collected(con: Con, e: Row, a: Attrs, text: str | None) -> None:
-    moved = con.execute(
-        "UPDATE artifact SET body_state = 'collected', collected_seq = ? WHERE artifact_id = ?"
-        " AND body_state <> 'collected'",
-        (e["seq"], e["subject_id"]),
+    collect_bodies(con, [(e["subject_id"], e["seq"])])
+
+
+def collect_bodies(con: Con, collected: Sequence[tuple[str, int]]) -> None:
+    """Apply a collection's body-state and hold projection in its log unit."""
+    decided = """WITH decided AS (
+               SELECT json_extract(value, '$[0]') AS artifact_id,
+                      min(json_extract(value, '$[1]')) AS seq
+               FROM json_each(?) GROUP BY 1
+           ) """
+    keys = (json.dumps(collected),)
+    con.execute(
+        decided + "UPDATE artifact AS a SET body_state = 'collected', collected_seq = d.seq"
+        " FROM decided d WHERE a.artifact_id = d.artifact_id AND a.body_state <> 'collected'",
+        keys,
     )
-    if moved.rowcount:
-        con.execute("DELETE FROM artifact_body WHERE artifact_id = ?", (e["subject_id"],))
-        con.execute("DELETE FROM live_ref WHERE artifact_id = ?", (e["subject_id"],))
+    moved = (
+        " WHERE artifact_id IN (SELECT d.artifact_id FROM decided d JOIN artifact a"
+        " ON a.artifact_id = d.artifact_id AND a.collected_seq = d.seq)"
+    )
+    con.execute(decided + "DELETE FROM artifact_body" + moved, keys)
+    con.execute(decided + "DELETE FROM live_ref" + moved, keys)
 
 
 @on("artifact.restored")

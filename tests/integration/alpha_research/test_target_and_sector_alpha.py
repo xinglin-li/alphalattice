@@ -250,7 +250,13 @@ def test_sector_ema_artifact_readback_rejects_tampered_table(tmp_path) -> None:
     assert not empty_root.exists()
 
 
-def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path) -> None:
+def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path, monkeypatch) -> None:
+    from alphalattice.control.workspace_runtime.verified_facts import (
+        verified_file_digest,
+        verified_file_scope,
+    )
+    from alphalattice.kernel.identity import file_facts
+
     source, sectors = _source(60)
     policy = build_sector_context_policy(sector_revision=fixture_digest("sector context revision"))
     surface, table, payload = compile_sector_context_surface(
@@ -308,7 +314,17 @@ def test_sector_context_is_causal_and_uses_four_shared_features(tmp_path) -> Non
     values = surface.manifest.model_dump(exclude={"manifest_hash"})
     values["table_content_hash"] = fixture_digest("wrong logical table")
     wrong_table = seal_sector_context_contract(SectorContextManifest, "manifest_hash", **values)
-    store.publish(manifest=wrong_table, payload=payload)
+    fresh = store.root / "surfaces" / f"{blake3_filename(wrong_table.manifest_hash)}.parquet"
+    with verified_file_scope(fresh=True):
+        store.publish(manifest=wrong_table, payload=payload)
+        with monkeypatch.context() as scope:
+
+            def reread(*_args, **_kwargs):
+                pytest.fail("the Sector reader hashed a body its writer had just sealed")
+
+            scope.setattr(file_facts, "whole_digest", reread)
+            assert verified_file_digest(fresh) == wrong_table.payload_digest
+    assert isinstance(payload, memoryview) and payload.readonly
     with pytest.raises(SectorContextBoundaryError, match=r"sector_context_table_tampered$"):
         store.load(wrong_table.manifest_hash)
 

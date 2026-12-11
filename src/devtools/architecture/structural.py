@@ -2060,6 +2060,8 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
     "file-verification": frozenset(_FILE_TRUST_OWNERS),
     "stored-digest": frozenset(_FILE_TRUST_OWNERS),
     "unrecorded-seal": _IDENTITY_OWNERS,
+    "result-buffer-copy": frozenset(),
+    "batched-owner-sql": frozenset(),
     "catalog-write": frozenset(  # StorePort's ordered writers, by module::function
         f"alphalattice.foundation.data_layer.store::{writer}"
         for writer in (
@@ -2087,6 +2089,8 @@ _BYPASS_REPAIRS: Final[Mapping[str, str]] = {
         "verified_bytes or verified_body) and take its verified value"
     ),
     "unrecorded-seal": "record the placed file's digest with record_sealed",
+    "result-buffer-copy": "pass the Arrow buffer view to the writer",
+    "batched-owner-sql": "run the set through the existing owner's batched statement",
     "catalog-write": "write the catalog through StorePort's commit, publish or carry",
     "transaction": "run it inside kernel.storage.transaction, which begins, commits and rolls back",
     "memory-read": "read private bytes through kernel.telemetry (private_bytes or MemoryPeak)",
@@ -2120,6 +2124,28 @@ _SEAL_RECORDS = frozenset(
 )
 """The trust record's writer ports; ``record_file_fact`` records only when called with
 ``written``. ``write_sealed_file`` places and records in one call, so it places nothing here."""
+
+_RESULT_BUFFER_ENCODERS = frozenset(
+    {
+        ("alphalattice.foundation.data_layer.history_execution_outcomes", "local_qa_part_bytes"),
+        (
+            "alphalattice.foundation.data_layer.history_sector_results",
+            "encode_sector_context_payload",
+        ),
+    }
+)
+_BATCHED_SQL_CALLERS = frozenset(
+    {
+        ("alphalattice.foundation.data_layer.store", "StorePort._registered"),
+        ("alphalattice.foundation.data_layer.store", "collect_unheld"),
+        ("alphalattice.foundation.data_layer.history_validation", "write_validation_receipts"),
+        ("alphalattice.foundation.data_layer.history_validation", "record_validation_claims"),
+    }
+)
+_RESULT_SEAL_WRITER = (
+    "alphalattice.foundation.data_layer.history_sector_results",
+    "publish_sector_context",
+)
 
 
 def import_contract_violations(
@@ -2999,7 +3025,30 @@ def _owner_sites(data: bytes, module: str = "") -> list[list[Any]]:
                 holds(argument, opened, handles) for argument in getattr(n, "args", ())
             ):
                 sites.append([_line(n), "stored-digest", own])
-        if not any(isinstance(n, ast.Call) and called(n) in _SEALS for n in body):
+        if (module, own) in _RESULT_BUFFER_ENCODERS:
+            sites.extend(
+                [_line(n), "result-buffer-copy", own]
+                for n in body
+                if isinstance(n, ast.Call) and called(n) in {"bytes", "to_pybytes", "tobytes"}
+            )
+        if (module, own) in _BATCHED_SQL_CALLERS:
+            for n in body:
+                if not isinstance(n, ast.Call) or not _repeated_in_loop(n, parents):
+                    continue
+                sql = runs(n, values, own)
+                if called(n) == "read" and n.args:
+                    sql += heads(n.args[0], own)
+                if any(
+                    head is not None
+                    and head.lstrip()
+                    .upper()
+                    .startswith(("SELECT ", "WITH ", "INSERT ", "UPDATE ", "DELETE "))
+                    for head in sql
+                ):
+                    sites.append([_line(n), "batched-owner-sql", own])
+        if (module, own) != _RESULT_SEAL_WRITER and not any(
+            isinstance(n, ast.Call) and called(n) in _SEALS for n in body
+        ):
             continue  # a function that takes no byte digest places no seal
         open_: dict[str, list[ast.Call]] = {}  # each destination's placements not yet sealed
         calls = sorted(
@@ -3052,6 +3101,31 @@ def _within(
         if test(parent):
             return True
         parent = parents.get(parent)
+    return False
+
+
+def _repeated_in_loop(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    """Whether an enclosing loop can run this expression more than once."""
+    while (parent := parents.get(node)) is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            break
+        if isinstance(parent, ast.For | ast.AsyncFor):
+            if node in parent.body:
+                return True
+        elif isinstance(parent, ast.While):
+            if node is parent.test or node in parent.body:
+                return True
+        elif isinstance(parent, ast.comprehension):
+            comp = parents[parent]
+            assert isinstance(comp, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)
+            if node is not parent.iter or comp.generators[0] is not parent:
+                return True
+        elif (
+            isinstance(parent, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)
+            and node not in parent.generators
+        ):
+            return True
+        node = parent
     return False
 
 

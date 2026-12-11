@@ -1,0 +1,139 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:a59bf654ab07ad298fe4c8fa8e340fc09ec3042d1fcb560d654e440ac45303bf",
+   "successor": "blake3:5fd25c4b08386e073aee4a05078a1fb6feb48bf5e35c1a02e4bb830cf1cd2c3c",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:8da39114e17680fd33fafde9aba15aab7cfcf04e6d8a99e1c408c5f39349217e",
+   "successor": "blake3:aa01baaa83c736bd62a4aa4270a1fd95b710490f10e4acc5470258d4f533869e",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:9d1f59cdbb5d2b46171f15306c3f9477ec3a4b8a15c02c4d4226e0d3a8d6982a",
+   "successor": "blake3:540e99ed4e8d24c160ea5301425d6b20377ee57f5ee61d05a0a3e59252436db9",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a21bb93689de6161cb33399c32a18e446c9adaafc28a728853e96f428fbac74c",
+   "successor": "blake3:383e60ae5e140cdd3e202b5216b30a9ec3e063e888f68a0cd337832281d51fc3",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:89818d72eddaa9daf14990e6dfdce194cadbe1338b17a90cd8a1247f8d3d6d7a",
+   "successor": "blake3:951b01d061185e105704cac5d4a9bc10cd1db31e0bfcd7b12475b6fa122cd5b3",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:bd2371079b16f1f3da5005ef42e838e840f09ae7d4da752bb1640f12573265ac",
+   "successor": "blake3:bf0cb4145cf4a78cbd082a7f96f15d6870c8dd822f8cdf14e4c7b4066bb5b0a5",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:9897fa653e4b48017aeb9cecaceb4749b0c4109661cf7ecbed2677056ca67aac",
+   "successor": "blake3:5a5bdc9327f69f791d5668234273853bf504818f81887cb660104a52fbc78292",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:105804981abeb1deadef81dd341dc630d6ae8bc14f9735c0a76f0ccf0a9c81c8",
+   "successor": "blake3:8a01bc22d106067aa5a877e5cef1968622871e304d1acbf2c1a2318593aa29cc",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:6acfc670db3fbd6493c59fe1f9ae6473e7ddf23babfc2f51413dec79e6e57fb3",
+   "successor": "blake3:aa0addd5f89895cd2419850c8e0bf05db13ffc2fa6d6b072729dd97322b4edff",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:bdb9803ecc32ea1f73befcb75d9c48293ccd6457085fb065f9ad5808d210c071",
+   "successor": "blake3:f6cae8c55bdb3dcd4956eb72a68d3e8b3574a0fa1f0f438e2a37bf6dc7ac84b3",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:9de190724be92f7233967922c3bb0936491512d0a901cbe0c3331cbe08d2dd19",
+   "successor": "blake3:786fb0035242ece8809050307c14a8eb9b487b1e6037187fa8e9eebe4ec01d4d",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:743e1d349d3bea23625e42a4509e495266e730c0f8076337d206f3e565f0bb4d",
+   "successor": "blake3:ea0893ad77b2da057bfc81d173742cbfe1f37a6513ee67ae677091d1a35d63d8",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:5bfb868008061b3d67ce1ce2742a927139d4deb9378cd9d09b0b0d4a4b361313",
+   "successor": "blake3:4b51a72f5156df96dc34fded83760add478f8a6dc5450e511fa920691d2f65e6",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:bd35abde2016f6cef20bf8d162d7711261524672946faf19eda1de46ba3fede8",
+   "successor": "blake3:4270c24e231996ffc519ab055d48479a288cadc2c6495c6a26a1ca4bace9af16",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:bd35abde2016f6cef20bf8d162d7711261524672946faf19eda1de46ba3fede8",
+   "successor": "blake3:4270c24e231996ffc519ab055d48479a288cadc2c6495c6a26a1ca4bace9af16",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:c0af12a8f3bd2f576a3fb8058afac3aedf1f6d686fb49fe851a43c840c74661e",
+   "successor": "blake3:09f43144caa3981a8567f89dc67f56898f666a51e54dd5eeb58c9699bbc1ba36",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:c40ff52f494347de7ac519c3bfb550e021a851b122d8e94449edeff263147f52",
+   "successor": "blake3:15a64ef2bef32aa11b83e779c9a695d87d13063f2265d2cb8cc807fd7b44c2af",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d6450aea88121941b526ee09a03c87be00a56c7d2774caacbd31e656ff0e2067",
+   "successor": "blake3:d28bf0fa362c2a686e6f7d300d791cd28a0d430750085a9198fe2c756ab642a3",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:6b1d39c8d90090f72e2c5c8d4bf461016eed9706e344798bde0d9c3a04de06cf",
+   "successor": "blake3:b4f5ef0d0d1d11dae920ebe15f09bb7686334f908e59ba25872fc8e2fd0fbe7d",
+   "change": "Reuse committed result receipts and batch related data writes",
+   "reason": "Result publishers read their writer's receipt instead of counting rows, and write by sets; results unchanged, one receipt section added"
+  }
+ ]
+}

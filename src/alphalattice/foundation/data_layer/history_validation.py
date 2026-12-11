@@ -133,10 +133,34 @@ def write_validation_receipts(
             found[str(digest)] = str(artifact)
         existing_ids = list(found.values())
         with log.unit():
+            receipt_owners = {
+                digest: tuple(owners[digest]) if owners is not None else (str(owner),)
+                for digest in digests
+            }
+            requested_holds = [
+                (artifact, workspace_id)
+                for digest, artifact in found.items()
+                for workspace_id in receipt_owners[digest]
+            ]
+            held = (
+                {
+                    tuple(row)
+                    for row in log.read(
+                        """SELECT r.artifact_id, r.root_id
+                       FROM json_each(?) AS request
+                       JOIN live_ref r ON r.root_kind = 'workspace'
+                           AND r.artifact_id = json_extract(request.value, '$[0]')
+                           AND r.root_id = json_extract(request.value, '$[1]')""",
+                        (json.dumps(requested_holds),),
+                    )
+                }
+                if requested_holds
+                else set()
+            )
             for row in rows:
                 digest = str(row["receipt_hash"])
                 artifact = found.get(digest)
-                held_by = tuple(owners[digest]) if owners is not None else (str(owner),)
+                held_by = receipt_owners[digest]
                 if not held_by:
                     raise DataError(
                         "receipt has no workspace owner", code="data_layer.validation_invalid"
@@ -161,12 +185,9 @@ def write_validation_receipts(
                         workspace=held_by[0],
                         node="host",
                     )
+                    held.add((artifact, held_by[0]))
                 for workspace_id in held_by[1:] if new_artifact else held_by:
-                    if not log.read(
-                        "SELECT 1 FROM live_ref WHERE artifact_id = ?"
-                        " AND root_kind = 'workspace' AND root_id = ?",
-                        (artifact, workspace_id),
-                    ):
+                    if (artifact, workspace_id) not in held:
                         log.record(
                             "artifact.held",
                             ("artifact", artifact),
@@ -174,6 +195,7 @@ def write_validation_receipts(
                             workspace=workspace_id,
                             node="host",
                         )
+                        held.add((artifact, workspace_id))
         log.flush()
         expected = validation_receipt_table(rows, found)
         missing = expected
@@ -267,6 +289,32 @@ def validation_workspace(folder: Path) -> str:
     return str(rows[0][0])
 
 
+def _claim_rows(log: Any, names: Sequence[tuple[str, str]]) -> dict[str, list[tuple[str, str]]]:
+    """Read the requested owner and permit pairs in one log statement."""
+    rows = log.read(
+        """SELECT e.workspace_id, e.subject_id, e.attrs
+           FROM json_each(?) AS request
+           JOIN event e ON e.type = ?
+               AND e.workspace_id = json_extract(request.value, '$[0]')
+               AND e.subject_id = json_extract(request.value, '$[1]')
+           ORDER BY e.seq""",
+        (json.dumps(list(dict.fromkeys(names))), _VALIDATION_CLAIM),
+    )
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for owner, permit, attrs in rows:
+        grouped.setdefault(owner, []).append((permit, attrs))
+    return grouped
+
+
+def _claims(rows: Sequence[tuple[str, str]]) -> dict[str, dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for permit, attrs in rows:  # each event is one permit-spending decision
+        if permit in found:
+            raise DataError("the permit has multiple claims", code="data_layer.validation_invalid")
+        found[str(permit)] = json.loads(attrs)
+    return found
+
+
 def validation_claims(
     permits: Sequence[str], *, workspace: str | None = None
 ) -> dict[str, dict[str, Any]]:
@@ -278,18 +326,7 @@ def validation_claims(
         raise DataError(
             "the Host's validation history is unavailable", code="data_layer.history_unavailable"
         )
-    marks = ", ".join("?" for _ in permits)
-    rows = log.read(
-        "SELECT subject_id, attrs FROM event WHERE type = ? AND workspace_id = ?"
-        " AND subject_id IN (" + marks + ") ORDER BY seq",
-        (_VALIDATION_CLAIM, owner, *permits),
-    )
-    found: dict[str, dict[str, Any]] = {}
-    for permit, attrs in rows:  # each event is one permit-spending decision
-        if permit in found:
-            raise DataError("the permit has multiple claims", code="data_layer.validation_invalid")
-        found[str(permit)] = json.loads(attrs)
-    return found
+    return _claims(_claim_rows(log, [(owner, permit) for permit in permits]).get(owner, []))
 
 
 def validation_claim(permit: str, *, workspace: str | None = None) -> dict[str, Any] | None:
@@ -324,9 +361,12 @@ def record_validation_claims(values: Sequence[tuple[str, Mapping[str, Any]]]) ->
         for owner, value in values:
             by_owner.setdefault(owner, []).append(value)
         with log.unit():
+            prior_claims = _claim_rows(
+                log, [(owner, str(value["permit_hash"])) for owner, value in values]
+            )
+            decided = []
             for owner, claims in by_owner.items():
-                permits = [str(value["permit_hash"]) for value in claims]
-                existing = validation_claims(permits, workspace=owner)
+                existing = _claims(prior_claims.get(owner, []))
                 for value in claims:
                     permit = str(value["permit_hash"])
                     prior = existing.get(permit)
@@ -335,14 +375,10 @@ def record_validation_claims(values: Sequence[tuple[str, Mapping[str, Any]]]) ->
                             "the permit has a different claim", code="data_layer.validation_invalid"
                         )
                     if prior is None:
-                        log.record(
-                            _VALIDATION_CLAIM,
-                            ("validation_permit", permit),
-                            dict(value),
-                            workspace=owner,
-                            node="host",
-                        )
-                        existing[permit] = dict(value)
+                        claim = dict(value)
+                        decided.append((("validation_permit", permit), claim, owner))
+                        existing[permit] = claim
+            log.record_set(_VALIDATION_CLAIM, decided, node="host")
 
 
 def record_validation_claim(value: Mapping[str, Any], *, workspace: str | None = None) -> None:

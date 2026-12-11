@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.data_layer.history_runtime import (
     _hold_existing_result,
@@ -17,12 +18,18 @@ from alphalattice.foundation.data_layer.history_runtime import (
     _open,
     _record_result_count,
     catalog_projection,
+    catalog_root,
+    catalog_session,
     recording,
     store,
 )
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.reading import (
     reading_session,
+)
+from alphalattice.foundation.data_layer.result_receipts import (
+    matches_result_values,
+    read_result_receipts,
 )
 from alphalattice.foundation.data_layer.root import (
     data_root,
@@ -115,38 +122,48 @@ def write_execution_outcome(
             log.flush()
         else:  # another workspace's equal outcome: this one keeps it too
             _hold_existing_result(log, artifact)
-        count = storage.first(
-            port.lake.execute(
-                "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?",
-                (artifact,),
-            )
-        )[0]
-        if count == 0:
-            with stage(
-                root,
-                "execution_outcome",
-                None,
-                table.append_column("artifact_id", pa.repeat(pa.scalar(artifact), table.num_rows)),
-            ) as staged:
-                port.commit(staged)
-        elif count != table.num_rows:
-            raise DataError("the outcome body is incomplete", code="data_layer.outcome_incomplete")
-        else:
-            columns = ", ".join('"' + name.replace('"', '""') + '"' for name in table.column_names)
-            held = (
-                port.lake.sql(
-                    f"SELECT {columns} FROM lake.results.execution_outcome WHERE artifact_id = ? "
-                    "ORDER BY formation_session, listing_id",
-                    params=(artifact,),
-                )
-                .to_arrow_table()
-                .cast(table.schema)
-            )
-            if not held.equals(table):
+        receipts = port.result_receipts({"execution_outcome": [artifact]}) if profile else {}
+        if not matches_result_values(receipts.get(("execution_outcome", artifact)), table):
+            with span("read", "result_body_rows"):
+                count = storage.first(
+                    port.lake.execute(
+                        "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?",
+                        (artifact,),
+                    )
+                )[0]
+            if count == 0:
+                with stage(
+                    root,
+                    "execution_outcome",
+                    None,
+                    table.append_column(
+                        "artifact_id", pa.repeat(pa.scalar(artifact), table.num_rows)
+                    ),
+                ) as staged:
+                    port.commit(staged)
+            elif count != table.num_rows:
                 raise DataError(
-                    "the outcome identity is already bound to different values",
-                    code="data_layer.outcome_incomplete",
+                    "the outcome body is incomplete", code="data_layer.outcome_incomplete"
                 )
+            else:
+                columns = ", ".join(
+                    '"' + name.replace('"', '""') + '"' for name in table.column_names
+                )
+                with span("read", "result_body_rows"):
+                    held = (
+                        port.lake.sql(
+                            f"SELECT {columns} FROM lake.results.execution_outcome"
+                            " WHERE artifact_id = ? ORDER BY formation_session, listing_id",
+                            params=(artifact,),
+                        )
+                        .to_arrow_table()
+                        .cast(table.schema)
+                    )
+                if not held.equals(table):
+                    raise DataError(
+                        "the outcome identity is already bound to different values",
+                        code="data_layer.outcome_incomplete",
+                    )
         _record_result_count(log, artifact, table.num_rows)
         return artifact
 
@@ -259,12 +276,26 @@ def execution_outcome_rows(
 
 def execution_outcome_extent(content_hash: str) -> tuple[str, int]:
     """Verify the selected outcome's body exists and give its artifact id and exact row count."""
-    query = "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?"
-    with _execution_outcome_query(content_hash, query) as found:
-        if found is None:
+    root = catalog_root()
+    with catalog_session(root) as reader:
+        if reader is None:
+            raise DataError(
+                "the outcome catalog is unavailable", code="data_layer.history_unavailable"
+            )
+        artifact = _recorded_outcome_artifact_id(content_hash)
+        if artifact is None:
             raise _missing_outcome()
-        artifact, result = found
-        count = result.to_arrow_table().column(0)[0].as_py()
+        with storage.transaction(reader, begin="BEGIN"):
+            receipts = read_result_receipts(reader, root, {"execution_outcome": [artifact]})
+            if (receipt := receipts.get(("execution_outcome", artifact))) is not None:
+                return artifact, receipt.rows
+            with span("read", "result_body_rows"):
+                (count,) = storage.first(
+                    reader.execute(
+                        "SELECT count(*) FROM lake.results.execution_outcome WHERE artifact_id = ?",
+                        (artifact,),
+                    )
+                )
     if not count:
         raise _missing_outcome()
     return artifact, int(count)
@@ -371,14 +402,14 @@ def read_local_qa_ipc(content: bytes) -> pa.Table:
     return pa.ipc.open_stream(pa.py_buffer(content)).read_all()
 
 
-def local_qa_part_bytes(table: pa.Table) -> bytes:
+def local_qa_part_bytes(table: pa.Table) -> memoryview:
     """Encode an immutable Local QA part with the recorded Parquet format."""
     import pyarrow as pa  # lazy: Arrow is the optional data extra
     import pyarrow.parquet as pq  # lazy: only Local QA part encoding needs Parquet
 
     sink = pa.BufferOutputStream()
     pq.write_table(table, sink, compression="zstd")
-    return cast(bytes, sink.getvalue().to_pybytes())
+    return memoryview(sink.getvalue()).cast("B").toreadonly()
 
 
 def read_local_qa_part(

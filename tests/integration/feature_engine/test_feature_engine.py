@@ -480,16 +480,28 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
         persistence.assert_ready(catalog_hash)
 
     discarded: list[int] = []
+    deletion_statements = []
     discard = FeatureStateRepository.discard_part_rows
 
     def counted(self, part_hash, *, _connection):
-        discarded.append(discard(self, part_hash, _connection=_connection))
+        connection_type = type(_connection)
+        execute = connection_type.execute
+
+        def observe(connection, sql, *args, **kwargs):
+            if connection is _connection and "feature_daily_current" in sql:
+                deletion_statements.append(sql)
+            return execute(connection, sql, *args, **kwargs)
+
+        with monkeypatch.context() as scope:
+            scope.setattr(connection_type, "execute", observe)
+            discarded.append(discard(self, part_hash, _connection=_connection))
         return discarded[-1]
 
     monkeypatch.setattr(FeatureStateRepository, "discard_part_rows", counted)
     outcome = service.build(request, observed_at=NOW + timedelta(hours=2), refresh_sector=False)
     assert outcome.status is FeatureBuildStatus.COMPLETED, outcome
     assert discarded == [len(written)]
+    assert deletion_statements == ["DELETE FROM feature_daily_current WHERE catalog_hash = ?"]
     assert held.ledger.pending_first_load(column_hash) is None
     head = held.ledger.require_head(column_hash)
     assert head.transition_cursor == 1 and head.predecessor_head_hash == genesis.head_hash

@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import catalog_archive_sources
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
+from alphalattice.foundation.data_layer.result_receipts import read_result_receipts
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel.identity import Stamp
 
@@ -175,18 +177,32 @@ def _held_covariance_profiles(
         )
 
 
-def _coordinate_counts(cursor: Any, identities: Sequence[str]) -> list[tuple[str, int, int]]:
-    return cursor.execute(
-        """
-        SELECT a.artifact_id,
-            (SELECT count(*) FROM lake.results.risk_covariance_order o
-             WHERE o.artifact_id = a.artifact_id),
-            (SELECT count(*) FROM lake.results.risk_covariance_cell c
-             WHERE c.artifact_id = a.artifact_id)
-        FROM unnest(?::VARCHAR[]) AS a(artifact_id)
-        """,
-        (list(identities),),
-    ).fetchall()
+def _coordinate_counts(
+    cursor: Any, root: Path, identities: Sequence[str]
+) -> list[tuple[str, int, int]]:
+    order, cell = "risk_covariance_order", "risk_covariance_cell"
+    proved = read_result_receipts(cursor, root, {order: identities, cell: identities})
+    counts = {
+        artifact: (proved[order, artifact].rows, proved[cell, artifact].rows)
+        for artifact in identities
+        if (order, artifact) in proved and (cell, artifact) in proved
+    }
+    missing = [artifact for artifact in identities if artifact not in counts]
+    if missing:
+        with span("read", "result_body_rows"):
+            present = cursor.execute(
+                """
+                SELECT a.artifact_id,
+                    (SELECT count(*) FROM lake.results.risk_covariance_order o
+                     WHERE o.artifact_id = a.artifact_id),
+                    (SELECT count(*) FROM lake.results.risk_covariance_cell c
+                     WHERE c.artifact_id = a.artifact_id)
+                FROM unnest(?::VARCHAR[]) AS a(artifact_id)
+                """,
+                (missing,),
+            ).fetchall()
+        counts.update({artifact: (orders, cells) for artifact, orders, cells in present})
+    return [(artifact, *counts[artifact]) for artifact in identities]
 
 
 def read_risk_covariance(
@@ -244,7 +260,9 @@ def read_risk_covariance(
             retry_unadmitted
             and not len(result)
             and len(profiles) == len(ids)
-            and all(order == cells == 0 for _, order, cells in _coordinate_counts(cursor, ids))
+            and all(
+                order == cells == 0 for _, order, cells in _coordinate_counts(cursor, where, ids)
+            )
         ):
             return None
 
@@ -400,7 +418,7 @@ def write_risk_covariance(
                     raise DataError(
                         "the Risk catalog is unavailable", code="data_layer.history_unavailable"
                     )
-                counts = _coordinate_counts(cursor, ids)
+                counts = _coordinate_counts(cursor, port.root, ids)
             for identity, order_count, cell_count in counts:
                 if order_count == cell_count == 0:
                     continue  # the profile survived an interrupted first admission

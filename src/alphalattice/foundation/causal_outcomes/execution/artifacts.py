@@ -266,7 +266,12 @@ class _ExecutionOutcomeArtifactStore:
         return head, history.read_local_qa_ipc(content)
 
     def _write_local_qa(
-        self, path: Path, content: bytes, *, replace: bool = False, digest: str | None = None
+        self,
+        path: Path,
+        content: bytes | memoryview,
+        *,
+        replace: bool = False,
+        digest: str | None = None,
     ) -> None:
         if path.exists():
             existing = path.read_bytes()

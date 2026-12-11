@@ -779,18 +779,18 @@ class FeatureStateRepository(WorkspaceRepository):
         admitted = list(self._resolve_catalog_layer().part_hashes)
         counted = storage.first(
             _connection.execute(
-                "SELECT count(*) FROM feature_daily_current "
+                "DELETE FROM feature_daily_current "
                 "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
                 [admitted],
             )
         )
         retired = int(counted[0]) if counted is not None else 0
         if retired:
-            for table in ("feature_daily_current", "feature_ineligibility_run"):
-                _connection.execute(
-                    f"DELETE FROM {table} WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
-                    [admitted],
-                )
+            _connection.execute(
+                "DELETE FROM feature_ineligibility_run "
+                "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
+                [admitted],
+            )
             self._clear_feature_year_seals(_connection)
         return retired
 
@@ -813,12 +813,13 @@ class FeatureStateRepository(WorkspaceRepository):
         with storage.transaction(_connection):
             counted = storage.first(
                 _connection.execute(
-                    "SELECT count(*) FROM feature_daily_current WHERE catalog_hash = ?",
+                    "DELETE FROM feature_daily_current WHERE catalog_hash = ?",
                     [catalog_hash],
                 )
             )
-            for table in ("feature_daily_current", "feature_ineligibility_run"):
-                _connection.execute(f"DELETE FROM {table} WHERE catalog_hash = ?", [catalog_hash])
+            _connection.execute(
+                "DELETE FROM feature_ineligibility_run WHERE catalog_hash = ?", [catalog_hash]
+            )
             self._clear_feature_year_seals(_connection)
         return int(counted[0]) if counted is not None else 0
 

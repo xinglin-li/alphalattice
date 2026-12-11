@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.foundation.data_layer.history_runtime import (
     _array_reader,
     _once,
@@ -21,6 +22,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     store,
 )
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
+from alphalattice.foundation.data_layer.result_receipts import matches_result_values
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
@@ -111,36 +113,43 @@ def write_portfolio_result(
                 "The sealed series of a Portfolio artifact.",
                 workspace=workspace,
             )
-        count = storage.first(
-            port.lake.execute(
-                f"SELECT count(*) FROM lake.results.{result_table} WHERE artifact_id = ?",
-                (artifact,),
-            )
-        )[0]
-        if count == 0:
-            with stage(
-                root,
-                result_table,
-                None,
-                table.append_column("artifact_id", pa.repeat(pa.scalar(artifact), table.num_rows)),
-            ) as staged:
-                port.commit(staged)
-        elif count != table.num_rows:
-            raise DataError("benchmark body is incomplete", code="data_layer.benchmark_invalid")
-        else:
-            held = (
-                port.lake.sql(
-                    f"SELECT {selected} FROM lake.results.{result_table}"
-                    f" WHERE artifact_id = ? ORDER BY {order}",
-                    params=(artifact,),
-                )
-                .to_arrow_table()
-                .cast(table.schema)
-            )
-            if not held.equals(table):
-                raise DataError(
-                    "benchmark identity has different values", code="data_layer.benchmark_invalid"
-                )
+        receipts = port.result_receipts({result_table: [artifact]}) if profile else {}
+        if not matches_result_values(receipts.get((result_table, artifact)), table):
+            with span("read", "result_body_rows"):
+                count = storage.first(
+                    port.lake.execute(
+                        f"SELECT count(*) FROM lake.results.{result_table} WHERE artifact_id = ?",
+                        (artifact,),
+                    )
+                )[0]
+            if count == 0:
+                with stage(
+                    root,
+                    result_table,
+                    None,
+                    table.append_column(
+                        "artifact_id", pa.repeat(pa.scalar(artifact), table.num_rows)
+                    ),
+                ) as staged:
+                    port.commit(staged)
+            elif count != table.num_rows:
+                raise DataError("benchmark body is incomplete", code="data_layer.benchmark_invalid")
+            else:
+                with span("read", "result_body_rows"):
+                    held = (
+                        port.lake.sql(
+                            f"SELECT {selected} FROM lake.results.{result_table}"
+                            f" WHERE artifact_id = ? ORDER BY {order}",
+                            params=(artifact,),
+                        )
+                        .to_arrow_table()
+                        .cast(table.schema)
+                    )
+                if not held.equals(table):
+                    raise DataError(
+                        "benchmark identity has different values",
+                        code="data_layer.benchmark_invalid",
+                    )
         arrays._hold(log, str(artifact), workspace)
         _record_result_count(log, artifact, table.num_rows)
         return str(artifact)

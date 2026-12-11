@@ -63,6 +63,13 @@ def test_a_table_hashes_its_rows_never_the_bytes_they_lie_in(form, monkeypatch):
     hashed = arrow_identity.arrow_table_content_hash
     assert (hashed(left) == hashed(right)) is (form in EQUAL)
     if form == "two batch layouts":
+        with right.to_reader(max_chunksize=2) as reader:
+            assert hashed(reader, row_count=len(right)) == hashed(left)
+        with (
+            right.to_reader(max_chunksize=2) as reader,
+            pytest.raises(ValueError, match="do not cover the claimed row count"),
+        ):
+            hashed(reader, row_count=len(right) - 1)
         hashes = []
         values = list(range(2048))
         table = pa.table({"x": values})

@@ -55,6 +55,15 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     publish_panel_part,
     read_panel_part,
 )
+from alphalattice.foundation.data_layer.result_receipts import (
+    RESULT_RECEIPT_TABLES,
+    RESULT_RECEIPT_VERSION,
+    RESULT_RECEIPTS,
+    RESULT_VALUE_ORDER,
+    ResultExtent,
+    read_result_receipts,
+    write_result_receipts,
+)
 from alphalattice.foundation.data_layer.root import (
     OWED_EVENTS_VERSION,
     CatalogPartSources,
@@ -246,6 +255,8 @@ class Staged(NamedTuple):
     """A legacy batch's lag rule, by name and version; None for an observed one."""
     artifacts: tuple[str, ...] = ()
     """A results admission's artifact ids, its rows' lineage; empty for a world one."""
+    value_schema: Any = None
+    """For a single comparable result, the type projection its publisher compares."""
 
 
 class StagedSet(NamedTuple):
@@ -304,6 +315,8 @@ class _Block:
 
     def __init__(self) -> None:
         self.owed: list[dict[str, Any]] = []
+        self.result_tables: dict[str, Any] = {}
+        self.result_files: dict[str, Any] = {}
         self.staging: list[str] = []
         self.published: list[Callable[[], None]] = []
         self.writing = False
@@ -540,7 +553,7 @@ class StorePort:
             for name in sorted(block.made):
                 run(LOOKUPS[name][3]).complete()
             if block.owed:
-                info = {"version": OWED_EVENTS_VERSION, "events": block.owed}
+                info = _commit_info(block.owed, block.result_tables, block.result_files)
                 run(
                     "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                     (canonical(info).decode(),),
@@ -570,6 +583,15 @@ class StorePort:
                 publish()
             else:
                 self._block.published.append(publish)
+
+    def result_receipts(
+        self, requested: Mapping[str, Sequence[str]]
+    ) -> dict[tuple[str, str], ResultExtent]:
+        """Read committed extents while the writer's body state stays stable."""
+        with self._writer:
+            if self._block is not None:
+                return {}
+            return read_result_receipts(self.lake, self.root, requested)
 
     def catalog_read(
         self, tables: Collection[str], snapshot: int | str | None = None
@@ -1503,16 +1525,34 @@ class StorePort:
             row[0] for row in self.lake.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()
         }
         named = set() if staged.provider_id is None else {("provider", staged.provider_id)}
-        for column, family in LINEAGES.items():
-            if column in columns and column != "provider_id":
-                found = self.lake.execute(f"SELECT DISTINCT {column} FROM {source}")
-                named |= {(family, value) for (value,) in found.fetchall()}
-        for family, value in sorted(named):
-            known = self.log.read(
-                "SELECT 1 FROM definition_lineage WHERE family = ? AND definition_id = ?",
-                (family, value),
+        staged_lineages = [
+            (column, family)
+            for column, family in LINEAGES.items()
+            if column in columns and column != "provider_id"
+        ]
+        if staged_lineages:
+            projection = ", ".join(f"list(DISTINCT {column})" for column, _ in staged_lineages)
+            lists = storage.first(self.lake.execute(f"SELECT {projection} FROM {source}"))
+            for (_, family), values in zip(staged_lineages, lists, strict=True):
+                named.update((family, value) for value in values or ())
+        if named:
+            missing_lineage = self.log.read(
+                """WITH requested AS (
+                    SELECT key AS position, json_extract(value, '$[0]') AS family,
+                           json_extract(value, '$[1]') AS definition_id
+                    FROM json_each(?)
+                )
+                SELECT r.family, r.definition_id
+                FROM requested r
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM definition_lineage d
+                    WHERE d.family = r.family AND d.definition_id = r.definition_id
+                )
+                ORDER BY r.position LIMIT 1""",
+                (json.dumps(sorted(named)),),
             )
-            if not known:
+            if missing_lineage:
+                family, value = missing_lineage[0]
                 raise DataError(
                     f"no {family} lineage has the id {value}; register the {family}, then commit",
                     code="data_layer.lineage_unregistered",
@@ -1633,6 +1673,7 @@ class StorePort:
     ) -> int:
         """Write every nonempty table in one snapshot; `_write` checks the named results keys."""
         writes = []
+        receipt_inputs = {}
         for batch in tables:
             if not batch.row_count:
                 continue
@@ -1642,6 +1683,8 @@ class StorePort:
                 else ordered_sources[batch.table]
             )
             writes.append((batch.table, f"SELECT * FROM {relation}"))
+            if batch.table in RESULT_RECEIPT_TABLES:
+                receipt_inputs[batch.table] = (relation, batch.value_schema)
         count = sum(batch.row_count for batch in tables)
         if count:
             owed = self._owed(staged, known, None, count, {}, 0)
@@ -1650,7 +1693,13 @@ class StorePort:
                 if ordered_sources is not None
                 else None
             )
-            self._write(staged.admission_id, writes, owed, ordered_artifacts=artifacts)
+            self._write(
+                staged.admission_id,
+                writes,
+                owed,
+                ordered_artifacts=artifacts,
+                receipt_inputs=receipt_inputs,
+            )
         return count
 
     def _write(
@@ -1661,6 +1710,7 @@ class StorePort:
         *,
         retain: bool = False,
         ordered_artifacts: Mapping[str, tuple[str, ...]] | None = None,
+        receipt_inputs: Mapping[str, tuple[str, Any]] | None = None,
     ) -> None:
         """Put the owed event and every table's writes in the same catalog transaction. A results
         table's keys are checked inside it, so the checks and the writes read one catalog state."""
@@ -1668,17 +1718,31 @@ class StorePort:
         if block is not None:  # the block's transaction, which its end commits or rolls back
             block.writing = True
             self._statements(admission, writes, retain=retain, ordered_artifacts=ordered_artifacts)
+            if receipt_inputs:
+                write_result_receipts(
+                    self.lake, self.root, receipt_inputs, block.result_tables, block.result_files
+                )
             block.writing = False
             block.owed.append(owed)
             return
         run = self.lake.execute
         with storage.transaction(self.lake, begin="BEGIN"):
-            info = {"version": OWED_EVENTS_VERSION, "events": [owed]}
+            tables: dict[str, Any] = {}
+            files: dict[str, Any] = {}
+            if receipt_inputs:
+                self._statements(
+                    admission, writes, retain=retain, ordered_artifacts=ordered_artifacts
+                )
+                write_result_receipts(self.lake, self.root, receipt_inputs, tables, files)
+            info = _commit_info([owed], tables, files)
             run(
                 "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                 (canonical(info).decode(),),
             ).complete()
-            self._statements(admission, writes, retain=retain, ordered_artifacts=ordered_artifacts)
+            if not receipt_inputs:
+                self._statements(
+                    admission, writes, retain=retain, ordered_artifacts=ordered_artifacts
+                )
 
     def _statements(
         self,
@@ -2072,6 +2136,21 @@ class StorePort:
         )
 
 
+def _commit_info(
+    events: Sequence[dict[str, Any]],
+    tables: Mapping[str, Any],
+    files: Mapping[str, Any],
+) -> dict[str, Any]:
+    info: dict[str, Any] = {"version": OWED_EVENTS_VERSION, "events": events}
+    if tables:
+        info[RESULT_RECEIPTS] = {
+            "version": RESULT_RECEIPT_VERSION,
+            "tables": tables,
+            "files": files,
+        }
+    return info
+
+
 def _staged_rows(root: Path, staged: Staged) -> str:
     """The relation of a staged admission's rows: its Parquet file under staging."""
     parquet = root / "staging" / staged.admission_id / f"{staged.table}.parquet"
@@ -2153,7 +2232,12 @@ def stage(
                     pq.write_table(data, path)
                     keys, count = data, data.num_rows
                 artifacts = _result_artifacts(keys) if name in RESULTS_KEYS else ()
-                tables.append(Staged(admission, name, provider_id, count, lag, artifacts))
+                value_schema = None
+                if name in RESULT_VALUE_ORDER and len(artifacts) == 1:
+                    value_schema = data.schema.remove(data.schema.get_field_index("artifact_id"))
+                tables.append(
+                    Staged(admission, name, provider_id, count, lag, artifacts, value_schema)
+                )
         except BaseException as error:
             try:
                 for name, _ in prepared:
@@ -2574,11 +2658,16 @@ def collect_unheld(
         before = max(0, log.clock() - age)
         with log.unit():
             found = governance.unheld(log.read, before)
-            for artifact, storage in found:
-                log.record("artifact.collected", ("artifact", artifact), {})
-                if storage in governance.BODY_HANDLES:
-                    folder, kind = governance.BODY_HANDLES[storage]
-                    log.queue_deletion(f"{folder}/{artifact}", kind, "collected")
+            log.record_set(
+                "artifact.collected", [(("artifact", artifact), {}, None) for artifact, _ in found]
+            )
+            bodies = [
+                (f"{folder}/{artifact}", kind)
+                for artifact, storage in found
+                if storage in governance.BODY_HANDLES
+                for folder, kind in (governance.BODY_HANDLES[storage],)
+            ]
+            log.queue_deletions(bodies, "collected")
         log.flush()
         remove_bodies(root, log, lake)
         import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3

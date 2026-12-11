@@ -250,7 +250,7 @@ def compile_sector_context_surface(
     sector_by_listing_id: Mapping[str, str],
     formation_sessions: tuple[date, ...] | None = None,
     reference_eligible: npt.NDArray[np.bool_] | None = None,
-) -> tuple[SectorContextSurface, pa.Table, bytes]:
+) -> tuple[SectorContextSurface, pa.Table, memoryview]:
     """Publish only context observable by each formation close."""
     from alphalattice.foundation.data_layer.history import (  # lazy: the Data compatibility encoder
         encode_sector_context_payload,

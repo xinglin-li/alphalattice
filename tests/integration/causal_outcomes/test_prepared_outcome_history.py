@@ -215,6 +215,8 @@ def test_artifact_preparation_still_requires_the_output_capacity_owner(tmp_path)
 @pytest.mark.parametrize("nulls", ["none", "all", "mixed"])
 @pytest.mark.parametrize("chunked", [False, True])
 def test_prepared_arrow_buffers_match_the_row_builders_exact_ipc(tmp_path, length, nulls, chunked):
+    from alphalattice.foundation.data_layer import history
+
     source = _source(through=date(2026, 9, 24), listing_ids=("A",))
     nan = struct.unpack("<d", bytes.fromhex("a50000000000f87f"))[0]
     special = (-0.0, nan, float("inf"), 0.0, float("-inf"), 0.25)
@@ -241,6 +243,8 @@ def test_prepared_arrow_buffers_match_the_row_builders_exact_ipc(tmp_path, lengt
     sessions = days[:length] if length else (days[-1],)
     expected, _, _ = local_qa_snapshot_rows(source, sessions=sessions, through=source.through)
     assert expected.num_rows == length
+    part_buffer = history.local_qa_part_bytes(expected)
+    assert isinstance(part_buffer, memoryview) and part_buffer.readonly
     root = tmp_path / "artifacts"
     admissions = []
     cold = PreparedLocalQASnapshotRows(source, artifact_root=root, capacity=admissions.append)
