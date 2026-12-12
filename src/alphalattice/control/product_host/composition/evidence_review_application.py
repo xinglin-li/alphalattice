@@ -3637,6 +3637,31 @@ class EvidenceReviewApplication:
             )
         return selections
 
+    def bound_assessment(
+        self,
+        selector: BookSelector | None,
+        *,
+        dossier_hash: str,
+        policy_hash: str,
+        schema_hash: str,
+        read_at: datetime | None,
+    ) -> tuple[PortfolioReviewDossier, CROHostPolicyBinding] | ReviewOutcome:
+        """Read the dossier a CRO bundle binds and refuse changed evidence or rules."""
+        chosen = self._review_selector(selector)
+        if isinstance(chosen, ReviewOutcome):
+            return chosen
+        dossier = self._resolve_review_dossier(chosen, read_at=read_at)
+        if isinstance(dossier, ReviewOutcome):
+            return dossier
+        policy = self._decision_policy()
+        if (
+            dossier.dossier_hash != dossier_hash
+            or policy.binding_hash != policy_hash
+            or assessment_schema_hash(dossier) != schema_hash
+        ):
+            raise PortfolioEvidenceReviewError("chief_risk_officer.external_review_binding_changed")
+        return dossier, policy
+
     def submit_assessment(
         self,
         *,
@@ -3661,19 +3686,16 @@ class EvidenceReviewApplication:
             raise PortfolioEvidenceReviewError(
                 "chief_risk_officer.external_submission_entry_required"
             )
-        chosen = self._review_selector(selector)
-        if isinstance(chosen, ReviewOutcome):
-            return chosen
-        dossier = self._resolve_review_dossier(chosen, read_at=read_at)
-        if isinstance(dossier, ReviewOutcome):
-            return dossier
-        policy = self._decision_policy()
-        if (
-            dossier.dossier_hash != dossier_hash
-            or policy.binding_hash != policy_hash
-            or assessment_schema_hash(dossier) != schema_hash
-        ):
-            raise PortfolioEvidenceReviewError("chief_risk_officer.external_review_binding_changed")
+        bound = self.bound_assessment(
+            selector,
+            dossier_hash=dossier_hash,
+            policy_hash=policy_hash,
+            schema_hash=schema_hash,
+            read_at=read_at,
+        )
+        if isinstance(bound, ReviewOutcome):
+            return bound
+        dossier, policy = bound
         screened = screen_review_answer(answer, dossier=dossier)
         binding: dict[str, object] = {
             "role": "chief_risk_officer.reviewer",

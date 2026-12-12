@@ -24,14 +24,22 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
 
 from alphalattice.control.product_host.composition.answer_turns import ANALYST_PART_ANSWERS
+from alphalattice.control.product_host.composition.evidence_review_application import (
+    CARRIED_LISTINGS,
+    ReviewOutcome,
+)
 from alphalattice.control.product_host.composition.evidence_review_bundles import (
+    STALE_BUNDLE_CODES,
     EvidenceReviewBundles,
+    agent_bundle_refusal,
+    bundle_book,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.roads import (
@@ -523,6 +531,59 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
     }
 
 
+def _ended_folder_refusal(
+    host: Any, folder: str, refs: Mapping[str, Any], caller: OperationCaller
+) -> dict[str, Any] | None:
+    """An ended review still reads from its published CRO folder while its binding holds."""
+    publication = refs.get("publication")
+    if not publication:
+        return None
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (  # lazy: CRO
+        BookSelector,
+        PortfolioEvidenceReviewError,
+    )
+
+    named = bundle_directory_key(folder)
+    published = any(
+        bundle_directory_key(receipt["bundle_directory"]) == named
+        for receipt in refs.get("receipts", ())
+        if receipt.get("bundle_directory")
+    )
+    bundle = EvidenceReviewBundles(host.review).agent_bundle(folder)
+    if (bundle is None and not published) or (bundle is not None and bundle.role != "CRO"):
+        return None  # an Analyst or collection can still read the end
+    book = publication["subject"] if bundle is None else bundle_book(bundle.submission)
+    if published and bundle is not None:
+        request = validate_request_document(
+            {"operation": "EVIDENCE_CRO", **book}
+        ).to_operation_request()
+        submission = bundle.submission
+        read_at = submission.get("review_read_at")
+        try:
+            bound = host.review.bound_assessment(
+                BookSelector(**{name: getattr(request, name) for name in book}) if book else None,
+                dossier_hash=submission["review_dossier_hash"],
+                policy_hash=submission["review_policy_hash"],
+                schema_hash=submission["review_schema_hash"],
+                read_at=None if read_at is None else datetime.fromisoformat(read_at),
+            )
+        except PortfolioEvidenceReviewError as error:
+            if str(error) not in STALE_BUNDLE_CODES:
+                raise
+        else:
+            if not isinstance(bound, ReviewOutcome):
+                return None
+    from . import committee  # lazy: the stale bundle's way to its published committee
+
+    return committee.lead_way(
+        host,
+        book,
+        bundle is not None and committee.threaded(host.goals.store, bundle),
+        caller,
+        agent_bundle_refusal("agent_bundle.preparation_stale"),
+    )
+
+
 def _refused(error: LocalResearchClientError) -> dict[str, Any]:
     return {"status": "REFUSED", "failure_code": str(error).partition(":")[0], "detail": str(error)}
 
@@ -700,8 +761,6 @@ def _date_read(
     if found.readback.get("strategy_package_id") != package:
         return _subject_refused("the update is another strategy's")
     walk.state["found"] = found
-    from .evidence_review_application import CARRIED_LISTINGS  # lazy: the date's Evidence
-
     token = CARRIED_LISTINGS.set(listings)  # the Evidence owner reuses only what the book read
     try:
         if (stopped := _preparation(walk)) is not None:
@@ -1041,6 +1100,7 @@ EVIDENCE_REVIEW = RoadSpec(
     walk=_chain,
     refs=_refs,
     asked=_asked,
+    ended_folder_refusal=_ended_folder_refusal,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     # New briefs take the update. Saved version-3 briefs could still be waiting for its handoff.
     handed={"update_task_id": ("book_task_id", "briefs", "date")},

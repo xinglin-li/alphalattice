@@ -233,6 +233,10 @@ class RoadSpec:
     """What the person reads beside a PERSON_DECISION's question, read from its owners through
     a walk's chain whenever the answer is read (`Roads.asked`): fields added to the checkpoint's
     answer, never kept in the checkpoint, which keeps references only."""
+    ended_folder_refusal: (
+        Callable[[Any, str, Mapping[str, Any], OperationCaller], dict[str, Any] | None] | None
+    ) = None
+    """Check the requested answer folder against the owners' records before reading an end."""
 
     def late_of(self, inputs: Mapping[str, Any]) -> dict[str, str]:
         """The road's late inputs for these bound inputs, each to the step that first reads it:
@@ -654,14 +658,19 @@ class Roads:
     # ------------------------------------------------------------ the calls
 
     def propose(
-        self, road: str, given: Mapping[str, Any] | None, folder: str | None = None
+        self,
+        road: str,
+        given: Mapping[str, Any] | None,
+        folder: str | None = None,
+        *,
+        caller: OperationCaller,
     ) -> dict[str, Any]:
         """The road's steps, kinds and operations for these inputs, and its id once approved.
 
         With `folder`, the newest road of this name whose checkpoints named that answer folder
         or the collection holding it, and the folders its held checkpoint still awaits: what
         `review continue` sends before it runs the road on; no road id when none did, and its
-        `ended` outcome when that road has ended."""
+        `ended` outcome when that road has ended, after the folder's owner checks it."""
         spec = self.specs[road]
         located = None if folder is None else self.ledger.located(spec.name, folder)
         state = None if located is None else self.ledger.read(located)
@@ -670,6 +679,15 @@ class Roads:
             approved = self.ledger.joined(spec, inputs)
         else:
             inputs, approved = ({} if state is None else dict(state.inputs)), located
+            check = spec.ended_folder_refusal
+            if (
+                state is not None
+                and state.ended is not None
+                and check is not None
+                and (refusal := check(self.operations, folder, state.ended_refs or {}, caller))
+                is not None
+            ):
+                return refusal
         awaited: dict[str, Any] = {}
         if state is not None and state.ended is None and (held_at := state.checkpoint):
             awaited = {
@@ -1679,7 +1697,10 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                 assert request.road is not None
                 folder = request.bundle_directory
                 return owner.propose(
-                    request.road, request.road_inputs, None if folder is None else str(folder)
+                    request.road,
+                    request.road_inputs,
+                    None if folder is None else str(folder),
+                    caller=call.caller,
                 )
             case "ROAD_RUN":
                 wake = None if request.wake_thread is None else {"thread": request.wake_thread}
