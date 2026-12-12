@@ -28,7 +28,6 @@ if str(PLAYPEN_SRC) not in sys.path:
 
 import numpy as np  # noqa: E402
 import pyarrow as pa  # noqa: E402
-import pyarrow.parquet as pq  # noqa: E402
 
 from alphalattice.capabilities.alpha_modeling.adapters.lightgbm_dynamic_panel import (  # noqa: E402
     DynamicPanelLightGBMParameters,
@@ -55,6 +54,8 @@ from alphalattice.control.product_host.research_authoring.panel_methodology_sour
     resolve_corrected_feature_t_panel_source,
     resolve_corrected_panel_snapshot_hash,
 )
+from alphalattice.foundation.data_layer.arrays import write_parquet_file  # noqa: E402
+from alphalattice.foundation.data_layer.root import mapped_body  # noqa: E402
 from alphalattice.investment.alpha_research.experiments.panel_methodology_models import (  # noqa: E402
     build_panel_model_catalog,
 )
@@ -502,7 +503,6 @@ def _write_month(
 ) -> dict[str, Any]:
     shard = output_root / "score-shards" / f"{month}.parquet"
     shard.parent.mkdir(parents=True, exist_ok=True)
-    temporary = shard.with_suffix(".parquet.tmp")
     table = pa.table(
         {
             "formation_session": pa.array(projection.row_sessions, type=pa.date32()),
@@ -510,8 +510,7 @@ def _write_month(
             "score": pa.array(scores, type=pa.float64()),
         }
     )
-    pq.write_table(table, temporary, compression="zstd", version="2.6")
-    temporary.replace(shard)
+    write_parquet_file(shard, table)
     shard_hash = _sha256(shard)
     receipt = {
         **receipt,
@@ -560,15 +559,18 @@ def _load_completed(output_root: Path, month: str) -> dict[str, Any] | None:
 
 
 def _consolidate(output_root: Path, receipts: list[dict[str, Any]]) -> dict[str, Any]:
-    tables = [
-        pq.read_table(output_root / value["artifact_relative_path"])
-        for value in sorted(receipts, key=lambda item: item["month"])
-    ]
+    tables = []
+    for value in sorted(receipts, key=lambda item: item["month"]):
+        with mapped_body(output_root / value["artifact_relative_path"]) as body:
+            # The original Arrow dataset read's batches determine the encoded bytes.
+            tables.append(
+                pa.Table.from_batches(
+                    body.batches(batch_size=131_072), schema=body.parquet().schema_arrow
+                )
+            )
     combined = pa.concat_tables(tables)
     surface = output_root / "monthly-alpha-scores.parquet"
-    temporary = surface.with_suffix(".parquet.tmp")
-    pq.write_table(combined, temporary, compression="zstd", version="2.6")
-    temporary.replace(surface)
+    write_parquet_file(surface, combined)
     sessions = combined.column("formation_session").to_pylist()
     listings = combined.column("listing_id").to_pylist()
     scores = combined.column("score").to_numpy(zero_copy_only=False)
