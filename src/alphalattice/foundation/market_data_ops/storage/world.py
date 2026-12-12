@@ -139,35 +139,43 @@ gain, a cash distribution, stays apart from a dividend on its day."""
 FULL_DAY: Final = timedelta(hours=6, minutes=30)
 CALENDAR_REACH: Final = timedelta(days=10)
 """Sessions read past the last valid date, so a date after the last session still finds its next."""
-REVISIONS: Final = {
-    "bar_revision": (
-        "market.bar_revision",
+REVISION_TABLES: Final = ("bar_revision", "corporate_action_revision")
+"""The revision source tables, in REVISIONS' order."""
+REVISIONS: Final = dict(
+    zip(
+        REVISION_TABLES,
         (
-            "revision_id",
-            "listing_id",
-            "provider",
-            "session_date",
-            "prior_payload_hash",
-            "next_payload_hash",
-            "observed_at",
-            "reason",
+            (
+                "market.bar_revision",
+                (
+                    "revision_id",
+                    "listing_id",
+                    "provider",
+                    "session_date",
+                    "prior_payload_hash",
+                    "next_payload_hash",
+                    "observed_at",
+                    "reason",
+                ),
+            ),
+            (
+                "market.action_revision",
+                (
+                    "revision_id",
+                    "listing_id",
+                    "provider",
+                    "effective_date",
+                    "action_kind",
+                    "revision_kind",
+                    "prior_payload_hash",
+                    "next_payload_hash",
+                    "observed_at",
+                ),
+            ),
         ),
-    ),
-    "corporate_action_revision": (
-        "market.action_revision",
-        (
-            "revision_id",
-            "listing_id",
-            "provider",
-            "effective_date",
-            "action_kind",
-            "revision_kind",
-            "prior_payload_hash",
-            "next_payload_hash",
-            "observed_at",
-        ),
-    ),
-}
+        strict=True,
+    )
+)
 """The original revision facts, by source table: their registered event type and exact columns.
 Earlier values kept only as digests remain digests; no numerical history is inferred."""
 TABLES: Final = (
@@ -1557,7 +1565,7 @@ def _bodies_unselected(connection: Any) -> bool:
     )[0]
     return not market_snapshots.anchored(connection) and any(
         storage.first(connection.execute(f"SELECT 1 FROM {table} LIMIT 1")) is not None
-        for table in DELTA
+        for table in DELTA_TABLES
         if table in held
     )
 
@@ -1711,7 +1719,8 @@ def _place_selection(
         market_snapshots.place_versions(
             connection, database, versions, names, world_listing, snapshot, port.log.clock()
         )
-        for table, (kind, date_column) in DELTA.items():
+        for table in DELTA_TABLES:
+            kind, date_column = DELTA[table]
             physical = market_snapshots.pending_table(database, table)
             version = "corporate_action" if kind == "actions" else "raw_bar"
             action = " AND p.action_kind = v.action_key" if kind == "actions" else ""
@@ -1732,13 +1741,33 @@ def _place_selection(
             connection.execute(f"DELETE FROM {JOURNAL} WHERE seq <= ?", [through])
 
 
-DELTA: Final = {
-    "raw_daily_bar_current": ("bars", "session_date"),
-    "provider_adjusted_close_current": ("bars", "session_date"),
-    "corporate_action_current": ("actions", "effective_date"),
-}
+DELTA_TABLES: Final = (
+    "raw_daily_bar_current",
+    "provider_adjusted_close_current",
+    "corporate_action_current",
+)
+"""The tables a journal row names rows of by their exact key, in DELTA's order."""
+DELTA: Final = dict(
+    zip(
+        DELTA_TABLES,
+        (("bars", "session_date"), ("bars", "session_date"), ("actions", "effective_date")),
+        strict=True,
+    )
+)
 """The tables a journal row names rows of by their exact key, listing, provider and day: with
 its kind and their date column."""
+DELTA_READS: Final = (
+    "listing",
+    "provider_symbol_mapping",
+    "market_profile",
+    "raw_daily_bar_current",
+    "provider_adjusted_close_current",
+    "corporate_action_current",
+    "bar_revision",
+    "corporate_action_revision",
+)
+"""The tables `_delta` reads into WORKSPACE, one statement each: TABLES' first six, then the
+revision tables."""
 REVISED: Final = {"bar_revision": "bars", "corporate_action_revision": "actions"}
 """The revision tables a journal row names rows of by their `revision_id`: with its kind."""
 OBSERVED_US: Final = "_observed_us"
@@ -1759,7 +1788,7 @@ def _delta(
     action day's earliest (None: every day, as a whole publish). A mapping's time is its exact
     key's where the journal names it, else its profile's."""
     journal = "" if through is None else f"(SELECT * FROM {JOURNAL} WHERE seq <= {int(through)})"
-    queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in TABLES[:6]}
+    queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in DELTA_READS[:6]}
     queries.update(
         (name, f"SELECT {', '.join(columns)} FROM {name}")
         for name, (_, columns) in REVISIONS.items()
@@ -1828,8 +1857,8 @@ def _delta(
         )
         days = dict(zip(dated, firsts, strict=True))
     lake.execute(f"ATTACH ':memory:' AS {WORKSPACE}").complete()
-    for table, query in queries.items():
-        lake.register("delta_rows", connection.sql(query).to_arrow_table())
+    for table in DELTA_READS:  # one read per table
+        lake.register("delta_rows", connection.sql(queries[table]).to_arrow_table())
         try:
             lake.execute(f"CREATE TABLE {WORKSPACE}.{table} AS FROM delta_rows").complete()
         finally:
@@ -2045,7 +2074,8 @@ def sector_transitions(
 def _revisions(port: Any, workspace_id: str) -> None:
     """Retain each workspace's original journal row once, at its own observation time."""
     run = port.lake.execute
-    for table, (type_, columns) in REVISIONS.items():
+    for table in REVISION_TABLES:
+        type_, columns = REVISIONS[table]
         history.define(
             "event_type",
             type_,

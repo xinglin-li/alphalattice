@@ -7,7 +7,14 @@ import json
 import math
 import sqlite3
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, contextmanager, nullcontext, suppress
+from contextlib import (
+    AbstractContextManager,
+    ExitStack,
+    closing,
+    contextmanager,
+    nullcontext,
+    suppress,
+)
 from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from itertools import chain, groupby, pairwise
@@ -169,6 +176,58 @@ _SOURCE_OBSERVATION_TABLE = """
         first_eligible_session DATE NOT NULL
     )
 """
+
+
+_MEMBERSHIP_COLUMNS: Final = (
+    ("event_hash", pa.string()),
+    ("market_profile_id", pa.string()),
+    ("sequence", pa.int32()),
+    ("listing_id", pa.string()),
+    ("event_kind", pa.string()),
+    ("effective_session", pa.date32()),
+    ("observed_at", pa.timestamp("us")),
+    ("decided_at", pa.timestamp("us")),
+    ("authority", pa.string()),
+    ("reference_hash", pa.string()),
+    ("manifest_revision", pa.string()),
+)
+"""universe_membership_event's columns in order, with the types `membership_values` fills."""
+
+
+def _membership_rows(events: Sequence[MembershipEvent]) -> pa.Table:
+    """The events as universe_membership_event's rows, in its column order and types."""
+    columns = zip(*(membership_values(event) for event in events), strict=True)
+    return pa.table(
+        {
+            name: pa.array(column, kind)
+            for (name, kind), column in zip(_MEMBERSHIP_COLUMNS, columns, strict=True)
+        }
+    )
+
+
+def failure_writes(
+    failures: Iterable[FailureEvidence],
+) -> tuple[list[tuple[object, ...]], list[tuple[object, ...]]]:
+    """What a failure written at a time leaves, as two row sets: each distinct provider attempt
+    once (attempt id, listing, code, range start and end, observed time), the first as its
+    conflict clause keeps it, and each listing's review (listing, code, observed time) from its
+    last failure, as one update per failure in turn leaves it."""
+    rows = [
+        (
+            _canonical_hash(
+                [item.listing_id, item.failure_code, item.range_start, item.range_end, seen]
+            ),
+            item.listing_id,
+            item.failure_code,
+            item.range_start,
+            item.range_end,
+            seen,
+        )
+        for item in failures
+        for seen in (_utc_naive(item.observed_at),)
+    ]
+    reviews = _last_by_key([(listing, code, seen) for _, listing, code, _, _, seen in rows])
+    return _first_by_key(rows), reviews
 
 
 @contextmanager
@@ -440,26 +499,56 @@ def record_delta(
     kind: str,
     rows: str,
     date_column: str,
-    observed_at: datetime,
+    observed_at: datetime | None,
     *,
     row_key: str = "NULL",
+    revisions: pa.Table | None = None,
 ) -> None:
     """Journal (MARKET_DELTA) the market rows a write changed, in the write's open transaction:
     `rows`, a relation of their listing_id, provider and `date_column`, one journal row per
-    distinct key. `row_key` names a raw row with the empty string or an action with its kind.
-    Adjusted closes leave it null because they do not add a raw row to the watermark.
+    distinct key, observed at `observed_at`, or with None at each row's own `observed_at`
+    column (one write of several, each with its own time). `row_key` names a raw row with the
+    empty string or an action with its kind. Adjusted closes leave it null because they do not
+    add a raw row to the watermark. `revisions`, the revision_id and observed_at the same write
+    appended (`record_revisions`), are journaled first, in their order, in the same insert:
+    the seqs one insert after another gave. A write that also reapplied a known transition
+    journals its revisions by `record_revisions` before reapplying it and passes none here,
+    since the reapplication's seq falls between theirs and the keys'.
     """
     _ensure_market_journal(connection)
-    inserted = storage.first(
-        connection.execute(
-            f"INSERT INTO market_delta ({COLUMNS}, row_key)"
-            " SELECT nextval('market_delta_seq'), ?, listing_id, provider, day, NULL, ?, NULL, key"
-            " FROM (SELECT DISTINCT listing_id, provider,"
-            f" {date_column} AS day, {row_key} AS key FROM ({rows}))",
-            [kind, _utc_naive(observed_at)],
-        )
+    observed = "observed_at" if observed_at is None else "?::TIMESTAMP"
+    changed = (
+        f"SELECT 1 AS part, NULL::BIGINT AS place, listing_id, provider, day, observed,"
+        f" NULL AS revision_id, key FROM (SELECT DISTINCT listing_id, provider,"
+        f" {date_column} AS day, {row_key} AS key, {observed} AS observed FROM ({rows}))"
     )
-    if inserted[0]:
+    parameters = [kind] if observed_at is None else [kind, _utc_naive(observed_at)]
+    with ExitStack() as staged:
+        if revisions is not None and revisions.num_rows:
+            appended = staged.enter_context(
+                _staged_rows(
+                    connection,
+                    "market_revision_ids",
+                    {
+                        "place": pa.array(range(revisions.num_rows), pa.int64()),
+                        "revision_id": revisions.column("revision_id"),
+                        "observed_at": revisions.column("observed_at"),
+                    },
+                )
+            )
+            changed = (
+                "SELECT 0 AS part, place, NULL AS listing_id, NULL AS provider, NULL AS day,"
+                " observed_at AS observed, revision_id, NULL AS key"
+                f" FROM {appended} UNION ALL {changed}"
+            )
+        journaled = connection.execute(
+            f"INSERT INTO market_delta ({COLUMNS}, row_key)"
+            " SELECT nextval('market_delta_seq'), ?, listing_id, provider, day, NULL, observed,"
+            f" revision_id, key FROM ({changed} ORDER BY part, place)"
+            " RETURNING listing_id IS NOT NULL AS keyed",
+            parameters,
+        ).fetchnumpy()["keyed"]
+    if journaled.any():
         _record_input_revision(connection)
 
 
@@ -492,21 +581,29 @@ def record_revisions(
     connection: duckdb.DuckDBPyConnection,
     kind: str,
     revision_ids: Sequence[str] | pa.ChunkedArray,
-    observed_at: datetime,
+    observed_at: datetime | pa.ChunkedArray,
 ) -> None:
     """Journal (MARKET_DELTA) the bar or action revisions a write appended, by their ids, in the
     write's open transaction: only those its insert added, never one the table already held, as a
-    correction repeated after its revert names again."""
+    correction repeated after its revert names again. `observed_at` is their one time, or each
+    id's own beside it."""
     if not len(revision_ids):
         return
     _ensure_market_journal(connection)
     ids = revision_ids if isinstance(revision_ids, pa.ChunkedArray) else pa.array(revision_ids)
-    with _staged_rows(connection, "market_revision_ids", {"revision_id": ids}) as staged:
+    times = (
+        observed_at
+        if isinstance(observed_at, pa.ChunkedArray)
+        else pa.repeat(pa.scalar(_utc_naive(observed_at), pa.timestamp("us")), len(ids))
+    )
+    with _staged_rows(
+        connection, "market_revision_ids", {"revision_id": ids, "observed_at": times}
+    ) as staged:
         connection.execute(
             f"INSERT INTO market_delta ({COLUMNS})"
-            f" SELECT nextval('market_delta_seq'), ?, NULL, NULL, NULL, NULL, ?, revision_id"
-            f" FROM {staged}",
-            [kind, _utc_naive(observed_at)],
+            " SELECT nextval('market_delta_seq'), ?, NULL, NULL, NULL, NULL, observed_at,"
+            f" revision_id FROM {staged}",
+            [kind],
         ).complete()
 
 
@@ -532,9 +629,10 @@ def _record_reapplications(
 def _record_events(
     connection: duckdb.DuckDBPyConnection,
     events: Sequence[CorporateActionEvent],
-    observed_at: datetime,
+    observed_at: Mapping[str, datetime],
 ) -> None:
-    """Journal the actions a write changed one by one (`record_delta`)."""
+    """Journal the actions a write changed one by one (`record_delta`), each at its listing's
+    observed time."""
     if not events:
         return
     name = "changed_action_keys"
@@ -546,15 +644,13 @@ def _record_events(
             "provider": pa.array([e.provider for e in events], pa.string()),
             "effective_date": pa.array([e.effective_date for e in events], pa.date32()),
             "action_kind": pa.array([e.action_kind for e in events], pa.string()),
+            "observed_at": pa.array(
+                [observed_at[e.listing_id] for e in events], pa.timestamp("us")
+            ),
         },
     ):
         record_delta(
-            connection,
-            "actions",
-            f"FROM {name}",
-            "effective_date",
-            observed_at,
-            row_key="action_kind",
+            connection, "actions", f"FROM {name}", "effective_date", None, row_key="action_kind"
         )
 
 
@@ -1209,7 +1305,8 @@ def _implied_factors(
 @dataclass(frozen=True)
 class _ValidatedWrite:
     """One validated write's own facts beside its bars: its ingestion, rebases and actions,
-    and its provider attempt's listing and sessions."""
+    its provider attempt's listing and sessions, and its naive observation time, which dates
+    its revisions, journal rows, actions and attempt."""
 
     ingestion_id: str
     rebases: tuple[RawBarRebase, ...]
@@ -1217,6 +1314,7 @@ class _ValidatedWrite:
     listing_id: str
     first_session: date
     last_session: date
+    observed_at: datetime
 
 
 class MarketDataRepository(WorkspaceRepository):
@@ -2494,7 +2592,7 @@ class MarketDataRepository(WorkspaceRepository):
                 quality_rows = _first_by_key(
                     [(listing.listing_id, quality_at) for listing in manifest.listings]
                 )
-                membership_rows = _first_by_key(
+                _membership_rows = _first_by_key(
                     [(listing.listing_id,) for listing in manifest.listings]
                 )
                 # A repeat bootstrap of a registered manifest writes nothing: each statement
@@ -2505,7 +2603,7 @@ class MarketDataRepository(WorkspaceRepository):
                     manifest,
                     selected=selected,
                     identities=identity_rows,
-                    members=[row[0] for row in membership_rows],
+                    members=[row[0] for row in _membership_rows],
                 )
                 changed = (
                     0
@@ -2685,7 +2783,7 @@ class MarketDataRepository(WorkspaceRepository):
                         "manifest_listing_stage",
                         {
                             "listing_id": pa.array(
-                                [] if selected else [str(row[0]) for row in membership_rows],
+                                [] if selected else [str(row[0]) for row in _membership_rows],
                                 type=pa.string(),
                             )
                         },
@@ -2901,7 +2999,7 @@ class MarketDataRepository(WorkspaceRepository):
                     latest_effective = (
                         settled[-1].effective_session if settled else bootstrap.t0_session
                     )
-                for event in ordered:
+                for event in ordered:  # every event is judged before any is written
                     if event.sequence != next_sequence:
                         raise ValueError("membership event sequence is not the journal's next")
                     if event.effective_session < bootstrap.t0_session:
@@ -2915,13 +3013,11 @@ class MarketDataRepository(WorkspaceRepository):
                             "membership event takes effect before the journal's latest"
                         )
                     latest_effective = event.effective_session
-                    connection.execute(
-                        """
-                    INSERT INTO universe_membership_event VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                        membership_values(event),
-                    )
                     next_sequence += 1
+                with _staged_rows(
+                    connection, "appended_membership_events", _membership_rows(ordered)
+                ) as staged:
+                    connection.execute(f"INSERT INTO universe_membership_event FROM {staged}")
                 record_scope(connection, "universe", profile, utc_now())
         finally:
             connection.close()
@@ -4868,9 +4964,10 @@ class MarketDataRepository(WorkspaceRepository):
         connection: duckdb.DuckDBPyConnection,
         events: Sequence[CorporateActionEvent],
         *,
-        observed_at: datetime,
+        observed_at: Mapping[str, datetime],
     ) -> dict[str, tuple[int, int]]:
-        """Upsert many events; each listing's counts of INSERTED and of CORRECTED or RESTORED.
+        """Upsert many events, each observed at its listing's time in ``observed_at``; each
+        listing's counts of INSERTED and of CORRECTED or RESTORED.
 
         The outcome of every event is the one ``_upsert_action`` decides -- the current rows of
         the events' keys, with their hash and status, are read in one statement; an event without
@@ -4921,7 +5018,9 @@ class MarketDataRepository(WorkspaceRepository):
             ):
                 continue
             if key in existing or key in seen:
-                outcome = self._upsert_action(connection, event, observed_at=observed_at)
+                outcome = self._upsert_action(
+                    connection, event, observed_at=observed_at[event.listing_id]
+                )
                 if outcome != "UNCHANGED":
                     rewritten.add(key)
                 tally[event.listing_id][0] += int(outcome == "INSERTED")
@@ -4949,7 +5048,9 @@ class MarketDataRepository(WorkspaceRepository):
                         "provisional": pa.array([e.provisional for e in fresh], pa.bool_()),
                         "provenance": pa.array([e.provenance for e in fresh], pa.string()),
                         "payload_hash": pa.array([_action_hash(e) for e in fresh], pa.string()),
-                        "observed_at": pa.array([observed_at] * len(fresh), pa.timestamp("us")),
+                        "observed_at": pa.array(
+                            [observed_at[e.listing_id] for e in fresh], pa.timestamp("us")
+                        ),
                     }
                 ),
             )
@@ -4969,7 +5070,7 @@ class MarketDataRepository(WorkspaceRepository):
                     "actions",
                     f"FROM {stage}",
                     "effective_date",
-                    observed_at,
+                    None,
                     row_key="action_kind",
                 )
             finally:
@@ -5040,7 +5141,8 @@ class MarketDataRepository(WorkspaceRepository):
         observed_natural_keys: Sequence[set[tuple[date, str]]],
     ) -> list[int]:
         """Retract each observation's active actions in its window that it did not observe; its
-        count each, every listing's active actions read in one statement."""
+        count each, every listing's active actions read in one statement and every retraction
+        written in one statement per table, each at its observation's time."""
         observed = [
             (item.listing_id, day, kind)
             for item, keys in zip(observations, observed_natural_keys, strict=True)
@@ -5084,76 +5186,88 @@ class MarketDataRepository(WorkspaceRepository):
         )
         target = market_snapshots.pending_table(self.path, "corporate_action_current")
         counts = []
-        for item in observations:
+        parts = []  # each observation's retractions, with its place and observed time
+        for index, item in enumerate(observations):
             batches = retractions.pop(item.listing_id, ())
-            if not batches:
-                counts.append(0)
-                continue
-            retracted = pa.Table.from_batches(batches)
-            counts.append(retracted.num_rows)
-            name = "retracted_market_actions"
-            connection.register(name, retracted)
-            try:
-                connection.execute(
-                    f"""
-                    INSERT OR REPLACE INTO {target}
-                    SELECT listing_id, provider, effective_date, action_kind,
-                           new_shares_per_old_share, cash_amount, provisional, provenance,
-                           payload_hash, 'RETRACTED', ?::TIMESTAMP
-                    FROM {name}
-                    """,
-                    [item.observed_at],
-                ).complete()
-                with closing(
-                    connection.sql(
-                        f"""
-                        INSERT INTO corporate_action_revision (
-                            revision_id, listing_id, provider, effective_date, action_kind,
-                            revision_kind, prior_payload_hash, next_payload_hash, observed_at
-                        )
-                        SELECT {retracted_action_revision_sql("retracted")}, listing_id, provider,
-                               effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
-                               ?::TIMESTAMP
-                        FROM {name} AS retracted
-                        ORDER BY effective_date, action_kind
-                        ON CONFLICT DO NOTHING
-                        RETURNING revision_id
-                        """,
-                        params=[item.observed_at],
+            found = pa.Table.from_batches(batches) if batches else None
+            counts.append(found.num_rows if found is not None else 0)
+            if found is not None and found.num_rows:
+                parts.append(
+                    found.append_column(
+                        "item", pa.repeat(pa.scalar(index, pa.int64()), found.num_rows)
+                    ).append_column(
+                        "observed_at",
+                        pa.repeat(pa.scalar(item.observed_at, pa.timestamp("us")), found.num_rows),
                     )
-                ) as inserted:
-                    appended = inserted.to_arrow_table()
+                )
+        if not parts:
+            return counts
+        retracted = pa.concat_tables(parts)
+        name = "retracted_market_actions"
+        connection.register(name, retracted)
+        try:
+            connection.execute(
+                f"""
+                INSERT OR REPLACE INTO {target}
+                SELECT listing_id, provider, effective_date, action_kind,
+                       new_shares_per_old_share, cash_amount, provisional, provenance,
+                       payload_hash, 'RETRACTED', observed_at
+                FROM {name}
+                """
+            ).complete()
+            with closing(
+                connection.sql(
+                    f"""
+                    INSERT INTO corporate_action_revision (
+                        revision_id, listing_id, provider, effective_date, action_kind,
+                        revision_kind, prior_payload_hash, next_payload_hash, observed_at
+                    )
+                    SELECT {retracted_action_revision_sql("retracted")}, listing_id, provider,
+                           effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
+                           observed_at
+                    FROM {name} AS retracted
+                    ORDER BY item, effective_date, action_kind
+                    ON CONFLICT DO NOTHING
+                    RETURNING revision_id, observed_at
+                    """
+                )
+            ) as inserted:
+                appended = inserted.to_arrow_table()
+            reapplied = appended.num_rows < retracted.num_rows
+            if reapplied:
+                # A retraction repeated after its revert takes its journal seq after the
+                # appended revisions' and before the keys': their insert goes first, alone.
                 record_revisions(
                     connection,
                     "actions",
                     appended.column("revision_id"),
-                    item.observed_at,
+                    appended.column("observed_at"),
                 )
-                if appended.num_rows < retracted.num_rows:
-                    revision = retracted_action_revision_sql("retracted")
-                    with _staged_rows(
-                        connection,
-                        "new_retractions",
-                        {"revision_id": appended.column("revision_id")},
-                    ) as written:
-                        _record_reapplications(
-                            connection,
-                            "corporate_action_revision",
-                            f"SELECT revision_id FROM (SELECT {revision}"
-                            f" AS revision_id FROM {name} AS retracted)"
-                            f" ANTI JOIN {written} USING (revision_id)",
-                            [],
-                        )
-                record_delta(
+                revision = retracted_action_revision_sql("retracted")
+                with _staged_rows(
                     connection,
-                    "actions",
-                    f"SELECT * FROM {name}",
-                    "effective_date",
-                    item.observed_at,
-                    row_key="action_kind",
-                )
-            finally:
-                connection.unregister(name)
+                    "new_retractions",
+                    {"revision_id": appended.column("revision_id")},
+                ) as written:
+                    _record_reapplications(
+                        connection,
+                        "corporate_action_revision",
+                        f"SELECT revision_id FROM (SELECT {revision}"
+                        f" AS revision_id FROM {name} AS retracted)"
+                        f" ANTI JOIN {written} USING (revision_id)",
+                        [],
+                    )
+            record_delta(
+                connection,
+                "actions",
+                f"SELECT * FROM {name}",
+                "effective_date",
+                None,
+                row_key="action_kind",
+                revisions=None if reapplied else appended,
+            )
+        finally:
+            connection.unregister(name)
         return counts
 
     def stage_onboarding_batch(
@@ -5285,7 +5399,7 @@ class MarketDataRepository(WorkspaceRepository):
                 for action in _read_market_records(reader, lambda row: CorporateActionEvent(*row)):
                     actions.setdefault(action.listing_id, []).append(action)
             # Each payload is published with its own stage's ingestion and observation time
-            # (its first session's): one apply per observation time, in the observations' order.
+            # (its first session's), all in one apply.
             self._assert_manifest_scope(
                 manifest, [*listings, *(a.listing_id for v in actions.values() for a in v)]
             )
@@ -5310,16 +5424,15 @@ class MarketDataRepository(WorkspaceRepository):
                     strict=True,
                 )
             )
-            groups: dict[datetime, list[_ValidatedWrite]] = {}
-            for listing in listings:
-                if listing in heads:
-                    observed_at, ingestion_id, first, last = heads[listing]
-                    groups.setdefault(observed_at, []).append(
-                        _ValidatedWrite(
-                            ingestion_id, (), tuple(actions.get(listing, ())), listing, first, last
-                        )
-                    )
-            for observed_at, writes in groups.items():
+            writes = [
+                _ValidatedWrite(
+                    ingestion_id, (), tuple(actions.get(listing, ())), listing, first, last, seen
+                )
+                for listing in listings
+                if listing in heads
+                for seen, ingestion_id, first, last in (heads[listing],)
+            ]
+            if writes:
                 self._apply_validated_table(
                     connection.sql(
                         "SELECT o.item, s.listing_id, s.provider, s.session_date, s.open, s.high,"
@@ -5335,7 +5448,6 @@ class MarketDataRepository(WorkspaceRepository):
                         },
                     ).to_arrow_table(),
                     writes,
-                    observed_at=observed_at,
                     _connection=connection,
                 )
             receipts = tuple(
@@ -5421,10 +5533,10 @@ class MarketDataRepository(WorkspaceRepository):
                     batch.bars[0].listing_id,
                     min(item.session_date for item in batch.bars),
                     max(item.session_date for item in batch.bars),
+                    observed_at,
                 )
                 for batch, ingestion_id, rebases in writes
             ],
-            observed_at=observed_at,
             _connection=_connection,
         )
 
@@ -5433,20 +5545,32 @@ class MarketDataRepository(WorkspaceRepository):
         bar_rows: pa.Table,
         writes: Sequence[_ValidatedWrite],
         *,
-        observed_at: datetime,
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> list[dict[str, int]]:
         """``_apply_validated_batches`` over its bars as columns (``item`` names a bar's
-        write, ``observed_at`` the naive observation time), each write of its own listings:
-        each write's counts, ingestion id, rebases and provider attempt the ones it gets alone."""
+        write, ``observed_at`` the bar's naive observation time), each write of its own listings
+        and dated by its own time: each write's counts, ingestion id, rebases, revisions, journal
+        rows, actions and provider attempt the ones it gets alone."""
         counts = [
             {"inserted": 0, "corrected": 0, "action_inserted": 0, "action_corrected": 0}
             for _write in writes
         ]
         stage_name = "validated_raw_bar_stage"
+        times = "validated_write_time"  # each write's item and observation time
         connection = _connection or self._connect()
         try:
             with storage.transaction(connection) if _connection is None else nullcontext():
+                connection.register(
+                    times,
+                    pa.table(
+                        {
+                            "item": pa.array(range(len(writes)), pa.int64()),
+                            "write_observed_at": pa.array(
+                                [write.observed_at for write in writes], pa.timestamp("us")
+                            ),
+                        }
+                    ),
+                )
                 with _staged_rows(connection, "unsealed_raw_bar_stage", bar_rows) as source:
                     payload_hash = raw_bar_observation_sql("s", bar_rows.column_names)
                     sealed_bars = connection.sql(
@@ -5478,6 +5602,7 @@ class MarketDataRepository(WorkspaceRepository):
                 ):
                     counts[index]["inserted"] = int(inserted)
                     counts[index]["corrected"] = int(corrected)
+                corrections = None
                 if any(count["corrected"] for count in counts):
                     changed, parameters = unrebased(
                         connection,
@@ -5523,20 +5648,25 @@ class MarketDataRepository(WorkspaceRepository):
                                 )
                                 SELECT {raw_bar_revision_sql("changed")},
                                        listing_id, provider, session_date, prior_hash, next_hash,
-                                       ?::TIMESTAMP, 'provider_fact_correction'
-                                FROM {name} AS changed
+                                       write_observed_at, 'provider_fact_correction'
+                                FROM {name} AS changed JOIN {times} USING (item)
                                 ORDER BY item, listing_id, provider, session_date
                                 ON CONFLICT DO NOTHING
-                                RETURNING revision_id
-                                """,
-                                params=[observed_at],
+                                RETURNING revision_id, observed_at
+                                """
                             )
                         ) as inserted:
-                            appended = inserted.to_arrow_table()
-                        record_revisions(
-                            connection, "bars", appended.column("revision_id"), observed_at
-                        )
+                            corrections = appended = inserted.to_arrow_table()
                         if appended.num_rows < sum(count["corrected"] for count in counts):
+                            # A correction repeated after its revert takes its journal seq after
+                            # the appended revisions' and before the keys': theirs go first, alone.
+                            record_revisions(
+                                connection,
+                                "bars",
+                                appended.column("revision_id"),
+                                appended.column("observed_at"),
+                            )
+                            corrections = None
                             revision = raw_bar_revision_sql("changed")
                             with _staged_rows(
                                 connection,
@@ -5564,10 +5694,16 @@ class MarketDataRepository(WorkspaceRepository):
                 record_delta(
                     connection,
                     "bars",
-                    f"SELECT listing_id, provider, session_date FROM ({changed_raw})",
+                    "SELECT s.listing_id, s.provider, s.session_date,"
+                    f" w.write_observed_at AS observed_at FROM {stage_name} AS s"
+                    f" JOIN {times} AS w USING (item)"
+                    " LEFT JOIN raw_daily_bar_current AS current"
+                    " USING (listing_id, provider, session_date)"
+                    " WHERE current.payload_hash IS DISTINCT FROM s.payload_hash",
                     "session_date",
-                    observed_at,
+                    None,
                     row_key="''",
+                    revisions=corrections,
                 )
                 target = market_snapshots.pending_table(self.path, "raw_daily_bar_current")
                 connection.execute(
@@ -5625,7 +5761,11 @@ class MarketDataRepository(WorkspaceRepository):
                 for listing, (inserted, corrected) in self._upsert_actions_by_listing(
                     connection,
                     [action for write in writes for action in write.actions],
-                    observed_at=observed_at,
+                    observed_at={
+                        action.listing_id: write.observed_at
+                        for write in writes
+                        for action in write.actions
+                    },
                 ).items():
                     counts[owner[listing]]["action_inserted"] += inserted
                     counts[owner[listing]]["action_corrected"] += corrected
@@ -5637,15 +5777,17 @@ class MarketDataRepository(WorkspaceRepository):
                     """
                 INSERT INTO provider_attempt
                 SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), NULL, unnest(?::DATE[]),
-                       unnest(?::DATE[]), 'SUCCESS', ?::TIMESTAMP
+                       unnest(?::DATE[]), 'SUCCESS', unnest(?::TIMESTAMP[])
                 ON CONFLICT (attempt_id) DO NOTHING
                 """,
-                    [ids, listings, starts, ends, observed_at],
+                    [ids, listings, starts, ends, [write.observed_at for write in writes]],
                 )
             return counts
         finally:
             with suppress(duckdb.Error):
                 connection.unregister(stage_name)
+            with suppress(duckdb.Error):
+                connection.unregister(times)
             if _connection is None:
                 connection.close()
 
@@ -5925,10 +6067,8 @@ class MarketDataRepository(WorkspaceRepository):
         if sessions is not None:
             sessions.update((listing, set()) for listing in scope)
         if carried is not None:
-            current, revisions = (
-                _market_evidence_batches(connection, query, [scope, low, high])
-                for query, _suffix, _observed_sessions in reads
-            )
+            current = _market_evidence_batches(connection, reads[0][0], [scope, low, high])
+            revisions = _market_evidence_batches(connection, reads[1][0], [scope, low, high])
             result, projected = _project_raw_audit(
                 self.path, carried, ranges, current, revisions, sessions
             )
@@ -5968,7 +6108,10 @@ class MarketDataRepository(WorkspaceRepository):
             # The hash already owns each array's brackets.
             append(listing, canonical_json(matched, ensure_ascii=False)[1:-1].encode("utf-8"))
 
-        for index, (query, suffix, observed_sessions) in enumerate(reads):
+        def fold(index: int) -> None:
+            """Append each listing's rows of one of the two reads, current bars or revisions:
+            one statement for every listing."""
+            query, suffix, observed_sessions = reads[index]
             if carried is None:
                 cursor = connection.execute(query, [scope, low, high])
                 rows = chain.from_iterable(
@@ -5991,6 +6134,9 @@ class MarketDataRepository(WorkspaceRepository):
                         append_rows(listing, list(_read_market_records(table.to_batches(), tuple)))
             for listing in scope:
                 append(listing, suffix)
+
+        fold(0)  # the current bars, then their revisions
+        fold(1)
         for listing in scope:
             digest = (
                 reused(listing)
@@ -6921,7 +7067,7 @@ class MarketDataRepository(WorkspaceRepository):
                 upserted = self._upsert_actions_by_listing(
                     connection,
                     [action for item in observations for action in item.actions],
-                    observed_at=observed_at,
+                    observed_at={item.listing_id: observed_at for item in observations},
                 )
                 counts = [
                     {
@@ -7963,44 +8109,48 @@ class MarketDataRepository(WorkspaceRepository):
         *,
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> None:
-        """Persist listing and marketwide failure evidence in one transaction.
+        """Persist listing and marketwide failure evidence in one transaction, as two set
+        statements: each distinct attempt once (the first, as its conflict clause keeps), and
+        each listing's review from its last failure, as one update per failure in turn leaves.
 
         ``_connection`` is the caller's open transaction, which the caller commits.
         """
+        attempts, reviews = failure_writes(failures)
+        if not attempts:
+            return
         connection = _connection or self._connect()
         try:
             with storage.transaction(connection) if _connection is None else nullcontext():
-                for evidence in failures:
-                    observed_at = _utc_naive(evidence.observed_at)
-                    attempt_id = _canonical_hash(
-                        [
-                            evidence.listing_id,
-                            evidence.failure_code,
-                            evidence.range_start,
-                            evidence.range_end,
-                            observed_at,
-                        ]
-                    )
+                with _staged_rows(
+                    connection,
+                    "failed_provider_attempts",
+                    {
+                        "attempt_id": pa.array([row[0] for row in attempts], pa.string()),
+                        "listing_id": pa.array([row[1] for row in attempts], pa.string()),
+                        "failure_code": pa.array([row[2] for row in attempts], pa.string()),
+                        "range_start": pa.array([row[3] for row in attempts], pa.date32()),
+                        "range_end": pa.array([row[4] for row in attempts], pa.date32()),
+                        "observed_at": pa.array([row[5] for row in attempts], pa.timestamp("us")),
+                    },
+                ) as staged:
                     connection.execute(
-                        """
-                    INSERT INTO provider_attempt VALUES (?, ?, ?, ?, ?, 'FAILURE', ?)
-                    ON CONFLICT DO NOTHING
-                    """,
-                        [
-                            attempt_id,
-                            evidence.listing_id,
-                            evidence.failure_code,
-                            evidence.range_start,
-                            evidence.range_end,
-                            observed_at,
-                        ],
+                        "INSERT INTO provider_attempt SELECT attempt_id, listing_id, failure_code,"
+                        f" range_start, range_end, 'FAILURE', observed_at FROM {staged}"
+                        " ON CONFLICT DO NOTHING"
                     )
+                with _staged_rows(
+                    connection,
+                    "listings_under_review",
+                    {
+                        "listing_id": pa.array([row[0] for row in reviews], pa.string()),
+                        "summary": pa.array([row[1] for row in reviews], pa.string()),
+                        "updated_at": pa.array([row[2] for row in reviews], pa.timestamp("us")),
+                    },
+                ) as staged:
                     connection.execute(
-                        """
-                    UPDATE data_quality SET quality_state = 'LISTING_REQUIRES_REVIEW',
-                    summary = ?, updated_at = ? WHERE listing_id = ?
-                    """,
-                        [evidence.failure_code, observed_at, evidence.listing_id],
+                        "UPDATE data_quality SET quality_state = 'LISTING_REQUIRES_REVIEW',"
+                        " summary = given.summary, updated_at = given.updated_at"
+                        f" FROM {staged} AS given WHERE data_quality.listing_id = given.listing_id"
                     )
         finally:
             if _connection is None:

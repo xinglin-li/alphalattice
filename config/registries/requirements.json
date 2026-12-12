@@ -3357,6 +3357,12 @@
       "layer": "contract",
       "seconds": 20
     },
+    "market_data_ops.failures_record_once_and_review_by_the_last": {
+      "description": "Failures written as one relation keep each distinct attempt once and review each listing by its last failure, as one write at a time does.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.history_download_refills_under_the_provider_limit": {
       "description": "History downloads refill around slow calls, halve the next width on a provider limit, and leave other listings eligible when one listing fails.",
       "lower_layer": "The next attempt reads the width and failed listing states from the actual onboarding store.",
@@ -3418,6 +3424,13 @@
       "layer": "integration",
       "seconds": 3,
       "lower_layer": "The guard reads the actual product source from several owner files in the checkout."
+    },
+    "market_data_ops.market_writes_take_one_statement_per_table": {
+      "description": "Market failures, membership events, retractions and onboarding audits each write their batch in one statement per table, as the per-item writes did.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The statement count is the query log of a real DuckDB workspace, which no unit seam observes."
     },
     "market_data_ops.membership_changes_through_the_universe_fetcher": {
       "description": "An index membership change read through the real universe fetcher and parser, after the source's Retry-After, is stored as the workspace's pending manifest update.",

@@ -1,19 +1,31 @@
 """Persisted set-scoped quality reads agree with the same store's listing readers."""
 
-from contextlib import closing
-from dataclasses import asdict
-from datetime import date, timedelta
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import asdict, replace
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
 import pytest
 
+from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
+    FailureEvidence,
     ProviderAdjustedClosePoint,
 )
-from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.sources.membership import (
+    MembershipEvent,
+    UniverseBootstrapRecord,
+)
+from alphalattice.foundation.market_data_ops.sources.sanitization import (
+    sanitize_columns,
+    sanitize_payload,
+)
+from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import CurrentUniverseQualityAdmission
+from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.data_update_support import (
@@ -231,3 +243,223 @@ def test_a_repeat_bootstrap_keeps_its_registration_and_restores_a_removed_row(
     assert {table: rows for table, rows in restored.items() if table != "data_quality"} == {
         table: rows for table, rows in first.items() if table != "data_quality"
     }
+
+
+SESSIONS = (date(2026, 7, 27), date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30))
+HELD = ("listing-aapl", "listing-msft")
+ROWS = tuple(
+    {"session_date": day.isoformat(), "open": 100.0, "high": 110.0, "low": 99.0, "close": 101.0}
+    | {"volume": 1_000_000}
+    for day in SESSIONS
+)
+
+
+def _observed(seconds: int, actions=()) -> list[ActionAuditObservation]:
+    """Both listings' audit observations, `seconds` after the suite's clock."""
+    return [
+        ActionAuditObservation(
+            listing,
+            "fixture",
+            tuple(
+                CorporateActionEvent(listing, "fixture", SESSIONS[2], kind, None, 0.5)
+                for kind in actions
+            ),
+            tuple(ProviderAdjustedClosePoint(listing, "fixture", day, 100.5) for day in SESSIONS),
+            SESSIONS[0],
+            SESSIONS[-1],
+            NOW + timedelta(seconds=seconds),
+        )
+        for listing in HELD
+    ]
+
+
+@contextmanager
+def _statements(market_data) -> Iterator[list[str]]:
+    """Every statement the workspace's database runs inside the block, as DuckDB's query log
+    keeps them for each connection to it."""
+    watcher = open_workspace_database(market_data.path, read_only=False)
+    try:
+        watcher.execute("CALL enable_logging('QueryLog')")
+        logged: list[str] = []
+        yield logged
+        query = "SELECT message FROM duckdb_logs WHERE type = 'QueryLog'"
+        logged.extend(" ".join(message.split()) for (message,) in watcher.execute(query).fetchall())
+    finally:
+        watcher.execute("CALL disable_logging()")
+        watcher.close()
+
+
+@pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
+def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_path: Path) -> None:
+    """Two listings' failures, membership events, retracted actions and corrected bars: one
+    statement per table each, the journal's included, the events in journal order and each
+    retraction counted for its listing."""
+    manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
+    payload = sanitize_payload(
+        manifest, "fixture", dict.fromkeys(("AAPL", "MSFT"), ROWS), ("AAPL", "MSFT")
+    )
+    market.apply_validated_batch(manifest, payload, ingestion_id="bars", observed_at=NOW)
+    market.complete_action_audit(manifest, *_observed(0, actions=("CASH_DIVIDEND",)))
+    profile = manifest.profile.market_profile_id
+    record = UniverseBootstrapRecord(
+        profile, SESSIONS[1], SESSIONS[0], HELD, "", manifest.revision_sha256,
+        *(fixture_digest(str(n)) for n in range(1, 4)),
+        NOW - timedelta(days=1), NOW, fixture_digest("4"), "FIRST_QUALIFIED_PUBLICATION",
+    )  # fmt: skip
+    market.record_universe_bootstrap(record)
+    events = tuple(
+        MembershipEvent(
+            profile,
+            sequence,
+            "listing-msft",
+            kind,
+            SESSIONS[sequence + 1],
+            datetime(2026, 7, 27 + sequence, 15, tzinfo=UTC),
+            datetime(2026, 7, 27 + sequence, 16, tzinfo=UTC),
+            "fixture",
+            fixture_digest(str(4 + sequence)),
+            manifest.revision_sha256,
+        )
+        for sequence, kind in ((1, "EXIT"), (2, "ENTRY"))
+    )
+    failures = [
+        FailureEvidence(listing, profile, code, SESSIONS[0], SESSIONS[-1], NOW)
+        for listing, code in (("listing-aapl", "data.a"), ("listing-msft", "data.m"))
+    ]
+    corrected = sanitize_payload(
+        manifest,
+        "fixture",
+        dict.fromkeys(("AAPL", "MSFT"), tuple(row | {"close": 102.0} for row in ROWS)),
+        ("AAPL", "MSFT"),
+    )
+    with _statements(market) as failed:
+        market.record_failures(
+            [*failures, replace(failures[0], failure_code="data.b"), failures[0]]
+        )
+    with _statements(market) as appended:
+        market.append_membership_events(events)
+    with _statements(market) as retracted:
+        audited = market.complete_action_audit(manifest, *_observed(1))
+    with _statements(market) as revised:
+        at = NOW + timedelta(seconds=2)
+        market.apply_validated_batch(manifest, corrected, ingestion_id="fix", observed_at=at)
+
+    def into(logged: list[str], table: str) -> int:
+        return sum(f"INTO {table}" in s for s in logged)
+
+    replaced = sum(
+        s.startswith("INSERT OR REPLACE") and "corporate_action_current" in s for s in retracted
+    )
+    assert [
+        into(failed, "provider_attempt"),
+        sum(s.startswith("UPDATE data_quality") for s in failed),
+        into(appended, "universe_membership_event"),
+        into(retracted, "corporate_action_revision"),
+        replaced,
+        # The actions' journal; the adjusted series journals itself (its own owner's write).
+        sum("INTO market_delta" in s and "session_date" not in s for s in retracted),
+        into(revised, "bar_revision"),
+        into(revised, "market_delta"),
+    ] == [1] * 8
+    assert [counts["retracted"] for _receipt, counts in audited] == [1, 1]
+    assert market.membership_events(profile) == events
+
+
+@pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
+def test_a_reapplying_batch_journals_at_the_seqs_separate_inserts_gave(tmp_path: Path) -> None:
+    """A bar batch and a retraction audit that each reapply a known transition beside a fresh one
+    journal the fresh revisions alone, then the reapplication, then the keys: the seqs separate
+    inserts gave, which the frozen index hashes. A fresh batch's one insert is counted above."""
+    manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
+
+    def _at(seconds: int) -> datetime:
+        return NOW + timedelta(seconds=seconds)
+
+    def bars(seconds: int, **closes: float) -> list[str]:
+        rows = {
+            symbol: tuple(row | {"close": closes.get(symbol, 101.0)} for row in ROWS)
+            for symbol in ("AAPL", "MSFT")
+        }
+        payload, at = sanitize_payload(manifest, "fixture", rows, tuple(rows)), _at(seconds)
+        with _statements(market) as logged:
+            market.apply_validated_batch(manifest, payload, ingestion_id=str(at), observed_at=at)
+        return logged
+
+    def audit(seconds: int, *days: date) -> list[str]:
+        dividends = {
+            listing: tuple(
+                CorporateActionEvent(listing, "fixture", day, "CASH_DIVIDEND", None, 0.5)
+                for day in days
+            )
+            for listing in HELD
+        }
+        observed = [replace(o, actions=dividends[o.listing_id]) for o in _observed(seconds)]
+        with _statements(market) as logged:
+            market.complete_action_audit(manifest, *observed)
+        return logged
+
+    def journaled(logged: list[str], seconds: int, kind: str, table: str) -> tuple[int, list[int]]:
+        with closing(market._connect(read_only=True)) as connection:
+            rows = connection.execute(
+                "SELECT seq, revision_id FROM market_delta WHERE observed_at = ? AND kind = ?"
+                " ORDER BY seq",
+                [_at(seconds).replace(tzinfo=None), kind],
+            ).fetchall()
+            reapplied = connection.execute(
+                f"SELECT reapplied_seq FROM {table} WHERE reapplied_seq IS NOT NULL ORDER BY 1"
+            ).fetchall()
+        # An audit's adjusted series journals its bars in a write of its own.
+        inserts = sum(
+            "INTO market_delta" in s and (kind == "bars" or "session_date" not in s) for s in logged
+        )
+        revised = [seq for seq, revision in rows if revision is not None]
+        keyed = [seq for seq, revision in rows if revision is None]
+        assert revised and reapplied and keyed, rows
+        return inserts, [*revised, *(seq for (seq,) in reapplied), *keyed]
+
+    bars(0)
+    bars(1, AAPL=102.0, MSFT=102.0)
+    bars(2, AAPL=102.0)  # MSFT reverts: its 101 -> 102 correction is known
+    mixed = bars(3, AAPL=103.0, MSFT=102.0)  # AAPL fresh, MSFT reapplied
+    audit(4, SESSIONS[2])
+    audit(5)
+    audit(6, SESSIONS[2], SESSIONS[1])  # the dividends restored, a new one each
+    again = audit(7)  # the restored ones retracted again (known), the new ones fresh
+    for inserts, seqs in (
+        journaled(mixed, 3, "bars", "bar_revision"),
+        journaled(again, 7, "actions", "corporate_action_revision"),
+    ):
+        assert seqs == list(range(seqs[0], seqs[0] + len(seqs))), seqs
+        assert inserts == 2
+
+
+@pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
+def test_an_onboarding_audit_writes_every_listing_at_its_own_time_at_once(tmp_path: Path) -> None:
+    """Two listings staged at different times publish in one write, each attempt dated by
+    its own stage's time."""
+    manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
+    market.admit_current_universe_onboarding(
+        manifest,
+        onboarding_id="staged",
+        candidate_manifest_hash=manifest.revision_sha256,
+        candidate_manifest_document=asdict(manifest),
+        history_start=SESSIONS[0],
+        as_of_session=SESSIONS[-1],
+        calendar_by_listing_id={listing.listing_id: listing.mic for listing in manifest.listings},
+        observed_at=NOW,
+    )
+    for seconds, symbol in ((1, "AAPL"), (2, "MSFT")):
+        staged = sanitize_columns(manifest, "fixture", {symbol: ROWS}, (symbol,))
+        at = NOW + timedelta(seconds=seconds)
+        market.stage_onboarding_batch(
+            manifest, [(staged, symbol)], onboarding_id="staged", observed_at=at
+        )
+    with _statements(market) as logged:
+        market.complete_onboarding_audit(manifest, _observed(3), onboarding_id="staged")
+    assert sum(s.startswith("MERGE") and "raw_daily_bar_current" in s for s in logged) == 1
+    with closing(market._connect(read_only=True)) as connection:
+        attempts = "SELECT listing_id, observed_at FROM provider_attempt ORDER BY listing_id"
+        assert connection.execute(attempts).fetchall() == [
+            (listing, (NOW + timedelta(seconds=n)).replace(tzinfo=None))
+            for n, listing in enumerate(HELD, start=1)
+        ]

@@ -269,30 +269,40 @@ def map_cutoff(map_hash: str) -> int | None:
     return int(rows[0][0]) if rows else None
 
 
-COMPARED: Final = {
-    "bars": (
-        "raw_daily_bar_current",
-        "",
-        "listing_id, provider, session_date, open, high, low, close, CAST(volume AS BIGINT)",
-    ),
-    "adjusted": (
-        "provider_adjusted_close_current",
-        "",
-        "listing_id, provider, session_date, adjusted_close",
-    ),
-    "actions": (
-        "corporate_action_current",
-        " WHERE status = 'ACTIVE'",
-        "listing_id, provider,"
-        " effective_date, action_kind, new_shares_per_old_share, cash_amount, provisional,"
-        " provenance",
-    ),
-    "mappings": (
-        "provider_symbol_mapping",
-        "",
-        "listing_id, provider, provider_symbol, effective_from, effective_to, lifecycle_state",
-    ),
-}
+COMPARED_NAMES: Final = ("bars", "adjusted", "actions", "mappings")
+"""The relations a value read names, in COMPARED's order."""
+COMPARED: Final = dict(
+    zip(
+        COMPARED_NAMES,
+        (
+            (
+                "raw_daily_bar_current",
+                "",
+                "listing_id, provider, session_date, open, high, low, close,"
+                " CAST(volume AS BIGINT)",
+            ),
+            (
+                "provider_adjusted_close_current",
+                "",
+                "listing_id, provider, session_date, adjusted_close",
+            ),
+            (
+                "corporate_action_current",
+                " WHERE status = 'ACTIVE'",
+                "listing_id, provider,"
+                " effective_date, action_kind, new_shares_per_old_share, cash_amount, provisional,"
+                " provenance",
+            ),
+            (
+                "provider_symbol_mapping",
+                "",
+                "listing_id, provider, provider_symbol, effective_from, effective_to,"
+                " lifecycle_state",
+            ),
+        ),
+        strict=True,
+    )
+)
 """Each relation a value read names, with the workspace table, rows and columns it answers for."""
 
 
@@ -331,7 +341,8 @@ def holds(database: Path, cutoff_us: int, *, listings: Sequence[str] | None = No
                 if has_index
                 else {}
             )
-            for name, (table, rows, columns) in COMPARED.items():
+            for name in COMPARED_NAMES:
+                table, rows, columns = COMPARED[name]
                 pending = f"{own_schema}.{table}"
                 source = pending
                 if committed and table in market_snapshots.OVERLAYS:
