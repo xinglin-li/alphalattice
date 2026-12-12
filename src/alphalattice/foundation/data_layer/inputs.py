@@ -161,8 +161,6 @@ def keep_binding(
                 # A pooled name can refer to the same private stage already moved into Data.
                 listed.append([relative, private.digest])
                 continue
-            if FileDigestTrust.stamp(path) != private.stamp:
-                private = _check_private_input(path, private.digest)
             digest = private.digest
         elif relative == document:
             digest = _binding_document_digest(path, binding_hash)

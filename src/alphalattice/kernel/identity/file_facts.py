@@ -207,16 +207,19 @@ def seal_bytes(path: Path, payload: Buffer, digest: str | None = None) -> Sealed
     return _closed_seal(handle, path, digest)
 
 
-def seal_file(path: Path) -> Sealed:
+def seal_file(path: Path, *, handle: BinaryIO | None = None) -> Sealed:
     """Name and sync a private file its publisher did not write through a sink (a plugin's staged
     result): its bytes hashed and flushed to disk off one open, under the stamp they kept
-    throughout. A file that changed meanwhile refuses: something else writes the private file."""
-    with path.open("r+b") as handle:
-        stamp = handle_stamp(handle)
-        digest = whole_digest(handle)
-        os.fsync(handle.fileno())
-        if handle_stamp(handle) != stamp:
-            raise OSError(f"{path} changed while it was hashed")
+    throughout. A file that changed meanwhile refuses: something else writes the private file.
+    A copier may supply its own writable handle after restoring a read-only mode."""
+    if handle is None:
+        with path.open("r+b") as opened:
+            return seal_file(path, handle=opened)
+    stamp = handle_stamp(handle)
+    digest = whole_digest(handle)
+    os.fsync(handle.fileno())
+    if handle_stamp(handle) != stamp:
+        raise OSError(f"{path} changed while it was hashed")
     return Sealed(digest, stamp)
 
 
@@ -830,6 +833,7 @@ class FileDigestTrust:
         published: bool = False,
         whole_file: bool = True,
         durable: bool = True,
+        observed_stamp: Stamp | None = None,
     ) -> str:
         """Record the writer's digest after the durable rename, with no read. A published raw
         digest belongs to the file; a format seal belongs to the writer's exact stamp inside the
@@ -841,14 +845,15 @@ class FileDigestTrust:
         the name has now, so any later change refuses it as before. A file replaced or edited
         since the writer closed it, or that cannot be stamped now, keeps no entry: its next read
         hashes it. A carried digest may keep this name only in the process when its publisher
-        already owns the durable record. With trust off nothing is recorded."""
+        already owns the durable record. Use the caller's observed stamp if it just checked
+        this name. With trust off nothing is recorded."""
         if not is_blake3(sealed.digest):
             raise ValueError("identity.blake3_digest_invalid")
         self._forget_observation(path)
         if not self._trusting():
             return sealed.digest
         try:
-            stamp = file_stamp(path)
+            stamp = file_stamp(path) if observed_stamp is None else observed_stamp
         except OSError:
             return sealed.digest
         if not stamp[1] or stamp[:4] != sealed.stamp[:4]:

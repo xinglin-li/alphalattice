@@ -887,11 +887,18 @@ def record_sealed_file(
     published: bool = False,
     whole_file: bool = True,
     durable: bool = True,
+    observed_stamp: Stamp | None = None,
 ) -> str:
     """Record what the writer sealed on its private file once it has been durably renamed.
+    A writer that just checked the destination's stamp passes that observation here.
     In the publication scope, a format seal must match the exact stamp of the open descriptor."""
     return _DIGEST_TRUST.written(
-        path, sealed, published=published, whole_file=whole_file, durable=durable
+        path,
+        sealed,
+        published=published,
+        whole_file=whole_file,
+        durable=durable,
+        observed_stamp=observed_stamp,
     )
 
 

@@ -29,6 +29,7 @@ from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from stat import S_IMODE, S_IWUSR
 from typing import Any, BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
@@ -40,7 +41,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
-from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput
+from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput, seal_file
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
@@ -293,22 +294,37 @@ def stage_body_copy(
 
 
 def stage_sealed_copy(source: Path, staged: Path, *, preserve_metadata: bool = False) -> Sealed:
-    """Copy a body to a private stage and take its byte proof during the write."""
+    """Copy to a private stage and seal its bytes, including after metadata is placed."""
     try:
+        if preserve_metadata:
+            from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: a write
+                record_sealed_file,
+            )
+
+            shutil.copy2(source, staged)
+            mode = S_IMODE(staged.stat().st_mode)
+            with ExitStack() as opened:
+                handle = None
+                if not mode & S_IWUSR:
+                    # A flush needs a writable handle, even when the copy must stay read-only.
+                    staged.chmod(mode | S_IWUSR)
+                    try:
+                        handle = opened.enter_context(staged.open("r+b"))
+                    finally:
+                        staged.chmod(mode)
+                sealed = seal_file(staged, handle=handle)
+            fsync_directory(staged.parent)
+            stamp = FileDigestTrust.stamp(staged)
+            if stamp != sealed.stamp:
+                raise OSError(f"{staged} changed after its bytes were sealed")
+            record_sealed_file(staged, sealed, durable=False, observed_stamp=stamp)
+            return sealed
         with source.open("rb") as reader, SealingOutput(staged) as writer:
             buffer = memoryview(bytearray(COMPARE_BLOCK_BYTES))
             while size := reader.readinto(buffer):
                 writer.write(buffer[:size])
             sealed = writer.seal()
         sync_body(staged)
-        if preserve_metadata:
-            if FileDigestTrust.stamp(staged) != sealed.stamp:
-                raise OSError(f"{staged} changed after its writer sealed it")
-            shutil.copystat(source, staged)
-            stamp = FileDigestTrust.stamp(staged)
-            if stamp[:3] != sealed.stamp[:3]:
-                raise OSError(f"{staged} changed during copy metadata placement")
-            sealed = Sealed(sealed.digest, stamp)
         return sealed
     except BaseException:
         staged.unlink(missing_ok=True)
