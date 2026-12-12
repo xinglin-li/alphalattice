@@ -283,8 +283,9 @@ def test_three_month_absence_is_incremental_but_historical_gap_needs_approval() 
     assert historical.windows == ()
 
 
-def test_action_audit_receipts_chain_rolling_windows_to_full_anchor() -> None:
-    """Control: Action audit receipts chain rolling windows to full anchor."""
+def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Path) -> None:
+    """Control: Action audit receipts chain rolling windows to full anchor, recorded together in
+    one transaction that a refused link leaves empty."""
     full = full_action_audit_anchor(observed_at=NOW)
     rolling = ActionAuditChainReceipt.create(
         listing_id=full.listing_id,
@@ -323,6 +324,40 @@ def test_action_audit_receipts_chain_rolling_windows_to_full_anchor() -> None:
             provider_receipt_hash=rolling.provider_receipt_hash,
             observed_at=rolling.observed_at,
         )
+    linked = {
+        name: getattr(rolling, name)
+        for name in vars(rolling)
+        if name not in {"receipt_hash", "previous_receipt_hash", "observed_at"}
+    }
+    after_rolling = ActionAuditChainReceipt.create(
+        **linked, previous_receipt_hash=rolling.receipt_hash, observed_at=NOW + timedelta(days=2)
+    )
+    registry = DuckDbWorkspaceMaintenanceRegistry(
+        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
+    )
+    with pytest.raises(ValueError, match="missing predecessor"):
+        registry.record_action_audits((full, after_rolling))
+    assert registry.latest_action_audit(full.listing_id, full.provider) is None
+    assert registry.record_action_audits((full, rolling)) == (True, True)
+    assert registry.latest_action_audit(full.listing_id, full.provider) == rolling
+    assert registry.action_audits((full.listing_id,), full.provider) == (rolling, full)
+    anchors = tuple(
+        ActionAuditChainReceipt.create(
+            **{
+                name: getattr(full, name)
+                for name in vars(full)
+                if name not in {"receipt_hash", "listing_id", "observed_at"}
+            },
+            listing_id=f"listing-{n:02d}",
+            observed_at=NOW,
+        )
+        for n in range(40)  # past the one-statement VALUES set: the Arrow-backed insert
+    )
+    assert registry.record_action_audits((*anchors, full)) == (True,) * 40 + (False,)
+    newest = registry.latest_action_audits(
+        (full.listing_id, *(anchor.listing_id for anchor in anchors)), full.provider
+    )
+    assert newest == {full.listing_id: rolling} | {a.listing_id: a for a in anchors}
 
 
 def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path: Path) -> None:

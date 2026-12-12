@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
@@ -609,62 +609,113 @@ class DuckDbWorkspaceMaintenanceRegistry:
         return self.cycle(cycle_id)
 
     def record_action_audit(self, receipt: ActionAuditChainReceipt) -> bool:
-        """Persist an immutable audit receipt once with its required predecessor.
+        """Persist one immutable audit receipt (`record_action_audits`)."""
+        return self.record_action_audits((receipt,))[0]
+
+    def record_action_audits(self, receipts: Sequence[ActionAuditChainReceipt]) -> tuple[bool, ...]:
+        """Persist immutable audit receipts once each with its required predecessor, in order and
+        in one transaction: a refused receipt keeps none of them.
 
         A repeated observation of the same evidence keeps the first observation time.
 
         Args:
-            receipt: Immutable receipt to persist.
+            receipts: Immutable receipts to persist; a predecessor may come earlier among them.
 
         Returns:
-            Whether a new receipt was inserted rather than identical content reused.
+            Per receipt, whether it was inserted rather than identical content reused.
 
         Raises:
             ValueError: A receipt identity has different bytes or its predecessor is absent.
         """
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> bool:
-            prior = storage.first(
-                connection.execute(
-                    "SELECT receipt_json FROM action_audit_chain_receipt WHERE receipt_hash = ?",
-                    [receipt.receipt_hash],
-                )
-            )
-            document = asdict(receipt)
-            if prior is not None:
-                stored = str(prior[0])
-                observed_at = datetime.fromisoformat(json.loads(stored).get("observed_at", ""))
-                document["observed_at"] = observed_at
-                if observed_at.tzinfo is None or stored != _json(document):
-                    raise ValueError("action audit receipt hash was reused with new content")
-                return False
-            if receipt.previous_receipt_hash is not None:
-                previous = storage.first(
-                    connection.execute(
-                        "SELECT receipt_hash FROM action_audit_chain_receipt "
-                        "WHERE receipt_hash = ?",
-                        [receipt.previous_receipt_hash],
-                    )
-                )
-                if previous is None:
+        def operation(connection: duckdb.DuckDBPyConnection) -> tuple[bool, ...]:
+            named = {r.receipt_hash for r in receipts}
+            named |= {r.previous_receipt_hash for r in receipts if r.previous_receipt_hash}
+            stored: dict[str, str] = {
+                str(key): str(document)
+                for key, document in connection.execute(
+                    "SELECT receipt_hash, receipt_json FROM action_audit_chain_receipt "
+                    f"WHERE receipt_hash IN ({','.join('?' for _ in named)})",
+                    sorted(named),
+                ).fetchall()
+            }
+            inserted: list[bool] = []
+            rows: list[list[Any]] = []
+            for receipt in receipts:
+                document = asdict(receipt)
+                prior = stored.get(receipt.receipt_hash)
+                if prior is not None:
+                    observed_at = datetime.fromisoformat(json.loads(prior).get("observed_at", ""))
+                    document["observed_at"] = observed_at
+                    if observed_at.tzinfo is None or prior != _json(document):
+                        raise ValueError("action audit receipt hash was reused with new content")
+                    inserted.append(False)
+                    continue
+                previous = receipt.previous_receipt_hash
+                if previous is not None and previous not in stored:
                     raise ValueError("action audit receipt chain has a missing predecessor")
-            connection.execute(
-                "INSERT INTO action_audit_chain_receipt VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    receipt.receipt_hash,
-                    receipt.listing_id,
-                    receipt.provider,
-                    receipt.audit_scope.value,
-                    receipt.previous_receipt_hash,
-                    receipt.full_anchor_receipt_hash,
-                    receipt.covered_through_session,
-                    _json(document),
-                    receipt.observed_at.astimezone(UTC).replace(tzinfo=None),
-                ],
-            )
-            return True
+                stored[receipt.receipt_hash] = _json(document)
+                inserted.append(True)
+                rows.append(
+                    [
+                        receipt.receipt_hash,
+                        receipt.listing_id,
+                        receipt.provider,
+                        receipt.audit_scope.value,
+                        receipt.previous_receipt_hash,
+                        receipt.full_anchor_receipt_hash,
+                        receipt.covered_through_session,
+                        stored[receipt.receipt_hash],
+                        receipt.observed_at.astimezone(UTC).replace(tzinfo=None),
+                    ]
+                )
+            self._insert_action_audits(connection, rows)
+            return tuple(inserted)
 
-        return bool(self._write(operation))
+        if not receipts:
+            return ()
+        return self._write(operation)
+
+    @staticmethod
+    def _insert_action_audits(connection: duckdb.DuckDBPyConnection, rows: list[list[Any]]) -> None:
+        """Insert audit rows in one statement: VALUES for a small set, Arrow above it."""
+        if len(rows) <= 32:
+            if rows:
+                values = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(rows))
+                connection.execute(
+                    f"INSERT INTO action_audit_chain_receipt VALUES {values}",
+                    list(chain.from_iterable(rows)),
+                )
+            return
+
+        import pyarrow as pa  # lazy: only the larger batches need Arrow
+
+        names: tuple[str, ...] = (
+            "receipt_hash",
+            "listing_id",
+            "provider",
+            "audit_scope",
+            "previous_receipt_hash",
+            "full_anchor_receipt_hash",
+            "covered_through_session",
+            "receipt_json",
+            "observed_at",
+        )
+        types = (pa.string(),) * 6 + (pa.date32(), pa.string(), pa.timestamp("us"))
+        audits = pa.table(
+            {
+                name: pa.array([row[at] for row in rows], kind)
+                for at, (name, kind) in enumerate(zip(names, types, strict=True))
+            }
+        )
+        connection.register("new_action_audits", audits)
+        try:
+            connection.execute(
+                f"INSERT INTO action_audit_chain_receipt SELECT {', '.join(names)} "
+                "FROM new_action_audits"
+            )
+        finally:
+            connection.unregister("new_action_audits")
 
     def latest_action_audit(
         self, listing_id: str, provider: str, *, full_only: bool = False
@@ -690,11 +741,9 @@ class DuckDbWorkspaceMaintenanceRegistry:
         *,
         full_only: bool = False,
     ) -> dict[str, ActionAuditChainReceipt]:
-        """Read the newest audit per listing in one authoritative scan."""
-        resolved: dict[str, ActionAuditChainReceipt] = {}
-        for receipt in self.action_audits(listing_ids, provider, full_only=full_only):
-            resolved.setdefault(receipt.listing_id, receipt)
-        return resolved
+        """Read the newest audit per listing in one authoritative scan that keeps one row each."""
+        newest = self._action_audits(listing_ids, provider, full_only=full_only, newest=True)
+        return {receipt.listing_id: receipt for receipt in newest}
 
     def action_audits(
         self,
@@ -704,9 +753,19 @@ class DuckDbWorkspaceMaintenanceRegistry:
         full_only: bool = False,
     ) -> tuple[ActionAuditChainReceipt, ...]:
         """Read audit chains newest-first without reopening DuckDB per listing."""
+        return self._action_audits(listing_ids, provider, full_only=full_only, newest=False)
+
+    def _action_audits(
+        self, listing_ids: tuple[str, ...], provider: str, *, full_only: bool, newest: bool
+    ) -> tuple[ActionAuditChainReceipt, ...]:
+        """The audits newest-first per listing; with `newest`, only each listing's first."""
         ordered_ids = tuple(sorted(set(listing_ids)))
         if not ordered_ids:
             return ()
+
+        order = "listing_id, observed_at DESC, receipt_hash DESC"
+        # Only each listing's newest row leaves DuckDB when the caller reads no history.
+        keep = f"QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY {order}) = 1"
 
         def operation(connection: duckdb.DuckDBPyConnection) -> Any:
             clause = "AND audit_scope = 'full'" if full_only else ""
@@ -715,7 +774,8 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 f"""
                 SELECT listing_id, receipt_json FROM action_audit_chain_receipt
                 WHERE provider = ? AND listing_id IN ({placeholders}) {clause}
-                ORDER BY listing_id, observed_at DESC, receipt_hash DESC
+                {keep if newest else ""}
+                ORDER BY {order}
                 """,
                 [provider, *ordered_ids],
             ).fetchall()
@@ -1055,17 +1115,17 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 == 0
             ):
                 return None
-            rows = connection.execute(
-                """
-                SELECT cycle_id, request_json FROM workspace_maintenance_cycle
-                ORDER BY updated_at DESC, cycle_id DESC
-                """
-            ).fetchall()
-            for cycle_id, request_json in rows:
-                payload = json.loads(str(request_json))
-                if payload.get("market_profile_id") == market_profile_id:
-                    return str(cycle_id)
-            return None
+            latest = storage.first(
+                connection.execute(
+                    """
+                    SELECT cycle_id FROM workspace_maintenance_cycle
+                    WHERE json_extract_string(request_json, '$.market_profile_id') = ?
+                    ORDER BY updated_at DESC, cycle_id DESC LIMIT 1
+                    """,
+                    [market_profile_id],
+                )
+            )
+            return None if latest is None else str(latest[0])
 
         cycle_id = self._read(operation)
         return self.cycle(cycle_id) if cycle_id is not None else None

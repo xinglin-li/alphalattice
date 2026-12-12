@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import gc
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -308,6 +308,10 @@ class WorkspaceMaintenanceRecords(Protocol):
 
     def record_action_audit(self, receipt: ActionAuditChainReceipt) -> bool:
         """Appends an action audit to its listing's chain."""
+        ...
+
+    def record_action_audits(self, receipts: Sequence[ActionAuditChainReceipt]) -> tuple[bool, ...]:
+        """Appends action audits to their chains in one transaction."""
         ...
 
     def record_data_remediation_failure(self, receipt: DataRemediationFailureReceipt) -> bool:
@@ -2152,9 +2156,14 @@ class WorkspaceMaintenanceCoordinator:
             kept(documents, self.manifest.listings)
         changes: list[ListingMarketDataChange] = []
         receipts: list[str] = []
+        # Every listing's newest audit in one read, and the new links in one write after.
+        latest = self.registry.latest_action_audits(
+            tuple(str(item["listing_id"]) for item in documents), self.provider.name
+        )
+        appended: list[ActionAuditChainReceipt] = []
         for item in documents:
             listing_id = str(item["listing_id"])
-            previous = self.registry.latest_action_audit(listing_id, self.provider.name)
+            previous = latest.get(listing_id)
             scope = ActionAuditScope(str(item["audit_scope"]).casefold())
             history_start = date.fromisoformat(str(item["history_start"]))
             history_end = date.fromisoformat(str(item["history_end"]))
@@ -2193,7 +2202,8 @@ class WorkspaceMaintenanceCoordinator:
                     provider_receipt_hash=str(item["provider_receipt_hash"]),
                     observed_at=observed_at,
                 )
-                self.registry.record_action_audit(chain)
+                appended.append(chain)
+                latest[listing_id] = chain
             receipts.append(chain.receipt_hash)
             changes.append(
                 ListingMarketDataChange(
@@ -2217,6 +2227,7 @@ class WorkspaceMaintenanceCoordinator:
                     source_receipt_hashes=(chain.receipt_hash,),
                 )
             )
+        self.registry.record_action_audits(appended)
         return MarketDataChangeSet(
             listing_changes=tuple(
                 item
