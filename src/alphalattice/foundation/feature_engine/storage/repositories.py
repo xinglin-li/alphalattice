@@ -198,6 +198,36 @@ _SECTOR_REVISION: Final = (
 """The columns `_activate_sector_revision` writes to `sector_classification_revision`."""
 
 
+_QUARANTINE_COLUMNS: Final = (
+    "quarantine_hash",
+    "candidate_manifest_revision",
+    "listing_id",
+    "reason_codes_json",
+    "evidence_hash",
+    "agent_proposal_hash",
+    "execution_receipt_hash",
+    "recheck_after_at",
+    "created_at",
+    "effective_session",
+    "continued_from_quarantine_hash",
+    "continuation_json",
+)
+_AGENT_CASE_COLUMNS: Final = (
+    "case_token",
+    "manifest_revision",
+    "case_kind",
+    "failure_code",
+    "evidence_hash",
+    "listing_ids_json",
+    "option_catalog_hash",
+    "rediagnosis_count",
+    "created_at",
+    "case_json",
+    "case_record_hash",
+)
+"""The staged columns of a quarantine batch and an agent case batch, in their rows' order."""
+
+
 def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa.Table:
     """The Arrow table of non-empty ``rows``, each a value per column in ``columns`` order.
 
@@ -4744,19 +4774,20 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                for quarantine in result.quarantines:
-                    if quarantine.continued_from_quarantine_hash is not None:
-                        # A continued row is recorded with its continuation record
-                        # by ``record_quarantine_continuation`` before the result
-                        # is assessed; the result only carries it forward.
-                        continue
-                    self._write_listing_quarantine(
-                        connection,
-                        candidate_manifest.revision_sha256,
-                        quarantine,
-                        observed_at=observed_at,
-                        effective_session=temporal_boundary.market_as_of_session,
-                    )
+                # A continued row is recorded with its continuation record by
+                # ``record_quarantine_continuation`` before the result is assessed; the
+                # result only carries it forward.
+                self._write_listing_quarantines(
+                    connection,
+                    candidate_manifest.revision_sha256,
+                    [
+                        (quarantine, None)
+                        for quarantine in result.quarantines
+                        if quarantine.continued_from_quarantine_hash is None
+                    ],
+                    observed_at=observed_at,
+                    effective_session=temporal_boundary.market_as_of_session,
+                )
                 if result.deferred is not None:
                     deferred = result.deferred
                     connection.execute(
@@ -4790,9 +4821,34 @@ class PanelStateRepository(WorkspaceRepository):
                             _utc_naive(observed_at),
                         ],
                     )
-                for case in result.agent_cases:
-                    option_catalog_hash = _canonical_hash(
-                        [(option.option_id, option.option_hash) for option in case.options]
+                if result.agent_cases:
+                    # the first of a token is kept, as the conflict clause keeps it
+                    cases: dict[str, list[object]] = {}
+                    for case in result.agent_cases:
+                        cases.setdefault(
+                            case.case_token,
+                            [
+                                case.case_token,
+                                case.manifest_revision,
+                                case.case_kind,
+                                case.failure_code,
+                                case.evidence_hash,
+                                json.dumps(case.listing_ids, separators=(",", ":")),
+                                _canonical_hash(
+                                    [
+                                        (option.option_id, option.option_hash)
+                                        for option in case.options
+                                    ]
+                                ),
+                                case.rediagnosis_count,
+                                _utc_naive(observed_at),
+                                json.dumps(case.document(), sort_keys=True, separators=(",", ":")),
+                                _canonical_hash(case.document()),
+                            ],
+                        )
+                    connection.register(
+                        "feature_input_agent_case_stage",
+                        _staged_rows(_AGENT_CASE_COLUMNS, list(cases.values())),
                     )
                     connection.execute(
                         """
@@ -4800,24 +4856,13 @@ class PanelStateRepository(WorkspaceRepository):
                         case_token, manifest_revision, case_kind, failure_code, evidence_hash,
                         listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
                         created_at, case_json, case_record_hash
-                    ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?
-                    ) ON CONFLICT (case_token) DO NOTHING
-                    """,
-                        [
-                            case.case_token,
-                            case.manifest_revision,
-                            case.case_kind,
-                            case.failure_code,
-                            case.evidence_hash,
-                            json.dumps(case.listing_ids, separators=(",", ":")),
-                            option_catalog_hash,
-                            case.rediagnosis_count,
-                            _utc_naive(observed_at),
-                            json.dumps(case.document(), sort_keys=True, separators=(",", ":")),
-                            _canonical_hash(case.document()),
-                        ],
+                    ) SELECT case_token, manifest_revision, case_kind, failure_code, evidence_hash,
+                        listing_ids_json, option_catalog_hash, rediagnosis_count, 'OPEN',
+                        created_at, case_json, case_record_hash
+                    FROM feature_input_agent_case_stage ON CONFLICT (case_token) DO NOTHING
+                    """
                     )
+                    connection.unregister("feature_input_agent_case_stage")
                 # Open cases are cleared by evidence whenever the result names no
                 # case for them: an admission, or a refusal on grounds other than
                 # a listing's failure (Panel impact, incomplete Sector evidence
@@ -5416,17 +5461,45 @@ class PanelStateRepository(WorkspaceRepository):
         )
 
     @staticmethod
-    def _write_listing_quarantine(
+    def _write_listing_quarantines(
         connection: duckdb.DuckDBPyConnection,
         candidate_manifest_revision: str,
-        item: ListingQuarantine,
+        items: Sequence[tuple[ListingQuarantine, str | None]],
         *,
         observed_at: datetime,
         effective_session: date | None,
-        continuation_json: str | None = None,
     ) -> None:
-        if (item.continued_from_quarantine_hash is None) != (continuation_json is None):
+        """Each (quarantine, its continuation record or None) as one statement, in order."""
+        if any(
+            (item.continued_from_quarantine_hash is None) != (continuation_json is None)
+            for item, continuation_json in items
+        ):
             raise ValueError("a continued quarantine carries its continuation record")
+        if not items:
+            return
+        # a repeated hash's later rows change nothing: they carry the same session
+        rows: dict[str, list[object]] = {}
+        for item, continuation_json in items:
+            rows.setdefault(
+                item.quarantine_hash,
+                [
+                    item.quarantine_hash,
+                    candidate_manifest_revision,
+                    item.listing_id,
+                    json.dumps(item.reason_codes, separators=(",", ":")),
+                    item.evidence_hash,
+                    item.agent_proposal_hash,
+                    item.execution_receipt_hash,
+                    _utc_naive(item.recheck_after_at),
+                    _utc_naive(observed_at),
+                    effective_session,
+                    item.continued_from_quarantine_hash,
+                    continuation_json,
+                ],
+            )
+        connection.register(
+            "listing_quarantine_stage", _staged_rows(_QUARANTINE_COLUMNS, list(rows.values()))
+        )
         connection.execute(
             """INSERT INTO listing_quarantine (
                 quarantine_hash, candidate_manifest_revision, listing_id, reason_codes_json,
@@ -5434,26 +5507,17 @@ class PanelStateRepository(WorkspaceRepository):
                 lifecycle, created_at, cleared_at, qualification_receipt_hash,
                 effective_session, cleared_effective_session,
                 continued_from_quarantine_hash, continuation_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, NULL, NULL, ?, NULL, ?, ?)
+            ) SELECT quarantine_hash, candidate_manifest_revision, listing_id, reason_codes_json,
+                evidence_hash, agent_proposal_hash, execution_receipt_hash, recheck_after_at,
+                'ACTIVE', created_at, NULL, NULL, effective_session, NULL,
+                continued_from_quarantine_hash, continuation_json
+            FROM listing_quarantine_stage
             ON CONFLICT (quarantine_hash) DO UPDATE SET
                 effective_session = coalesce(
                     listing_quarantine.effective_session, excluded.effective_session)
-            """,
-            [
-                item.quarantine_hash,
-                candidate_manifest_revision,
-                item.listing_id,
-                json.dumps(item.reason_codes, separators=(",", ":")),
-                item.evidence_hash,
-                item.agent_proposal_hash,
-                item.execution_receipt_hash,
-                _utc_naive(item.recheck_after_at),
-                _utc_naive(observed_at),
-                effective_session,
-                item.continued_from_quarantine_hash,
-                continuation_json,
-            ],
+            """
         )
+        connection.unregister("listing_quarantine_stage")
 
     def record_quarantine_continuation(
         self,
@@ -5498,13 +5562,12 @@ class PanelStateRepository(WorkspaceRepository):
                     or previous[2] != item.execution_receipt_hash
                 ):
                     raise ValueError("feature_input.continuation_source_not_active")
-                self._write_listing_quarantine(
+                self._write_listing_quarantines(
                     connection,
                     candidate_manifest_revision,
-                    item,
+                    [(item, json.dumps(document, sort_keys=True, separators=(",", ":")))],
                     observed_at=observed_at,
                     effective_session=effective_session,
-                    continuation_json=json.dumps(document, sort_keys=True, separators=(",", ":")),
                 )
         finally:
             connection.close()
@@ -5523,15 +5586,13 @@ class PanelStateRepository(WorkspaceRepository):
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                for item in quarantines:
-                    assert isinstance(item, ListingQuarantine)
-                    self._write_listing_quarantine(
-                        connection,
-                        candidate_manifest_revision,
-                        item,
-                        observed_at=observed_at,
-                        effective_session=effective_session,
-                    )
+                self._write_listing_quarantines(
+                    connection,
+                    candidate_manifest_revision,
+                    [(item, None) for item in quarantines if isinstance(item, ListingQuarantine)],
+                    observed_at=observed_at,
+                    effective_session=effective_session,
+                )
         finally:
             connection.close()
 

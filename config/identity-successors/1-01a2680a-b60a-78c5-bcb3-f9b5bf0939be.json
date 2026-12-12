@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2796a696e6d3d88a053a1dbb61b8021d8a1ac4d99093d90213a2fd4be5e1f8d1",
+   "successor": "blake3:86d85c44d0ca75caae2dacc7e3287f8eb41a7d406e45c542fe64802da5b0236e",
+   "change": "Record feature input quarantines and cases in one write each",
+   "reason": "three Host roles move only through the feature store's source fingerprint; replay ALL EQUAL; four rows moved to Arrow set writes, eleven kept with named bounds"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:7e39156fef55b81488cac3033840e9d3d77bf103d6ceb0e814c8a2aa0e7315db",
+   "successor": "blake3:922179300d8ca5d6b21e8b307157f02734f8676393bf4f4d6362fe72cb00c620",
+   "change": "Record feature input quarantines and cases in one write each",
+   "reason": "three Host roles move only through the feature store's source fingerprint; replay ALL EQUAL; four rows moved to Arrow set writes, eleven kept with named bounds"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:6e27ef3d02bf35186ecd9cd5e5278b0ffda1c38f4575ba082bd4d9973d050942",
+   "successor": "blake3:010e2554f9d67344ebe25088df187574e5a06919e0dee2ee829566558dfc3342",
+   "change": "Record feature input quarantines and cases in one write each",
+   "reason": "three Host roles move only through the feature store's source fingerprint; replay ALL EQUAL; four rows moved to Arrow set writes, eleven kept with named bounds"
+  }
+ ]
+}
