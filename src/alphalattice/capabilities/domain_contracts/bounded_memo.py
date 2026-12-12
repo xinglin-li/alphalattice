@@ -1,7 +1,7 @@
 """Bounded derived values; owners recompute exactly on a miss, never evict admission state."""
 
 from collections import OrderedDict
-from collections.abc import Buffer, Callable, Hashable, Iterator, MutableMapping
+from collections.abc import Buffer, Callable, Hashable, Iterator, MutableMapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from os import getpid
@@ -20,6 +20,7 @@ from alphalattice.kernel.identity import (
     canonical_json,
     identity_blake3,
     tagged_blake3,
+    tagged_identity_blake3_values,
 )
 from alphalattice.kernel.resources import (
     TaskResource,
@@ -409,6 +410,19 @@ def stage_blake3_digest(data: bytes | bytearray | memoryview, *, threaded: bool 
     ):
         return digest(data)
     return stage_digest(("blake3-wire",), bytes(data), digest, retain_wire=True)
+
+
+def stage_blake3_slice_digests(data: memoryview, spans: Sequence[tuple[int, int]]) -> list[str]:
+    """`stage_blake3_digest` of each slice `data[start:end]`, in order. When no slice can use the
+    stage's wire memo (no scoped stage is open, or every slice is under its least wire) they are
+    hashed in one batch, the backend bound once; otherwise each slice takes
+    `stage_blake3_digest`."""
+    if not spans:
+        return []
+    longest = max(end - start for start, end in spans)
+    if longest < _MIN_BLAKE3_WIRE_BYTES or not isinstance(open_stage_digests(), ScopedStageDigests):
+        return tagged_identity_blake3_values(data[start:end] for start, end in spans)
+    return [stage_blake3_digest(data[start:end]) for start, end in spans]
 
 
 class StageBlake3:

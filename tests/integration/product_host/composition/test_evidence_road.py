@@ -2290,7 +2290,11 @@ def test_a_date_only_review_keeps_its_update_and_a_first_use_takes_its_own_from_
     assert by_id["failure_code"] == joined["failure_code"] == "road.inputs_invalid:update_task_id"
     assert "update_task_id" not in roads.ledger.read(answer["road_id"]).inputs
     assert roads.given(answer["road_id"], given) is None
+    # The road at rest, stopped at the update Task that still runs, as the Host's own walk may
+    # already have left it: that Task's end continues it, and only then meets a newer release.
+    roads.advance(answer["road_id"])
     roads.specs["evidence-review"] = replace(EVIDENCE_REVIEW, version=4)  # a newer release's
+    host.states[host.update] = "SUCCEEDED"
     retired = roads.advance(answer["road_id"])
     assert retired is not None and retired["failure_code"] == "road.version_retired:evidence-review"
 

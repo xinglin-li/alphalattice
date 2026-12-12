@@ -797,6 +797,26 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches the configured Windows process-module enumeration API until process restart."
     },
+    "src/alphalattice/kernel/identity/_digests.py::_blake3_backend::module-blake3-backend": {
+      "owner": "alphalattice.kernel.identity",
+      "defined_by": [
+        "src/alphalattice/kernel/identity/_digests.py::_blake3_backend"
+      ],
+      "definition_line": 69,
+      "key": "unit key; installed module namespace",
+      "dependency_coverage": "Yes for the installed BLAKE3 backend; no mutable research input",
+      "invalidation_rule": "none; restart or explicit cache_clear (no production cache_clear caller found)",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry",
+      "eviction": "none; process/closure end",
+      "safe_to_drop": "Yes: recompute from identical retained inputs; close users before clearing",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _blake3_backend in its module, instance, or call namespace"
+      },
+      "source_commit": "0bd6f28ed",
+      "description": "Caches the lazily imported BLAKE3 module, whose constructor every BLAKE3 open reads, until process restart."
+    },
     "src/alphalattice/capabilities/domain_contracts/identity_successors.py::_audit_digest::identity-successor-digest-formats": {
       "owner": "alphalattice.capabilities.domain_contracts",
       "defined_by": [

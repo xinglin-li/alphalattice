@@ -46,6 +46,7 @@ import pyarrow.compute as pc
 from alphalattice.capabilities.domain_contracts.bounded_memo import (
     StageBlake3,
     stage_blake3_digest,
+    stage_blake3_slice_digests,
     stage_canonical_digest,
 )
 from alphalattice.capabilities.domain_contracts.spans import span
@@ -226,14 +227,17 @@ def utf8_value_hashes(column: pa.Array | pa.ChunkedArray) -> list[str | None]:
         bounds = memoryview(positions).cast(offset_type)[first : last + 1].tolist()
         data = memoryview(body if body is not None else b"")
         if validity is None or chunk.null_count == 0:
-            digests.extend(stage_blake3_digest(data[a:b]) for a, b in pairwise(bounds))
+            digests.extend(stage_blake3_slice_digests(data, list(pairwise(bounds))))
             continue
         mask = memoryview(validity).cast("B")
         kept = [bool(mask[i >> 3] & (1 << (i & 7))) for i in range(first, last)]
-        digests.extend(
-            stage_blake3_digest(data[bounds[i] : bounds[i + 1]]) if valid else None
-            for i, valid in enumerate(kept)
+        # Only valid slots are hashed, as one batch; a null slot's bytes are never read.
+        hashed = iter(
+            stage_blake3_slice_digests(
+                data, [(bounds[i], bounds[i + 1]) for i, valid in enumerate(kept) if valid]
+            )
         )
+        digests.extend(next(hashed) if valid else None for valid in kept)
     return digests
 
 

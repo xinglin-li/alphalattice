@@ -26,7 +26,10 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_row_hashes
+from alphalattice.capabilities.domain_contracts.arrow_identity import (
+    canonical_row_hashes,
+    utf8_value_hashes,
+)
 from alphalattice.foundation.data_layer import arrays
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel.door import Door, FamilyRoute
@@ -45,6 +48,10 @@ from tests._support.portfolio_strategy_lab_fixtures import live as live
 TEST_SOURCE = "src/devtools/testing/performance.py"
 
 _LANE = {"close": np.linspace(1.0, 2.0, 65_536), "volume": np.arange(65_536, dtype=np.int64)}
+_IDENTITY_VALUES = pa.array(
+    [f"{i:012d}|AAPL|2024-01-{i % 28 + 1:02d}|close" for i in range(4_096)], pa.string()
+)
+"""Row identities of 38 bytes, as the Host's identity hash function receives them."""
 
 
 class _Held:
@@ -160,6 +167,12 @@ OPERATIONS = (
     # A delivery and its reply: 34 us mean on the workshop's machine (11-23, 539 rounds); the
     # budget holds 2x.
     Operation("one event delivered to a waiting subscriber", _event_delivered, 0.00007),
+    # The identity hash function's body over 4,096 values of 38 bytes: 5.6 ms on pc1 (1.36 us a
+    # value, 12-11), 13.4 ms with a stage_blake3_digest call per value as before. The budget holds
+    # 1.4x and stays under the per-value form.
+    Operation(
+        "identity hashes of 4,096 UTF-8 values", lambda: utf8_value_hashes(_IDENTITY_VALUES), 0.008
+    ),
 )
 
 KERNEL_OWNERS: tuple[Callable[[pa.RecordBatch], object], ...] = ()

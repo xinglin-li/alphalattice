@@ -6,10 +6,11 @@ import json
 import re
 from collections.abc import Buffer, Iterable, Mapping
 from datetime import date
+from functools import cache
 from hashlib import sha256 as _sha256
 from math import isfinite
 from os import PathLike
-from typing import BinaryIO, Final, Protocol, Self
+from typing import BinaryIO, Final, Protocol, Self, cast
 
 
 def _sha256_hex(data: Buffer) -> str:
@@ -56,11 +57,33 @@ class Blake3Digest(Protocol):
     def hexdigest(self) -> str: ...
 
 
+class _Blake3Backend(Protocol):
+    """The BLAKE3 constructor: one stream over the first buffer, on the threads asked for."""
+
+    AUTO: int
+
+    def __call__(self, data: Buffer = ..., /, *, max_threads: int = ...) -> Blake3Digest: ...
+
+
+class _Blake3Module(Protocol):
+    """The BLAKE3 module: its constructor, read at each open."""
+
+    blake3: _Blake3Backend
+
+
+@cache
+def _blake3_backend() -> _Blake3Module:
+    """The BLAKE3 module, bound once on first use: only a BLAKE3 digest needs it. Each open
+    reads its constructor from it, as an import at each open did."""
+    import blake3
+
+    return cast(_Blake3Module, blake3)
+
+
 def _blake3(data: Buffer = b"", *, threaded: bool = False) -> Blake3Digest:
     """Open a BLAKE3 stream with the caller's existing threading choice."""
-    from blake3 import blake3  # lazy: only a BLAKE3 digest needs this backend.
-
-    return blake3(data, max_threads=blake3.AUTO if threaded else 1)
+    backend = _blake3_backend().blake3
+    return backend(data, max_threads=backend.AUTO if threaded else 1)
 
 
 identity_blake3 = _blake3
@@ -117,8 +140,10 @@ def blake3_digest(data: Buffer) -> str:
 
 
 def tagged_identity_blake3_values(values: Iterable[Buffer]) -> list[str]:
-    """The tagged `identity_blake3` digest of each buffer, in order, in one call."""
-    return [BLAKE3_TAG + _blake3(value).hexdigest() for value in values]
+    """The tagged `identity_blake3` digest of each buffer, in order, in one call: the backend is
+    bound once for the batch, so a small value costs its hash and not a lookup of the backend."""
+    backend = _blake3_backend().blake3
+    return [BLAKE3_TAG + backend(value, max_threads=1).hexdigest() for value in values]
 
 
 def integrity_blake3_stream(stream: BinaryIO) -> Blake3Digest:
