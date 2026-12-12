@@ -12870,7 +12870,7 @@
 "count": 1,
 "description": "The divisor that sets where a word break is searched for, from half the cell limit up to the full limit."
 },
-"src/alphalattice/foundation/data_layer/arrays.py::_NPY_HEADERS::2": {
+"src/alphalattice/foundation/data_layer/array_archive.py::_NPY_HEADERS::2": {
 "class": "METHOD",
 "count": 1,
 "description": "The recorded NPY format version 2 uses a 32-bit header length; the array decoder reads that header directly."

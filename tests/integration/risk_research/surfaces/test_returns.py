@@ -62,17 +62,17 @@ def test_a_return_manifest_taken_with_its_chunks_is_named_not_written_again(
             raise OSError("fixture volume cannot link")
 
         monkeypatch.setattr(os, "link", refuse_link)
-    from alphalattice.foundation.data_layer import root
+    from alphalattice.control.workspace_runtime import verified_facts  # the root's publish reads it
 
     recorded = []
-    record_seal = root.record_sealed_file
+    record_seal = verified_facts.record_sealed_file
 
     def record(path, sealed, **fields):
         assert path == taken
         recorded.append(sealed.digest)
         return record_seal(path, sealed, **fields)
 
-    monkeypatch.setattr(root, "record_sealed_file", record)
+    monkeypatch.setattr(verified_facts, "record_sealed_file", record)
     second = strategy.publish_manifest(surface, origin=None if origin == "none" else risk)
     assert second.metadata_hash == first.metadata_hash and taken.read_bytes() == body
     assert os.path.samefile(held, taken) is (origin == "held")

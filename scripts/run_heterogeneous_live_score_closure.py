@@ -56,7 +56,7 @@ import numpy as np  # noqa: E402
 import broad_ensemble_research_closure as closure  # noqa: E402
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent  # noqa: E402
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash  # noqa: E402
-from alphalattice.foundation.data_layer.array_archive import open_npz  # noqa: E402
+from alphalattice.foundation.data_layer.array_archive import open_npz, write_npz  # noqa: E402
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (  # noqa: E402
     materialize_panel_feature_projection,
     preflight_panel_feature_plan,
@@ -883,7 +883,8 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
     def _save(relative: str, writer: Any) -> str:
         path = building / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        writer(path)
+        with path.open("wb") as stream:
+            writer(stream)
         written.append(path)
         return relative
 
@@ -896,7 +897,7 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
             source = bundle.payload_paths[(model.vintage, model.seed)]
             relative = _save(
                 f"payloads/{component_id}/{model.vintage}-seed-{model.seed}.json",
-                lambda path, source=source: path.write_bytes(source.read_bytes()),
+                lambda stream, source=source: stream.write(source.read_bytes()),
             )
             children.append(
                 HeterogeneousClosureChild(
@@ -916,7 +917,7 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
             stacked = np.ascontiguousarray(features, dtype=np.float64)
             relative = _save(
                 f"surfaces/{component_id}/{vintage}.npz",
-                lambda path, stacked=stacked: np.savez(path, features=stacked),
+                lambda stream, stacked=stacked: write_npz(stream, {"features": stacked}),
             )
             surfaces.append(
                 HeterogeneousClosureSurface(
@@ -950,7 +951,7 @@ def _materialize(args: argparse.Namespace) -> dict[str, Any]:
             )
         )
     momentum_lane = np.ascontiguousarray(momentum, dtype=np.float64)
-    momentum_relative = _save("momentum.npy", lambda path: np.save(path, momentum_lane))
+    momentum_relative = _save("momentum.npy", lambda stream: np.save(stream, momentum_lane))
     manifest = HeterogeneousCurrentClosureManifest.seal(
         strategy_hash=INSTALLED_HETEROGENEOUS_ALPHA_STRATEGY.strategy_hash,
         gate_m_receipt_hash=receipt_hash,

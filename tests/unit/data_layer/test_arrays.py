@@ -25,7 +25,7 @@ from blake3 import blake3
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import bounded_memo
-from alphalattice.foundation.data_layer import arrays
+from alphalattice.foundation.data_layer import array_archive, arrays
 from alphalattice.kernel.identity import blake3_digest, blake3_filename, file_facts
 from alphalattice.kernel.identity.file_facts import FileDigestTrust, TrustEntry, file_stamp
 
@@ -122,7 +122,7 @@ def test_npz_lanes_keep_their_wire_and_decode_to_immutable_arrays(form: str) -> 
     assert wire == legacy.getvalue()
     with zipfile.ZipFile(BytesIO(wire)) as archive:
         decoded = [
-            (member, arrays.immutable_npy_array(archive.read(member)))
+            (member, array_archive.immutable_npy_array(archive.read(member)))
             for member in archive.namelist()
         ]
     assert [

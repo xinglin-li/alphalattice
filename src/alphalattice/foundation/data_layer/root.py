@@ -33,17 +33,10 @@ from typing import Any, BinaryIO, Final, Literal, cast
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.environment import ducklake_extensions
 from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
     replace_with_retry,
 )
-from alphalattice.capabilities.domain_contracts.project_layout import installation
-from alphalattice.control.workspace_runtime.verified_facts import (
-    published_body,
-    record_sealed_file,
-)
-from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
@@ -129,6 +122,8 @@ def build_log(
     seed_version: int = 2,
 ) -> None:
     """Build the log's seed registry, minting ids for a new root and retaining them on replay."""
+    from alphalattice.foundation.data_layer.project import register, uuid7  # lazy: a new log
+
     connection.executescript(schema_text("log.sql"))
     with connection:
         for family, name, version, *fields in seed_rows():
@@ -265,6 +260,11 @@ def publish_body(
     under that digest once named, so no read hashes it again. A byte-equal copy or link can
     carry the same proof under the staged file's stamp. A published body is never rewritten in
     place, so its first proof answers later reads in that file scope."""
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: a write
+        published_body,
+        record_sealed_file,
+    )
+
     if not synced:
         sync_body(staged if manifest is None else staged / manifest)
     if manifest is None:
@@ -508,6 +508,10 @@ def link_body(
         raise ValueError("a carried seal requires the expected bytes")
     if equal_to is not None and equal_to_digest is None and not _holds(source, equal_to):
         return False
+    from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: a write
+        published_body,
+    )
+
     make_body_directory(target.parent)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
     try:
@@ -591,6 +595,13 @@ has the locked environment `uv sync` restores."""
 def load_extensions(connection) -> None:
     """Load engine-matched binaries from the installed wheels, never INSTALL or a repository."""
     import duckdb  # lazy: data is optional; log creation works without DuckDB
+
+    from alphalattice.capabilities.domain_contracts.environment import (  # lazy: a lake
+        ducklake_extensions,
+    )
+    from alphalattice.capabilities.domain_contracts.project_layout import (  # lazy: a lake
+        installation,
+    )
 
     for name, quoted in ducklake_extensions():
         try:

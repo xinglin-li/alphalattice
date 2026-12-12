@@ -75,7 +75,11 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     verified_file_digest,
     write_sealed_file,
 )
-from alphalattice.foundation.data_layer.array_archive import open_npz, write_npz
+from alphalattice.foundation.data_layer.array_archive import (
+    immutable_npy_array,
+    open_npz,
+    write_npz,
+)
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, decoded_array_bodies
 from alphalattice.foundation.data_layer.root import (
@@ -206,27 +210,6 @@ def iter_immutable_npz_arrays(
                 member.filename.removesuffix(".npy"),
                 immutable_npy_array(archive.zip.read(member)),
             )
-
-
-def immutable_npy_array(payload: bytes) -> npt.NDArray[Any]:
-    """View an NPY body's ordinary values directly in immutable bytes."""
-    header = BytesIO(payload)
-    read_header = _NPY_HEADERS.get(np.lib.format.read_magic(header))
-    shape, fortran, dtype = read_header(header) if read_header is not None else ((), False, None)
-    if dtype is None or dtype.hasobject:
-        header.seek(0)
-        decoded = np.lib.format.read_array(header, allow_pickle=False)
-        return np.frombuffer(decoded.tobytes(order="C"), dtype=decoded.dtype).reshape(decoded.shape)
-    count = int(np.prod(shape, dtype=np.int64))
-    array = np.frombuffer(payload, dtype=dtype, count=count, offset=header.tell())
-    return array.reshape(shape, order="F" if fortran else "C")
-
-
-_NPY_HEADERS: Final = {
-    (1, 0): np.lib.format.read_array_header_1_0,
-    (2, 0): np.lib.format.read_array_header_2_0,
-}
-"""The ``.npy`` header forms a view reads; numpy decodes any other."""
 
 
 def digest(columns: Mapping[str, npt.NDArray[Any]]) -> str:

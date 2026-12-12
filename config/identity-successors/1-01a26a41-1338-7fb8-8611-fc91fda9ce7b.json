@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:855590391092389f5b19d02fd82086087cd7035235799feaeacf03903c8dba99",
+   "successor": "blake3:25a798ad4a81491835a8f9ec5d69b879a6dd535af0ec9f6cbdc72cb37cb2795e",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:62f55eaa283bdbb45fbcdaf0c47b3d2ff6f96cf9c274b6d846a23cd07986e8c6",
+   "successor": "blake3:8d87d9e81013d1059f48d27cc7e47735c8405e947587f8c6f1655282b8f46ecd",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:eb58edf540a42d84c84e0fcfa38a577166373d12926db127f5fdde1433313794",
+   "successor": "blake3:a40ec3f223413e8868f649237a993a4876b04e41b8a760e184ff1454086a1c71",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:d99f13c28f9987b27f8908491e98db3c706c592276c2a55fef765cb4dd6d4255",
+   "successor": "blake3:a755372477f5a94459a70289ad9be6a1fb58bf98b39d7a97b0190f2205f84dc7",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e3ac4bd23f9aa22f70c462fc5f2ed8312e223fc288cd7b668a482548cb9348cd",
+   "successor": "blake3:5a5cac827d88f4ce2ddeb2b74029a064dad9fcaaf602099b1734b4e182c93bac",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:ad66376f2f0595c78f84307dfd07e31c42a9a9f777703f50f919c46e643514f2",
+   "successor": "blake3:20e52432b81506ab4f286d27650ce1e2a856a0331b115230cf63c350c9744694",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:87d7b8607b136fa2ba2177dd543ddeaeec102a4c138600f67af7db4d0b75641f",
+   "successor": "blake3:44a7acee919ad9e6910e8bc5fafb27463d08eaf77016c2113f0083ce99ea7335",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8bf382c7f04dee218c6aff844a5d1a0850650eea93f571eaeee1fd6967942fdf",
+   "successor": "blake3:2ef9658e89a22d681b9d857d2350efdcdbc4a2e8e553d2d7954b258db4b9bd18",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:3e8c8dcef7bc5c9afa49592a407f715955fb483b49950a716f1026d6fe9b3b69",
+   "successor": "blake3:b4f25e47f48ea8dc46423ba55b86a032214045f9c315f723d3e04b36900905ab",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:5633d89785ba37640084c47fa5183f1844349a9611aa6cf48ab76ea24319d7de",
+   "successor": "blake3:992b027fb6cf2bbf45892b4b46c95bc43baf2480e06975e985cfa0f5968eddbe",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:5633d89785ba37640084c47fa5183f1844349a9611aa6cf48ab76ea24319d7de",
+   "successor": "blake3:992b027fb6cf2bbf45892b4b46c95bc43baf2480e06975e985cfa0f5968eddbe",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:dc77ddba27c4656370b241c5d45bce54bd11769887bb03220ac30f0cf384093a",
+   "successor": "blake3:6552cd5c7f4933db9ebc6bc81be31a90236237ed49a4fb46ec8836f9e0a5242e",
+   "change": "Reading stored data loads only the modules a read needs",
+   "reason": "twelve roles move only through the deferred error-model import's source fingerprints; the two FIX sites stay at develop's form"
+  }
+ ]
+}

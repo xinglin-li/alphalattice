@@ -52,8 +52,8 @@ from alphalattice.capabilities.alpha_modeling.runtime.service import (
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
+from alphalattice.foundation.data_layer.array_archive import immutable_npy_array
 from alphalattice.foundation.data_layer.arrays import (
-    immutable_npy_array,
     immutable_npz_arrays,
     proved_array_snapshot,
 )

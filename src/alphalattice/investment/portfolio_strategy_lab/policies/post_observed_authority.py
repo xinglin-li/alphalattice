@@ -20,10 +20,8 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.foundation.data_layer.arrays import (
-    immutable_npy_array,
-    proved_array_bytes,
-)
+from alphalattice.foundation.data_layer.array_archive import immutable_npy_array
+from alphalattice.foundation.data_layer.arrays import proved_array_bytes
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioResearchSpec,
     ScoreSourceMode,

@@ -729,6 +729,9 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.foundation.data_layer.project": "Load the log's projections and registry when a data root builds its log, not with every reader of the root.",
+    "alphalattice.capabilities.domain_contracts.project_layout": "Read the installation kind only when a lake extension fails to load and its repair is named.",
+    "alphalattice.capabilities.domain_contracts.domain.models": "Load the typed failure envelope's model at the first AlphaLattice error, not with every module that imports the error classes.",
     "alphalattice.capabilities.domain_contracts.arrow_identity": "Load Arrow row encoding and hashing only when a reader or Feature worker has a batch to hash.",
     "alphalattice.control.product_host.composition.roads": "Load the road executor at the Host's first road call or its start's road resume.",
     "alphalattice.control.product_host.composition.evidence_road": "Load the registered roads' steps with the Host's road owner, at the first road call or its start's road resume.",

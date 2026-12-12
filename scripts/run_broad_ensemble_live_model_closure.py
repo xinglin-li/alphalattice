@@ -59,6 +59,7 @@ from alphalattice.capabilities.alpha_modeling.runtime.service import (  # noqa: 
     AlphaModelRuntimeService,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash  # noqa: E402
+from alphalattice.foundation.data_layer.array_archive import open_npz  # noqa: E402
 from alphalattice.investment.alpha_research.experiments.panel_methodology_models import (  # noqa: E402
     build_panel_model_catalog,
 )
@@ -298,7 +299,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
                 month=f"{spec['month']}-iw184-1260-seed-{seed}",
                 projection=candidate_projection,
             )
-            with np.load(expected_artifact_path, allow_pickle=False) as saved:
+            with open_npz(expected_artifact_path) as saved:
                 expected_scores = np.asarray(saved["scores"], dtype=np.float64)
             max_gap = float(np.max(np.abs(scores - expected_scores)))
             model_text = estimator.payload.get("model_text")
