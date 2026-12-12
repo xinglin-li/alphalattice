@@ -2093,6 +2093,10 @@ def envelope(
         The answer with status, failure, next requests, and timing beside data.
     """
     owner = body or {}
+    if detail is None and operation == "GOAL_SUBMIT" and owner.get("status") == "INCOMPLETE":
+        detail = next(
+            (item["detail"] for item in owner.get("missing", ()) if "detail" in item), None
+        )
     if (
         operation == "AGENT_ANSWER_SUBMIT"
         and not refused(owner)

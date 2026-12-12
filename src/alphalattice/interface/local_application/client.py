@@ -1907,6 +1907,7 @@ _IMPORTANT: Final = frozenset(
         "claim_limit",
         "coverage",
         "required_actions",
+        "missing",
         "review",
         "review_status",
         "remaining_bundles",
@@ -1940,8 +1941,16 @@ _IMPORTANT: Final = frozenset(
 """The fields a compact view always keeps whole: an answer's state, its way on and its limits."""
 
 
-STEP_PAYLOAD: Final = ("checkpoint", "pm_route", "summary", "messages", "facts", "points")
-"""What an answer's next move reads, kept whole in this order (`step_payload`): a road's
+STEP_PAYLOAD: Final = (
+    "missing",
+    "checkpoint",
+    "pm_route",
+    "summary",
+    "messages",
+    "facts",
+    "points",
+)
+"""What an answer's next move reads (`step_payload`): items a Goal submission lacks, a road's
 checkpoint (its next action, each Analyst bundle and its route), the PM's route, the owner's own
 digest (a report's positions and the committee's verdict), the floor messages addressed to the
 reader, the floor's citable facts and its points, each with the holdings it targets."""
@@ -3633,10 +3642,9 @@ def _free_or_folder(path: Path) -> bool:
 
 def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, Any]:
     """`review continue`: on the review road whose checkpoints named these folders, send the
-    answers it still awaits from them and run it on to its next checkpoint; a collection no
-    road named, or only a completed one, is submitted to its first correction or publication and
-    its offer followed: a completed road's review stands, and the review's own continue answers
-    for it. A cancelled road answers its end."""
+    answers it still awaits from them and run it to its next checkpoint. A named road that has
+    ended gives its terminal answer and, when it published a review, that review's exact read.
+    A collection outside a road uses the review's own continuation."""
     root = Path(args.bundle_root).resolve()
     deadline = _deadline(args.max_wait)
     thread = _wake_thread(client, args, deadline)
@@ -3646,7 +3654,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
     located = client.request(locate, timeout=_flow_allowance(deadline, locate))
     if outcome_of(located) != "OK":
         return located
-    if not located.get("road_id") or located.get("ended") == "ENDED":
+    if not located.get("road_id"):
         return review_continue(
             _chain(client, args, "review_continue"),
             root,
@@ -3662,7 +3670,8 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
         and (p / "answer.json").is_file()
     ]
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": str(located["road_id"])}
-    if cro is not None:  # the road writes the CRO's bundle there, unless it already has
+    ended = bool(located.get("ended"))
+    if cro is not None and not ended:  # only a walking road can take a CRO folder
         run["road_inputs"] = {"cro_directory": str(Path(cro).resolve())}
         if ready:  # the road takes it before the answers that move its walk go in
             held = client.request(run, timeout=_flow_allowance(deadline, run))
@@ -3679,7 +3688,7 @@ def _continue_steps(client: LocalResearchClient, args: argparse.Namespace) -> di
             return answered
     if awaited and len(ready) == len(awaited):  # every answer it waits for went in just now
         run["road_checkpoint"] = int(located["checkpoint_seq"])
-    ran = road_run(client, run, deadline, wake_thread=thread)
+    ran = road_run(client, run, deadline, wake_thread=None if ended else thread)
     final = ran.get("checkpoint") or {}
     publication = final.get("publication") or {}
     subject, reviewed = publication.get("subject"), publication.get("review_publication_hash")

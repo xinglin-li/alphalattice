@@ -1831,9 +1831,15 @@ def test_goal_task_fact_rejects_a_naive_update_time():
         )
 
 
-def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not(goal_app):
+@pytest.mark.parametrize("resolution", ["corrected_outcome", "unmet_criterion"])
+def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not(
+    goal_app, resolution: str
+):
     """requirement (OP13): complete is the record's, not the objective's; NOT_ACHIEVED seals,
     and ACHIEVED beside a criterion NOT_MET, or NOT_ASSESSED without a reason, is missing."""
+
+    from alphalattice.interface.local_application.cli_contract import answer_json, envelope
+    from alphalattice.interface.local_application.client import compact_display
 
     app, opened, _calls, _body, _tasks = goal_app
     _attach(app, opened)
@@ -1852,11 +1858,43 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
     assert [m["code"] for m in contradicted["missing"]] == ["goal.outcome_contradicts_criteria"]
     # regression (the fresh-folder run): PARTLY_ACHIEVED beside its only criterion MET was sealed;
     # the outcome is the criteria's, so the answer offers the same submission with it corrected.
-    partly = _submission(outcome="PARTLY_ACHIEVED")
+    evidence = ["positions", "review"]
+    partly = _submission(
+        outcome="PARTLY_ACHIEVED",
+        criteria=[{"criterion_id": "folds", "answer": "MET", "evidence": evidence}],
+        deliverables=[{"deliverable_id": "evidence", "references": evidence}],
+        references=[
+            _reference(
+                "positions",
+                "Dated positions",
+                "PORTFOLIO",
+                operation="RESEARCH_UPDATE_READBACK",
+                task_id=str(UUID(int=2)),
+            ),
+            _reference(
+                "review",
+                "Dated review",
+                "EVIDENCE_CRO",
+                operation="EVIDENCE_CRO_EXPORT",
+                result_hash=fixture_digest("book"),
+                review_publication_hash=fixture_digest("review"),
+            ),
+        ],
+    )
     understated = submit(**partly)
-    assert understated["missing"] == [
-        {"code": "goal.outcome_contradicts_criteria", "outcome": "ACHIEVED"}
-    ]
+    assert understated["status"] == "INCOMPLETE", understated
+    (missing,) = understated["missing"]
+    assert (missing["code"], missing["outcome"]) == (
+        "goal.outcome_contradicts_criteria",
+        "ACHIEVED",
+    )
+    shown = compact_display(understated, budget=1400)["data"]
+    assert shown.get("missing") == understated["missing"], shown
+    answer = envelope(operation="GOAL_SUBMIT", outcome="OK", body=understated, elapsed_seconds=0)
+    answer["next_commands"] = {"complete": "alphalattice " + "x" * 5000}
+    headline = answer_json(answer)[:5000]
+    assert "ACHIEVED" in headline and "NOT_MET" in headline, headline[:300]
+    assert missing["detail"] == answer["detail"]
     corrected = understated["next_requests"]["resubmit"]["goal_submission"]
     assert corrected == {**partly, "outcome": "ACHIEVED"}
     unreasoned = submit(
@@ -1864,12 +1902,18 @@ def test_an_unmet_objective_completes_but_an_answer_that_contradicts_it_does_not
         criteria=[{"criterion_id": "folds", "answer": "NOT_ASSESSED"}],
     )
     assert [m["code"] for m in unreasoned["missing"]] == ["goal.criterion_reason_required"]
-    sealed = submit(
-        outcome="NOT_ACHIEVED",
-        summary="Costs erase the signal.",
-        criteria=[{"criterion_id": "folds", "answer": "NOT_MET", "evidence": ["alpha"]}],
-    )
-    assert sealed["status"] == "COMPLETE" and sealed["outcome"] == "NOT_ACHIEVED"
+    if resolution == "corrected_outcome":
+        unresolved = submit(**{**corrected, "references": partly["references"][:1]})
+        assert unresolved["status"] == "INCOMPLETE"
+        assert {"code": "goal.reference_absent", "reference_id": "review"} in unresolved["missing"]
+    else:
+        corrected = _submission(
+            outcome="NOT_ACHIEVED",
+            summary="Costs erase the signal.",
+            criteria=[{"criterion_id": "folds", "answer": "NOT_MET", "evidence": ["alpha"]}],
+        )
+    sealed = submit(**corrected)
+    assert (sealed["status"], sealed["outcome"]) == ("COMPLETE", corrected["outcome"])
 
 
 def _cli(live: Any, *arguments: str) -> tuple[int, dict[str, Any]]:

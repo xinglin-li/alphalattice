@@ -1648,8 +1648,9 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
+@pytest.mark.parametrize("located_ended", [None, "ENDED"])
 def test_review_continue_reads_another_packages_activation_offer_after_the_road_publishes(
-    tmp_path: Path,
+    tmp_path: Path, located_ended: str | None
 ) -> None:
     """A road's published review is read by its recorded hashes and keeps its Evidence, its dated
     committee and the activation offer of whatever package `review continue --package` names."""
@@ -1657,7 +1658,7 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     refs["publication"] = {"review_publication_hash": "blake3:review"}
     refs["publication"]["subject"] = {"update_task_id": "u1"}  # a dated review's selector
     published = {"status": "ENDED", "checkpoint": {"status": "REVIEW_PUBLISHED", **refs}}
-    door, other = _RoadDoor(tmp_path / "cro", published), "another-strategy"
+    door, other = _RoadDoor(tmp_path / "cro", published, ended=located_ended), "another-strategy"
     door.awaited = []
     activate = {"operation": "ACTIVATE", "strategy_package_id": other}
     door.offer = {"activation": {"next_requests": {"activate": activate}}}
@@ -1667,11 +1668,20 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
         "next_action": "CONVENE_THE_COMMITTEE",
         "next_requests": {"committee": convene},
     }
+    (tmp_path / "cro").mkdir()
+    (tmp_path / "cro" / "answer.json").write_text("{}", encoding="utf-8")
     args = SimpleNamespace(bundle_root=tmp_path / "cro", cro_root=None, max_wait=None)
     args.strategy_package_id = other
     answer = client._continue_steps(cast(Any, door), args)
     assert "road_inputs" not in door.sent[0], door.sent[0]  # located by the folder alone
-    read = next(each for each in door.sent if each["operation"] == "EVIDENCE_CRO")
+    assert [each["operation"] for each in door.sent] == [
+        "ROAD_PROPOSE",
+        "ROAD_RUN",
+        "EVIDENCE_CRO",
+        "CONTROLS",
+    ]
+    assert door.sent[1]["road_id"] == "r1"
+    read = door.sent[2]
     hashes = (read["update_task_id"], read["review_publication_hash"])
     assert hashes == ("u1", "blake3:review"), read
     assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
@@ -1687,25 +1697,19 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
 def test_review_continue_answers_a_cancelled_roads_end_and_hands_a_completed_one_to_the_review(
     tmp_path: Path, ended: str
 ) -> None:
-    """On a folder whose road was cancelled, `review continue` answers that road's end and sends
-    nothing on; on one whose road completed, the review's own continue answers."""
+    """Read a named road's end once and leave the answer files in their folders."""
     root = tmp_path / "analysts"
     door = _RoadDoor(root, {"status": "ENDED", "outcome": ended, "road_id": "r1"}, ended=ended)
     for folder in door.awaited:
         folder.mkdir(parents=True)
         (folder / "answer.json").write_text("{}", encoding="utf-8")
-    args = SimpleNamespace(bundle_root=root, cro_root=None, strategy_package_id=None)
-    args.max_wait = None
-    try:
-        answer = client._continue_steps(cast(Any, door), args)
-    except client.LocalResearchClientError as error:  # the review's own continue, standalone
-        answer = {"status": "REFUSED", "detail": str(error)}
-    operations = [each["operation"] for each in door.sent]
-    if ended == "CANCELLED":
-        assert operations == ["ROAD_PROPOSE", "ROAD_RUN"], operations  # its end, nothing filed
-        assert answer["outcome"] == "CANCELLED", answer
-    else:
-        assert "ROAD_RUN" not in operations, operations  # the review's own continue answers
+    args = SimpleNamespace(
+        bundle_root=root, cro_root=tmp_path / "unused", strategy_package_id=None, max_wait=None
+    )
+    answer = client._continue_steps(cast(Any, door), args)
+    assert [each["operation"] for each in door.sent] == ["ROAD_PROPOSE", "ROAD_RUN"]
+    assert "road_inputs" not in door.sent[-1], door.sent[-1]
+    assert answer == door.run
 
 
 class _ScriptedHost:

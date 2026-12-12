@@ -851,7 +851,7 @@
     "name": "missing",
     "kind": "array",
     "required": false,
-    "meaning": "Each item the record lacks, by code, with the criterion, deliverable, reference or Task it concerns, and for `goal.outcome_contradicts_criteria` the `outcome` its criteria require. Only with `INCOMPLETE`."
+    "meaning": "Each item the record lacks, by code, with the criterion, deliverable, reference or Task it concerns. For `goal.outcome_contradicts_criteria`, the item names the required `outcome` and explains both ways to correct the submission. Only with `INCOMPLETE`."
    },
    {
     "name": "record",

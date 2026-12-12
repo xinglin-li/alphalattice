@@ -1810,6 +1810,15 @@
         "zh-CN": "目标用时分析"
       }
     },
+    "goal.outcome_contradicts_criteria": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": ["outcome"],
+      "words": {
+        "en": "If the criterion answers are correct, submit {outcome}. If a criterion was unmet, mark it NOT_MET, cite the evidence and explain why, then submit the outcome those answers support.",
+        "zh-CN": "如果各项标准的判定正确，请提交 {outcome}。如果有标准未达成，请标记为 NOT_MET，引用证据并说明原因，然后提交与这些判定一致的结果。"
+      }
+    },
     "goal.closure.complete": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

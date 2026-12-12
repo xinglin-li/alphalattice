@@ -80,7 +80,12 @@ def missing_items(
             need("goal.criterion_reason_required", criterion_id=answer.criterion_id)
     outcome = criteria_outcome(submission)
     if outcome is not None and submission.outcome != outcome:
-        need("goal.outcome_contradicts_criteria", outcome=outcome)
+        contradiction = "goal.outcome_contradicts_criteria"
+        need(
+            contradiction,
+            outcome=outcome,
+            detail=str(worded(contradiction)).format(outcome=outcome),
+        )
     missing.extend(_deliverable_items(goal, submission))
     cited = {
         *(ref for a in submission.criteria for ref in a.evidence),
