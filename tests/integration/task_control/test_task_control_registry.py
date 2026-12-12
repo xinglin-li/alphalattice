@@ -180,10 +180,11 @@ def _rows(connection, table: str) -> list[tuple[object, ...]]:
     return sorted((tuple(row) for row in connection.execute(f"SELECT * FROM {table}")), key=repr)
 
 
+@pytest.mark.parametrize("damaged", ("queue-head", "execution"))
 def test_projection_collection_keeps_queue_head_failure_out_of_requested_task_refusal(
-    tmp_path: Path,
+    tmp_path: Path, damaged: str
 ) -> None:
-    """A broken queued head is an authority error, not the requested cache miss."""
+    """Rebuild a page as one read and preserve queue and Task refusal ownership."""
     now = datetime(2026, 8, 5, 14, tzinfo=UTC)
     set_tasks_waiting(tmp_path, 2, now)
     registry = DuckDbTaskControlRegistry(
@@ -203,6 +204,52 @@ def test_projection_collection_keeps_queue_head_failure_out_of_requested_task_re
         plan=peer_plan,
         observed_at=now + timedelta(seconds=1),
     ).record
+    task_ids = [peer.task_id, head.task_id]
+    with history.held().unit() as connection:
+        connection.execute(
+            "DELETE FROM workspace_task_projection WHERE task_id IN (?, ?)",
+            [str(task_id) for task_id in task_ids],
+        )
+    statements: list[str] = []
+    with history.held().reading() as connection:
+        connection.set_trace_callback(statements.append)
+        try:
+            rebuilt = registry.projection_collection(task_ids)
+        finally:
+            connection.set_trace_callback(None)
+    assert [projection.task_id for projection in rebuilt.projections] == sorted(task_ids)
+    assert rebuilt.refused_task_ids == ()
+    selects = [
+        " ".join(sql.upper().split())
+        for sql in statements
+        if sql.lstrip().upper().startswith("SELECT")
+    ]
+    assert sum("FROM WORKSPACE_TASK_WORK_ITEM" in sql for sql in selects) == 1
+    assert sum("FROM WORKSPACE_TASK_STAGE_RECEIPT" in sql for sql in selects) == 1
+
+    if damaged == "execution":
+        assert (
+            registry.start_next(
+                compatibility=compatibility(head_plan), worker_instance_id=uuid4(), observed_at=now
+            )
+            is not None
+        )
+        with history.held().unit() as connection:  # Plant damage beyond the normal writer.
+            connection.execute("DROP TRIGGER event_text_no_update")
+            connection.execute(
+                "UPDATE event_text SET text = '{}' WHERE seq IN ("
+                "SELECT seq FROM event WHERE type = 'execution.started' AND subject_id = ?)",
+                [str(head.task_id)],
+            )
+            connection.execute(
+                "DELETE FROM workspace_task_projection WHERE task_id IN (?, ?)",
+                [str(task_id) for task_id in task_ids],
+            )
+        rebuilt = registry.projection_collection(task_ids)
+        assert tuple(projection.task_id for projection in rebuilt.projections) == (peer.task_id,)
+        assert rebuilt.refused_task_ids == (head.task_id,)
+        return
+
     with history.held().unit() as connection:  # a damaged row, written past its events
         connection.execute(
             "UPDATE task SET record_json = '{}' WHERE task_id = ?",
@@ -769,7 +816,26 @@ def test_registry_enforces_one_active_one_queued_and_safe_cancel(tmp_path: Path)
     )
     admitted = replace(14)
     assert not admitted.duplicate_active and admitted.record.task_id != owed.task_id
-    assert registry.task(owed.task_id).lifecycle is TaskLifecycle.CANCELLED
+    terminal = registry.task(owed.task_id)
+    assert terminal.lifecycle is TaskLifecycle.CANCELLED
+    assert terminal.latest_execution_id is not None
+    with history.held().unit() as connection:
+        connection.execute(
+            "DELETE FROM workspace_task_projection WHERE task_id = ?", [str(terminal.task_id)]
+        )
+    with history.held().reading() as connection:
+        statements: list[str] = []
+        connection.set_trace_callback(statements.append)
+        try:
+            assert (
+                registry.reconcile_after_writer_acquisition(observed_at=now + timedelta(seconds=15))
+                == ()
+            )
+        finally:
+            connection.set_trace_callback(None)
+    reads = [sql for sql in statements if "FROM workspace_task_execution e" in sql]
+    assert len(reads) == 1  # Only the terminal Task's projection needs its execution.
+    assert registry.safe_projection(terminal.task_id).task_record_hash == terminal.record_hash
 
 
 def test_status_and_cancel_stay_responsive_without_unfencing_admission(tmp_path):

@@ -28,6 +28,7 @@ from alphalattice.control.task_control.registry import (
     resolve_task_control_database,
 )
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY
+from alphalattice.control.workspace_runtime.database import WorkspaceConnection
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import uuid7
@@ -86,8 +87,9 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
             log.execute("DROP TABLE IF EXISTS workspace_task_heartbeat")
         with sqlite3.connect(path) as con:
             con.execute("CREATE TABLE workspace_task_heartbeat (signal_json TEXT)")
-            con.execute(
-                "INSERT INTO workspace_task_heartbeat VALUES (?)", [signal.model_dump_json()]
+            con.executemany(
+                "INSERT INTO workspace_task_heartbeat VALUES (?)",
+                [(signal.model_dump_json(),)] * 2,
             )
         con.close()
         family = owner.heartbeat_family(path)
@@ -147,8 +149,30 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
             raise _Killed
 
         patch.setattr(os, "replace", killed)
-        with pytest.raises(_Killed):
-            family.step(None)
+        if family_name == "task-heartbeats":
+            statements: list[str] = []
+            with history.held().reading() as connection:
+                connection.set_trace_callback(statements.append)
+                try:
+                    with pytest.raises(_Killed):
+                        family.step(None)
+                finally:
+                    connection.set_trace_callback(None)
+            task_reads = [
+                sql
+                for sql in statements
+                if "FROM workspace_task WHERE task_id" in sql
+                and "workspace_id" in sql.partition("FROM")[0]
+            ]
+            wait_reads = [
+                sql
+                for sql in statements
+                if "resolved_seq IS NULL" in sql and "$.signal.execution_id" in sql
+            ]
+            assert len(task_reads) == len(wait_reads) == 1
+        else:
+            with pytest.raises(_Killed):
+                family.step(None)
     assert path.is_file()  # the old file is kept until its import is set aside
     history.close_history()
     family.step(None)
@@ -239,7 +263,23 @@ def _runtime_ledgers_keep_their_readings_across_an_interrupted_switch(
             with pytest.raises(_Killed):
                 owner.carry_tasks(tmp_path, copy)
         assert not owner._store(copy).exists()
-        assert owner.carry_tasks(tmp_path, copy) == 1  # the next carry completes it
+        statements: list[str] = []
+        execute = WorkspaceConnection.execute
+
+        def record(
+            connection: WorkspaceConnection, query: str, *args: object, **kwargs: object
+        ) -> WorkspaceConnection:
+            statements.append(query)
+            return execute(connection, query, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(WorkspaceConnection, "execute", record)
+            assert owner.carry_tasks(tmp_path, copy) == 1  # the next carry completes it
+        assert (
+            sum(sql.startswith("INSERT INTO workspace_task_work_item ") for sql in statements) == 1
+        )
+        written = owner._read_0_2_7(owner._store(copy))
+        assert len(written["workspace_task_work_item"]) == 2
         ((request, _),) = owner.read_frozen(owner._store(copy).parent)
         assert request.task_id == task.task_id
         kept = copy / path.relative_to(tmp_path)

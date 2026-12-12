@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
+from itertools import chain
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from uuid import UUID
@@ -1099,12 +1100,21 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 ORDER BY cycle_id
                 """,
                 [cutoff],
-            ).fetchall()
-            reconciled: list[str] = []
-            for cycle_id, request_json in rows:
-                request = json.loads(str(request_json))
-                if request.get("market_profile_id") != market_profile_id:
-                    continue
+            ).fetchnumpy()
+            cycle_ids = [
+                str(cycle_id)
+                for cycle_id, request_json in zip(
+                    rows["cycle_id"], rows["request_json"], strict=True
+                )
+                if json.loads(str(request_json)).get("market_profile_id") == market_profile_id
+            ]
+            if not cycle_ids:
+                return ()
+
+            kind = "workspace_maintenance.worker_lost"
+            details = {"stale_after_seconds": stale_after.total_seconds()}
+            if len(cycle_ids) == 1:
+                cycle_id = cycle_ids[0]
                 connection.execute(
                     """
                     UPDATE workspace_maintenance_cycle
@@ -1116,16 +1126,86 @@ class DuckDbWorkspaceMaintenanceRegistry:
                     [cycle_id],
                 )
                 self._append_event(
-                    connection,
-                    cycle_id=str(cycle_id),
-                    kind="workspace_maintenance.worker_lost",
-                    details={"stale_after_seconds": stale_after.total_seconds()},
-                    observed_at=now,
+                    connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
                 )
-                reconciled.append(str(cycle_id))
-            return tuple(reconciled)
+                return (cycle_id,)
+
+            events = connection.execute(
+                """
+                SELECT cycle_id, max(sequence) AS sequence
+                FROM workspace_maintenance_event
+                WHERE cycle_id IN (SELECT unnest(?::VARCHAR[]))
+                GROUP BY cycle_id
+                """,
+                [cycle_ids],
+            ).fetchnumpy()
+            sequences = dict(zip(events["cycle_id"], events["sequence"], strict=True))
+            connection.execute(
+                """
+                UPDATE workspace_maintenance_cycle
+                SET status = 'blocked',
+                    failure_code = 'workspace_maintenance.worker_lost',
+                    retry_after_at = NULL
+                WHERE cycle_id IN (SELECT unnest(?::VARCHAR[]))
+                """,
+                [cycle_ids],
+            )
+            self._append_events(
+                connection,
+                cycles=[(cycle_id, int(sequences.get(cycle_id, 0)) + 1) for cycle_id in cycle_ids],
+                kind=kind,
+                details=details,
+                observed_at=now,
+            )
+            return tuple(cycle_ids)
 
         return self._write(operation)
+
+    @staticmethod
+    def _append_events(
+        connection: duckdb.DuckDBPyConnection,
+        *,
+        cycles: list[tuple[str, int]],
+        kind: str,
+        details: Mapping[str, object],
+        observed_at: datetime,
+    ) -> None:
+        """Write the eligible cycles' ordered events in one statement."""
+        rows = [
+            (
+                _event_id(cycle_id, sequence, kind, details),
+                cycle_id,
+                sequence,
+            )
+            for cycle_id, sequence in cycles
+        ]
+        payload = _json(details)
+        if len(rows) <= 32:
+            values = ", ".join(["(?, ?, ?, ?, ?, ?)"] * len(rows))
+            arguments = chain.from_iterable((*row, kind, payload, observed_at) for row in rows)
+            connection.execute(
+                f"INSERT INTO workspace_maintenance_event VALUES {values}", list(arguments)
+            )
+            return
+
+        import pyarrow as pa  # lazy: only the larger batches need Arrow
+
+        events = pa.table(
+            {
+                "event_id": [row[0] for row in rows],
+                "cycle_id": [row[1] for row in rows],
+                "sequence": pa.array([row[2] for row in rows], pa.int64()),
+            }
+        )
+        connection.register("worker_lost_events", events)
+        try:
+            connection.execute(
+                "INSERT INTO workspace_maintenance_event"
+                " SELECT event_id, cycle_id, sequence, ?, ?, ? FROM worker_lost_events",
+                [kind, payload, observed_at],
+            )
+        finally:
+            connection.unregister("worker_lost_events")
 
     @staticmethod
     def _append_event(
@@ -1145,8 +1225,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 )
             )[0]
         )
-        event_id = canonical_hash([cycle_id, sequence, kind, details])
+        event_id = _event_id(cycle_id, sequence, kind, details)
         connection.execute(
             "INSERT INTO workspace_maintenance_event VALUES (?, ?, ?, ?, ?, ?)",
             [event_id, cycle_id, sequence, kind, _json(details), observed_at],
         )
+
+
+def _event_id(cycle_id: str, sequence: int, kind: str, details: Mapping[str, object]) -> str:
+    event_id: str = canonical_hash([cycle_id, sequence, kind, details])
+    return event_id

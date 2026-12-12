@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -24,7 +24,7 @@ from alphalattice.capabilities.domain_contracts.persistence import replace_with_
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import data_root, held, holding
-from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7
 from alphalattice.foundation.data_layer.project import registry_us
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.foundation.data_layer.upgrade import Family
@@ -134,15 +134,33 @@ _SEALED_AS: dict[str, Callable[[str], object]] = {
 """The documents the import writes again through their models, compared as their models read
 them: an older store spells a field added since by its absence (a work item's `failure_cause`),
 which its hash leaves out; the rest are moved as their text and compared as JSON."""
-_0_2_7_TABLES = ("workspace_task", "workspace_task_projection", *_IMPORTED_KEYS)
+_0_2_7_TABLES = (
+    "workspace_task",
+    "workspace_task_projection",
+    "workspace_task_work_item",
+    "workspace_task_execution",
+    "workspace_task_event",
+    "workspace_task_command",
+    "workspace_task_stage_receipt",
+)
+"""The fixed table set of the 0.2.7 Task store."""
+
+
+def read_json_rows(
+    connection: sqlite3.Connection, sql: str, parameters: Sequence[object]
+) -> list[Any]:
+    """The rows a JSON-aggregate statement answers as its one row, decoded: a set read in one
+    statement and crossed as one record (`json_group_array` answers [] for no rows)."""
+    ((document,),) = connection.execute(sql, parameters)
+    return cast("list[Any]", json.loads(document))
 
 
 def sealed_equal(table: str, logged: str, stored: str) -> bool:
     """Whether the log's document and the 0.2.7 store's are the same sealed document; one that
     does not read as its model is not."""
-    read: Callable[[str], object] = _SEALED_AS.get(table, json.loads)
+    parse: Callable[[str], object] = _SEALED_AS.get(table, json.loads)
     try:
-        return bool(read(logged) == read(stored))
+        return bool(parse(logged) == parse(stored))
     except ValueError:
         return False
 
@@ -260,6 +278,8 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
     Contract: the carried store takes the 0.2.7 shape only because the upgrade import reads it;
     it retires when a copy carries its own segment of the log.
     """
+    import pyarrow as pa  # lazy: read-only Task ledger opens do not carry a DuckDB store
+
     source, target = _store(workspace), _store(copy)
     if target.is_file():
         return 0
@@ -282,13 +302,26 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
     create_0_2_7_store(filling)
     store = open_workspace_database(filling, read_only=False)
     try:
-        for table, found in rows.items():
-            for row in found:
-                columns = ", ".join(row)
-                marks = ", ".join("?" * len(row))
-                store.execute(
-                    f"INSERT INTO {table} ({columns}) VALUES ({marks})", list(row.values())
-                )
+        for table in _0_2_7_TABLES:
+            found = rows[table]
+            if found:
+                names = tuple(found[0])
+                columns = ", ".join(names)
+                if len(found) <= 16:
+                    row = "(" + ", ".join(["?"] * len(names)) + ")"
+                    values = ", ".join([row] * len(found))
+                    store.execute(
+                        f"INSERT INTO {table} ({columns}) VALUES {values}",
+                        [document[name] for document in found for name in names],
+                    ).complete()
+                    continue
+                store.register("carried_task_rows", pa.Table.from_pylist(found))
+                try:
+                    store.execute(
+                        f"INSERT INTO {table} ({columns}) SELECT {columns} FROM carried_task_rows"
+                    ).complete()
+                finally:
+                    store.unregister("carried_task_rows")
     finally:
         store.close()
     replace_with_retry(filling, target)
@@ -478,16 +511,18 @@ def _import(
             present.add(str(row["task_id"]))
     taken = {row.get("admission_sequence") for row in tasks} - {None}
     _rebuild_lost(registry, connection, frozen, present, taken)
-    for projection in rows.get("workspace_task_projection", ()):
-        connection.execute(  # working state: the derived listing, as the store held it
-            "INSERT OR IGNORE INTO workspace_task_projection VALUES (?, ?, ?, ?)",
+    connection.executemany(  # working state: the derived listing, as the store held it
+        "INSERT OR IGNORE INTO workspace_task_projection VALUES (?, ?, ?, ?)",
+        [
             [
                 projection["task_id"],
                 projection["task_record_hash"],
                 projection["projection_json"],
                 registry_us(_stored_time(projection["updated_at"])),
-            ],
-        )
+            ]
+            for projection in rows.get("workspace_task_projection", ())
+        ],
+    )
 
 
 def _import_task(
@@ -629,28 +664,49 @@ def _verify_import(
 
     def read(connection: sqlite3.Connection) -> list[str]:
         unequal: list[str] = []
-        for row in rows.get("workspace_task", ()):
-            found = connection.execute(
-                "SELECT record_json FROM workspace_task WHERE task_id = ? AND workspace_id = ?",
-                [str(row["task_id"]), registry.workspace_id],
-            ).fetchone()
-            if found is None or json.loads(found[0]) != json.loads(row["record_json"]):
+        tasks = rows.get("workspace_task", ())
+        held_records = dict(
+            read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(task_id, record_json)) FROM workspace_task"
+                " WHERE workspace_id = ? AND task_id IN (SELECT value FROM json_each(?))",
+                [registry.workspace_id, json.dumps([str(row["task_id"]) for row in tasks])],
+            )
+        )
+        for row in tasks:
+            found = held_records.get(str(row["task_id"]))
+            if found is None or json.loads(found) != json.loads(row["record_json"]):
                 unequal.append(str(row["task_id"]))
         for table, (keys, document) in _IMPORTED_KEYS.items():
-            where = " AND ".join(f"{key} = ?" for key in keys)
-            for row in rows.get(table, ()):
-                found = connection.execute(
-                    f"SELECT {document} FROM {table} WHERE {where}", [row[k] for k in keys]
-                ).fetchone()
-                if found is None or not sealed_equal(table, found[0], row[document]):
+            wanted = rows.get(table, ())
+            if not wanted:
+                continue
+            columns = ", ".join(keys)
+            # Each wanted row's keys as one JSON array, found on the log in one statement.
+            held_documents = {
+                tuple(found[:-1]): found[-1]
+                for found in read_json_rows(
+                    connection,
+                    f"SELECT json_group_array(json_array({columns}, {document})) FROM {table}"
+                    f" WHERE json_array({columns}) IN (SELECT value FROM json_each(?))",
+                    [json.dumps([[row[k] for k in keys] for row in wanted])],
+                )
+            }
+            for row in wanted:
+                found_document = held_documents.get(tuple(row[k] for k in keys))
+                if found_document is None or not sealed_equal(table, found_document, row[document]):
                     unequal.append(f"{table}:{'/'.join(str(row[k]) for k in keys)}")
+        held_texts = dict(
+            read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(e.subject_id, t.text))"
+                " FROM event e JOIN event_text t ON t.seq = e.seq WHERE e.type = 'task.requested'"
+                " AND e.subject_id IN (SELECT value FROM json_each(?))",
+                [json.dumps([str(request.task_id) for request, _ in frozen])],
+            )
+        )
         for request, text in frozen:
-            held_text = connection.execute(
-                "SELECT t.text FROM event e JOIN event_text t ON t.seq = e.seq"
-                " WHERE e.type = 'task.requested' AND e.subject_id = ?",
-                [str(request.task_id)],
-            ).fetchone()
-            if held_text is None or held_text[0] != text:
+            if held_texts.get(str(request.task_id)) != text:
                 unequal.append(f"request:{request.task_id}")
         return unequal
 
@@ -739,46 +795,6 @@ def write_heartbeat(
         return False
 
 
-def _record_imported_heartbeat(path: Path, signal: TaskHeartbeatSignal) -> None:
-    """Keep old sidecar evidence as a sealed wait once, including on import retry."""
-    log = held()
-    with log.unit() as connection:
-        row = connection.execute(
-            "SELECT workspace_id FROM workspace_task WHERE task_id = ?", [str(signal.task_id)]
-        ).fetchone()
-        if row is None:
-            raise ValueError(f"task_control.heartbeat_task_unbound:{signal.task_id}")
-        source = str(path.resolve())
-        previous = connection.execute(
-            "SELECT wait_id, match_attrs FROM wait WHERE purpose = 'task.heartbeat'"
-            " AND json_extract(match_attrs, '$.source') = ?"
-            " AND json_extract(match_attrs, '$.signal.execution_id') = ?"
-            " AND resolved_seq IS NULL ORDER BY started_seq DESC LIMIT 1",
-            [source, str(signal.execution_id)],
-        ).fetchone()
-        if previous is not None:
-            if json.loads(previous[1])["signal"] == signal.model_dump(mode="json"):
-                return
-            log.record(
-                "wait.resolved", ("wait", previous[0]), workspace=row[0], node="task_control"
-            )
-        observed_us, fires_us = task_heartbeat_lease_times(signal.observed_at)
-        log.record(
-            "wait.started",
-            ("wait", uuid7()),
-            {
-                "task_id": str(signal.task_id),
-                "kind": "time",
-                "purpose": "task.heartbeat",
-                "fires_us": fires_us,
-                "match": {"source": source, "signal": signal.model_dump(mode="json")},
-            },
-            workspace=row[0],
-            occurred_us=observed_us,
-            node="task_control",
-        )
-
-
 def _stored_heartbeats(path: Path) -> tuple[TaskHeartbeatSignal, ...]:
     """Read every old signal without changing or repairing the old SQLite file."""
     if not path.is_file():
@@ -795,27 +811,135 @@ def _stored_heartbeats(path: Path) -> tuple[TaskHeartbeatSignal, ...]:
         raise ValueError("task_control.heartbeat_store_unreadable") from error
 
 
+def _record_imported_heartbeat(
+    log: HostLog,
+    signal: TaskHeartbeatSignal,
+    *,
+    source: str,
+    workspace: str,
+    previous: tuple[str, dict[str, Any]] | None,
+) -> tuple[str, dict[str, Any]]:
+    """Keep one old signal's ordered wait lifecycle, using the batch's prior readback."""
+    document = signal.model_dump(mode="json")
+    if previous is not None:
+        if previous[1] == document:
+            return previous
+        log.record("wait.resolved", ("wait", previous[0]), workspace=workspace, node="task_control")
+    observed_us, fires_us = task_heartbeat_lease_times(signal.observed_at)
+    wait_id = uuid7()
+    log.record(
+        "wait.started",
+        ("wait", wait_id),
+        {
+            "task_id": str(signal.task_id),
+            "kind": "time",
+            "purpose": "task.heartbeat",
+            "fires_us": fires_us,
+            "match": {"source": source, "signal": document},
+        },
+        workspace=workspace,
+        occurred_us=observed_us,
+        node="task_control",
+    )
+    return wait_id, document
+
+
 def _heartbeat_step(path: Path) -> None:
-    """A live old lease is refused by execution id, before any signal is copied."""
-    signals, log = _stored_heartbeats(path), held()
+    """Admit old signals after reading their Task scopes and latest waits as sets."""
+    signals = _stored_heartbeats(path)
+    if not signals:
+        return
+    source, log = str(path.resolve()), held()
     with log.unit() as connection:
+        tasks = {
+            task_id: (workspace, lifecycle)
+            for task_id, workspace, lifecycle in read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(task_id, workspace_id, lifecycle))"
+                " FROM workspace_task"
+                " WHERE task_id IN (SELECT value FROM json_each(?))",
+                [json.dumps(list(dict.fromkeys(str(signal.task_id) for signal in signals)))],
+            )
+        }
         for signal in signals:
-            row = connection.execute(
-                "SELECT lifecycle FROM workspace_task WHERE task_id = ?", [str(signal.task_id)]
-            ).fetchone()
-            if row is None:
+            task = tasks.get(str(signal.task_id))
+            if task is None:
                 raise ValueError(f"task_control.heartbeat_task_unbound:{signal.task_id}")
-            if row[0] in ("RUNNING", "CANCEL_REQUESTED"):
+            if task[1] in ("RUNNING", "CANCEL_REQUESTED"):
                 raise ValueError(f"task_control.live_lease_present:{signal.execution_id}")
+        previous = {
+            execution_id: (wait_id, json.loads(attrs)["signal"])
+            for execution_id, wait_id, attrs in read_json_rows(
+                connection,
+                """
+                WITH latest AS (
+                    SELECT wanted.value AS execution_id, w.wait_id, w.match_attrs,
+                        row_number() OVER (
+                            PARTITION BY wanted.value ORDER BY w.started_seq DESC
+                        ) AS rank
+                    FROM wait w
+                    JOIN json_each(?) wanted
+                        ON wanted.value = json_extract(w.match_attrs, '$.signal.execution_id')
+                    WHERE w.purpose = 'task.heartbeat' AND w.resolved_seq IS NULL
+                        AND json_extract(w.match_attrs, '$.source') = ?
+                )
+                SELECT json_group_array(json_array(execution_id, wait_id, match_attrs))
+                FROM latest WHERE rank = 1
+                """,
+                [
+                    json.dumps(list(dict.fromkeys(str(signal.execution_id) for signal in signals))),
+                    source,
+                ],
+            )
+        }
         for signal in signals:
-            _record_imported_heartbeat(path, signal)
+            task_id, execution_id = str(signal.task_id), str(signal.execution_id)
+            previous[execution_id] = _record_imported_heartbeat(
+                log,
+                signal,
+                source=source,
+                workspace=tasks[task_id][0],
+                previous=previous.get(execution_id),
+            )
 
 
 def _heartbeat_verify(path: Path) -> bool:
     """ALL EQUAL for every old execution, including its worker, sequence, seal and instant."""
+    held_signals = _read_heartbeats(path)
     return all(
-        read_heartbeat(path, signal.execution_id) == signal for signal in _stored_heartbeats(path)
+        held_signals.get(str(signal.execution_id)) == signal for signal in _stored_heartbeats(path)
     )
+
+
+def _read_heartbeats(path: Path) -> dict[str, TaskHeartbeatSignal]:
+    """`read_heartbeat` for every execution of `path`'s source in one read of each table: its
+    working signal, else its latest retained wait evidence."""
+    source = str(path.resolve())
+    with log_of(path) as (connection, _):
+        if connection is None:
+            return {}
+        held_signals: dict[str, TaskHeartbeatSignal] = {}
+        for execution_id, attrs in read_json_rows(
+            connection,
+            "SELECT json_group_array(json_array(json_extract(match_attrs,"
+            " '$.signal.execution_id'), match_attrs) ORDER BY started_seq) FROM wait"
+            " WHERE purpose = 'task.heartbeat' AND json_extract(match_attrs, '$.source') = ?",
+            [source],
+        ):  # ascending: the latest wait of each execution is kept last
+            held_signals[str(execution_id)] = TaskHeartbeatSignal.model_validate(
+                json.loads(attrs)["signal"]
+            )
+        if _heartbeat_table_exists(connection):
+            for execution_id, signal_json in read_json_rows(
+                connection,
+                "SELECT json_group_array(json_array(execution_id, signal_json))"
+                " FROM workspace_task_heartbeat WHERE source = ?",
+                [source],
+            ):  # a working signal stands before any wait evidence
+                held_signals[str(execution_id)] = TaskHeartbeatSignal.model_validate_json(
+                    signal_json
+                )
+    return held_signals
 
 
 def _store_files(path: Path) -> tuple[Path, ...]:

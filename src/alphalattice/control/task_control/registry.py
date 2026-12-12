@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -56,6 +56,7 @@ from .upgrade import (
     TASK_CONTROL_DIRECTORY,
     import_ledgers,
     log_of,
+    read_json_rows,
     stored_records,
 )
 
@@ -135,6 +136,50 @@ def _cancel_available(task: TaskRecord) -> bool:
     """Whether a cancel may be requested: a live Task, or a BLOCKED one, which the person
     closes on their confirmation so every goal it served can complete."""
     return task.lifecycle not in _TERMINAL_TASKS or task.lifecycle is TaskLifecycle.BLOCKED
+
+
+def _projection_of(
+    task: TaskRecord,
+    work_items: tuple[WorkItemState, ...],
+    execution: TaskExecution | None,
+    queued: TaskRecord | None,
+    receipts: tuple[TaskStageReceipt, ...],
+) -> TaskSafeProjection:
+    """A Task's safe projection from its record, work board, latest execution, the queue's head
+    and its receipts, as one read scope gave them."""
+    current_stage = task.active_work_item_id
+    if current_stage is None and task.lifecycle not in _TERMINAL_TASKS:
+        current_stage = next(
+            (item.stage_id for item in work_items if item.lifecycle is WorkItemLifecycle.PENDING),
+            None,
+        )
+    artifact_refs = tuple(
+        dict.fromkeys(item.reference for receipt in receipts for item in receipt.evidence)
+    )[:16]
+    last_activity = task_last_activity(
+        task.updated_at, execution.last_heartbeat_at if execution else None
+    )
+    return TaskSafeProjection.from_identity(
+        task_id=task.task_id,
+        task_kind=task.task_kind,
+        goal_summary=task.goal.summary,
+        lifecycle=task.lifecycle,
+        current_stage=current_stage,
+        verified_stage_count=sum(
+            item.lifecycle is WorkItemLifecycle.VERIFIED for item in work_items
+        ),
+        total_stage_count=len(work_items),
+        running_since=task.started_at,
+        last_activity_at=last_activity,
+        cancel_available=_cancel_available(task),
+        cancel_pending=task.lifecycle is TaskLifecycle.CANCEL_REQUESTED,
+        queued_next_task_id=(
+            queued.task_id if queued is not None and queued.task_id != task.task_id else None
+        ),
+        latest_failure_code=task.failure_code,
+        artifact_refs=artifact_refs,
+        task_record_hash=task.record_hash,
+    )
 
 
 class TaskQueueFull(RuntimeError):
@@ -290,16 +335,11 @@ def _task_state_row_count(database_path: Path) -> int:
                     """
                 ).fetchall()
             )
-            return sum(
-                int(
-                    storage.first(
-                        connection.execute(
-                            "SELECT count(*) FROM query_table(?)",
-                            [table],
-                        )
-                    )[0]
-                )
-                for table in tables
+            if not tables:
+                return 0
+            counts = " UNION ALL ".join("SELECT count(*) AS n FROM query_table(?)" for _ in tables)
+            return int(
+                storage.first(connection.execute(f"SELECT sum(n) FROM ({counts})", tables))[0]
             )
         finally:
             connection.close()
@@ -507,6 +547,24 @@ class DuckDbTaskControlRegistry:
             raise KeyError((task_id, stage_id))
         return WorkItemState.model_validate_json(row[0])
 
+    def _work_items_named(
+        self, connection: sqlite3.Connection, task_id: UUID, stage_ids: Sequence[str]
+    ) -> dict[str, WorkItemState]:
+        """The named work items' states, as `_work_item_row` reads each, in one statement."""
+        if not stage_ids:
+            return {}
+        if len(stage_ids) == 1:
+            stage_id = stage_ids[0]
+            return {stage_id: self._work_item_row(connection, task_id, stage_id)}
+        rows = read_json_rows(
+            connection,
+            "SELECT json_group_array(json_array(stage_id, state_json))"
+            " FROM workspace_task_work_item"
+            " WHERE task_id = ? AND stage_id IN (SELECT value FROM json_each(?))",
+            [str(task_id), json.dumps(list(stage_ids))],
+        )
+        return {str(stage): WorkItemState.model_validate_json(state) for stage, state in rows}
+
     @staticmethod
     def _replace_task(
         current: TaskRecord,
@@ -699,10 +757,14 @@ class DuckDbTaskControlRegistry:
         ).fetchone()
         if row is None:
             return None
-        execution = TaskExecution.model_validate_json(row[0])
-        if row[1] is None:
+        return cls._execution_value(row[0], row[1])
+
+    @classmethod
+    def _execution_value(cls, document: str, heartbeat_us: int | None) -> TaskExecution:
+        execution = TaskExecution.model_validate_json(document)
+        if heartbeat_us is None:
             return execution
-        return cls._beat(execution, _EPOCH + timedelta(microseconds=row[1]))
+        return cls._beat(execution, _EPOCH + timedelta(microseconds=heartbeat_us))
 
     def admit(
         self,
@@ -851,8 +913,8 @@ class DuckDbTaskControlRegistry:
             return TaskAdmission(record=record, duplicate_active=False)
 
         admission = self._write(operation)
-        for stopped in superseded:
-            self.safe_projection(stopped)
+        if superseded:
+            self._refresh_projections(superseded)
         return admission
 
     def check_capacity(self) -> None:
@@ -1130,9 +1192,11 @@ class DuckDbTaskControlRegistry:
             )
             if definition is None:
                 raise KeyError(stage_id)
+            states = self._work_items_named(connection, task_id, definition.dependency_ids)
             for dependency in definition.dependency_ids:
-                dependency_state = self._work_item_row(connection, task_id, dependency)
-                if dependency_state.lifecycle is not WorkItemLifecycle.VERIFIED:
+                if dependency not in states:
+                    raise KeyError((task_id, dependency))
+                if states[dependency].lifecycle is not WorkItemLifecycle.VERIFIED:
                     raise TaskTransitionRejected("work item dependency is not verified")
             current = self._work_item_row(connection, task_id, stage_id)
             if current.lifecycle is not WorkItemLifecycle.PENDING:
@@ -1695,25 +1759,39 @@ class DuckDbTaskControlRegistry:
                 " OR p.task_record_hash IS NOT json_extract(t.record_json, '$.record_hash'))",
                 [self.workspace_id],
             ).fetchall()
-            for row in rows:
-                task = self._verified_record(str(row[0]), row[1])
-                if task.lifecycle in _TERMINAL_TASKS:
-                    continue
-                if task.lifecycle in {TaskLifecycle.RUNNING, TaskLifecycle.CANCEL_REQUESTED}:
-                    prior = self._execution_row(connection, task.latest_execution_id)
-                    if prior is None:
+            if not rows:
+                return (), ()
+            tasks = tuple(self._verified_record(str(row[0]), row[1]) for row in rows)
+            recovering = [task for task in tasks if task.lifecycle not in _TERMINAL_TASKS]
+            running = {TaskLifecycle.RUNNING, TaskLifecycle.CANCEL_REQUESTED}
+            executions = self._executions_from(
+                connection, (str(task.task_id) for task in recovering if task.lifecycle in running)
+            )
+            commands_of: dict[str, list[str]] = {}
+            if recovering:
+                for stored, command_json in read_json_rows(
+                    connection,
+                    "SELECT json_group_array(json_array(task_id, command_json))"
+                    " FROM workspace_task_command"
+                    " WHERE resolution IS NULL AND task_id IN (SELECT value FROM json_each(?))",
+                    [json.dumps([str(task.task_id) for task in recovering])],
+                ):
+                    commands_of.setdefault(str(stored), []).append(command_json)
+            for task in recovering:
+                if task.lifecycle in running:
+                    latest = executions.get(str(task.latest_execution_id))
+                    if latest is None:
                         raise TaskTransitionRejected("task_control.orphan_execution_absent")
+                    prior = self._execution_value(*latest)
                     if (
                         prior.task_id != task.task_id
                         or prior.execution_id != task.latest_execution_id
                     ):
                         raise TaskTransitionRejected("task_control.orphan_execution_mismatch")
-                pending = connection.execute(
-                    "SELECT command_json FROM workspace_task_command "
-                    "WHERE task_id = ? AND resolution IS NULL",
-                    [str(task.task_id)],
-                ).fetchall()
-                commands = tuple(TaskCommand.model_validate_json(value[0]) for value in pending)
+                commands = tuple(
+                    TaskCommand.model_validate_json(value)
+                    for value in commands_of.get(str(task.task_id), ())
+                )
                 if any(command.task_id != task.task_id for command in commands):
                     raise TaskTransitionRejected("task_control.orphan_command_mismatch")
                 cancel = any(
@@ -1747,15 +1825,13 @@ class DuckDbTaskControlRegistry:
                         observed_at=observed_at,
                     )
                     changed.append(recovered)
-            return tuple(changed), tuple(
-                self._verified_record(str(row[0]), row[1]).task_id for row in rows
-            )
+            return tuple(changed), tuple(task.task_id for task in tasks)
 
         changed, projection_ids = self._write(operation)
         # Repair derived status too, including a crash after state commit but
         # before projection publication. Terminal Task records remain untouched.
-        for task_id in projection_ids:
-            self.safe_projection(task_id)
+        if projection_ids:
+            self._refresh_projections(projection_ids)
         return changed
 
     def heartbeat(
@@ -2561,46 +2637,9 @@ class DuckDbTaskControlRegistry:
         task = self.task(task_id)
         work_items = self.work_items(task_id)
         execution = self.execution(task.latest_execution_id) if task.latest_execution_id else None
-        queued = self.queued_task()
-        current_stage = task.active_work_item_id
-        if current_stage is None and task.lifecycle not in _TERMINAL_TASKS:
-            current_stage = next(
-                (
-                    item.stage_id
-                    for item in work_items
-                    if item.lifecycle is WorkItemLifecycle.PENDING
-                ),
-                None,
-            )
-        receipts = self.stage_receipts(task_id)
-        artifact_refs = tuple(
-            dict.fromkeys(item.reference for receipt in receipts for item in receipt.evidence)
-        )[:16]
-        last_activity = task_last_activity(
-            task.updated_at, execution.last_heartbeat_at if execution else None
+        projection = _projection_of(
+            task, work_items, execution, self.queued_task(), self.stage_receipts(task_id)
         )
-        identity = {
-            "task_id": task.task_id,
-            "task_kind": task.task_kind,
-            "goal_summary": task.goal.summary,
-            "lifecycle": task.lifecycle,
-            "current_stage": current_stage,
-            "verified_stage_count": sum(
-                item.lifecycle is WorkItemLifecycle.VERIFIED for item in work_items
-            ),
-            "total_stage_count": len(work_items),
-            "running_since": task.started_at,
-            "last_activity_at": last_activity,
-            "cancel_available": _cancel_available(task),
-            "cancel_pending": task.lifecycle is TaskLifecycle.CANCEL_REQUESTED,
-            "queued_next_task_id": (
-                queued.task_id if queued is not None and queued.task_id != task.task_id else None
-            ),
-            "latest_failure_code": task.failure_code,
-            "artifact_refs": artifact_refs,
-            "task_record_hash": task.record_hash,
-        }
-        projection = TaskSafeProjection.from_identity(**identity)
         published = self._read(
             lambda connection: connection.execute(
                 "SELECT projection_json FROM workspace_task_projection WHERE task_id = ?",
@@ -2609,36 +2648,177 @@ class DuckDbTaskControlRegistry:
         )
         return projection, (str(published[0]) if published is not None else None)
 
-    def _publish_projection(self, projection: TaskSafeProjection) -> None:
-        def operation(connection):
-            existing = connection.execute(
-                "SELECT task_record_hash FROM workspace_task_projection WHERE task_id = ?",
-                [str(projection.task_id)],
-            ).fetchone()
-            if existing is None:
-                connection.execute(
-                    "INSERT INTO workspace_task_projection VALUES (?, ?, ?, ?)",
-                    [
-                        str(projection.task_id),
-                        projection.task_record_hash,
-                        self._json(projection),
-                        self._us(projection.last_activity_at),
-                    ],
+    def _project_many(
+        self, wanted: Sequence[UUID], *, stop_on_refusal: bool
+    ) -> dict[UUID, tuple[TaskSafeProjection, str | None] | KeyError | ValueError]:
+        """`_project` for many Tasks, one statement per table: each Task's projection and its
+        published JSON, or the refusal `_project` raises for that Task alone. A queue head that
+        cannot be read refuses them all, as it refuses each."""
+        keys = json.dumps([str(task_id) for task_id in wanted])
+        among = "task_id IN (SELECT value FROM json_each(?))"
+
+        def grouped(
+            connection: sqlite3.Connection, table: str, document: str, order: str = ""
+        ) -> dict[str, list[str]]:
+            """Each wanted Task's documents of `table`, in `order`, from one statement."""
+            rows: dict[str, list[str]] = {}
+            for stored, held in read_json_rows(
+                connection,
+                f"SELECT json_group_array(json_array(task_id, {document}){order})"
+                f" FROM {table} WHERE {among}",
+                [keys],
+            ):
+                rows.setdefault(str(stored), []).append(held)
+            return rows
+
+        def read(
+            connection: sqlite3.Connection,
+        ) -> tuple[
+            dict[str, list[str]],
+            dict[str, list[str]],
+            dict[str, list[str]],
+            dict[str, list[str]],
+            dict[str, tuple[str, int | None]],
+        ]:
+            records = grouped(connection, "workspace_task", "record_json")
+            items = grouped(
+                connection, "workspace_task_work_item", "state_json", " ORDER BY task_id, ordinal"
+            )
+            receipts = grouped(
+                connection,
+                "workspace_task_stage_receipt",
+                "receipt_json",
+                " ORDER BY task_id, observed_us, stage_id",
+            )
+            published = grouped(connection, "workspace_task_projection", "projection_json")
+            executions = self._executions_from(connection, records.keys())
+            return records, items, receipts, published, executions
+
+        records, items, receipts, published, executions = self._read(read)
+        queued: TaskRecord | None = None
+        queue_refusal: TaskQueueHeadAuthorityError | None = None
+        if records:
+            try:
+                queued = self.queued_task()
+            except TaskQueueHeadAuthorityError as refused:
+                queue_refusal = refused
+        projected: dict[UUID, tuple[TaskSafeProjection, str | None] | KeyError | ValueError] = {}
+        for task_id in wanted:
+            stored = str(task_id)
+            try:
+                if stored not in records:
+                    raise TaskNotFoundError(task_id)
+                task = self._verified_record(stored, records[stored][0])
+                work_items = tuple(
+                    WorkItemState.model_validate_json(row) for row in items.get(stored, ())
                 )
+                execution = None
+                if task.latest_execution_id is not None:
+                    latest = executions.get(str(task.latest_execution_id))
+                    if latest is None:
+                        raise KeyError(task.latest_execution_id)
+                    execution = self._execution_value(*latest)
+                if queue_refusal is not None:
+                    raise queue_refusal
+                projection = _projection_of(
+                    task,
+                    work_items,
+                    execution,
+                    queued,
+                    tuple(
+                        TaskStageReceipt.model_validate_json(row)
+                        for row in receipts.get(stored, ())
+                    ),
+                )
+            except (KeyError, ValueError) as refused:
+                if isinstance(refused, TaskQueueHeadAuthorityError):
+                    raise
+                projected[task_id] = refused
+                if stop_on_refusal:
+                    break
             else:
-                connection.execute(
-                    """
-                    UPDATE workspace_task_projection
-                    SET task_record_hash = ?, projection_json = ?, updated_us = ?
-                    WHERE task_id = ?
-                    """,
-                    [
-                        projection.task_record_hash,
-                        self._json(projection),
-                        self._us(projection.last_activity_at),
-                        str(projection.task_id),
-                    ],
-                )
+                held = published.get(stored)
+                projected[task_id] = (projection, str(held[0]) if held else None)
+        return projected
+
+    def _safe_projections(
+        self, task_ids: Iterable[UUID], *, stop_on_refusal: bool = False
+    ) -> dict[UUID, TaskSafeProjection | KeyError | ValueError]:
+        """`_safe_projection` for many Tasks in one read scope, publishing every moved
+        projection in one write: each Task's projection, or its own refusal."""
+        wanted = tuple(dict.fromkeys(task_ids))
+        if not wanted:
+            return {}
+        if len(wanted) == 1:
+            (task_id,) = wanted
+            try:
+                return {task_id: self._safe_projection(task_id)}
+            except TaskQueueHeadAuthorityError:
+                raise
+            except (KeyError, ValueError) as refused:
+                return {task_id: refused}
+        with self.read_scope():
+            projected = self._project_many(wanted, stop_on_refusal=stop_on_refusal)
+        moved = [
+            value[0]
+            for value in projected.values()
+            if isinstance(value, tuple) and value[1] != self._json(value[0])
+        ]
+        if moved:
+            self._publish_projections(moved)
+        return {
+            task_id: value[0] if isinstance(value, tuple) else value
+            for task_id, value in projected.items()
+        }
+
+    def _refresh_projections(self, task_ids: Iterable[UUID]) -> None:
+        """Publish each Task's moved projection, refusing as the first Task's own refusal."""
+        for value in self._safe_projections(task_ids, stop_on_refusal=True).values():
+            if not isinstance(value, TaskSafeProjection):
+                raise value
+
+    @staticmethod
+    def _executions_from(
+        connection: sqlite3.Connection, task_ids: Iterable[str]
+    ) -> dict[str, tuple[str, int | None]]:
+        """Read the execution documents and heartbeats in one statement for per-Task validation."""
+        wanted = list(task_ids)
+        if not wanted:
+            return {}
+        rows = read_json_rows(
+            connection,
+            "SELECT json_group_array(json_array(e.execution_id, e.execution_json,"
+            " h.last_heartbeat_us)) FROM workspace_task_execution e"
+            " LEFT JOIN workspace_task_heartbeat_at h ON h.execution_id = e.execution_id"
+            " WHERE e.execution_id IN (SELECT json_extract(record_json, '$.latest_execution_id')"
+            " FROM workspace_task WHERE json_valid(record_json)"
+            " AND task_id IN (SELECT value FROM json_each(?)))",
+            [json.dumps(wanted)],
+        )
+        return {str(stored): (document, beat) for stored, document, beat in rows}
+
+    def _publish_projection(self, projection: TaskSafeProjection) -> None:
+        self._publish_projections([projection])
+
+    def _publish_projections(self, projections: list[TaskSafeProjection]) -> None:
+        """Publish projections in one statement, each replacing its Task's stored one."""
+        rows = [
+            [
+                str(projection.task_id),
+                projection.task_record_hash,
+                self._json(projection),
+                self._us(projection.last_activity_at),
+            ]
+            for projection in projections
+        ]
+
+        def operation(connection: sqlite3.Connection) -> None:
+            connection.executemany(
+                "INSERT INTO workspace_task_projection VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (task_id) DO UPDATE SET task_record_hash = excluded.task_record_hash,"
+                " projection_json = excluded.projection_json, updated_us = excluded.updated_us",
+                rows,
+            )
 
         self._write(operation, control_only=True)
 
@@ -2688,37 +2868,34 @@ class DuckDbTaskControlRegistry:
                 wanted,
             ).fetchall()
         )
-        projections: list[TaskSafeProjection] = []
-        refused_task_ids: list[UUID] = []
-        found_task_ids: set[UUID] = set()
+        # Each damaged or missing cache entry is rebuilt from its Task's canonical records, all of
+        # them in one read scope and one publication; a Task they cannot support is named.
+        order: list[UUID] = []
+        stored: dict[UUID, TaskSafeProjection] = {}
+        damaged: list[UUID] = []
         for stored_task_id, projection_json in rows:
             task_id = UUID(str(stored_task_id))
-            found_task_ids.add(task_id)
+            order.append(task_id)
             try:
                 projection = TaskSafeProjection.model_validate_json(projection_json)
                 if projection.task_id != task_id:
                     raise ValueError("task control projection row identity differs")
+                stored[task_id] = projection
             except (TypeError, ValueError):
-                try:
-                    projection = self.safe_projection(task_id)
-                except TaskQueueHeadAuthorityError:
-                    raise
-                except (KeyError, ValueError):
-                    refused_task_ids.append(task_id)
-                    continue
-            projections.append(projection)
-        for task_id_text in wanted:
-            task_id = UUID(task_id_text)
-            if task_id in found_task_ids:
-                continue
-            try:
-                projection = self.safe_projection(task_id)
-            except TaskQueueHeadAuthorityError:
-                raise
-            except (KeyError, ValueError):
+                damaged.append(task_id)
+        found = set(order)
+        absent = [UUID(text) for text in wanted if UUID(text) not in found]
+        order += absent
+        missing = [*damaged, *absent]
+        rebuilt = self._safe_projections(missing) if missing else {}
+        projections: list[TaskSafeProjection] = []
+        refused_task_ids: list[UUID] = []
+        for task_id in order:
+            value = stored.get(task_id) or rebuilt[task_id]
+            if isinstance(value, TaskSafeProjection):
+                projections.append(value)
+            else:
                 refused_task_ids.append(task_id)
-                continue
-            projections.append(projection)
         return TaskProjectionBatch(tuple(projections), tuple(refused_task_ids))
 
 

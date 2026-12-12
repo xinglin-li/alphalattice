@@ -59,7 +59,10 @@ from alphalattice.control.product_host.maintenance import (
     MaintenanceWakeController,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
-from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceConnection,
+    open_workspace_database,
+)
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.feature_engine.catalog.contracts import (
@@ -477,12 +480,19 @@ def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: 
     ]
 
 
-def test_registry_reconciles_only_stale_orphaned_running_cycles(tmp_path: Path) -> None:
+def test_registry_reconciles_only_stale_orphaned_running_cycles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     registry = DuckDbWorkspaceMaintenanceRegistry(
         tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
     )
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
+    second = registry.admit(_request(cutoff=NOW - timedelta(days=1)), observed_at=NOW)
+    other = registry.admit(_request(profile="other-profile"), observed_at=NOW)
+    fresh = registry.admit(
+        _request(cutoff=NOW + timedelta(seconds=1)), observed_at=NOW + timedelta(seconds=15)
+    )
 
     assert (
         registry.reconcile_stale_running_cycles(
@@ -493,14 +503,31 @@ def test_registry_reconciles_only_stale_orphaned_running_cycles(tmp_path: Path) 
     )
     assert registry.cycle(cycle.cycle_id).status is MaintenanceStatus.RUNNING
 
-    assert registry.reconcile_stale_running_cycles(
-        request.market_profile_id,
-        observed_at=NOW + timedelta(seconds=31),
-    ) == (cycle.cycle_id,)
-    reconciled = registry.cycle(cycle.cycle_id)
-    assert reconciled.status is MaintenanceStatus.BLOCKED
-    assert reconciled.failure_code == "workspace_maintenance.worker_lost"
-    assert reconciled.updated_at == cycle.updated_at
+    statements: list[str] = []
+    execute = WorkspaceConnection.execute
+
+    def record(
+        connection: WorkspaceConnection, query: str, *args: object, **kwargs: object
+    ) -> WorkspaceConnection:
+        statements.append(" ".join(query.lower().split()))
+        return execute(connection, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkspaceConnection, "execute", record)
+        assert registry.reconcile_stale_running_cycles(
+            request.market_profile_id,
+            observed_at=NOW + timedelta(seconds=31),
+        ) == tuple(sorted((cycle.cycle_id, second.cycle_id)))
+    assert sum(sql.startswith("update workspace_maintenance_cycle") for sql in statements) == 1
+    assert sum(sql.startswith("insert into workspace_maintenance_event") for sql in statements) == 1
+    assert sum(sql.startswith("select ") and "max(" in sql for sql in statements) == 1
+    for prior in (cycle, second):
+        reconciled = registry.cycle(prior.cycle_id)
+        assert reconciled.status is MaintenanceStatus.BLOCKED
+        assert reconciled.failure_code == "workspace_maintenance.worker_lost"
+        assert reconciled.updated_at == prior.updated_at
+    assert registry.cycle(other.cycle_id) == other
+    assert registry.cycle(fresh.cycle_id) == fresh
 
 
 def test_early_resume_is_rejected_before_any_readiness_or_provider_work(

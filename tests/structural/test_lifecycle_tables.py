@@ -373,7 +373,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "cancel",
     (
         "control/task_control/registry.py",
-        "DuckDbTaskControlRegistry.reconcile_after_writer_acquisition.operation",
+        "DuckDbTaskControlRegistry.reconcile_after_writer_acquisition.operation.running",
         "CANCEL_REQUESTED,RUNNING",
     ): EXECUTING,
     ("control/task_control/runner.py", "TaskControlRunner._step", "CANCEL_REQUESTED,RUNNING"): (
