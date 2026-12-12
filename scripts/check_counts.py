@@ -266,6 +266,11 @@ def write(ratchet: Ratchet, counts: dict[str, int]) -> None:
             old = json.loads(destination.read_text(encoding="utf-8"))
             if "credits" in old:
                 payload["credits"] = old["credits"]
+        if ratchet is IDENTITY_ANTIPATTERNS and destination.is_file():
+            old = json.loads(destination.read_text(encoding="utf-8"))
+            kept = {key: reason for key, reason in old.get("kept", {}).items() if key in side}
+            if kept:
+                payload["kept"] = kept
         destination.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 

@@ -910,14 +910,18 @@ def write_sealed_file(
     digest: str | None = None,
     model_seal: tuple[type, str, str] | None = None,
     published: bool = False,
+    durable: bool = True,
 ) -> str:
     """Write `path` through a private sibling that hashes each byte as it is written (bytes in
     hand, or a writer given the stream), publish it durably and record its digest, with the
     verified model seal (model, field, identity) it contains when given: one hash, no read. A
     writer that already hashed its bytes in hand names their `digest`, and they are not hashed
     again. A `published` body (one its owner never rewrites in place) answers later reads in this
-    scope with that digest, even inside the racy tick (``published_body``)."""
+    scope with that digest, even inside the racy tick (``published_body``).
+    A compatibility publisher with atomic placement uses `durable=False`: its file proof
+    stays with this process, and neither the stage nor its seal is forced to disk here."""
     staged = path.with_name(f".{path.name}.{uuid4().hex}.partial")
+    kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
     try:
         if callable(body):
             with SealingOutput(staged) as output:
@@ -925,12 +929,16 @@ def write_sealed_file(
                 sealed = output.seal()
         else:
             sealed = seal_bytes(staged, body, digest)
-        replace_durably(staged, path)
+        if durable:
+            replace_durably(staged, path)
+            return _DIGEST_TRUST.written(path, sealed, model_seal=kind, published=published)
+        replace_with_retry(staged, path)
+        return _DIGEST_TRUST.written(
+            path, sealed, model_seal=kind, published=published, durable=False
+        )
     except BaseException:
         staged.unlink(missing_ok=True)
         raise
-    kind = None if model_seal is None else (_model_seal_kind(*model_seal[:2]), model_seal[2])
-    return _DIGEST_TRUST.written(path, sealed, model_seal=kind, published=published)
 
 
 class FileTrustScrub:

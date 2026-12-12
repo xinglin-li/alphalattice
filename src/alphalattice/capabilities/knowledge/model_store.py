@@ -418,6 +418,11 @@ def _sha256(path: Path, *, handle: BinaryIO | None = None) -> str:
 _PACK_CHECK = threading.Lock()
 
 
+def _pin_seal(pin: str) -> str:
+    """Name a proved upstream SHA-256 with the model pack's local seal."""
+    return blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
+
+
 def verify_directory(
     directory: Path, pack: PackDefinition, *, reuse_installed: bool = True
 ) -> str | None:
@@ -457,7 +462,7 @@ def _verify_pack(
     pack: PackDefinition,
     *,
     reuse_installed: bool = True,
-    promoted: dict[str, Stamp] | None = None,
+    promoted: dict[str, tuple[Stamp, str]] | None = None,
 ) -> str | None:
     """Prove the named files or record proofs carried from this install's staging directory."""
     expected = frozenset(name for name, _digest in pack.files)
@@ -475,7 +480,7 @@ def _verify_pack(
         for name, pin in pack.files:
             path = root / name
             handle = opened_files.enter_context(path.open("rb"))
-            seal = blake3_digest(f"model-pack-sha256-v1:{pin}".encode("ascii"))
+            seal = _pin_seal(pin) if promoted is None else promoted[name][1]
             reusable, stamp, _racy = (
                 seal_read(path, seal, handle)
                 if installed and promoted is None
@@ -484,7 +489,7 @@ def _verify_pack(
             observed = stamp if stamp is not None else FileDigestTrust.stamp(path, handle=handle)
             stamps[path] = observed
             if promoted is not None:
-                if observed != promoted[name]:
+                if observed != promoted[name][0]:
                     return f"pack changed during promotion: {name}"
                 fresh.append((path, seal, handle, observed))
             elif not reusable and _sha256(path, handle=handle) != pin:
@@ -555,13 +560,18 @@ Received = Callable[[str, int, int | None], None]
 """`(file name, bytes held, the file's size when the server says it)`, as bytes arrive."""
 
 
-def _staged_stamp(path: Path, digest: str) -> Stamp | None:
+def _staged_stamp(
+    path: Path, digest: str, *, seal: str | None = None, handle: BinaryIO | None = None
+) -> Stamp | None:
     """Bind a checked external SHA-256 to the native stamp of the file hashed."""
-    with path.open("rb") as handle:
-        opened = FileDigestTrust.stamp(path, handle=handle)
+    with nullcontext(handle) if handle is not None else path.open("rb") as body:
+        opened = FileDigestTrust.stamp(path, handle=body)
         if (
             opened[1]
-            and _sha256(path, handle=handle) == digest
+            and (
+                (seal is not None and seal_read(path, seal, body)[0])
+                or _sha256(path, handle=body) == digest
+            )
             and FileDigestTrust.stamp(path) == opened
         ):
             return opened
@@ -610,28 +620,35 @@ def install_pack(
         name = path.relative_to(staging).as_posix()
         if name not in expected and name.removesuffix(PARTIAL_SUFFIX) not in expected:
             path.unlink()
-    admitted: dict[str, Stamp] = {}
+    admitted: dict[str, tuple[Stamp, str]] = {}
     for index, (name, digest) in enumerate(pack.files, start=1):
         if cancelled is not None and cancelled():
             raise ModelStoreError("model_store.install_cancelled")
         if progress is not None:
             progress(name, index, len(pack.files))
         destination = staging / name
-        if destination.is_file() and (stamp := _staged_stamp(destination, digest)) is not None:
-            admitted[name] = stamp
+        seal = _pin_seal(digest)
+        if (
+            destination.is_file()
+            and (stamp := _staged_stamp(destination, digest, seal=seal)) is not None
+        ):
+            admitted[name] = stamp, seal
             continue
         fetched = fetch(pack, name, staging)
         if fetched.resolve() != destination.resolve():
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(fetched, destination)
-        stamp = _staged_stamp(destination, digest)
+        with destination.open("rb") as handle:
+            stamp = _staged_stamp(destination, digest, handle=handle)
+            if stamp is not None:
+                record_sealed(destination, seal, opened=stamp, handle=handle)
         if stamp is None:
             destination.unlink(missing_ok=True)
             raise ModelStoreError(f"model_store.file_identity_invalid:{name}")
-        admitted[name] = stamp
+        admitted[name] = stamp, seal
     if problem := _pack_layout_problem(staging, expected):
         raise ModelStoreError(f"model_store.pack_incomplete:{problem}")
-    for name, stamp in admitted.items():
+    for name, (stamp, _seal) in admitted.items():
         if FileDigestTrust.stamp(staging / name) != stamp:
             raise ModelStoreError(
                 f"model_store.pack_incomplete:pack changed before promotion: {name}"

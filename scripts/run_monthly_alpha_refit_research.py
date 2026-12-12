@@ -374,6 +374,7 @@ def _fit_month_with_estimator(
     )
     training_feature_hash = alpha_model_array_content_hash(projection.training_features)
     training_target_hash = alpha_model_array_content_hash(projection.training_targets)
+    purge_row_axis_hash = str(canonical_hash([]))
     # The installed LightGBM capability has one nested-fit protocol even for
     # FIXED_ITERATION.  The adapter intentionally ignores the tuning values on
     # that branch and fits all parent rows for exactly 300 iterations.  Bind the
@@ -384,7 +385,7 @@ def _fit_month_with_estimator(
         "parent_training_binding_hash": binding_hash,
         "ordered_feature_ids": list(projection.ordered_feature_ids),
         "tuning_training_row_axis_hash": projection.common_training_row_axis_hash,
-        "purge_row_axis_hash": str(canonical_hash([])),
+        "purge_row_axis_hash": purge_row_axis_hash,
         "tuning_validation_row_axis_hash": projection.common_training_row_axis_hash,
         "tuning_training_feature_values_hash": training_feature_hash,
         "tuning_training_target_values_hash": training_target_hash,
@@ -400,7 +401,7 @@ def _fit_month_with_estimator(
         parent_training_binding_hash=binding_hash,
         ordered_feature_ids=projection.ordered_feature_ids,
         tuning_training_row_axis_hash=projection.common_training_row_axis_hash,
-        purge_row_axis_hash=str(canonical_hash([])),
+        purge_row_axis_hash=purge_row_axis_hash,
         tuning_validation_row_axis_hash=projection.common_training_row_axis_hash,
         tuning_training_feature_values_hash=training_feature_hash,
         tuning_training_target_values_hash=training_target_hash,
@@ -841,7 +842,7 @@ def main() -> int:
             "feature_view_id": profile.view_id,
             **_profile_identity_fields(profile),
             "feature_count": len(feature_ids),
-            "feature_axis_hash": str(canonical_hash(list(feature_ids))),
+            "feature_axis_hash": policy_identity["feature_axis_hash"],
             "vintage_count": len(receipts),
             "vintage_receipt_hashes": [
                 value["receipt_hash"] for value in sorted(receipts, key=lambda item: item["month"])

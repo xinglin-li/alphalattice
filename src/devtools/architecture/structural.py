@@ -3085,18 +3085,83 @@ def _owner_sites(
                 names.setdefault(n.id, []).append(
                     getattr(parent, "value", None) if assigned else None
                 )
-            elif isinstance(n, ast.arg):  # bound by no literal: a parameter, an import, a def
+            elif isinstance(n, ast.arg):
                 names.setdefault(n.arg, []).append(None)
             elif isinstance(n, ast.alias):
-                names.setdefault((n.asname or n.name).partition(".")[0], []).append(None)
+                names.setdefault((n.asname or n.name).partition(".")[0], []).append(n)
             elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                 names.setdefault(n.name, []).append(None)
+
+    members: dict[tuple[str, str], list[tuple[str, ast.AST | None]]] = {}
+    store_class = f"{_SEALING_WRITER}.ContentAddressedStore"
+    if any(
+        isinstance(n, ast.alias)
+        and n.name in (_SEALING_WRITER, "content_store", "ContentAddressedStore")
+        for n in nodes
+    ):
+        for where, body in bodies.items():
+            owner = where.rpartition(".")[0]
+            while owner and owner not in classes:
+                owner = owner.rpartition(".")[0]
+            if owner not in classes:
+                continue
+            for n in body:
+                if (
+                    isinstance(n, ast.Attribute)
+                    and isinstance(n.value, ast.Name)
+                    and n.value.id == "self"
+                    and isinstance(n.ctx, ast.Store | ast.Del)
+                ):
+                    parent = parents.get(n)
+                    value = parent.value if isinstance(parent, ast.Assign | ast.AnnAssign) else None
+                    members.setdefault((owner, n.attr), []).append((where, value))
+
+    def store_write(call: ast.Call, where: str) -> bool:
+        """Recognize an atomic write by its one bound content-store constructor."""
+        if not isinstance(call.func, ast.Attribute) or call.func.attr != "atomic_write":
+            return False
+        receiver = call.func.value
+        if isinstance(receiver, ast.Name):
+            bound = binding(receiver.id, where)
+            if bound is None or len(bound[1]) != 1:
+                return False
+            origin, values = bound
+            value = values[0]
+        elif (
+            isinstance(receiver, ast.Attribute)
+            and isinstance(receiver.value, ast.Name)
+            and receiver.value.id == "self"
+            and len(binds.get(where, {}).get("self", ())) == 1
+        ):
+            owner = where.rpartition(".")[0]
+            definitions = members.get((owner, receiver.attr), ())
+            if len(definitions) != 1:
+                return False
+            origin, value = definitions[0]
+            if origin != f"{owner}.__init__":
+                return False
+        else:
+            return False
+        if not isinstance(value, ast.Call):
+            return False
+        head, _, rest = ast.unparse(value.func).partition(".")
+        imported = binding(head, origin)
+        if imported is None or len(imported[1]) != 1:
+            return False
+        alias = imported[1][0]
+        if not isinstance(alias, ast.alias):
+            return False
+        qualified = _import_bindings((parents[alias],), module).get(head)
+        return (
+            qualified is not None and (f"{qualified}.{rest}" if rest else qualified) == store_class
+        )
+
     local_writes: dict[str, tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]]] = {}
     for function in nodes:
         if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
             own = f"{scope(function)}.{function.name}".removeprefix("<module>.")
             local_write_parameter = _local_unsealed_parameter(
-                function, bodies.get(own, ()), resolved, module
+                function, bodies.get(own, ()), resolved, module, partial(store_write, where=own)
             )
             if local_write_parameter is not None:
                 local_writes[own] = local_write_parameter
@@ -3114,11 +3179,11 @@ def _owner_sites(
                 pairs = [(n.optional_vars, n.context_expr)]  # a handle a with statement opens
             elif isinstance(n, ast.For | ast.AsyncFor):
                 pairs = [(n.target, n.iter)]  # each chunk a loop takes from what it iterates
-            for target, value in pairs:
-                if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
-                    pairs.extend(zip(target.elts, value.elts, strict=False))
+            for target, assigned_value in pairs:
+                if isinstance(target, ast.Tuple) and isinstance(assigned_value, ast.Tuple):
+                    pairs.extend(zip(target.elts, assigned_value.elts, strict=False))
                 elif isinstance(target, ast.Name):
-                    values.setdefault(target.id, []).append(value)
+                    values.setdefault(target.id, []).append(assigned_value)
 
         def carried(seed: Callable[[ast.AST], bool], names: dict[str, list[ast.AST]]) -> set[str]:
             held: set[str] = set()
@@ -3353,6 +3418,8 @@ def _owner_sites(
             key=lambda c: (c.lineno, c.col_offset),  # write order
         )
         for n in calls:
+            if store_write(n, own):
+                continue
             destination = _placed(n, resolved, module)
             if destination is None:
                 name = ast.unparse(n.func)
@@ -3591,6 +3658,7 @@ def _local_unsealed_parameter(
     body: Iterable[ast.AST],
     resolved: Callable[[ast.Call], str],
     module: str,
+    store_write: Callable[[ast.Call], bool],
 ) -> tuple[_ArgumentPosition, tuple[_ArgumentPosition, ...]] | None:
     """Find the rename destination and the arguments supplying its staged wire."""
     params = [arg.arg for arg in (*function.args.posonlyargs, *function.args.args)]
@@ -3606,7 +3674,9 @@ def _local_unsealed_parameter(
     placements = [
         (call, target.id)
         for call in calls
-        if isinstance(target := _placed(call, resolved, module), ast.Name) and target.id in params
+        if not store_write(call)
+        and isinstance(target := _placed(call, resolved, module), ast.Name)
+        and target.id in params
     ]
     destinations = {target for _, target in placements}
     if len(destinations) != 1:

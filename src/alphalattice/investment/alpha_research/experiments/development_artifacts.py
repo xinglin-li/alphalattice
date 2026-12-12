@@ -58,6 +58,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_proof_observation,
     file_read_stamp,
+    record_sealed_file,
     verified_file_digest,
 )
 from alphalattice.foundation.data_layer import arrays, history
@@ -117,11 +118,13 @@ from alphalattice.investment.alpha_research.targets.total_return import (
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
+    Sealed,
     Stamp,
     blake3_filename,
     blake3_from_filename,
     integrity_blake3,
     is_blake3,
+    seal_bytes,
     tagged_blake3,
 )
 
@@ -666,7 +669,8 @@ class AlphaDevelopmentArtifactStore:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with staging_directory(target.parent, ".input-") as temporary:
                     staged = temporary / "payload"
-                    proved = self._stage_packed_import(origin, opened, staged, content_hash)
+                    sealed, linked = self._stage_packed_import(origin, opened, staged, content_hash)
+                    proved = sealed.stamp if linked else None
                     try:
                         # Windows rename refuses a held name, while POSIX link creates only
                         # an absent name. The copy stage is already on the destination volume.
@@ -677,6 +681,7 @@ class AlphaDevelopmentArtifactStore:
                     except FileExistsError:
                         pass
                     else:
+                        record_sealed_file(target, sealed, published=True)
                         return content_hash
             with target.open("rb") as held:
                 self._prove_packed_file(target, held, content_hash, proved=proved)
@@ -684,7 +689,7 @@ class AlphaDevelopmentArtifactStore:
 
     def _stage_packed_import(
         self, origin: Path, opened: BinaryIO, staged: Path, content_hash: str
-    ) -> Stamp | None:
+    ) -> tuple[Sealed, bool]:
         if self._sharing_workspace is not None:
             try:
                 os.link(origin, staged)
@@ -696,14 +701,13 @@ class AlphaDevelopmentArtifactStore:
                     proved = self._prove_packed_file(staged, handle, content_hash)
                 if source_stamp != proved:
                     raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
-                return proved
+                return Sealed(content_hash, proved), True
         kept: list[bytes] = []
         self._prove_packed_file(origin, opened, content_hash, kept=kept)
         payload = kept[0]
         self._packed_capacity(len(payload))
         with span("write", "alpha_artifact"):
-            staged.write_bytes(payload)
-        return None
+            return seal_bytes(staged, payload, content_hash), False
 
     def _prove_packed_file(
         self,

@@ -75,6 +75,7 @@ from alphalattice.foundation.data_layer.backup import (
 )
 from alphalattice.foundation.data_layer.inputs import folder_files
 from alphalattice.foundation.data_layer.panel_storage import PanelInputProof, bind_panel_input
+from alphalattice.foundation.data_layer.root import stage_sealed_copy
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_EXPERIMENT_KIND,
@@ -701,19 +702,21 @@ def _held_market_index(source: Path, snapshot: int) -> tuple[str, str] | None:
     return original.market_index_hash, seal
 
 
-def _copy_input(workspace: Path, source: Path, target: Path) -> bool:
+def _copy_input(workspace: Path, source: Path, target: Path) -> Sealed | None:
     """Stage a local immutable Parquet by link where possible; copy mutable and remote inputs.
-    True when the target is the binding's own private copy; a link shares its source's file."""
+    A private copy carries its writer's seal. A link shares its source and is proved on read."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
         try:
             os.link(source, target)
-            return False
+            return None
         except OSError:  # another volume, or no links: a copy
             pass
-    _copy_input_bytes(workspace, source, target)
-    return True
+    require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
+    with storage.outside(source):
+        sealed: Sealed = stage_sealed_copy(source, target, preserve_metadata=True)
+    return sealed
 
 
 def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
@@ -722,12 +725,6 @@ def _stage_panel_document(source: Path, target: Path, expected: str) -> Sealed:
     if digest != expected:
         raise AuthoringError("research_experiment.source_changed_during_binding")
     return seal_bytes(target, payload, digest)
-
-
-def _copy_input_bytes(workspace: Path, source: Path, target: Path) -> None:
-    require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
-    with storage.outside(source):
-        shutil.copy2(source, target)
 
 
 def _share_bound_artifacts(
@@ -1242,7 +1239,7 @@ def _seal_factor_inputs(
         require_storage_capacity(workspace, additional_bytes=required)
         with staging_directory(parent, ".binding-") as temporary:
             staged = Path(temporary) / "complete"
-            sealed_documents: dict[Path, Sealed] = {}
+            sealed_files: dict[Path, Sealed] = {}
             for name, expected in files:
                 src = sources[name]
                 target = confined(staged / "source", name)
@@ -1252,11 +1249,14 @@ def _seal_factor_inputs(
                     or name == _PANEL_INPUT_LIFECYCLE
                 )
                 if panel_document:
-                    sealed_documents[target] = _stage_panel_document(src, target, expected)
+                    sealed_files[target] = _stage_panel_document(src, target, expected)
                     continue
                 copied = _copy_input(workspace, src, target)
-                if file_digests((target,), staged=copied)[target] != expected:
+                actual = file_digests((target,))[target] if copied is None else copied.digest
+                if actual != expected:
                     raise AuthoringError("research_experiment.source_changed_during_binding")
+                if copied is not None:
+                    sealed_files[target] = copied
             if include_alpha_handoff:
                 owner = logical_panel_owner(staged / "source")
                 owner.publish_snapshot(
@@ -1330,7 +1330,7 @@ def _seal_factor_inputs(
                 history.keep_research_input(
                     bundle.binding_hash,
                     _kept_files(staged, bundle.binding_hash, bundle),
-                    sealed_files=sealed_documents,
+                    sealed_files=sealed_files,
                 )
             read_factor_bundle(workspace, bundle.binding_hash)
     history.hold_research_input(bundle.binding_hash)  # kept for another workspace: held here too

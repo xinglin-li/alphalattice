@@ -410,6 +410,7 @@ def _g0_bundle(
     )
     profile = runner.PROFILES["sparse-session-amplitude-195"]
     candidate_axis = closure.candidate_axis(args.monthly_research_worktree)
+    candidate_axis_hash = canonical_hash(list(candidate_axis))
     plan = preflight_panel_feature_plan(
         source=source,
         selected_method_ids=(profile.view_id,),
@@ -443,7 +444,7 @@ def _g0_bundle(
                     "kind": "IW184_FIXED1260_QUARTERLY_SEED3_VINTAGE4_LINEAR",
                     "quarter_start": spec["month"],
                     "source_resolution_hash": resolved.resolution.resolution_hash,
-                    "candidate_axis_hash": canonical_hash(list(candidate_axis)),
+                    "candidate_axis_hash": candidate_axis_hash,
                 }
             ),
             fold_index=int(spec["ordinal"]),
@@ -483,7 +484,7 @@ def _g0_bundle(
                 payload_path.read_text(encoding="utf-8")
             )
             identity = closure.seed_model_identity(
-                axis_hash=canonical_hash(list(candidate_axis)),
+                axis_hash=candidate_axis_hash,
                 recipe_hash=str(row["recipe_hash"]),
                 seed=seed,
                 spec=spec,

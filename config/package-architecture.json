@@ -1291,24 +1291,8 @@
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
     },
     "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
-      "count": 2,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_feature_panel_semantic_index::unrecorded-seal": {
       "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clip_observation::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_clipping_evidence::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
-    },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_panel_preprocessing_binding::unrecorded-seal": {
-      "count": 1,
-      "reason": "a file named by a digest of its data or of a key, not of its bytes: there is no byte seal to record without a second hash"
+      "reason": "the moving cursor names a sealed adjusted-return revision and has no reader of a raw cursor digest"
     },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,

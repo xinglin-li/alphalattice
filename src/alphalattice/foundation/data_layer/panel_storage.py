@@ -408,16 +408,22 @@ def publish_panel_retention_receipt(
     exists = target.exists()
     if exists and target.read_bytes() != serialized:
         raise ValueError("storage.eviction_readback_failed")
-    admit_panel_proofs(workspace, [(content_hash, serialized)], kind=RETENTION_KIND)
+    digest: str | None = None
+
+    def seals() -> list[PanelFileSeal]:
+        nonlocal digest
+        proof = _panel_document_proof(RETENTION_KIND, content_hash, serialized)
+        digest = proof.body_digest
+        return [proof]
+
+    admit_workspace_panel_files(workspace, seals)
     if exists:
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    staged = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
-    try:
-        staged.write_bytes(serialized)
-        replace_with_retry(staged, target)
-    finally:
-        staged.unlink(missing_ok=True)
+    if digest is None:
+        place_panel_closure_file(target, serialized)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_sealed_file(target, serialized, digest=digest, published=True, durable=False)
 
 
 def admit_workspace_panel_files(
@@ -560,11 +566,12 @@ def admit_panel_proofs(workspace: Path, proofs: Sequence[tuple[str, bytes]], *, 
     """Commit the descriptors for a group of immutable compatibility proofs together."""
     admit_workspace_panel_files(
         workspace,
-        lambda: [
-            PanelFileSeal(kind, content_hash, b"", stage_blake3_digest(body), 1, "json")
-            for content_hash, body in proofs
-        ],
+        lambda: [_panel_document_proof(kind, content_hash, body) for content_hash, body in proofs],
     )
+
+
+def _panel_document_proof(kind: str, content_hash: str, body: bytes) -> PanelFileSeal:
+    return PanelFileSeal(kind, content_hash, b"", stage_blake3_digest(body), 1, "json")
 
 
 def _read_panel_file_seal(

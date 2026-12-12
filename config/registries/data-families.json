@@ -2769,7 +2769,6 @@
       ],
       "writers": [
         "data_layer.inputs:_carry_manifest",
-        "product_host.research_authoring.factor_inputs:_copy_input_bytes",
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
@@ -3918,6 +3917,7 @@
         "data_layer.root:link_body",
         "data_layer.root:publish_body",
         "data_layer.root:stage_body_copy",
+        "data_layer.root:stage_sealed_copy",
         "data_layer.root:sync_body",
         "data_layer.store:stage",
         "data_layer.backup:restore_data_root",

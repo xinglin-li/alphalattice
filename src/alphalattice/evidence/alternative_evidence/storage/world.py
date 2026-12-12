@@ -36,11 +36,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.persistence import (
-    fsync_directory,
-    replace_with_retry,
-    write_new,
-)
+from alphalattice.capabilities.domain_contracts.persistence import fsync_directory
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
     WORLD_OBJECT,
@@ -54,6 +50,7 @@ from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.data_layer.store import as_columns, newest, stage
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
+    BLAKE3_TAG,
     blake3_filename,
     blake3_hex,
     change_blake3,
@@ -636,11 +633,8 @@ def _keep(blobs: Path, digest: str, content: bytes) -> None:
     target = blobs / digest
     if target.is_file():
         return
-    staged = blobs / f".{digest}.{os.getpid()}.staging"
-    staged.unlink(missing_ok=True)
-    write_new(staged, content)
-    replace_with_retry(staged, target)
-    fsync_directory(blobs)
+    blobs.mkdir(parents=True, exist_ok=True)
+    write_sealed_file(target, content, digest=BLAKE3_TAG + digest, published=True)
 
 
 def stamp(value: date | None) -> str | None:

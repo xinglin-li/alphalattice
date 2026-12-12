@@ -47,7 +47,7 @@ from alphalattice.foundation.data_layer.project import register, uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
-from alphalattice.kernel.identity import FileDigestTrust, Sealed
+from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput
 from alphalattice.kernel.resources import cpu_width
 
 SCHEMA_VERSION: Final = 17
@@ -292,13 +292,52 @@ def stage_body_copy(
         raise
 
 
-def copy_body(source: Path, target: Path, *, verify: Callable[[Path], None] | None = None) -> None:
-    """Copy through a durable sibling and publish it under the final name."""
+def stage_sealed_copy(source: Path, staged: Path, *, preserve_metadata: bool = False) -> Sealed:
+    """Copy a body to a private stage and take its byte proof during the write."""
+    try:
+        with source.open("rb") as reader, SealingOutput(staged) as writer:
+            buffer = memoryview(bytearray(COMPARE_BLOCK_BYTES))
+            while size := reader.readinto(buffer):
+                writer.write(buffer[:size])
+            sealed = writer.seal()
+        sync_body(staged)
+        if preserve_metadata:
+            if FileDigestTrust.stamp(staged) != sealed.stamp:
+                raise OSError(f"{staged} changed after its writer sealed it")
+            shutil.copystat(source, staged)
+            stamp = FileDigestTrust.stamp(staged)
+            if stamp[:3] != sealed.stamp[:3]:
+                raise OSError(f"{staged} changed during copy metadata placement")
+            sealed = Sealed(sealed.digest, stamp)
+        return sealed
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
+def copy_body(
+    source: Path,
+    target: Path,
+    *,
+    verify: Callable[[Path], None] | None = None,
+    equal_to_digest: str | None = None,
+) -> None:
+    """Publish a durable independent copy, carrying its byte proof when the caller names it."""
     make_body_directory(target.parent)
     staged = target.with_name(f".{target.name}.{uuid4().hex}.partial")
-    stage_body_copy(source, staged, verify=verify)
     try:
-        publish_body(staged, target, synced=True)
+        if equal_to_digest is None:
+            stage_body_copy(source, staged, verify=verify)
+            sealed = None
+        else:
+            sealed = stage_sealed_copy(source, staged)
+            if sealed.digest != equal_to_digest:
+                raise DataError(
+                    f"Invalid kept body {equal_to_digest}", code="data_layer.input_invalid"
+                )
+            if verify is not None:
+                verify(staged)
+        publish_body(staged, target, sealed=sealed, synced=True)
     except BaseException:
         staged.unlink(missing_ok=True)
         raise

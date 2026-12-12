@@ -55,6 +55,7 @@ from alphalattice.foundation.data_layer.root import (
     make_body_directory,
     publish_body,
     stage_body_copy,
+    stage_sealed_copy,
     sync_body,
 )
 from alphalattice.kernel import storage
@@ -151,18 +152,26 @@ def keep_binding(
     if door is not None:
         _settle_door(log.read, door / "blobs")
     listed = []
+    placed_private: set[Path] = set()
     document = f"{blake3_filename(binding_hash)}/manifest.json"
     for relative, path in laid_out:
         private = None if sealed_files is None else sealed_files.get(path)
-        if private is not None and FileDigestTrust.stamp(path) != private.stamp:
-            private = _check_private_input(path, private.digest)
         if private is not None:
+            if path in placed_private:
+                # A pooled name can refer to the same private stage already moved into Data.
+                listed.append([relative, private.digest])
+                continue
+            if FileDigestTrust.stamp(path) != private.stamp:
+                private = _check_private_input(path, private.digest)
             digest = private.digest
         elif relative == document:
             digest = _binding_document_digest(path, binding_hash)
         else:
             digest = verified_file_digest(path)
-        digest = _keep(root, log, INPUT, path.stat().st_size, digest, path, place, private=private)
+        size = path.stat().st_size if private is None else private.stamp[2]
+        digest = _keep(root, log, INPUT, size, digest, path, place, private=private)
+        if private is not None:
+            placed_private.add(path)
         listed.append([relative, digest])
     manifest = canonical(listed)
     # Written beside the views (on the door's volume for a door), never under blobs/, whose
@@ -928,11 +937,20 @@ def _keep(
                     source.open("r+b", buffering=0).close()
                     os.link(source, staged)
                 except OSError:  # A read-only source or unavailable link gets a writable copy.
-                    stage_body_copy(source, staged)
+                    if require_digest:
+                        seal = stage_sealed_copy(source, staged)
+                        if seal.digest != digest:
+                            raise DataError(
+                                f"Invalid kept body {digest}", code="data_layer.input_invalid"
+                            ) from None
+                    else:
+                        stage_body_copy(source, staged)
                 else:
                     sync_body(staged)
-                if require_digest and not sealed_file_holds(staged, digest):
-                    raise DataError(f"Invalid kept body {digest}", code="data_layer.input_invalid")
+                    if require_digest and not sealed_file_holds(staged, digest):
+                        raise DataError(
+                            f"Invalid kept body {digest}", code="data_layer.input_invalid"
+                        )
         except BaseException:
             staged.unlink(missing_ok=True)
             raise
@@ -959,7 +977,7 @@ def _keep(
                     staged,
                     seal=seal,
                     committed=done,
-                    carried=private is not None,
+                    carried=isinstance(seal, Sealed),
                 ),
             )
         except BaseException:
@@ -982,8 +1000,12 @@ def _move_private_input(source: Path, staged: Path, seal: Sealed) -> Sealed:
     try:
         replace_with_retry(source, staged)
     except OSError:
-        stage_body_copy(source, staged)
-        return _check_private_input(staged, seal.digest)
+        copied = stage_sealed_copy(source, staged)
+        if copied.digest != seal.digest:
+            raise DataError(
+                f"Invalid kept body {seal.digest}", code="data_layer.input_invalid"
+            ) from None
+        return copied
     stamp = FileDigestTrust.stamp(staged)
     if not stamp[1] or stamp[:4] != seal.stamp[:4]:
         return _check_private_input(staged, seal.digest)
@@ -1071,7 +1093,7 @@ def _place(source: Path, target: Path, digest: str) -> None:
     try:
         os.link(source, target)
     except OSError:  # Cross-volume links and old incomplete targets need a staged copy.
-        copy_body(source, target)
+        copy_body(source, target, equal_to_digest=digest)
 
 
 def hold(

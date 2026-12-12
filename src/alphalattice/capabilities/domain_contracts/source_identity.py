@@ -639,7 +639,7 @@ class _Canonical:
     """One module's code with each imported name a numbered placeholder (``canonical_closure``).
 
     Attributes:
-        key: The module's bytes' SHA-256 and its package.
+        key: The module's byte cache digest and its package.
         walked: The modules its imports name, as the closure's walk follows them.
         template: The dumped tree split at its placeholders: text, then each placeholder's
             number and the text after it.
@@ -655,7 +655,7 @@ class _Canonical:
 
 
 _CANONICAL: dict[tuple[str, str], _Canonical] = {}
-"""A module's canonical template by its bytes' SHA-256 and its package, as ``_PARSED``."""
+"""A module's canonical template by its byte cache digest and its package, as ``_PARSED``."""
 
 _DIGESTS: dict[tuple[tuple[str, str], tuple[str, ...], tuple[str, ...]], str] = {}
 """A module's digest outside any ring, by its template's key and what its names resolve to: the
@@ -868,14 +868,12 @@ def _routed(held: _Canonical) -> _Canonical:
 
 def _canonical(path: Path, package: str) -> _Canonical:
     bound_stamp, stamp = _trusted_source_stamp(path)
-    identity = path, package
-    held = _MODULE_STAMPS.get(identity) if stamp is not None else None
-    if stamp is not None and held is not None and held[0] == stamp:
+    if stamp is not None and (held := _canonical_at_stamp(stamp, package)) is not None:
         _confirm_source_stamp(path, stamp)
-        return held[1]
+        return held
     parsed = _read_canonical(path, package, stamp=bound_stamp)
     if stamp is not None:
-        _MODULE_STAMPS[identity] = stamp, parsed
+        _MODULE_STAMPS[stamp, package] = parsed.key
     return parsed
 
 
@@ -1502,9 +1500,15 @@ type _RoleInput = tuple[
 ]
 _ROLE_CLOSURES = BoundedMemo[_RoleInput, str](capacity=128)
 """Each role's closure identity as this process first read it: the code it imported."""
-_MODULE_STAMPS = BoundedMemo[tuple[Path, str], tuple[Stamp, _Canonical]](capacity=2048)
+_MODULE_STAMPS = BoundedMemo[tuple[Stamp, str], tuple[str, str]](capacity=2048)
+"""A settled native file observation locates the canonical proof by its byte digest."""
 _ROLE_READ = Lock()
 _PHASE_LOCK = Lock()
+
+
+def _canonical_at_stamp(stamp: Stamp, package: str) -> _Canonical | None:
+    key = _MODULE_STAMPS.get((stamp, package))
+    return _CANONICAL.get(key) if key is not None else None
 
 
 class _RoleSources:
@@ -1616,11 +1620,10 @@ class _ClosureInputs:
 
     def canonical(self, path: Path, package: str) -> tuple[_Canonical, tuple[str, ...]]:
         stamp = self.versions[path][1]
-        identity = path, package
         settled = stamp is not None and _settled_stamp(stamp, self.recorded_at)
-        held = _MODULE_STAMPS.get(identity) if settled else None
-        if stamp is not None and held is not None and held[0] == stamp:
-            parsed = held[1]
+        held = _canonical_at_stamp(stamp, package) if settled and stamp is not None else None
+        if stamp is not None and held is not None:
+            parsed = held
             if self.scoped:
                 self.acquired.confirmed[path] = True, stamp
         else:
@@ -1629,7 +1632,7 @@ class _ClosureInputs:
             self.acquired.confirmed.pop(path, None)
             parsed = _read_canonical(path, package, stamp=stamp if self.scoped else None)
             if settled and stamp is not None:
-                self.parsed[identity] = stamp, parsed
+                self.parsed[path, package] = stamp, parsed
         routed = _routed(parsed)  # an installed route is identity input, as in canonical_closure
         return routed, routed.walked
 
@@ -1638,12 +1641,11 @@ class _ClosureInputs:
         stable = _matches_role(self.versions.items(), self.recorded_at, confirmed)
         # The final check can also confirm the modules parsed in this acquisition.
         # When it stops at a changed input, independently confirm only the unvisited modules.
-        for identity, (stamp, parsed) in self.parsed.items():
-            path, _ = identity
+        for (path, package), (stamp, parsed) in self.parsed.items():
             if path not in confirmed:
                 confirmed[path] = _file_version(path)
             if confirmed[path] == (True, stamp):
-                _MODULE_STAMPS[identity] = stamp, parsed
+                _MODULE_STAMPS[stamp, package] = parsed.key
         return stable
 
 
