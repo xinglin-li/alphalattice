@@ -1014,7 +1014,7 @@ class BusySampler:
 
     A reading is every logical processor's cumulative times; a window is two readings at least
     `_BUSY_WINDOW_SECONDS` apart, and its busy share per processor is what a blocking sample of
-    that window reports. From the Host's start (`prime`) to its exit, the kernel's timer takes
+    that window reports. From the Host's start (`prime`) to its exit, the Host's own timer takes
     one reading a window, so a Task start reads a window that ended at most one window ago, the
     load just before its admission. Elsewhere the timer reads only while a Task lease is held
     (`held`), and a Task start with no reading that recent samples its own window."""
@@ -1035,11 +1035,16 @@ class BusySampler:
         self._reading: tuple[float, list[Any]] | None = None
         self._window: tuple[float, list[float]] | None = None
         self._armed = False
+        self._timers = timers
         self._timer = timers.job("busy-sampler", _wall_now, self._tick)
 
-    def prime(self) -> None:
-        """Read from now until the process exits: the Host calls this at its start."""
+    def prime(self, timers: Timers | None = None) -> None:
+        """Read from now until the process exits: the Host calls this at its start with its own
+        timer, so its readings run on the thread it already keeps, never a second one."""
         with self._lock:
+            if timers is not None and timers is not self._timers:
+                self._timers, self._armed = timers, False
+                self._timer = timers.job("busy-sampler", _wall_now, self._tick)
             self._kept = True
             if self._reading is None:
                 self._record()

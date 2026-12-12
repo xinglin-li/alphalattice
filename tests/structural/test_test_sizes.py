@@ -37,6 +37,7 @@ PLAIN_LAYER_EXPECTED = {
 # The cases needing their own session: a checkout, plugin, lane, timing probe or in-process check.
 OWN_SESSION = (
     "fd-provenance",
+    "inventory-",
     "load-",
     "network-caught",
     "observe",
@@ -214,6 +215,32 @@ def native_loads(tmp_path: Path, monkeypatch, case: str, refused: bool) -> None:
             load()
 
 
+def inventory_readers(tmp_path: Path, case: str, refused: bool) -> None:
+    """A function naming sys.modules is a third-party library's own lookup when it was compiled
+    from the installed packages, as Linux psutil finds itself; our own code is refused there too."""
+    import sysconfig
+    from types import CodeType, FunctionType
+
+    from devtools.testing.contracts import LayerContract
+
+    installed = Path(sysconfig.get_paths()["purelib"]).resolve()
+    root, owner = {
+        "inventory-library": (installed, "inventory_reader"),
+        "inventory-own": (tmp_path, "inventory_reader"),
+        "inventory-own-installed": (installed, "alphalattice.inventory_reader"),
+    }[case]
+    source = "def find_self():\n    return sys.modules[__name__]\n"
+    module = compile(source, str(root / "inventory_reader.py"), "exec")
+    code = next(value for value in module.co_consts if isinstance(value, CodeType))
+    reader = FunctionType(code, {"sys": sys, "__name__": owner})
+    guard = LayerContract("unit", tmp_path, ({"kind": "module", "name": "sqlite3"},))
+    if refused:
+        with pytest.raises(AssertionError, match="unproved loaded-module inventory reader"):
+            guard.references([reader])
+    else:
+        guard.references([reader])
+
+
 @pytest.mark.proves("testing.layer_contract")
 @pytest.mark.parametrize(
     "case,layer,header,body,refused",
@@ -242,6 +269,9 @@ def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
         return
     if case == "fd-provenance":
         descriptor_provenance(tmp_path)
+        return
+    if case.startswith("inventory-"):
+        inventory_readers(tmp_path, case, refused)
         return
     if case == "load-import-clock-threads":
         import_clock_threads(tmp_path, monkeypatch)

@@ -174,6 +174,8 @@ RULES = [
             "tests/integration/testing/test_workbench_goal_follow_browser.py",
             "tests/integration/portfolio_strategy_lab/test_workbench_owner_words.py",
             "tests/integration/shared_kernel/test_daily_book_records_gate.py",
+            "tests/integration/data_layer/test_history_execution_outcomes.py",
+            "tests/integration/product_host/composition/test_web_launcher.py",
             "tests/integration/local_application/test_team_scene_producers.py",
             "tests/integration/testing/test_workbench_goal_request_words.py",
             "tests/integration/testing/test_workbench_usage_reading.py",
@@ -298,6 +300,12 @@ RULES = [
             ),
             "tests/integration/shared_kernel/test_daily_book_records_gate.py": (
                 "needs the private served-Host fixture and first-use write meter"
+            ),
+            "tests/integration/data_layer/test_history_execution_outcomes.py": (
+                "counts a read session's setup with the private work census"
+            ),
+            "tests/integration/product_host/composition/test_web_launcher.py": (
+                "counts a cold Host's start-up work with the private work census"
             ),
             "tests/integration/local_application/test_team_scene_producers.py": (
                 "runs the private UI QA Team scene producers"

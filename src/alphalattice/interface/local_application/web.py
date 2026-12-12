@@ -1206,8 +1206,13 @@ class _Server(ThreadingHTTPServer):
     """
 
     def __init__(self, address: tuple[str, int], application: LocalWebApplication) -> None:
-        from socket import socketpair  # lazy: only the listener owns the wake socket
+        from socket import SOMAXCONN, socketpair  # lazy: only the listener owns these
 
+        # The listen backlog: the system's bound, not socketserver's 5. A connection past the
+        # slots is answered busy at once, so the queue holds a burst only until the accept loop
+        # reaches it; at 5, Linux drops a burst's handshakes and its clients retry them seconds
+        # later.
+        self.request_queue_size = SOMAXCONN
         self.application = application
         self.stopping = threading.Event()
         self._handlers: list[threading.Thread] = []

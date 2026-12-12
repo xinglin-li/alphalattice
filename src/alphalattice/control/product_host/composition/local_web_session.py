@@ -846,7 +846,6 @@ class LocalPortfolioWebSession:
         and is re-raised, so no held workspace is left with no URL to stop it through."""
         if self.host_instance is None:
             self.host_instance = secrets.token_hex(16)
-        BUSY_SAMPLER.prime()  # the first Task start reads a completed load window at once
         try:
             # The session writes the market store (its data updates): it opens writable once, at
             # its first use, the history's own reads included.
@@ -1204,6 +1203,8 @@ class LocalPortfolioWebSession:
             )
 
         self._timers = Timers()
+        # The first Task start reads a completed load window at once, read on this Host's timer.
+        BUSY_SAMPLER.prime(self._timers)
         self.operations = PortfolioResearchOperations(
             dispatcher=self.dispatcher,
             workspace_manifest=self.workspace_manifest,

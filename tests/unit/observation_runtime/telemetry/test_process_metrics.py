@@ -111,20 +111,21 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> _Machine:
 
 @pytest.mark.proves("observation_runtime.a_task_start_reads_the_kept_load_without_waiting")
 def test_a_cold_auto_task_reads_the_load_just_before_its_admission_at_once(machine, monkeypatch):
-    """The first Auto Task a Host admits after ten idle minutes, a foreground process having
-    filled its processors in the window before, reads them busy, with no blocking sample."""
+    """The first Auto Task a Host admits after ten idle minutes reads the processors filled the
+    window before as busy, with no blocking sample, on the Host's own timer alone."""
     capacity = process_metrics.RuntimeMachineCapacity.model_construct(
         allowed_logical_processor_ids=(0, 1, 2, 3),
         total_memory_bytes=8 << 30,
         available_memory_bytes=4 << 30,
     )
     monkeypatch.setattr(execution, "runtime_machine_capacity", lambda: capacity)
-    process_metrics.BUSY_SAMPLER.prime()
+    built, machine.timers = machine.timers.timer, _Timers()
+    process_metrics.BUSY_SAMPLER.prime(cast(Any, machine.timers))
     machine.run(600.0, IDLE)
     machine.run(0.25, (1.0, 1.0, 1.0, 1.0))
     machine.now += 0.1  # within the window after the reading
     load = execution.machine_load(sample_busy=True)
-    assert (load.busy_processors, machine.blocking) == (4.0, [])
+    assert (load.busy_processors, machine.blocking, built.armings) == (4.0, [], [])
 
 
 @pytest.mark.proves("observation_runtime.a_task_start_reads_the_kept_load_without_waiting")

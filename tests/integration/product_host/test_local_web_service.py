@@ -31,6 +31,7 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition.local_web_session import (
     HANDLED_OPERATION_ROUTES,
     OPERATION_ROUTES,
@@ -620,6 +621,16 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     assert live.dispatcher._last_needed == before
     trim = getattr(live, "trim_idle", None)
     assert callable(trim)
+
+    def served() -> None:
+        """Wait out the last request's serving scope, which ends after its client has the answer:
+        a trim judges the Host idle only once it ends, as the resident launcher's deadline does."""
+        wait_until(
+            lambda _left: live.dispatcher.seconds_to_trim(120, 1800) is not None,
+            timeout=20,
+            what="the served request's scope to end",
+        )
+
     lease, address = live.session.writer_lease, live.url
     store = live.workspace / "qa-resident-trim.duckdb"
 
@@ -632,6 +643,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     assert not trim() and lease.held  # less than two idle minutes
     read_store()
     assert storage.opens()[str(store.resolve())] == opened
+    served()
     ticks[0] = before + 120
     released, finish_trim, arrived = (threading.Event() for _ in range(3))
     close, scope = WorkspaceWriterLease.close, live.web.application.request_scope
@@ -699,6 +711,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
         patch.setattr(
             "alphalattice.evidence.alternative_evidence.runtime.execution.memory_reading", reading
         )
+        served()
         assert trim(memory_pressure=True) and lease.held
         assert not trim(memory_pressure=True)
         assert pressure_trims == [before + 120] and read_in_transition == [True]
@@ -711,6 +724,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     live.web.application.route("POST", "/api/qa-write", mutates=True)(lambda *_: {"written": True})
     assert _json(live, "/api/qa-write", method="POST", payload={})["written"]
     assert live.dispatcher._last_needed == ticks[0]
+    served()
 
     dispatcher = live.dispatcher
     application = live.application

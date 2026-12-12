@@ -71,6 +71,8 @@ _INSTALLED = tuple(
 """What the interpreter installed: packages, its library and the timezone database."""
 _LIBRARIES = tuple(os.path.normcase(str(root)) + os.sep for root in _INSTALLED)
 """Where an installed library's modules are compiled from, as a module's file name starts."""
+_OWN_PACKAGES = frozenset({"alphalattice", "devtools", "scripts", "tests"})
+"""The repository's own top-level packages: their code is ours wherever it is installed."""
 
 
 def _steps(code: CodeType) -> Iterator[tuple[str, str]]:
@@ -229,11 +231,16 @@ class LayerContract:
         return []
 
     def _function_bindings(self, value: Any, module_inventory: frozenset[CodeType]) -> list[Any]:
-        """The selected function's captured values and referenced module members, read once."""
+        """The selected function's captured values and referenced module members, read once. A
+        third-party library's installed code reading sys.modules is its own lookup, as Linux psutil
+        finds itself; the repository's own code stays refused wherever it is installed."""
         self._local_bindings(value.__code__)
-        if {"sys", "modules"} <= set(
-            value.__code__.co_names
-        ) and value.__code__ not in module_inventory:
+        owner = str(getattr(value, "__module__", None) or "").partition(".")[0]
+        proved = value.__code__ in module_inventory or (
+            owner not in _OWN_PACKAGES
+            and os.path.normcase(value.__code__.co_filename).startswith(_LIBRARIES)
+        )
+        if {"sys", "modules"} <= set(value.__code__.co_names) and not proved:
             self.refuse("unproved loaded-module inventory reader " + value.__qualname__)
         closed = inspect.getclosurevars(value)
         dependencies = [
@@ -247,7 +254,7 @@ class LayerContract:
                 namespace = vars(candidate)
                 for key in value.__code__.co_names:
                     if candidate is sys and key == "modules":
-                        if value.__code__ not in module_inventory:
+                        if not proved:
                             self.refuse(
                                 "unproved loaded-module inventory reader " + value.__qualname__
                             )
