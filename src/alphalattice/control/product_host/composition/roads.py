@@ -1240,7 +1240,13 @@ class Roads:
                     and state.checkpoint[0] == past
                     and next_mover(self.specs.get(state.road), state) == "CALLER"
                 )
-            covered = (walked or settled) and past is None
+            # A settled walk without an answer does not end the caller's wait.
+            covered = (
+                (walked or settled)
+                and past is None
+                and state is not None
+                and state.checkpoint is not None
+            )
             return state, covered or stalled or _moved_past(state, seen), stalled
 
         with EVENTS.subscribed((_SUBJECT, road_id)) as moved:

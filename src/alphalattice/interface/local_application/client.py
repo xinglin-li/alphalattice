@@ -3187,7 +3187,7 @@ def road_run(
     # bounded read waits out the rest, so a checkpoint published inside the bound is returned.
     margin = min(_POLL_MARGIN, (deadline - time.monotonic()) / 2)
     while (left := deadline - time.monotonic()) > 0:
-        began, last = time.monotonic(), left <= margin
+        last = left <= margin
         request = {
             **document,
             "wait_seconds": round(left if last else min(HOST_WAIT, left - margin), 3),
@@ -3204,7 +3204,6 @@ def road_run(
         document = dict(body["next_requests"]["run"])
         if last:
             break
-        spaced(began, deadline)  # a Host that answered at once is not asked again at once
     if body is None:
         return {"status": "STILL_RUNNING", "wait_status": "MAX_WAIT_REACHED", **document}
     return {**body, "wait_status": "MAX_WAIT_REACHED"}

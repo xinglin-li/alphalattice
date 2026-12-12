@@ -1606,12 +1606,21 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
     running answers at that cap, not at the command's own."""
     run = {"operation": "ROAD_RUN", "road_id": "r1"}
     door = _RoadDoor(tmp_path, {"status": "STILL_RUNNING", "next_requests": {"run": run}})
-    now = [0.0]  # the command's clock, moved only by its spacing: never the wall clock
+    now = [0.0]  # only the Host's blocking read moves the command's clock
     monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=lambda: now[0]))
-    monkeypatch.setattr(client, "spaced", lambda began, deadline: now.__setitem__(0, now[0] + 5))
+    held = door.request
+
+    def running(document: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
+        answer = held(document, timeout)
+        assert timeout is not None
+        now[0] += timeout  # the bounded reply uses its margin too
+        return answer
+
+    monkeypatch.setattr(door, "request", running)
+    monkeypatch.setattr(client, "spaced", lambda *_: pytest.fail("the Road Host owns the wait"))
     answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 0.5}, 3600.0)
     assert answer["wait_status"] == "MAX_WAIT_REACHED", answer
-    assert len(door.sent) == 1, len(door.sent)  # one read: past the cap at the first spacing
+    assert now[0] == 0.5 and len(door.sent) == 1, door.sent
     assert door.timeouts == [0.5], door.timeouts  # its reply margin inside the cap, never past it
     # A checkpoint published in the last interval, inside the cap, is still read and returned.
     door = _RoadDoor(tmp_path, {"status": "STILL_RUNNING", "next_requests": {"run": run}})
@@ -1624,7 +1633,6 @@ def test_road_run_keeps_an_explicit_wait_seconds_as_its_cap(
         return answer if ends < 17.0 else {"status": "JUDGEMENT", "road_id": "r1"}
 
     monkeypatch.setattr(door, "request", published_at_17)
-    monkeypatch.setattr(client, "spaced", lambda began, deadline: None)
     answer = client.road_run(cast(Any, door), {**run, "wait_seconds": 20}, 3600.0)
     assert answer["status"] == "JUDGEMENT" and now[0] == 17.0, answer
     assert [each["wait_seconds"] for each in door.sent] == [15.0, 5.0], door.sent
