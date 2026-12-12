@@ -4432,6 +4432,13 @@
       "seconds": 10,
       "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
     },
+    "product_host.failed_start_reaps_its_owner": {
+      "description": "A refused or timed-out Workbench check reaps the exact launched scene child and clears only that child's current Storage owner record.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The scene consumes a real readiness pipe and reads and removes the owner record under the filesystem lock."
+    },
     "product_host.first_day_review_starts_beside_first_use": {
       "description": "Activation under a first use's delegation starts the review road, which reads the activated book's Evidence while the date's update runs and the date's positions only once they publish.",
       "owner": "alphalattice.control.product_host",
@@ -4486,6 +4493,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The recorded revisions are a real workspace's readiness record, data revision and active Panel; only a real store shows a writer moving them."
+    },
+    "product_host.multi_scene_down_settles_a_dead_storage_owner": {
+      "description": "Multi-scene down settles a dead Storage owner's record and sends stop to the following scene.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The CLI walks the requested scenes and retires the real Storage owner record under its filesystem lock."
     },
     "product_host.only_explicit_plugins_activate_with_verified_bytes": {
       "description": "Host startup lists only explicit plugin manifests, and the first request activates a verified closure in a worker whose exit determines eviction.",
