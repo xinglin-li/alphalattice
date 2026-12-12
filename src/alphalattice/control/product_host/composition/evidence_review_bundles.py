@@ -75,6 +75,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     BundleBlock,
     BundleRoute,
     BundleSection,
+    analyst_brief_tokens,
     analyst_prompt_estimate,
     bundle_directory_key,
     bundle_slot,
@@ -725,6 +726,8 @@ class EvidenceReviewBundles:
             "index": BUNDLE_INDEX,
             **({} if bundle.read_through is None else {"read_through": bundle.read_through}),
             "files": [{"name": name, "text": text} for name, text in bundle.files],
+            # An Analyst brief's size, so the road packs the briefs into the fewest Analysts.
+            **({"analyst_tokens": analyst_brief_tokens(bundle)} if role == "ANALYST" else {}),
             **previous,
             "packing_rule": PACKING_RULE,
             # Its submit, the directory bound and the answer the one thing left.
@@ -804,8 +807,8 @@ ANALYST_READS_MODES: Final = ("SUBAGENTS", "IN_SESSION")
 ANALYST_SESSION_BYTES: Final = 300_000
 """Conservative fit from the observed 1.27 MB review taking about four session windows."""
 ANALYST_READS_WORDS: Final = {
-    "SUBAGENTS": "Each whole bundle goes to a fresh Analyst in its shipped role, with at most "
-    "three active at once.",
+    "SUBAGENTS": "Each pack of whole bundles goes to a fresh Analyst in its shipped role, with "
+    "at most three active at once.",
     "IN_SESSION": "The lead session reads each Analyst bundle itself, one after another.",
     "UNANSWERED": "Never answered: a review that hands out more than one bundle asks the person.",
 }

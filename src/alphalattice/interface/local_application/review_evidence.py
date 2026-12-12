@@ -121,13 +121,14 @@ REVIEW_DETAIL = {
     "Then read the bundles as they chose and submit each answer by its route. " + _CONTINUE,
     "READ_EACH_BUNDLE_HERE": "Read each bundle yourself in this session, one after another, as "
     "the person chose: follow its README and submit its answer by its route. " + _CONTINUE,
-    "DISPATCH_ANALYSTS": "Start one fresh Analyst per bundle in `analyst_bundles`, in order. "
+    "DISPATCH_ANALYSTS": "Start one fresh Analyst per pack in `analyst_packs`, in order: a "
+    "pack lists the bundle folders one Analyst reads one after another, each whole, "
+    "submitting each bundle's answer by its route before the next. "
     f"Keep at most {ANALYSTS_AT_ONCE} active and start the next as one finishes: on Claude "
-    "Code each Agent call runs in the background, and its end wakes you. Have each Analyst "
-    "read its whole bundle and submit its answer by its route. With more bundles than run at "
-    "once, say your progress line in the message that starts the next Analyst, and close that "
-    "turn with nothing more; when all are in, tell the person one line. Never end a turn only "
-    "to say the review still runs. " + _CONTINUE,
+    "Code each Agent call runs in the background, and its end wakes you. With more packs than "
+    "run at once, say your progress line in the message that starts the next Analyst, and "
+    "close that turn with nothing more; when all are in, tell the person one line. Never end a "
+    "turn only to say the review still runs. " + _CONTINUE,
     "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
     "state.",
 }

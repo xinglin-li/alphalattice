@@ -1591,9 +1591,15 @@ def _answer(
         "DISPATCH_ANALYSTS",
         "READ_EACH_BUNDLE_HERE",
     ):
-        # Version-3 checkpoints keep their original bundles and recorded reading choice.
+        # Version-3 checkpoints keep their original bundles and recorded reading choice; one
+        # sealed before packing reads as it ran, one Analyst a bundle.
         checkpoint = {**checkpoint, "detail": REVIEW_DETAIL[action]}
         checkpoint.pop("analyst_shares", None)
+        if "analyst_packs" not in checkpoint:
+            checkpoint["analyst_packs"] = [
+                [str(bundle["bundle_directory"])]
+                for bundle in checkpoint.get("analyst_bundles", ())
+            ]
     answer: dict[str, Any] = {
         "status": kind,
         # The step its checkpoint names leads the answer, so the agent acts on it unparsed.

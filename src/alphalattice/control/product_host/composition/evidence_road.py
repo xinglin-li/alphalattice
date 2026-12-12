@@ -81,8 +81,10 @@ from alphalattice.interface.local_application.review_evidence import (
 from alphalattice.protocols.actor_execution.answers import AnswerVerdict
 from alphalattice.protocols.actor_execution.bundles import (
     ANALYST_NOTES_SEPARATOR,
+    ANALYST_PACK_ROOM,
     AgentBundleRecord,
     bundle_directory_key,
+    pack_analyst_briefs,
 )
 
 if TYPE_CHECKING:
@@ -410,7 +412,9 @@ def _book_filed(walk: RoadWalk, bundles: list[dict[str, Any]]) -> dict[str, Any]
             if filed.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":
                 book = walk.held.get("book_listings")
                 early = walk.held.get("early_date_task")
+                packs = walk.held.get("analyst_packs")
                 filed |= {"analyst_bundles": pool, "book_listings": book, "early_date_task": early}
+                filed |= {"analyst_packs": packs}
             return filed
         walk.filed.update({_bundle_key(b): cast(str, digests[_bundle_key(b)]) for b in fresh})
     return None if len(complete) == len(units) else {"status": WAITING}
@@ -446,6 +450,7 @@ def _continued_analyses(
     final = _continued(walk, root, _cro_root(walk), answers)
     if final.get("status") == "REVIEW_ANSWERS_NEED_CORRECTION":  # held here for the resends
         final["analyst_bundles"] = bundles
+        final["analyst_packs"] = walk.held.get("analyst_packs")
     if "book" not in final and walk.held.get("book"):  # the publication reads its review
         final["book"] = dict(walk.held["book"])
     return final
@@ -821,6 +826,15 @@ def _correction(correction: Mapping[str, Any]) -> dict[str, Any]:
     return {**kept, "problems": problems}
 
 
+def _analyst_packs(bundles: list[dict[str, Any]]) -> list[list[str]]:
+    """The Analyst briefs' folders in the fewest packs their sizes allow, one Analyst a pack
+    reading its briefs one after another; a brief whose size is unknown has a pack alone."""
+    sizes = [int(bundle.get("analyst_tokens") or ANALYST_PACK_ROOM) for bundle in bundles]
+    return [
+        [str(bundles[at]["bundle_directory"]) for at in pack] for pack in pack_analyst_briefs(sizes)
+    ]
+
+
 def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     """References to what the review's owners recorded, never their outputs: the book's run
     and result, the Evidence preparation as its owner names it (the review's Evidence view
@@ -852,6 +866,7 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
             for bundle in bundles
         ]
         refs["answer_folders"] = [str(b.get("bundle_directory")) for b in bundles]
+        refs["analyst_packs"] = final.get("analyst_packs") or _analyst_packs(bundles)
         if parent := next((b["analyst_parent"] for b in bundles if b.get("analyst_parent")), None):
             refs["analyst_collection"] = str(Path(parent).parent)
     if isinstance(cro := final.get("cro_bundle"), dict):

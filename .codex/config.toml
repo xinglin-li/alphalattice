@@ -26,7 +26,7 @@ description = "Analyze exact Portfolio research results and legal construction a
 config_file = "agents/alphalattice_portfolio.toml"
 
 [agents.alphalattice_evidence_analyst]
-description = "Read one whole AlphaLattice evidence bundle, write its cited issuer findings to its answer file and submit it with the bundle's key; never a Portfolio judgment."
+description = "Read the AlphaLattice evidence bundles of the pack the lead gives you, one after another and each whole, and write each one's cited issuer findings to its answer file and submit it with the bundle's key; never a Portfolio judgment."
 config_file = "agents/alphalattice_evidence_analyst.toml"
 
 # The experience maintainer writes only the person's user layer, .alphalattice/user/.

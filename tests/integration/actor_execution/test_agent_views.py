@@ -31,14 +31,17 @@ from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts impo
     POSITION_EPSILON,
     ExposureBand,
 )
+from alphalattice.protocols.actor_execution import bundles as bundles_module
 from alphalattice.protocols.actor_execution.bundles import (
     ANALYST_PROMPT_LIMIT,
+    ANALYST_PROMPT_RESERVE,
     BUNDLE_FILE_BYTES,
     BUNDLE_LINE_CHARACTERS,
     READING_RULE,
     AgentBundle,
     BundleBlock,
     BundleSection,
+    analyst_brief_tokens,
     analyst_prompt_estimate,
     answer_read,
     compose_bundle,
@@ -403,8 +406,9 @@ CONTROLS = (
 
 @pytest.mark.proves("alternative_evidence.routine_excerpts_wait_in_more_md_listed_where_they_stand")
 def test_routine_excerpts_wait_in_more_md_listed_where_they_stand(tmp_path, monkeypatch):
-    """requirement: README carries each excerpt the review reads; a routine one waits in more.md,
-    listed where it stands by alias, why and its lines there, which hold it whole."""
+    """requirement: README carries each excerpt the review reads, every one inline while the
+    brief fits its limit; past it a routine one waits in more.md, listed where it stands by
+    alias, why and its lines there, which hold it whole."""
     packet = _packet(tmp_path)
     base = next(span for span in packet.spans if span.entity_id == "AAPL")
     kinds = {  # handle: (excerpt, its matter item or typed reading, whether it waits)
@@ -460,7 +464,25 @@ def test_routine_excerpts_wait_in_more_md_listed_where_they_stand(tmp_path, monk
     monkeypatch.setattr(views, "matter_views", lambda _receipt: matters)
     monkeypatch.setattr(views, "typed_views", lambda _receipt: typed)
 
+    # A brief within its limit carries every excerpt inline: nothing is read on request.
+    inline = render_analyst_bundle(replace(packet, spans=spans), task_procedure="")
+    assert [name for name, _text in inline.files if name == "more.md"] == []
+    assert "waits in more.md" not in inline.text("README.md")
+    monkeypatch.setattr(views, "ANALYST_PROMPT_LIMIT", 0)  # past its limit, routine ones wait
     bundle = render_analyst_bundle(replace(packet, spans=spans), task_procedure="")
+    # Each brief carries its renderer's measure: sizing and packing it again encode only the
+    # on-request file.
+    encoded: list[str] = []
+    count = bundles_module.estimate_cl100k_proxy_tokens
+    monkeypatch.setattr(
+        bundles_module,
+        "estimate_cl100k_proxy_tokens",
+        lambda text: encoded.append(text) or count(text),
+    )
+    assert analyst_prompt_estimate(inline) + analyst_brief_tokens(inline) > 0 and encoded == []
+    assert analyst_brief_tokens(bundle) > analyst_prompt_estimate(bundle) - ANALYST_PROMPT_RESERVE
+    assert encoded == [bundle.text("more.md")]
+    monkeypatch.setattr(bundles_module, "estimate_cl100k_proxy_tokens", count)
 
     index, more = bundle.text("README.md"), bundle.text("more.md").splitlines()
     aliases = {span.span_handle: alias for alias, span in span_aliases(spans, ("AAPL",)).items()}

@@ -11126,7 +11126,7 @@
     "name": "analyst_reads",
     "kind": "string",
     "required": true,
-    "meaning": "`SUBAGENTS` when one fresh Analyst subagent reads each bundle, with at most three active at once; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
+    "meaning": "`SUBAGENTS` when one fresh Analyst subagent reads each pack of bundles, with at most three active at once; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
    },
    {
     "name": "answered_for",
@@ -11172,7 +11172,7 @@
     "name": "analyst_reads",
     "kind": "string",
     "required": true,
-    "meaning": "`SUBAGENTS` when one fresh Analyst subagent reads each bundle, with at most three active at once; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
+    "meaning": "`SUBAGENTS` when one fresh Analyst subagent reads each pack of bundles, with at most three active at once; `IN_SESSION` when the lead session reads each itself; `UNANSWERED` when the person never answered. A record the product did not write reads as `UNANSWERED`."
    },
    {
     "name": "answered_for",

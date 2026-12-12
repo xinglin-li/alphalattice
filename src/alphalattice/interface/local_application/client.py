@@ -3048,9 +3048,11 @@ class _Chain:
             target, body, self.client.workspace, prefix=_entry_of(self.client), retries=retries
         )
         keys = ("status", "index", "files", "answer_file", "submit_command", "submit_arguments")
+        # The Host's measure of an Analyst brief, so the road packs briefs into Analysts.
+        measured = ("read_through", "analyst_tokens")
         return {
             **{k: written.get(k) for k in keys},
-            **({"read_through": written["read_through"]} if "read_through" in written else {}),
+            **{k: written[k] for k in measured if k in written},
             "bundle_directory": written.get("bundle_directory", str(target)),
         }
 
@@ -3911,7 +3913,7 @@ _FIRST_USE_ROAD: Final = (
         "(`next_requests.review`), and it prepares Evidence on the date's published positions "
         "in `--dir` once they publish: run it in the background to its next checkpoint and "
         "follow `checkpoint.next_action`. When it says `DISPATCH_ANALYSTS`, start one fresh "
-        "Analyst per bundle, with at most three active. For `READ_EACH_BUNDLE_HERE`, read each "
+        "Analyst per pack, with at most three active. For `READ_EACH_BUNDLE_HERE`, read each "
         "whole bundle in this session and submit its answer by its route.",
     ),
     (

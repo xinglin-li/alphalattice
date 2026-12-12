@@ -357,9 +357,9 @@ road: it reads the update's published positions, bound by their publication, pre
 Evidence and writes every Analyst bundle. The Host runs every step between checkpoints;
 each command answers at the next one:
 
-- `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, give each whole
-  bundle in `checkpoint.analyst_bundles` to a fresh Analyst in order, in the foreground on
-  Claude Code. Keep at most three active and start the next as one finishes. For
+- `JUDGEMENT`: follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, give each pack in
+  `checkpoint.analyst_packs` to a fresh Analyst in order; it reads its bundles whole in turn. Keep
+  at most three active and start the next as one finishes. For
   `READ_EACH_BUNDLE_HERE`, read each whole bundle here. Submit each answer by its route and
   follow corrections. Send `run` when the answers are in. `road.caller_step_owed` names
   missing `answer_<n>` steps.

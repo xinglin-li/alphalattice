@@ -595,7 +595,7 @@
       "operations": ["ANALYST_READS_SET"],
       "ask_operations": ["ANALYST_READS", "GOAL_OPEN"],
       "choices": {
-        "SUBAGENTS": {"en": "Subagents: one fresh Analyst per bundle, with up to three working in parallel.", "zh-CN": "子代理：每份材料由一个新启动的分析师子代理完整阅读，同时最多运行三个。"},
+        "SUBAGENTS": {"en": "Subagents: one fresh Analyst per pack of whole bundles, with up to three working in parallel.", "zh-CN": "子代理：每组材料由一个新启动的分析师子代理逐份完整阅读，同时最多运行三个。"},
         "IN_SESSION": {"en": "In this session: the lead reads each bundle itself, one after another.", "zh-CN": "本会话：由主会话逐份亲自阅读每份材料。"}
       },
       "words": {

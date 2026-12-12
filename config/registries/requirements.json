@@ -345,7 +345,7 @@
       "seconds": 1
     },
     "alternative_evidence.routine_excerpts_wait_in_more_md_listed_where_they_stand": {
-      "description": "An Analyst bundle's README carries each excerpt the review reads; a routine one waits in more.md, listed where it stands by alias, why and its lines there, which hold it whole.",
+      "description": "An Analyst bundle's README carries every excerpt inline while the brief fits its limit; past it a routine one waits in more.md, listed by alias, why and the lines that hold it whole.",
       "owner": "alphalattice.evidence.alternative_evidence",
       "layer": "integration",
       "lower_layer": "The bundle renders from a packet the Host's retrieval store selects; no lower layer builds such a packet without that store.",
@@ -2909,7 +2909,7 @@
       "seconds": 1
     },
     "local_application.at_most_three_analysts": {
-      "description": "A review dispatches one fresh Analyst per whole bundle in order, with at most three active at once and each answer submitted by its own route.",
+      "description": "A review dispatches one fresh Analyst per pack of whole bundles in order, packed into the fewest packs its working context holds, with at most three active at once and each answer submitted by its own route.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

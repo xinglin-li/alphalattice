@@ -20,6 +20,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from alphalattice.protocols.actor_execution.bundles import (
+    ANALYST_PROMPT_LIMIT,
+    ANALYST_PROMPT_RESERVE,
     BUNDLE_LINE_CHARACTERS,
     BUNDLE_ON_REQUEST,
     AgentBundle,
@@ -264,15 +266,26 @@ def render_analyst_bundle(
         )
         return compose_bundle([*task, "", *instructions], pack_sections(chosen, stem="material"))
 
+    # Each candidate is measured once, and carries its measure to the prepare that sizes,
+    # splits and packs it.
     unmoved = composed(wholes, 0)
-    if not waiting:
+    inline = analyst_prompt_estimate(unmoved)
+    unmoved = replace(unmoved, required_tokens=inline - ANALYST_PROMPT_RESERVE)
+    # A brief that fits carries its excerpts inline: reading one back on request costs the
+    # Analyst a round trip of its own.
+    if not waiting or inline < ANALYST_PROMPT_LIMIT:
         return unmoved
     # Excerpts move only when README, its stubs and Coverage line included, is the smaller read,
     # so a brief that fit before still fits.
     moved = composed(sections, waiting)
-    if analyst_prompt_estimate(moved) >= analyst_prompt_estimate(unmoved):
+    required = analyst_prompt_estimate(moved)
+    if required >= inline:
         return unmoved
-    return replace(moved, files=(*moved.files, (MORE_FILE, "\n".join(more).rstrip() + "\n")))
+    return replace(
+        moved,
+        files=(*moved.files, (MORE_FILE, "\n".join(more).rstrip() + "\n")),
+        required_tokens=required - ANALYST_PROMPT_RESERVE,
+    )
 
 
 def _group_lines(
@@ -480,8 +493,8 @@ def _index(
         lines.append(
             f"- {waiting} excerpt(s) the Host read as routine wait in {MORE_FILE} "
             f"(`{SECTION_RULE_ID}`): each is listed where it stands, by alias, with why it "
-            "waits and its lines there. Read one whose line names what you need; cite it by "
-            "its alias."
+            "waits and its lines there. Read those whose lines name what you need, every range "
+            "in one message of parallel reads, never one after another; cite each by its alias."
         )
     return lines
 

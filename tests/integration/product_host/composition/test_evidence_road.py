@@ -156,6 +156,8 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     assert answer["checkpoint"]["answer_folders"] == folders
     assert len(folders) == len(set(folders))
     assert "analyst_shares" not in answer["checkpoint"]
+    # The fixture's briefs are small, so the Host's measure packs them all into one Analyst.
+    assert answer["checkpoint"]["analyst_packs"] == [folders]
     assert answer["checkpoint"]["evidence"]["prepared_task_id"], answer  # the owner's reference
     assert admitted == [_BOOK, _PREPARATION]
     service.session.operations.observer.drain_wakes()
@@ -178,12 +180,14 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
         "answer_folders": [str(first), *folders],
         "analyst_shares": [[str(first), *folders]],
     }
+    legacy.pop("analyst_packs")  # sealed before packing
     seq = ledger.checkpoint(road_id, "JUDGEMENT", "briefs", legacy)
     rerun = _run(service, wait_seconds=1, road_id=road_id)
     again = _run(service, wait_seconds=1, **_inputs(service, "analysts"))
     owed = _run(service, wait_seconds=1, road_id=road_id, road_checkpoint=seq)
     projected = {k: v for k, v in legacy.items() if k != "analyst_shares"}
     projected["detail"] = answer["checkpoint"]["detail"]
+    projected["analyst_packs"] = [[folder] for folder in legacy["answer_folders"]]  # as it ran
     for current in (rerun, again, owed):
         assert (current["road_id"], current["checkpoint_seq"]) == (road_id, seq)
         assert current["checkpoint"] == projected
@@ -569,6 +573,11 @@ def _exhausted_analyst_part(service: Any) -> None:
     _sub_agents_read(service)
     begun = _run(service, **_inputs(service, "exhausted-analysts"))
     first, second = begun["checkpoint"]["analyst_bundles"]
+    # Two real parts, each measured by the Host, share one Analyst: without their measure the
+    # road would give each its own.
+    assert begun["checkpoint"]["analyst_packs"] == [
+        [first["bundle_directory"], second["bundle_directory"]]
+    ]
     folder = Path(first["bundle_directory"])
     other = Path(second["answer_file"])
     path = folder / "answer.json"

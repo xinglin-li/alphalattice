@@ -52,9 +52,20 @@ PACKING_RULE = (
 READING_RULE = (
     "Read this file in full before you answer. When it gives line ranges, read each range once."
 )
-ANALYST_PROMPT_LIMIT = 100_000
+ANALYST_CONTEXT = 200_000
+"""The Analyst's working context: its shipped model's context window (Haiku, 200k tokens)."""
 ANALYST_PROMPT_RESERVE = 72_000
 """Prompt space outside the rendered brief, based on the retained Daily answer call."""
+ANALYST_ANSWER_ROOM = 16_000
+"""Room one brief's answer needs in the Analyst's context: its reasoning, its answer file
+(8 to 11 KB, about 3k tokens, in the 12-11 real use) and its submit round trip."""
+ANALYST_PROMPT_LIMIT = ANALYST_CONTEXT - ANALYST_ANSWER_ROOM
+"""The most one brief's prompt may estimate: the working context less its answer's room. A
+brief over it is split on issuer boundaries; the limit is never cut to stay under a price
+tier."""
+ANALYST_PACK_ROOM = ANALYST_CONTEXT - ANALYST_PROMPT_RESERVE
+"""The reading one Analyst holds after its session's own prompt: the briefs of its pack, each
+with its answer's room, read one after another."""
 ANALYST_NOTES_SEPARATOR = "\n\n"
 
 ANSWER_READ_FIELD = "read"
@@ -192,6 +203,9 @@ class AgentBundle:
     """For a ranged read, the inclusive last line of the first read."""
     previous_index: tuple[str, int | None] | None = None
     """BLAKE3 digest and first read limit of the complete previous index spelling."""
+    required_tokens: int | None = field(default=None, compare=False)
+    """The tokens of every file but `BUNDLE_ON_REQUEST`, as its renderer measured them, so a
+    prepare that sizes, splits and packs the brief encodes its text once."""
 
     def text(self, name: str) -> str:
         """Read one named bundle file.
@@ -265,10 +279,28 @@ def analyst_prompt_estimate(bundle: AgentBundle) -> int:
 
     `BUNDLE_ON_REQUEST` is read only on request, so a brief that fit before still fits.
     """
-    return ANALYST_PROMPT_RESERVE + sum(
+    return ANALYST_PROMPT_RESERVE + _required_tokens(bundle)
+
+
+def _required_tokens(bundle: AgentBundle) -> int:
+    """Every file's tokens but `BUNDLE_ON_REQUEST`'s: the renderer's measure when it carried
+    one, else counted here."""
+    if bundle.required_tokens is not None:
+        return bundle.required_tokens
+    return sum(
         int(estimate_cl100k_proxy_tokens(body))
         for name, body in bundle.files
         if name != BUNDLE_ON_REQUEST
+    )
+
+
+def analyst_brief_tokens(bundle: AgentBundle) -> int:
+    """What one brief adds to its Analyst's pack: every file's tokens, an on-request file's
+    too, since the pack may read it; only that file is counted apart from the brief's measure."""
+    return _required_tokens(bundle) + sum(
+        int(estimate_cl100k_proxy_tokens(body))
+        for name, body in bundle.files
+        if name == BUNDLE_ON_REQUEST
     )
 
 
@@ -296,6 +328,27 @@ def split_analyst_bundle(
     split(issuers[:cut])
     split(issuers[cut:])
     return tuple(parts)
+
+
+def pack_analyst_briefs(tokens: Sequence[int]) -> tuple[tuple[int, ...], ...]:
+    """The briefs, by their index in `tokens` (each brief's tokens, every file counted), packed
+    into the fewest Analyst packs that hold them: each pack's briefs and their answers' room
+    within `ANALYST_PACK_ROOM`. First fit, largest brief first, so the largest briefs open the
+    first packs and start in the first wave; each pack lists its briefs in the given order.
+    A brief too large for a pack alone has its own pack, as it had its own Analyst."""
+    room = ANALYST_PACK_ROOM
+    packs: list[list[int]] = []
+    held: list[int] = []
+    for index in sorted(range(len(tokens)), key=lambda at: (-tokens[at], at)):
+        need = tokens[index] + ANALYST_ANSWER_ROOM
+        place = next((at for at, used in enumerate(held) if used + need <= room), None)
+        if place is None:
+            packs.append([index])
+            held.append(need)
+        else:
+            packs[place].append(index)
+            held[place] += need
+    return tuple(tuple(sorted(pack)) for pack in packs)
 
 
 def wrap_text(text: str, limit: int = BUNDLE_LINE_CHARACTERS) -> list[str]:
