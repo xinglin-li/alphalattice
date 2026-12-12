@@ -15,8 +15,10 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -25,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.waits import pause
+from alphalattice.kernel.clock import wall_time
+from alphalattice.kernel.execution import TIMERS, Timers
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.resources import (
     ProcessCapacityError,
@@ -1001,8 +1005,135 @@ def _system_times() -> tuple[float, float] | None:
     return ticks[3] + (ticks[4] if len(ticks) > 4 else 0.0), sum(ticks)
 
 
+_BUSY_WINDOW_SECONDS = 0.25
+"""The window a busy count spans: two per-processor time readings this far apart."""
+
+
+class BusySampler:
+    """The processor load the Host keeps, so a Task start reads a completed window at once.
+
+    A reading is every logical processor's cumulative times; a window is two readings at least
+    `_BUSY_WINDOW_SECONDS` apart, and its busy share per processor is what a blocking sample of
+    that window reports. From the Host's start (`prime`) to its exit, the kernel's timer takes
+    one reading a window, so a Task start reads a window that ended at most one window ago, the
+    load just before its admission. Elsewhere the timer reads only while a Task lease is held
+    (`held`), and a Task start with no reading that recent samples its own window."""
+
+    def __init__(
+        self,
+        window_seconds: float = _BUSY_WINDOW_SECONDS,
+        *,
+        timers: Timers = TIMERS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """Hold no reading and arm nothing until `prime` or the first lease."""
+        self.window_seconds = window_seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._holders = 0
+        self._kept = False
+        self._reading: tuple[float, list[Any]] | None = None
+        self._window: tuple[float, list[float]] | None = None
+        self._armed = False
+        self._timer = timers.job("busy-sampler", _wall_now, self._tick)
+
+    def prime(self) -> None:
+        """Read from now until the process exits: the Host calls this at its start."""
+        with self._lock:
+            self._kept = True
+            if self._reading is None:
+                self._record()
+            self._arm()
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """Keep the sampler reading until the context ends."""
+        with self._lock:
+            self._holders += 1
+            self._arm()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._holders -= 1
+
+    def shares(self) -> list[float] | None:
+        """A completed window's per-processor busy percentages, ending at most one window ago or
+        now, or None when the last reading is older than two windows or there is none: the
+        caller then samples a window of its own. A reading younger than one window is waited
+        out, which only a Task admitted within one window of the Host's start can meet."""
+        with self._lock:
+            age = None if self._reading is None else self._clock() - self._reading[0]
+            if self._window is not None and self._clock() - self._window[0] <= self.window_seconds:
+                return self._window[1]
+            if age is None or age > 2 * self.window_seconds:
+                return None
+        if age < self.window_seconds:
+            pause(self.window_seconds - age)
+        with self._lock:
+            self._record()
+            return self._window[1] if self._window is not None else None
+
+    def _arm(self) -> None:
+        """Arm the next reading under the lock, unless one is armed."""
+        if not self._armed:
+            self._armed = True
+            self._timer.arm(_wall_now() + timedelta(seconds=self.window_seconds))
+
+    def _record(self) -> None:
+        """Take a reading under the lock; with a kept one at least a window older, keep the
+        window between them."""
+        try:
+            now, times = self._clock(), psutil.cpu_times(percpu=True)
+        except (OSError, RuntimeError):
+            return  # an unreadable counter leaves each Task start to the blocking reader
+        if self._reading is not None and now - self._reading[0] >= self.window_seconds:
+            self._window = (now, _busy_percents(self._reading[1], times))
+        if self._reading is None or now - self._reading[0] >= self.window_seconds:
+            self._reading = (now, times)
+
+    def _tick(self) -> None:
+        """One reading on the timer's thread, then the next arming in the Host or while a lease
+        is held."""
+        with self._lock:
+            self._record()
+            self._armed = False
+            if self._kept or self._holders:
+                self._arm()
+
+
+def _busy_percents(before: Sequence[Any], after: Sequence[Any]) -> list[float]:
+    """Each processor's busy percentage between two readings, as psutil computes a blocking
+    sample's: a field that went back counts zero, and the busy time is the total, a guest's time
+    excepted, less idle and I/O wait."""
+    shares = []
+    for first, last in zip(before, after, strict=False):
+        delta = {
+            name: max(0.0, getattr(last, name) - getattr(first, name)) for name in last._fields
+        }
+        total = sum(delta.values()) - delta.get("guest", 0.0) - delta.get("guest_nice", 0.0)
+        busy = total - delta["idle"] - delta.get("iowait", 0.0)
+        shares.append(round(busy / total * 100, 1) if total else 0.0)
+    return shares
+
+
+def _wall_now() -> datetime:
+    return datetime.fromtimestamp(wall_time(), UTC)
+
+
+BUSY_SAMPLER = BusySampler()
+"""The process's kept sampler; the Task lease owner holds it while a lease is held."""
+
+
+def _busy_share(shares: Sequence[float], processor_ids: Sequence[int]) -> float:
+    busy = sum(float(shares[i]) for i in processor_ids if 0 <= i < len(shares)) / 100.0
+    return round(min(float(len(processor_ids)), max(0.0, busy)), 1)
+
+
 def busy_logical_processors(
-    interval_seconds: float = 0.25, *, processor_ids: Sequence[int] | None = None
+    interval_seconds: float = _BUSY_WINDOW_SECONDS,
+    *,
+    processor_ids: Sequence[int] | None = None,
 ) -> float | None:
     """Estimate the number of busy logical processors: the whole machine's, or these alone.
 
@@ -1016,17 +1147,21 @@ def busy_logical_processors(
         interval_seconds: Sampling delay between machine processor-time reads.
         processor_ids: The logical processors to count, or None for the whole machine.
 
+    A window of the kept sampler's length is answered at once from its last completed
+    window while it reads (`BUSY_SAMPLER`), and otherwise sampled here.
+
     Returns:
         Estimated busy processor count, or None when both readers are unavailable.
     """
     if processor_ids is not None:
+        if interval_seconds == BUSY_SAMPLER.window_seconds and (kept := BUSY_SAMPLER.shares()):
+            return _busy_share(kept, processor_ids)
         try:
             shares = psutil.cpu_percent(interval=interval_seconds, percpu=True)
         except (OSError, RuntimeError):
             shares = []
         if shares:
-            busy = sum(float(shares[i]) for i in processor_ids if 0 <= i < len(shares)) / 100.0
-            return round(min(float(len(processor_ids)), max(0.0, busy)), 1)
+            return _busy_share(shares, processor_ids)
     detected = logical_cpu_count() or 1
     first = _system_times()
     if first is None:
@@ -1051,6 +1186,8 @@ def process_cpu_seconds() -> float:
 
 
 __all__ = [
+    "BUSY_SAMPLER",
+    "BusySampler",
     "ProcessCapacityError",
     "ProcessResourceMonitor",
     "ProcessResourceUsage",

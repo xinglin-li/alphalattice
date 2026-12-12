@@ -26,6 +26,7 @@ from pydantic import TypeAdapter, ValidationError
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.control.observation_runtime.telemetry.process_metrics import BUSY_SAMPLER
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -845,6 +846,7 @@ class LocalPortfolioWebSession:
         and is re-raised, so no held workspace is left with no URL to stop it through."""
         if self.host_instance is None:
             self.host_instance = secrets.token_hex(16)
+        BUSY_SAMPLER.prime()  # the first Task start reads a completed load window at once
         try:
             # The session writes the market store (its data updates): it opens writable once, at
             # its first use, the history's own reads included.

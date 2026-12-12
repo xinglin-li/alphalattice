@@ -30,7 +30,7 @@ from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
     utf8_value_hashes,
 )
-from alphalattice.foundation.data_layer import arrays
+from alphalattice.foundation.data_layer import arrays, panel_catalog
 from alphalattice.interface.local_application import thin_cli
 from alphalattice.kernel.door import Door, FamilyRoute
 from alphalattice.kernel.execution import process_execution
@@ -151,6 +151,25 @@ def _event_delivered(request: pytest.FixtureRequest) -> Callable[[], object]:
     return call
 
 
+def _panel_seal() -> Callable[[], object]:
+    """Seal 65,536 Panel rows in the measured shape (a session, a listing, six values, 2% null),
+    read as the store reads them."""
+    rows = 65_536
+    index = np.arange(rows)
+    columns: dict[str, pa.Array] = {
+        "session": pa.array((index // 3_000).astype("datetime64[D]"), pa.date32()),
+        "listing": pa.array([f"L{value % 3_000:05d}" for value in index]),
+    }
+    for column in range(6):
+        nulls = np.random.default_rng(column + 9).random(rows) < 0.02
+        values = np.random.default_rng(column).standard_normal(rows)
+        columns[f"value{column}"] = pa.array(values, mask=nulls)
+    table = pa.table(columns)
+    return lambda: panel_catalog._stream_seal(
+        table.schema, table.to_reader(panel_catalog._SEAL_READ_ROWS)
+    )
+
+
 OPERATIONS = (
     # 1 MiB over two lanes: about 0.4 ms on the workshop's machine (11-22); the budget holds 2x.
     Operation("trusted digest", lambda: arrays.digest(_LANE), 0.001),
@@ -167,6 +186,10 @@ OPERATIONS = (
     # A delivery and its reply: 34 us mean on the workshop's machine (11-23, 539 rounds); the
     # budget holds 2x.
     Operation("one event delivered to a waiting subscriber", _event_delivered, 0.00007),
+    # Its direct form, the same canonical bytes already zeroed under their nulls, encoded in C and
+    # hashed once, takes 1.03 ms on the workshop's machine and the seal 2.36 ms (12-11, best of
+    # 25); the seal before its C buffer took 5.99 ms. The budget holds four times the direct form.
+    Operation("a Panel seal of 65,536 rows", _panel_seal(), 0.004),
     # The identity hash function's body over 4,096 values of 38 bytes: 5.6 ms on pc1 (1.36 us a
     # value, 12-11), 13.4 ms with a stage_blake3_digest call per value as before. The budget holds
     # 1.4x and stays under the per-value form.

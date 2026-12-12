@@ -433,7 +433,7 @@ def _resident(
             replacement_connections = []
             monkeypatch.setattr(thin_cli, "monotonic", lambda: now[0])
 
-            def near_deadline(check, *, timeout, what):
+            def near_deadline(check, *, timeout, **_options):
                 now[0] += timeout - 0.05
                 return check(0.05)
 

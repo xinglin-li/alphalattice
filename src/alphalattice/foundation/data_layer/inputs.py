@@ -38,7 +38,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
     replace_with_retry,
 )
-from alphalattice.capabilities.domain_contracts.waits import wait_until
+from alphalattice.capabilities.domain_contracts.waits import PROMPT_WAIT_SECONDS, wait_until
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.verified_facts import (
     sealed_file_holds,
@@ -360,7 +360,10 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
         try:
             sealed = seal_bytes(staged, manifest)
             held = wait_until(
-                lambda _: hold_lock(lock), timeout=5.0, what=f"carry publisher for {target}"
+                lambda _: hold_lock(lock),
+                timeout=5.0,
+                what=f"carry publisher for {target}",
+                max_interval=PROMPT_WAIT_SECONDS,  # taken within a quarter second of its release
             )
             try:
                 if not target.exists(follow_symlinks=False):

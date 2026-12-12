@@ -23,7 +23,6 @@
     "src/alphalattice/control/task_control/registry.py::row-crossing[fetchall]": 19,
     "src/alphalattice/control/task_control/upgrade.py::row-crossing[fetchall]": 9,
     "src/alphalattice/control/workspace_runtime/database.py::row-crossing[fetchall]": 3,
-    "src/alphalattice/control/workspace_runtime/reader_threads.py::row-crossing[fetchall]": 1,
     "src/alphalattice/control/workspace_runtime/verified_facts.py::row-crossing[fetchall]": 1,
     "src/alphalattice/evidence/alternative_evidence/storage/world.py::row-crossing[fetchall]": 3,
     "src/alphalattice/evidence/alternative_evidence/storage/world_reads.py::row-crossing[fetchall]": 3,

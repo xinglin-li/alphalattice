@@ -87,6 +87,12 @@ RETENTION_KIND = "feature_panel_retention_receipt"
 PART_ROWS = "lake.results.panel_part"
 BODY_ROWS = "lake.results.panel_body"
 _HASH_BATCH_ROWS = 4096
+_SEAL_READ_ROWS = 16 * _HASH_BATCH_ROWS
+"""Rows a seal reads at once: it cuts them into canonical batches itself, so the read size never
+moves a digest, and each fixed-width column's nulls are zeroed once per read, not per batch."""
+_SEAL_SINK_BYTES = 1 << 22
+"""Bytes the encoded stream gathers in C before one hash update, so the hash takes few large,
+threaded updates instead of one call per buffer."""
 _TABLES_HELD: weakref.WeakSet[_PanelPort] = weakref.WeakSet()
 
 
@@ -244,9 +250,9 @@ def _descriptor_rows(entries: Sequence[tuple[str, str, str, _BodyFacts]]) -> pa.
 class _DigestSink(io.RawIOBase):
     """Hash one Arrow stream through a sink without retaining encoded batches."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, threaded: bool = False) -> None:
         super().__init__()
-        self.digest = integrity_blake3()
+        self.digest = integrity_blake3(threaded=threaded)
         self.size = 0
 
     def writable(self) -> bool:
@@ -263,7 +269,7 @@ class _DigestSink(io.RawIOBase):
 
 def _array_seal(rows: pa.Table) -> tuple[str, int]:
     """Hash exact typed values, with no dependence on the input's batch cuts."""
-    digest, size, _ = _stream_seal(rows.schema, rows.to_batches(max_chunksize=_HASH_BATCH_ROWS))
+    digest, size, _ = _stream_seal(rows.schema, rows.to_batches(max_chunksize=_SEAL_READ_ROWS))
     return digest, size
 
 
@@ -271,39 +277,111 @@ def _stream_seal(schema: pa.Schema, batches: Iterable[pa.RecordBatch]) -> tuple[
     """Apply the admission encoding to an ordered, bounded Arrow stream."""
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
-    sink = _DigestSink()
+    sink = _DigestSink(threaded=True)
     tail = None
     count = 0
-    with pa.PythonFile(sink, mode="w") as stream, pa.ipc.new_stream(stream, schema) as writer:
+    with (
+        pa.PythonFile(sink, mode="w") as raw,
+        pa.BufferedOutputStream(raw, buffer_size=_SEAL_SINK_BYTES) as stream,
+        pa.ipc.new_stream(stream, schema) as writer,
+    ):
         for batch in batches:
-            table = pa.Table.from_batches([batch], schema=schema)
+            table = _zero_fixed_width_nulls(pa.Table.from_batches([batch], schema=schema))
             count += table.num_rows
             if tail is not None:
                 table = pa.concat_tables([tail, table])
-            if table.num_rows >= _HASH_BATCH_ROWS:
+            while table.num_rows >= _HASH_BATCH_ROWS:
                 _write_seal_batch(writer, table.slice(0, _HASH_BATCH_ROWS))
-                table = table.slice(_HASH_BATCH_ROWS).combine_chunks()
-            tail = table if table.num_rows else None
+                table = table.slice(_HASH_BATCH_ROWS)
+            tail = table.combine_chunks() if table.num_rows else None
         if tail is not None:
             _write_seal_batch(writer, tail)
     return tagged_blake3(sink.digest), sink.size, count
 
 
-def _write_seal_batch(writer: Any, rows: pa.Table) -> None:
-    """Normalize bytes under nulls and write one canonical batch."""
+def _masked_take(column: pa.Array) -> pa.Array:
+    """The column with its bytes under nulls zeroed: each row taken by its own index, a null
+    index wherever the row is null."""
     import numpy as np  # lazy: build the ordered indices carrying the validity mask
     import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
 
+    indices: np.ndarray[Any, np.dtype[np.int32]] = np.arange(len(column), dtype=np.int32)
+    return column.take(pa.array(indices, mask=column.is_null().to_numpy(zero_copy_only=False)))
+
+
+def _elementwise(kind: pa.DataType) -> bool:
+    """A type whose values sit one per slot in one data buffer, so zeroing them under nulls is
+    the same over any cut of the rows."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    return bool(
+        pa.types.is_boolean(kind)
+        or pa.types.is_integer(kind)
+        or pa.types.is_floating(kind)
+        or pa.types.is_temporal(kind)
+    )
+
+
+def _zero_fixed_width_nulls(rows: pa.Table) -> pa.Table:
+    """Zero each fixed-width column's bytes under its nulls, over any number of rows at once.
+
+    Elementwise, so a later cut into canonical batches writes the bytes a per-batch take
+    writes; a variable-width column is left to `_write_seal_batch`, whose offsets and data a
+    cut would not keep."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
     batch = rows.combine_chunks()
-    if any(column.null_count for column in batch.columns):
-        indices = np.arange(batch.num_rows, dtype=np.int32)
-        columns = [
-            column.take(pa.array(indices, mask=column.is_null().to_numpy(zero_copy_only=False)))
-            if column.null_count
+    if not any(column.null_count and _elementwise(column.type) for column in batch.columns):
+        return batch
+    return pa.Table.from_arrays(
+        [
+            _zeroed_under_nulls(column.chunk(0))
+            if column.null_count and _elementwise(column.type)
             else column
             for column in batch.columns
-        ]
-        batch = pa.Table.from_arrays(columns, schema=batch.schema)
+        ],
+        schema=batch.schema,
+    )
+
+
+def _zeroed_under_nulls(column: pa.Array) -> pa.Array:
+    """What `_masked_take` gives an elementwise column, without the index array: its values with
+    zero in each null slot, under its own validity."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+    import pyarrow.compute as pc  # lazy: only Panel admission or read needs Arrow
+
+    zero = (
+        pa.scalar(False)
+        if pa.types.is_boolean(column.type)
+        else pa.array([0], pa.int64() if column.type.bit_width == 64 else pa.int32()).view(
+            column.type
+        )[0]  # zero bytes, the slot a null index takes
+    )
+    values = pc.fill_null(column, zero)
+    return pa.Array.from_buffers(
+        column.type,
+        len(column),
+        [pc.is_valid(column).buffers()[1], values.buffers()[1]],
+        null_count=column.null_count,
+    )
+
+
+def _write_seal_batch(writer: Any, rows: pa.Table) -> None:
+    """Write one canonical batch, its variable-width columns' bytes under nulls zeroed here and
+    its fixed-width columns' already (`_zero_fixed_width_nulls`)."""
+    import pyarrow as pa  # lazy: only Panel admission or read needs Arrow
+
+    batch = rows.combine_chunks()
+    if any(column.null_count and not _elementwise(column.type) for column in batch.columns):
+        batch = pa.Table.from_arrays(
+            [
+                _masked_take(column.chunk(0))
+                if column.null_count and not _elementwise(column.type)
+                else column
+                for column in batch.columns
+            ],
+            schema=batch.schema,
+        )
     writer.write_table(batch)
 
 
@@ -978,7 +1056,7 @@ def _verify_panel_seal(
     query, parameters, _ = panel_part_projection(artifact_id, schema)
     with (
         span("verify", "panel_body_seal"),
-        reader.sql(query, params=parameters).to_arrow_reader(_HASH_BATCH_ROWS) as rows,
+        reader.sql(query, params=parameters).to_arrow_reader(_SEAL_READ_ROWS) as rows,
     ):
         actual, _, count = _stream_seal(
             schema, (batch.rename_columns(schema.names).cast(schema) for batch in rows)

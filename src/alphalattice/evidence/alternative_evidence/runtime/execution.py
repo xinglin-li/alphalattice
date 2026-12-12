@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.control.observation_runtime.telemetry.process_metrics import (
+    BUSY_SAMPLER,
     busy_logical_processors,
     runtime_machine_capacity,
 )
@@ -667,7 +668,8 @@ class TaskCpuLeases:
                 self._waiting.remove(ticket)
                 self._turn.notify_all()
         try:
-            with use_resource_lease(granted):
+            # A Task that starts while this one runs, or soon after, reads load at once.
+            with use_resource_lease(granted), BUSY_SAMPLER.held():
                 yield others
         finally:
             with self._turn:

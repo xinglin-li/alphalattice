@@ -13729,6 +13729,26 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The characters of an encoded fact stamp each recorded part carries, a bound on one log row's size."
+},
+"src/alphalattice/capabilities/domain_contracts/waits.py::PROMPT_WAIT_SECONDS::0.2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Pause at most 0.2 s, plus the owner's jitter of at most 0.05 s, between checks of a wait a person or a Task start sits behind."
+},
+"src/alphalattice/foundation/data_layer/panel_catalog.py::_SEAL_READ_ROWS::16": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Read 16 canonical 4,096-row batches at once when sealing a Panel; the read size never moves a digest."
+},
+"src/alphalattice/foundation/data_layer/panel_catalog.py::_SEAL_SINK_BYTES::22": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Gather 4 MiB of a seal's encoded stream in C before each hash update."
+},
+"src/alphalattice/foundation/data_layer/panel_catalog.py::zero::64": {
+"class": "METHOD",
+"count": 1,
+"description": "Take a 64-bit zero for a 64-bit column and a 32-bit zero otherwise, so the zero's bytes match the slot."
 }
 },
 "note": "Six registries name what the product is made of. Three are already held where they live: the packages (``config/package-architecture.json``, the structural guards), the operations (``operations.py``, ``operation_registry``) and the identity roles (``config/identity-roles.json``, the source-identity guards). The other three are held here, each against a baseline in ``config/registries/`` that may only shrink:",

@@ -45,7 +45,11 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     recorded_data_root,
     resolve_workspace_data_root,
 )
-from alphalattice.capabilities.domain_contracts.waits import WaitTimeout, wait_until
+from alphalattice.capabilities.domain_contracts.waits import (
+    PROMPT_WAIT_SECONDS,
+    WaitTimeout,
+    wait_until,
+)
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import HOST_RESIDENT_ENV, data_root
 from alphalattice.kernel.config import current as process_config
@@ -995,8 +999,12 @@ def _wait_for_handover(
     remaining = deadline - monotonic()
     if remaining > 0:
         try:
+            # A release is answered within a quarter second, jitter included, not up to 2 s late.
             contact: HostContact = wait_until(
-                settled, timeout=remaining, what="the Host writer lease to release"
+                settled,
+                timeout=remaining,
+                what="the Host writer lease to release",
+                max_interval=PROMPT_WAIT_SECONDS,
             )
             return contact
         except WaitTimeout:

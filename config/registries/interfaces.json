@@ -5665,6 +5665,7 @@
         "feature_engine",
         "local_application",
         "market_data_ops",
+        "observation_runtime",
         "portfolio_strategy_lab",
         "product_host",
         "task_control",

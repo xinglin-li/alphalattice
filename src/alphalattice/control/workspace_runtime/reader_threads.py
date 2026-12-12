@@ -131,16 +131,18 @@ def install_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
     """Install the digest on an already open instance whose queries or views use it. A
     connection whose owner installs it on every instance at its open says so
     (`BLAKE3_SQL_INSTALLED`), and no catalog is asked: the catalog scan costs tens of
-    milliseconds once an instance has loaded extensions."""
+    milliseconds once an instance has loaded extensions. A new instance takes the registration
+    at once; one that already holds the digest refuses it, and binding a call (never running
+    it) shows it is there."""
     if getattr(type(connection), "BLAKE3_SQL_INSTALLED", False):
         return
+    import duckdb  # lazy: the driver has just opened DuckDB.
+
     with _DIGEST_REGISTRATION:
-        current = connection.execute(
-            "SELECT 1 FROM duckdb_functions() WHERE function_name = 'alphalattice_blake3'"
-            " AND database_name = 'system' AND function_type = 'scalar' AND internal"
-        ).fetchall()
-        if not current:
+        try:
             _register_blake3_sql(connection)
+        except (duckdb.CatalogException, duckdb.NotImplementedException):
+            connection.sql("SELECT alphalattice_blake3('')")  # refuses if another holds the name
 
 
 MEMORY_LIMIT_BYTES = 2_000_000_000

@@ -1053,6 +1053,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_panel_seal_is_its_canonical_stream_at_any_read_size": {
+      "description": "If a Panel's seal moved with the size of the reads that feed it, a body sealed at admission would fail its verification, or a stored digest would change without its bytes changing.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_parquet_file_is_read_from_the_mapping_that_proves_its_seal": {
       "description": "A Parquet file Data writes keeps the bytes pandas wrote before, and reads back whole or projected from the open file that proves its seal; a changed byte is refused by name.",
       "owner": "alphalattice.foundation.data_layer",
@@ -3623,6 +3629,12 @@
         "why": "The goal's Proof requires one unit test per bounded runtime loop; net source is negative because the card deletes the uncalled PreFactorWorkspaceHost.run.",
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
+    },
+    "observation_runtime.a_task_start_reads_the_kept_load_without_waiting": {
+      "description": "If each Task start sampled processor load itself, it would wait a quarter of a second while other Tasks run, at every start of first use and the Daily.",
+      "owner": "alphalattice.control.observation_runtime",
+      "layer": "unit",
+      "seconds": 1
     },
     "observation_runtime.accepted_answers_enter_the_ledger_once": {
       "description": "If one accepted role answer published twice or lost its submitting lead, the ledger would count work that was never one exchange.",
