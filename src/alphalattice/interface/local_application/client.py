@@ -23,6 +23,7 @@ from pathlib import Path
 from threading import Lock, Timer
 from typing import Any, BinaryIO, Final, Literal, Self, TextIO, cast
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
@@ -31,6 +32,7 @@ from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_HEADER,
     AGENT_VENDOR_HEADER,
+    ANALYST_DISPATCH_HEADER,
     ANSWER_LANGUAGE,
     BUNDLE_WORKSPACE,
     CLIENT_HEADER,
@@ -52,6 +54,7 @@ from alphalattice.interface.local_application.cli_contract import (
     client_refusal,
     command,
     command_table,
+    display_answer,
     entry,
     envelope,
     join,
@@ -418,6 +421,12 @@ class LocalResearchClient:
             # The agent session this command runs in and the goal it names (OP13).
             **agent_provenance_headers(cli_invocation.environment(), self.goal),
         }
+        if (
+            READ_VIEW.get()[0] == "summary"
+            and document is not None
+            and document.get("operation") == "ANALYST_READS_SET"
+        ):
+            headers[ANALYST_DISPATCH_HEADER] = "1"
         # The recorded loopback port itself: no configured proxy is consulted, and a redirect
         # is an answer, never followed.
         port = urlsplit(connection.url).port
@@ -4977,12 +4986,26 @@ def run(
                 wait = (*entry(client.workspace, options), "committee", "wait", *printed)
                 answer["next_commands"] |= {"wait": join(list(wait), shell())}
         _profile_hint(answer, body)
-        print(
-            answer_json(
-                (short_references if compact else _same)(answer),
-                default=_json_value,
-            )
+        shown = display_answer(
+            (short_references if compact else _same)(answer), default=_json_value
         )
+        if (
+            display_view == "summary"
+            and document.get("operation") == "ANALYST_READS_SET"
+            and body.get("next_action") == "DISPATCH_ANALYSTS"
+            and "checkpoint" not in shown["data"]
+            and saved_output[0] is None
+            and "local_failure" not in extra
+        ):
+            road = UUID(body["road_id"])
+            checkpoint = int(body["checkpoint_seq"])
+            path = client.workspace / "output" / str(road) / f"analyst-dispatch-{checkpoint}.json"
+            payload = raw_body or json.dumps(body, default=_json_value).encode("utf-8")
+            _save_output(path, body, payload, "json")
+            saved_output[0] = path
+            answer.update(output_fields(path))
+            shown = display_answer(answer, default=_json_value)
+        print(json.dumps(shown, default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     try:

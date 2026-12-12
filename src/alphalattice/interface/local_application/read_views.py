@@ -124,10 +124,6 @@ def summary_display(
     client._hold_next(shown, client.next_share(budget), strict=True)
     if left := shown.get("next_left"):
         shown["next_page"] = {"full_answer": pointer, **left}
-    # The step and its commands right after the summary's own keys, as a whole answer leads.
-    first = ("representation", "message_id", "summary_detail", "full_answer", *contract.STEP_FIELDS)
-    shown = {**{key: shown[key] for key in (*first, *views) if key in shown}, **shown}
-
     measured: dict[int, int] = {}  # each part's bytes, measured once per answer
 
     def part_size(value: object) -> int:
@@ -183,6 +179,25 @@ def summary_display(
             {**data, **payload, "error_info": client.bounded_error_info(info)},
             first=("error_info", *payload),
         )
+    # Preserve the projection and its field paths, but let the agent read its next move first.
+    decision: tuple[str, ...] = ("status", "next_action", "next_command")
+    kept = shown["data"]
+    if "next_command" in kept:
+        # First use carries its runnable command in data, beside its launch instructions.
+        shown["data"] = {**{key: kept[key] for key in decision if key in kept}, **kept}
+        decision = (*decision, "data")
+    first = (
+        *decision,
+        "next_commands",
+        "next_templates",
+        "representation",
+        "message_id",
+        "summary_detail",
+        "full_answer",
+        *contract.STEP_FIELDS,
+        *views,
+    )
+    shown = {**{key: shown[key] for key in first if key in shown}, **shown}
     return _name_omissions(shown, data, marks, size, budget)
 
 

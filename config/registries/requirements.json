@@ -2860,6 +2860,12 @@
         "decided": "2026-11-16: granted: one unit test per bounded loop is the goal's proof, each one function under 30 lines with no fixture world; source falls because dead code is deleted, which the growth rule never weighs against new proof"
       }
     },
+    "local_application.a_summary_leads_with_the_road_decision": {
+      "description": "A road or first-use summary prints its status, next action and offered command before the summary preamble and within the first 2 KiB when present.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_summary_names_each_part_it_leaves_out": {
       "description": "A summary keeps the most parts whole within its bound, a readback's tables first, and names each part it leaves out.",
       "owner": "alphalattice.interface.local_application",

@@ -46,7 +46,10 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.history import held
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, command
-from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.interface.local_application.review_evidence import (
+    REVIEW_DETAIL,
+    analyst_dispatch_invocation,
+)
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
@@ -1206,12 +1209,51 @@ class Roads:
             return held is not None and held[1] == question_id
 
     @contextmanager
-    def hold_person_question(self, road_id: str, question_id: str) -> Iterator[bool]:
-        """Keep the checkpoint current while its relayed answer is written and committed."""
+    def hold_person_question(self, road_id: str, question_id: str) -> Iterator[RoadState | None]:
+        """Hold the exact checkpoint while its relayed answer is written and committed."""
         with self._lock:
             state = self.ledger.read(road_id)
             held = _person_question(state) if state is not None else None
-            yield held is not None and held[1] == question_id
+            yield state if held is not None and held[1] == question_id else None
+
+    def dispatch_accepted_analysts(
+        self, state: RoadState, question_id: str, count: int, vendor: str | None
+    ) -> dict[str, Any]:
+        """Release already prepared briefs under the held question after consent settles."""
+        assert state.checkpoint is not None
+        seq, _, step, original = state.checkpoint
+        spec = self.specs.get(state.road)
+        if spec is None or state.version != spec.version or not original:
+            return {}
+        bundles = original.get("analyst_bundles") or ()
+        if not bundles or len(bundles) != count:
+            return {}
+        action = "DISPATCH_ANALYSTS"
+        refs = {
+            **{
+                key: value
+                for key, value in original.items()
+                if key not in {"person_questions", "ask_now"}
+            },
+            "analyst_reads": "SUBAGENTS",
+            "next_action": action,
+            "detail": REVIEW_DETAIL[action],
+        }
+        self.ledger.decided(
+            state.road_id,
+            seq,
+            {"question_id": question_id, "analyst_reads": ["SUBAGENTS", count]},
+            state.requester,
+        )
+        checkpoint = self.ledger.checkpoint(state.road_id, "JUDGEMENT", step, refs)
+        EVENTS.publish((_SUBJECT, state.road_id))
+        return {
+            "road_id": state.road_id,
+            "checkpoint_seq": checkpoint,
+            "checkpoint": _analyst_checkpoint(refs),
+            "next_action": action,
+            "next_command": analyst_dispatch_invocation(vendor),
+        }
 
     def _awaited(
         self, road_id: str, seen: int, ticket: int | None, deadline: float, past: int | None = None
@@ -1575,19 +1617,9 @@ def analyst_relay(question: Mapping[str, Any], bundles: int) -> dict[str, Any]:
     }
 
 
-def _answer(
-    state: RoadState,
-    held_at: tuple[int, str, str, dict[str, Any] | None],
-    spec: RoadSpec | None,
-    missing: bool = False,
-) -> dict[str, Any]:
-    """The answer the agent acts on, read from its checkpoint: its kind, the next action and
-    detail its checkpoint names, the step, the references under it, the seq a decision on it
-    names and the steps its mover owes (`_next_requests`, `missing` once a run found answers
-    still missing)."""
-    seq, kind, step, refs = held_at
-    checkpoint = refs or {}
-    if kind == "JUDGEMENT" and (action := checkpoint.get("next_action")) in (
+def _analyst_checkpoint(checkpoint: dict[str, Any]) -> dict[str, Any]:
+    """Project sealed Analyst bundles with their recorded packs and current dispatch words."""
+    if (action := checkpoint.get("next_action")) in (
         "DISPATCH_ANALYSTS",
         "READ_EACH_BUNDLE_HERE",
     ):
@@ -1600,6 +1632,23 @@ def _answer(
                 [str(bundle["bundle_directory"])]
                 for bundle in checkpoint.get("analyst_bundles", ())
             ]
+    return checkpoint
+
+
+def _answer(
+    state: RoadState,
+    held_at: tuple[int, str, str, dict[str, Any] | None],
+    spec: RoadSpec | None,
+    missing: bool = False,
+) -> dict[str, Any]:
+    """The answer the agent acts on, read from its checkpoint: its kind, the next action and
+    detail its checkpoint names, the step, the references under it, the seq a decision on it
+    names and the steps its mover owes (`_next_requests`, `missing` once a run found answers
+    still missing)."""
+    seq, kind, step, refs = held_at
+    checkpoint = refs or {}
+    if kind == "JUDGEMENT":
+        checkpoint = _analyst_checkpoint(checkpoint)
     answer: dict[str, Any] = {
         "status": kind,
         # The step its checkpoint names leads the answer, so the agent acts on it unparsed.

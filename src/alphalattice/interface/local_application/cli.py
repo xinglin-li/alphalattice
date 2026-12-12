@@ -2490,8 +2490,9 @@ def _summary_source(parser: _Parser, args: argparse.Namespace) -> tuple[str, ...
             "choices",
         )
     )
-    if getattr(args, "output", None) is None and not pure and not stdin:
-        args.view = None  # a change's summary is its answer: nothing larger is saved to point to
+    dispatch = operations == ("ANALYST_READS_SET",)
+    if getattr(args, "output", None) is None and not (pure or stdin or dispatch):
+        args.view = None  # other changes print their answer when nothing larger is saved
         return ()
     if getattr(args, "output", None) is None and stdin:
         READ_VIEW.set(("summary", (), summary_display))

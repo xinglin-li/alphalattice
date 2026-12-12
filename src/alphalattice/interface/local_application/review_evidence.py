@@ -135,6 +135,17 @@ REVIEW_DETAIL = {
 """The review answer's instruction for each next action, so the two never disagree."""
 
 
+def analyst_dispatch_invocation(vendor: str | None) -> str:
+    """The native tool call to make for each pack, within the review's existing limit."""
+    role = "alphalattice_evidence_analyst"
+    if vendor == "codex":
+        return f'spawn_agent(agent_type="{role}", fork_turns="none", message=<pack assignment>)'
+    return (
+        f'Agent(subagent_type="{role}", description="Read Analyst bundle", '
+        "prompt=<pack assignment>, run_in_background=true)"
+    )
+
+
 def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The unanswered Analyst bundle offers in the review the Host just read."""
     return {

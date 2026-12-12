@@ -231,6 +231,8 @@ declares, never authority and never identity (LAWS ID6, OP13); a session bound t
 not. The Host records them beside what the request did, so a result outlives its session
 and a goal holds what was done for it."""
 
+ANALYST_DISPATCH_HEADER: Final = "X-Alphalattice-Analyst-Dispatch"
+
 TRACE_VARIABLES: Final = {"TRACEPARENT": "traceparent", "BAGGAGE": "baggage"}  # W3C, as text
 
 AGENT_HOST_WAITS: Final = {
@@ -299,6 +301,7 @@ class RequestProvenance:
     goal_id: str | None = None
     delegation: str | None = None
     relayed: bool = False
+    analyst_dispatch: bool = False
 
     def subject(self) -> dict[str, str]:
         """The references an activity row records for this request."""
@@ -334,7 +337,12 @@ def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
             goal = str(UUID(goal))
         except ValueError as error:
             raise ValueError("local_web.goal_header_invalid") from error
-    return RequestProvenance(vendor=vendor, session=session, goal_id=goal)
+    return RequestProvenance(
+        vendor=vendor,
+        session=session,
+        goal_id=goal,
+        analyst_dispatch=headers.get(ANALYST_DISPATCH_HEADER) == "1",
+    )
 
 
 REQUEST_PROVENANCE: ContextVar[RequestProvenance | None] = ContextVar(
@@ -2151,7 +2159,14 @@ its exact commands, whom a wait waits on, and the key a role's next command need
 def answer_json(
     answer: Mapping[str, Any], *, default: Callable[[object], Any] | None = None
 ) -> str:
-    """Print the answer's step first, then its envelope metadata, then data, without changing
+    """Serialize the command's displayed answer as JSON."""
+    return json.dumps(display_answer(answer, default=default), default=default)
+
+
+def display_answer(
+    answer: Mapping[str, Any], *, default: Callable[[object], Any] | None = None
+) -> dict[str, Any]:
+    """Place the answer's step first, then its envelope metadata, then data, without changing
     keys or values: an agent that reads only the head of the line still has its next move.
     The step fields the owner keeps in `data` (a PM's key, a wait's status) lead `data`, and a
     compact display's own `data`, where they live."""
@@ -2168,7 +2183,7 @@ def answer_json(
         render = READ_VIEW.get()[2]
         assert render is not None
         fields = render(fields, default=default)
-    return json.dumps(fields, default=default)
+    return fields
 
 
 def _step_first(part: Any) -> Any:

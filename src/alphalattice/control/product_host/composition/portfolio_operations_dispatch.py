@@ -318,11 +318,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         held_question = (
             self.roads.hold_person_question(str(road_id), question_id)
             if road_id and question_id
-            else nullcontext(True)
+            else nullcontext()
         )
         try:
             with held_question as current:
-                if not current:
+                if road_id and question_id and current is None:
                     body = refused("person_confirmation.analyst_offer_changed")
                 else:
                     # The observer records the actual executor; delegation supplies authority
@@ -351,6 +351,22 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                         else None,
                         choice=request.analyst_reads_mode if road_id else None,
                     )
+                    if (
+                        current is not None
+                        and provenance.analyst_dispatch
+                        and request.operation == "ANALYST_READS_SET"
+                        and request.analyst_reads_mode == "SUBAGENTS"
+                        and question_id
+                        and request.analyst_reads_bundles is not None
+                    ):
+                        body.update(
+                            self.roads.dispatch_accepted_analysts(
+                                current,
+                                str(question_id),
+                                request.analyst_reads_bundles,
+                                provenance.vendor,
+                            )
+                        )
         finally:
             REQUEST_PROVENANCE.reset(scope)
             if relayed is not None and refusal_code(body) is not None:

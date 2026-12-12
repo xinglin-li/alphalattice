@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from alphalattice.interface.local_application.cli_contract import READ_VIEW
+from alphalattice.interface.local_application.cli_contract import READ_VIEW, answer_json
 from alphalattice.interface.local_application.client import COMPACT_ANSWER_BYTES, answer_part
 from alphalattice.interface.local_application.read_views import summary_display
 
@@ -84,3 +84,62 @@ def test_naming_what_a_summary_leaves_out_never_costs_the_rows_it_kept() -> None
     assert named == left[: len(named)] and len(named) + shown["omitted_left"] == len(left)
     # Its words name the indicator of what remains, not only its list of names.
     assert "omitted_left" in shown["summary_detail"]
+
+
+@pytest.mark.proves("local_application.a_summary_leads_with_the_road_decision")
+@pytest.mark.parametrize(
+    ("operation", "status", "action", "offer"),
+    [
+        ("first-use", "ALREADY_PREPARED", "BUILD_THE_STRATEGY", "next_command"),
+        ("first-use", "ALREADY_PREPARED", "RUN_THE_FIRST_USE_ROAD", "next_command"),
+        ("first-use", "BLOCKED", "RESOLVE_DATA_ISSUES", "next_commands"),
+        ("ROAD_PROPOSE", "ROAD_PROPOSED", None, "next_commands"),
+        ("ROAD_RUN", "PERSON_DECISION", "ASK_THE_PERSON_ONCE", "next_templates"),
+        ("ROAD_RUN", "JUDGEMENT", "DISPATCH_ANALYSTS", "next_commands"),
+        ("ROAD_RUN", "JUDGEMENT", "READ_EACH_BUNDLE_HERE", "next_commands"),
+        ("ROAD_RUN", "JUDGEMENT", "DISPATCH_CRO", "next_commands"),
+        ("ROAD_RUN", "STILL_RUNNING", None, "next_commands"),
+        ("ROAD_RUN", "REFUSED", None, "next_commands"),
+        ("ROAD_RUN", "ENDED", None, None),
+        ("ROAD_CANCEL", "ROAD_CANCELLED", None, None),
+    ],
+)
+def test_each_road_summary_leads_with_its_decision(
+    operation: str, status: str, action: str | None, offer: str | None
+) -> None:
+    data = {"detail": "d" * 8000, "status": status, "next_action": action, "rest": "x" * 45_000}
+    command = "alphalattice --workspace workspace road run --road-id example"
+    answer: dict[str, Any] = {
+        "operation": operation,
+        "status": status,
+        "next_action": action,
+        "data": data,
+    }
+    if offer == "next_command":
+        data[offer] = command
+    elif offer == "next_commands":
+        answer[offer] = {"run": command}
+    elif offer == "next_templates":
+        answer[offer] = {
+            "relay": {"command": command + ' --decision "<choice>"', "choose": ["decision"]}
+        }
+    reading = READ_VIEW.set(("summary", ("--view", "summary", operation), summary_display))
+    try:
+        raw = answer_json(answer)
+    finally:
+        READ_VIEW.reset(reading)
+
+    shown = json.loads(raw)
+    assert list(shown)[:2] == ["status", "next_action"]
+    assert (shown["status"], shown["next_action"]) == (status, action)
+    prefix = raw.encode("utf-8")[:2048]
+    assert json.dumps(status).encode() in prefix
+    if action is not None:
+        assert json.dumps(action).encode() in prefix
+    if offer is not None:
+        assert command.encode() in prefix
+        assert raw.index(command) < raw.index('"summary_detail"')
+        assert (shown["data"] if offer == "next_command" else shown)[offer] == (
+            data if offer == "next_command" else answer
+        )[offer]
+    assert len(raw) < 30_000 and shown["omitted_sections"] == ["rest"]

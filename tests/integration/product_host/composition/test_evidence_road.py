@@ -403,22 +403,31 @@ def test_a_bundle_the_road_prepares_opens_its_committee_thread_for_the_lead(
         with pytest.raises(AnalystOfferChanged) as ambiguous:  # every row asked: two roads fit
             operations.goals.relayed(unnamed, "EXTERNAL_AUTOMATION", bound, lead, lambda *_: True)
         assert ambiguous.value.relay is None  # red before: the newest row's road was guessed
-        accepted = _lead(service, capsys, *relay[:at], *relay[at + 2 :])
+        line = [*relay[:at], *relay[at + 2 :]]
+        printed = _lead(service, capsys, *line, view="summary")
+        accepted = printed["data"]
+        assert "output_file" not in printed
         assert accepted.get("analyst_reads") == "SUBAGENTS", accepted  # red before: the stale one
         assert not accepted.get("next_requests"), accepted  # red before: the switch back offered
+        assert accepted.get("next_action") == "DISPATCH_ANALYSTS", accepted
+        assert accepted["road_id"] == road_id
+        assert accepted["checkpoint"]["analyst_bundles"] == answer["checkpoint"]["analyst_bundles"]
+        assert accepted["checkpoint"]["analyst_packs"] == answer["checkpoint"]["analyst_packs"]
+        assert accepted["next_command"].startswith("spawn_agent(")
+        assert "alphalattice_evidence_analyst" in accepted["next_command"]
+        ready = roads.ledger.read(road_id)
+        assert ready.checkpoint[1:3] == ("JUDGEMENT", "briefs"), ready.checkpoint
+        _oversized_analyst_dispatch(service, capsys, monkeypatch, line, accepted)
         later = PortfolioResearchOperationRequest(
             operation="ANALYST_READS_SET",
             analyst_reads_mode="IN_SESSION",
             analyst_reads_bundles=question["analyst_reads_bundles"],
         )
-        assert operations.execute(later, caller="HUMAN")["analyst_reads"] == "IN_SESSION"
-        answer = _lead(service, capsys, *explicit)
+        standing = operations.execute(later, caller="HUMAN")
+        assert standing["analyst_reads"] == "IN_SESSION" and "checkpoint" not in standing
+        answer = accepted
     finally:
         REQUEST_PROVENANCE.reset(token)
-    assert (answer["status"], answer["step"]) == ("JUDGEMENT", "briefs"), (
-        answer.get("failure_code"),
-        answer.get("checkpoint"),
-    )
     assert answer["checkpoint"]["analyst_reads"] == "SUBAGENTS"
     briefs = answer["checkpoint"]["analyst_bundles"]
     assert len(briefs) == 2 and len({bundle["analyst_parent"] for bundle in briefs}) == 1
@@ -1238,12 +1247,13 @@ def _lead(
     *words: str,
     exits: int | None = 0,
     during: Any = None,
+    view: str = "full",
 ) -> dict[str, Any]:
     """One command a lead with no history runs as the skill words it, through the real CLI and
     the Host's HTTP door, while the Host's own Tasks and wakes run, and `during` once it runs."""
     from alphalattice.interface.local_application.cli import main
 
-    line = ["--workspace", str(service.session.workspace), "--view", "full", *words]
+    line = ["--workspace", str(service.session.workspace), "--view", view, *words]
     ended: list[int] = []
     worker = threading.Thread(target=lambda: ended.append(main(line, serve=lambda _: 99)))
     worker.start()
@@ -1255,9 +1265,62 @@ def _lead(
         service.session.activity.drain_wakes()
         worker.join(0.2)
     assert not worker.is_alive(), words
-    printed = json.loads(capsys.readouterr().out)
+    output = capsys.readouterr().out
+    printed = json.loads(output)
+    if view == "summary" and printed.get("next_action") == "DISPATCH_ANALYSTS":
+        assert b"spawn_agent(" in output.encode()[:2048] and len(output) < 30_000
     assert exits is None or ended == [exits], printed
-    return printed["data"]
+    return printed if view == "summary" else printed["data"]
+
+
+def _oversized_analyst_dispatch(
+    service: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    line: list[str],
+    accepted: dict[str, Any],
+) -> None:
+    """Exercise the accepted reply at the CLI boundary without preparing forty briefs."""
+    from alphalattice.interface.local_application.client import LocalResearchClient
+
+    workspace = service.session.workspace
+    folders = [str(workspace / "output" / ("x" * 190) / f"analyst-{i:02}") for i in range(40)]
+    bundles = [
+        {"bundle_directory": folder, "answer_file": str(Path(folder) / "answer.json")}
+        for folder in folders
+    ]
+    checkpoint = {
+        **accepted["checkpoint"],
+        "analyst_bundles": bundles,
+        "answer_folders": folders,
+        "analyst_packs": [folders[i : i + 2] for i in range(0, len(folders), 2)],
+    }
+    whole = accepted | {"checkpoint": checkpoint}
+    raw = json.dumps(whole).encode()
+    assert len(raw) > 30_000
+
+    def exchange(_client, document):
+        assert document["operation"] == "ANALYST_READS_SET"
+        return whole, raw
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LocalResearchClient, "exchange", exchange)
+        summary = _lead(service, capsys, *line, view="summary")
+    file = Path(summary["full_answer"]["file"])
+    assert file == Path(summary["output_file"]) and file.is_relative_to(workspace / "output")
+    assert file.read_bytes() == raw
+    saved = _lead(
+        service,
+        capsys,
+        "answer",
+        "show",
+        "--file",
+        str(file),
+        "--section",
+        "checkpoint.analyst_packs",
+        view="summary",
+    )
+    assert saved["data"]["value"] == checkpoint["analyst_packs"]
 
 
 def _run_line(answer: dict[str, Any]) -> list[str]:
