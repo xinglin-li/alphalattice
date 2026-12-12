@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, nullcontext
@@ -26,8 +27,9 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.control.workspace_runtime import reader_threads
-from alphalattice.foundation.data_layer import create_data_root, governance
+from alphalattice.capabilities.domain_contracts.spans import collect, readout
+from alphalattice.control.workspace_runtime import content_store, reader_threads, verified_facts
+from alphalattice.foundation.data_layer import create_data_root, governance, panel_catalog
 from alphalattice.foundation.data_layer import log as host
 from alphalattice.foundation.data_layer import root as data_root_module
 from alphalattice.foundation.data_layer import store as storeport
@@ -47,8 +49,10 @@ from alphalattice.foundation.data_layer.store import (
 )
 from alphalattice.foundation.data_layer.telemetry import decode
 from alphalattice.kernel.config import Change, override
+from alphalattice.kernel.identity import file_facts
 from alphalattice.protocols.plugin_contract import CatalogRead
 from tests._support.history_fixtures import log_statements, observe_log_open, open_store_fixture
+from tests.pytest_environment import ConfigMonkeyPatch
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store.py"
 LISTING, MOVED = str(uuid.UUID(int=7)), str(uuid.UUID(int=8))
@@ -1530,6 +1534,122 @@ def _check_panel_part_admission_and_workspace_holds(root):
         assert port.read_panel_part(first.artifact_id).equals(rows, check_metadata=True)
 
 
+def _next_process(root: Path) -> None:
+    """Leave this process's proofs and file records as a new Task process starts: only the data
+    root's journals on disk remain."""
+    content_store.release_verified_process_cache()
+    verified_facts.release_file_facts(root)
+    verified_facts._DATA_ROOTS.discard(Path(os.path.abspath(root)))
+    verified_facts._PROCESS.clear()
+
+
+def _sealed_reads(port: StorePort, artifact_id: str, rows: pa.Table) -> int:
+    """Read the body whole in a fresh process and count the seal proofs the read ran."""
+    with collect() as ledger:
+        assert port.read_panel_part(artifact_id).equals(rows)
+    return sum(
+        row["count"]
+        for row in readout(ledger)["spans"]
+        if (row["category"], row["detail"]) == ("verify", "panel_body_seal")
+    )
+
+
+def _a_panel_body_is_proved_once_across_processes(root: Path) -> None:
+    """A Task process reads a Panel body another process of its data root proved, by its files'
+    trusted digests, without its rows: across idle maintenance and a new stamp, never a change."""
+    with ConfigMonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))  # its journals, as a Task's
+        monkeypatch.setattr(file_facts, "RACY_SECONDS", 0.0)
+        monkeypatch.setattr(verified_facts, "RACY_SECONDS", 0.0)
+        rows = pa.table(
+            {
+                "session_date": pa.array([date(2024, 1, 2), date(2024, 1, 3)], type=pa.date32()),
+                "listing_id": ["first", "second"],
+                "value": [1.5, None],
+            }
+        )
+        proofs = []
+        with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+            log.record("workspace.created", ("workspace", "w1"), {"name": "w1"})
+            part = port.publish_panel_part(rows, content_hash="blake3:" + "b" * 64, workspace="w1")
+            (body,) = (folder := Path(root) / "data" / "results" / "panel_part").glob("*.parquet")
+            other = rows.set_column(2, "value", pa.array([2.5, None]))
+            port.publish_panel_part(other, content_hash="blake3:" + "c" * 64, workspace="w1")
+            admitted = sorted(folder.glob("*.parquet"))
+            record, verified = panel_catalog.record_files_fact, file_facts.FileDigestTrust.verified
+
+            def rewritten(trust, path, handle=None, **read):  # in place, as its digest is read
+                with body.open("r+b") as held:
+                    wire = held.read()
+                    held.seek(0)
+                    held.write(wire.replace(b"duckdb", b"DUCKDB", 1))
+                os.utime(body, ns=(settled - 10**9, settled - 10**9))
+                return verified(trust, path, handle, **read)
+
+            def replaced(files, kind, value):  # a third version lands as the proof is kept
+                monkeypatch.setattr(file_facts.FileDigestTrust, "verified", rewritten)
+                try:
+                    record(files, kind, value)
+                finally:
+                    monkeypatch.setattr(file_facts.FileDigestTrust, "verified", verified)
+
+            for change in ("proved", "carried", "maintained", "restamped", "changed", "replaced"):
+                if change == "maintained":  # two small files: a merge candidate it leaves alone
+                    port.maintain()
+                    assert sorted(folder.glob("*.parquet")) == admitted
+                settled = body.stat().st_mtime_ns - 10**9
+                if change == "changed":  # the footer's writer name, which no read checks
+                    body.write_bytes(body.read_bytes().replace(b"DuckDB", b"duckdb", 1))
+                    monkeypatch.setattr(panel_catalog, "record_files_fact", replaced)
+                if change == "replaced":
+                    monkeypatch.setattr(panel_catalog, "record_files_fact", record)
+                if change in {"restamped", "changed"}:
+                    os.utime(body, ns=(settled, settled))
+                _next_process(root)
+                if change == "changed":  # the read that met the third version refuses it
+                    with pytest.raises(DataError, match="Panel part commitment conflict"):
+                        _sealed_reads(port, part.artifact_id, rows)
+                    proofs.append(None)
+                else:
+                    proofs.append(_sealed_reads(port, part.artifact_id, rows))
+        assert proofs == [1, 0, 0, 0, None, 1]
+
+
+def _a_later_member_changed_in_place_is_never_carried(root: Path) -> None:
+    """A proof over two files is carried only at the versions observed: a later member rewritten
+    in place as its digest is read keeps none, and the same versions unmoved keep it."""
+    with ConfigMonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+        monkeypatch.setattr(file_facts, "RACY_SECONDS", 0.0)
+        monkeypatch.setattr(verified_facts, "RACY_SECONDS", 0.0)
+        past = time.time_ns() - 10**10
+        members = [root / "results" / name for name in ("first.bin", "second.bin")]
+        for member in members:
+            member.parent.mkdir(parents=True, exist_ok=True)
+            member.write_bytes(member.name.encode() * 64)
+            os.utime(member, ns=(past, past))
+
+        def observed() -> list[tuple[Path, file_facts.Stamp]]:
+            return [(path, verified_facts.file_proof_observation(path)[1]) for path in members]
+
+        verified = file_facts.FileDigestTrust.verified
+
+        def rewritten(trust, path, handle=None, **read):  # the later member, as it is hashed
+            if Path(path) == members[1]:
+                with members[1].open("r+b") as held:
+                    held.write(b"X")
+                os.utime(members[1], ns=(past, past))
+            return verified(trust, path, handle, **read)
+
+        before = observed()
+        monkeypatch.setattr(file_facts.FileDigestTrust, "verified", rewritten)
+        verified_facts.record_files_fact(before, "a-proof", "sealed")
+        monkeypatch.setattr(file_facts.FileDigestTrust, "verified", verified)
+        assert verified_facts.files_fact(observed(), "a-proof") is None
+        verified_facts.record_files_fact(observed(), "a-proof", "sealed")
+        assert verified_facts.files_fact(observed(), "a-proof") == "sealed"
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
@@ -1541,6 +1661,16 @@ def _check_panel_part_admission_and_workspace_holds(root):
         pytest.param(_receipts_keep_their_bytes, id="receipt-bytes"),
         pytest.param(_check_arrow_results_publish_as_one_admission, id="results-arrow"),
         pytest.param(_check_panel_part_admission_and_workspace_holds, id="panel-holds"),
+        pytest.param(
+            _a_panel_body_is_proved_once_across_processes,
+            id="panel-proof-carried",
+            marks=pytest.mark.proves("data_layer.a_panel_body_is_proved_once_across_processes"),
+        ),
+        pytest.param(
+            _a_later_member_changed_in_place_is_never_carried,
+            id="later-member-changed",
+            marks=pytest.mark.proves("data_layer.a_panel_body_is_proved_once_across_processes"),
+        ),
         pytest.param(
             partial(_check_arrow_results_publish_as_one_admission, dictionary=True),
             id="results-dictionary-arrow",

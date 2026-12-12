@@ -25,7 +25,9 @@ from alphalattice.control.workspace_runtime.content_store import (
 from alphalattice.control.workspace_runtime.verified_facts import (
     file_proof_observation,
     file_read_stamp,
+    files_fact,
     full_proof,
+    record_files_fact,
 )
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.data_layer.root import (
@@ -951,6 +953,18 @@ def _observe_panel_body(
     return tuple(files), complete and unsettled is None, unsettled if complete else None
 
 
+def _carried_panel_kind(
+    attachment: tuple[object, ...], artifact: str, schema: bytes, row_count: int
+) -> str:
+    """The kept fact a Panel body's proof leaves beside its files' digests: its sealed digest
+    under this catalog, artifact, extent and schema wire."""
+    schema_digest = tagged_blake3(identity_blake3(schema))
+    return json.dumps(
+        ["panel-body-seal-v1", repr(attachment), artifact, row_count, schema_digest],
+        separators=(",", ":"),
+    )
+
+
 def _panel_proof_key(
     attachment: tuple[object, ...],
     artifact: str,
@@ -1015,11 +1029,21 @@ def verify_panel_body(
             paths = _admitted_panel_paths(admitted, artifact_id, row_count)
             if paths:
                 files, settled, unsettled_file = _observe_panel_body(root, paths)
+                schema_wire = schema.serialize().to_pybytes()
 
                 def check() -> bool:
+                    # A process of this data root proved these exact file versions: each file's
+                    # digest is read at the version observed here, so a file another version
+                    # replaced is proved again, and a proof is kept only for what it proved.
+                    carried = _carried_panel_kind(attachment, artifact_id, schema_wire, row_count)
+                    if settled and files_fact(files, carried) == digest:
+                        require_panel_files(artifact_id, files)
+                        return settled
                     _verify_panel_seal(
                         reader, artifact_id, schema, digest, row_count, inventory=lambda: files
                     )
+                    if settled:
+                        record_files_fact(files, carried, digest)
                     return settled
 
                 if file_trust() and all(stamp[1] for _, stamp in files):
@@ -1030,7 +1054,7 @@ def verify_panel_body(
                             _panel_proof_key(
                                 attachment,
                                 artifact_id,
-                                schema.serialize().to_pybytes(),
+                                schema_wire,
                                 digest,
                                 row_count,
                                 files,

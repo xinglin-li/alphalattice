@@ -1053,6 +1053,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_panel_body_is_proved_once_across_processes": {
+      "description": "If every Task process proved a sealed Panel body again, a road's Tasks would each read its rows once more; if a carried proof outlived a file's change, a changed body would be read as sealed.",
+      "layer": "integration",
+      "lower_layer": "It proves a sealed body against real DuckLake files and the data root's journals on disk across a process's restart, which no unit test without the engine can hold.",
+      "owner": "alphalattice.foundation.data_layer",
+      "seconds": 5
+    },
     "data_layer.a_panel_seal_is_its_canonical_stream_at_any_read_size": {
       "description": "If a Panel's seal moved with the size of the reads that feed it, a body sealed at admission would fail its verification, or a stored digest would change without its bytes changing.",
       "owner": "alphalattice.foundation.data_layer",

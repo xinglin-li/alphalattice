@@ -180,6 +180,9 @@ ones. World and results keep DuckLake's own 0.95, since their rows are rarely de
 FREQUENT_MERGE_BELOW: Final = 131_072  # 128 KiB, room for a Daily's small Parquet append
 MERGE_BELOW: Final = 4_194_304  # 4 MiB, below the retained large world files
 LARGE_MERGE_MIN_FILES: Final = 8  # promote the larger tier once a batch of eight has accrued
+UNMERGED: Final = frozenset({("results", "panel_part")})
+"""Tables whose files stay as their admissions wrote them: a Panel body is bound to its own files
+and proved by their trusted digests (panel_catalog), which a merged file would end."""
 REWRITE_BYTES_PER_PASS: Final = 33_554_432  # 32 MiB
 """Compressed input and delete-file bytes one idle pass admits for delete-threshold rewrites."""
 LEGACY_VALID: Final = {
@@ -1302,8 +1305,9 @@ class StorePort:
     def maintain(self, now: datetime | None = None) -> dict[str, int | list[dict[str, str | int]]]:
         """Keep the catalog compact and its bytes bounded, in one writer hold: flush inlined
         rows, rewrite files past their delete threshold (DERIVED_REWRITE in the derived schema),
-        merge adjacent files by size tier, expire the snapshots older than KEEP_SNAPSHOTS,
-        and delete the files no kept snapshot names once they have waited SETTLE_FILES. Expiry
+        merge adjacent files by size tier outside UNMERGED, expire the snapshots older than
+        KEEP_SNAPSHOTS, and delete the files no kept snapshot names once they have waited
+        SETTLE_FILES. Expiry
         never reaches the oldest snapshot whose owed event the log lacks, which the next start's
         repair reads; when the log cannot be read, nothing expires. A retained backup holds its
         own copy of every file (backup.py, its files pool); a running one that finds a listed file
@@ -1468,7 +1472,7 @@ class StorePort:
             by_table.setdefault(int(table_id), []).append((int(size), bool(protected)))
         for table_id, schema, table, *_ in tables:
             files = by_table.get(table_id)
-            if not files or len(files) < 2:
+            if not files or len(files) < 2 or (schema, table) in UNMERGED:
                 continue
             # The ceiling is exclusive. Keep prior outputs and partial files
             # whose allocation snapshot has expired out of the frequent tier.

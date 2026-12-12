@@ -36,7 +36,7 @@ import os
 import re
 import zlib
 from collections import deque
-from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Buffer, Callable, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -1108,6 +1108,58 @@ def record_file_fact(
         root = next((root for root, held in _KEPT.items() if held is entries), None)
         if root is not None:
             _append(root / FILE_FACTS, _line((key, entry)))
+
+
+def files_fact(files: Sequence[tuple[Path, Stamp]], kind: str) -> str | None:
+    """The value proved for these files' exact bytes together, as `file_fact` keeps one file's,
+    keyed by each file's trusted digest at the version given. None under full proof, or when a
+    file is unreadable or another version now."""
+    held = _version_digests(files)
+    if held is None:
+        return None
+    digests, _ = held
+    return file_fact(files[0][0], _files_kind(kind, digests), _content=digests[0])
+
+
+def record_files_fact(files: Sequence[tuple[Path, Stamp]], kind: str, value: str) -> None:
+    """Remember a value a reader proved from these files' bytes together, at the versions it
+    proved: kept across processes beside their digests, and never when any file moved since."""
+    held = _version_digests(files)
+    if held is not None and all(file_proof_observation(path)[1] == stamp for path, stamp in files):
+        digests, first = held
+        record_file_fact(
+            files[0][0], _files_kind(kind, digests), value, stat=first, _content=digests[0]
+        )
+
+
+def _version_digests(
+    files: Sequence[tuple[Path, Stamp]],
+) -> tuple[tuple[str, ...], os.stat_result] | None:
+    """Each file's trusted digest, read off one open of it and bound to the version given: the
+    trust record answers it for the stamp it observed, and that open's stamp is the version both
+    before and after the read. With the first file's stat off that open; None under full proof
+    or on any other version."""
+    if not files or full_proof():
+        return None
+    digests, first = [], None
+    try:
+        for path, stamp in files:
+            with storage.outside(path), path.open("rb") as handle:
+                if file_proof_observation(path, handle=handle)[1] != stamp:
+                    return None
+                digest, bound = _DIGEST_TRUST.verified(path, handle)
+                if not bound or file_proof_observation(path, handle=handle)[1] != stamp:
+                    return None  # a write moves the change time: the bytes read were another's
+                digests.append(digest)
+                first = first or os.fstat(handle.fileno())
+    except OSError:
+        return None
+    return tuple(digests), cast(os.stat_result, first)
+
+
+def _files_kind(kind: str, digests: tuple[str, ...]) -> str:
+    """`kind` bound to every file's digest after the first, which keys the fact itself."""
+    return json.dumps([kind, *digests[1:]], ensure_ascii=False, separators=(",", ":"))
 
 
 def _model_seal_kind(model: type, field: str) -> str:
