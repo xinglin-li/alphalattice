@@ -7,6 +7,7 @@ only resolves their axes and delegates; it publishes no Foundation or book.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, closing, nullcontext
 from dataclasses import dataclass, replace
@@ -102,6 +103,7 @@ from alphalattice.investment.alpha_research.publication.contracts import (
 )
 from alphalattice.investment.alpha_research.publication.workspace_history import (
     RebaseKeep,
+    WorkspaceObservationBacking,
     rebase_keep,
     rebased,
     same_history_bits,
@@ -565,6 +567,45 @@ def prepare_workspace_component_inputs(
     if prepared_backings is not None:
         prepared_backings[key] = prepared
     return prepared
+
+
+class StepBackings:
+    """What one seal step holds between its components' preparations: decoded histories by their
+    backing key, and captures (`prepare_workspace_component_inputs`), whose key ends with the
+    identity of the history each was made over. Each history's readers are counted by its key
+    before the first preparation, from each component's slot read
+    (`StrategyScoringApplication.history_frontier`), and the history goes with the captures over
+    it when its last reader finishes; a capture over none goes once no cold slot's component is
+    left to finish."""
+
+    def __init__(self, keys: Mapping[int, tuple[object, ...] | None]) -> None:
+        """Count each history key's readers: the components whose slot loads under it."""
+        self.decoded: WorkspaceObservationBacking = {}
+        self.prepared: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] = {}
+        self._keys = dict(keys)
+        self._readers = Counter(self._keys.values())
+
+    def finished(self, index: int) -> None:
+        """A component's last requested day is done: release what no unfinished one reads."""
+        key = self._keys.pop(index)
+        self._readers[key] -= 1
+        if self._readers[key]:
+            return
+        del self._readers[key]
+        held = self.decoded.pop(key, None) if key is not None else None
+        over = None if held is None else id(held[0])
+        for capture in [
+            capture
+            for capture in self.prepared
+            if (capture[-1] is not None and capture[-1] == over)
+            or (capture[-1] is None and None not in self._readers)
+        ]:
+            del self.prepared[capture]
+
+    def clear(self) -> None:
+        """Release everything this step holds."""
+        self.decoded.clear()
+        self.prepared.clear()
 
 
 def workspace_score_source_identity(workspace: Path) -> str:
@@ -1554,7 +1595,28 @@ def _read_workspace_component_inputs(
             return result
         if prepared is not None:
             selected = (*stored, *(name for name in formula_ids if name in extension))
-            formula_values = {name: bounded(prepared.formula_values[name]) for name in selected}
+            if training_factor_ids and not capture and set(training_factor_ids) <= set(selected):
+                # The training view and the named observations share one copy of the training
+                # lanes, as the full reader's do: each borrowed column set is taken into its lane
+                # once, never selected and then stacked again.
+                training_lanes = np.empty((len(training_factor_ids), *shape), dtype=np.float64)
+                for lane, name in zip(training_lanes, training_factor_ids, strict=True):
+                    held = prepared.formula_values[name][: len(sessions)]
+                    if isinstance(columns, slice):
+                        lane[...] = held[:, columns]
+                    else:
+                        # The capture's own positions, checked against its listings above: "clip"
+                        # gathers into the lane directly, where "raise" would buffer `out`.
+                        np.take(held, columns, axis=1, out=lane, mode="clip")
+            lanes = (
+                {}
+                if training_lanes is None
+                else dict(zip(training_factor_ids, training_lanes, strict=True))
+            )
+            formula_values = {
+                name: lanes[name] if name in lanes else bounded(prepared.formula_values[name])
+                for name in selected
+            }
         else:
             training_columns: dict[str, FloatArray] = {}
             if training_factor_ids and not capture:

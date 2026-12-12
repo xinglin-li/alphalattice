@@ -312,6 +312,16 @@ class WorkspaceObservationHistoryFile:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceObservationHistoryFrontier:
+    """A slot's marker and current head as one read found them, and the backing key that head
+    loads under; all three None while the slot is cold. A load given it reads neither again."""
+
+    marker: WorkspaceObservationHistoryMarker | None
+    head: WorkspaceObservationHistoryHead | None
+    key: tuple[object, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
 class WorkspaceObservationHistoryRetention:
     """Deterministic protected files and eligible files; this value deletes nothing."""
 
@@ -437,17 +447,9 @@ class _WorkspaceObservationHistoryStore:
             columns[name] = np.frombuffer(columns[name].tobytes(), dtype=np.float64).reshape(shape)
         return MappingProxyType(columns)
 
-    def load(
-        self, scope_hash: str, *, backing: WorkspaceObservationBacking | None = None
-    ) -> tuple[WorkspaceObservationHistoryHead, _Columns] | None:
-        """Absent initial marker is cold; all named current/previous artifacts fail closed."""
-        marker = self._marker(scope_hash)
-        if marker is None:
-            return None
-        head = self._head(marker.current_head_hash)
-        if head.scope_hash != scope_hash or head.predecessor_head_hash != marker.previous_head_hash:
-            raise self.error(_INVALID)
-        key = (
+    def _backing_key(self, head: WorkspaceObservationHistoryHead) -> tuple[object, ...]:
+        """What a step's backing shares a decoded history by: its values, never its slot."""
+        return (
             self.root,
             head.formation_sessions,
             head.ordered_listing_ids,
@@ -461,6 +463,36 @@ class _WorkspaceObservationHistoryStore:
             head.listing_closed,
             head.rebases,
         )
+
+    def frontier(self, scope_hash: str) -> WorkspaceObservationHistoryFrontier:
+        """The slot's marker and current head, read once without its columns."""
+        marker = self._marker(scope_hash)
+        if marker is None:
+            return WorkspaceObservationHistoryFrontier(None, None, None)
+        head = self._head(marker.current_head_hash)
+        return WorkspaceObservationHistoryFrontier(marker, head, self._backing_key(head))
+
+    def load(
+        self,
+        scope_hash: str,
+        *,
+        backing: WorkspaceObservationBacking | None = None,
+        frontier: WorkspaceObservationHistoryFrontier | None = None,
+    ) -> tuple[WorkspaceObservationHistoryHead, _Columns] | None:
+        """Absent initial marker is cold; all named current/previous artifacts fail closed. A
+        `frontier` the caller read of this slot stands for its marker and head, checked here."""
+        if frontier is None:
+            frontier = self.frontier(scope_hash)
+        marker, head, key = frontier.marker, frontier.head, frontier.key
+        if marker is None or head is None or key is None:
+            return None
+        if (
+            marker.scope_hash != scope_hash
+            or head.scope_hash != scope_hash
+            or head.head_hash != marker.current_head_hash
+            or head.predecessor_head_hash != marker.previous_head_hash
+        ):
+            raise self.error(_INVALID)
         held = backing.get(key) if backing is not None else None
         if held is None:
             seen: set[str] = set()

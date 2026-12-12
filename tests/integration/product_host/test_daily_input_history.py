@@ -471,7 +471,7 @@ def test_a_renewing_component_keeps_its_training_columns_on_a_day_it_does_not_re
     )
     owner = SimpleNamespace(
         _authority=lambda _: inference,
-        store=SimpleNamespace(load_workspace_observation_history=lambda _: held),
+        store=SimpleNamespace(load_workspace_observation_history=lambda _, **__: held),
         session=SimpleNamespace(reads=lambda *, task_log=True: nullcontext(), workspace=None),
         clock=lambda: OBSERVED_AT,
     )
@@ -747,3 +747,32 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
     scoring.StrategyScoringApplication.execute_step(
         owner, plan, scoring.STAGES[1], lambda _: "", prepared_inputs=prepared
     )
+
+
+@pytest.mark.proves("product_host.finished_component_backings_kept_for_pending_reads")
+def test_a_finished_components_backings_stay_only_for_a_component_still_to_prepare():
+    """A history several components read is held until the last of them finishes, then goes with
+    the captures over it, whoever decoded it; a capture over a cold slot goes with its component."""
+    from alphalattice.control.product_host.composition.strategy_score_inputs import StepBackings
+
+    # A and B's slots name one history, C's another, D's slot is cold.
+    backings = StepBackings({0: ("shared",), 1: ("shared",), 2: ("c",), 3: None})
+    shared = {"close": object()}
+    backings.decoded[("shared",)] = (shared, set())  # A decodes it
+    backings.prepared[("A's formulas", id(shared))] = "A's capture"
+    backings.prepared[("B's formulas", id(shared))] = "B's capture"  # B found it held
+    backings.prepared[("D's formulas", None)] = "D's capture"
+
+    backings.finished(0)  # A's last day: B still reads the history
+    assert list(backings.decoded) == [("shared",)]
+    assert len(backings.prepared) == 3
+
+    backings.finished(1)  # B's last day: the history goes before C prepares
+    assert backings.decoded == {}
+    assert list(backings.prepared) == [("D's formulas", None)]
+
+    backings.decoded[("c",)] = ({"close": object()}, set())  # C prepares
+    backings.finished(3)  # D's last day: no cold slot is left
+    assert backings.prepared == {}
+    backings.finished(2)
+    assert backings.decoded == {}

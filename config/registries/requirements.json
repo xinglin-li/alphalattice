@@ -4470,6 +4470,13 @@
       "seconds": 1,
       "lower_layer": "The scene consumes a real readiness pipe and reads and removes the owner record under the filesystem lock."
     },
+    "product_host.finished_component_backings_kept_for_pending_reads": {
+      "description": "A history several seal components read is held until the last of them finishes, then goes with the captures over it, and a cold slot's capture goes with its component.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The rule lives in the product Host's score reader, which the unit layer's contract refuses to import."
+    },
     "product_host.first_day_review_starts_beside_first_use": {
       "description": "Activation under a first use's delegation starts the review road, which reads the activated book's Evidence while the date's update runs and the date's positions only once they publish.",
       "owner": "alphalattice.control.product_host",

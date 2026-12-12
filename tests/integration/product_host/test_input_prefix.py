@@ -198,6 +198,13 @@ def test_prepared_history_keeps_every_cutoff_array_and_observation_hash(
             assert full_training is not None and prefix_training is not None
             assert np.isfinite(full_training.raw_formula_values[-50:]).any()
             assert np.isfinite(full_training.raw_simple_execution_returns[-50:]).any()
+            # One copy of the training lanes serves the named observations and the training
+            # view, read from a capture as read whole: a renewal day holds it once.
+            for inputs, training in ((full, full_training), (prefix, prefix_training)):
+                assert all(
+                    np.shares_memory(inputs.formula_values[name], training.raw_formula_values)
+                    for name in training_ids
+                )
             for name in (
                 "formation_sessions",
                 "holding_end_sessions",

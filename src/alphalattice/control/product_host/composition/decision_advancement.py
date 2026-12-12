@@ -74,6 +74,7 @@ from alphalattice.control.product_host.composition.strategy_calibration import (
 )
 from alphalattice.control.product_host.composition.strategy_score_inputs import (
     PreparedWorkspaceComponentInputs,
+    StepBackings,
     workspace_input_status,
     workspace_score_source_identity,
 )
@@ -150,9 +151,6 @@ from alphalattice.interface.local_application.questions import network_question
 from alphalattice.investment.alpha_research.publication.contracts import (
     FrozenComponentScoreSnapshot,
     FrozenFeaturePreparation,
-)
-from alphalattice.investment.alpha_research.publication.workspace_history import (
-    WorkspaceObservationBacking,
 )
 from alphalattice.investment.alpha_research.scores.model_renewal import (
     AdmittedRenewingInference,
@@ -1472,8 +1470,15 @@ class DecisionAdvancementApplication:
             }
             remaining = set(through)
             prepared_inputs: dict[int, PreparedWorkspaceComponentInputs | None] = {}
-            decoded_backings: WorkspaceObservationBacking = {}
-            prepared_backings: dict[tuple[object, ...], PreparedWorkspaceComponentInputs] = {}
+            # Each slot read once, before the first preparation: its load takes this read, and
+            # its key counts the history's readers, so a history held for several components goes
+            # when the last of them finishes.
+            frontiers = {
+                index: self.scoring.history_frontier(plan.bindings[index]) for index in through
+            }
+            backings = StepBackings(
+                {index: None if read is None else read.key for index, read in frontiers.items()}
+            )
             without_rebases: set[int] = set()
             sealed: list[tuple[int, Any]] = []
             checked = False  # a full source check after every source read of this stage
@@ -1496,9 +1501,10 @@ class DecisionAdvancementApplication:
                                     expected_source_hash=source,
                                     captured_authority_hash=effective_authorities.get(index),
                                     observed_at=observed_at,
-                                    decoded_backings=decoded_backings,
-                                    prepared_backings=prepared_backings,
+                                    decoded_backings=backings.decoded,
+                                    prepared_backings=backings.prepared,
                                     inputs=carried,
+                                    history_frontier=frontiers.pop(index),
                                 )
                             prepared_inputs[index] = component_capture
                             if component_capture is not None and not component_capture.rebases:
@@ -1506,8 +1512,7 @@ class DecisionAdvancementApplication:
                             del component_capture
                             remaining.remove(index)
                             if not remaining:
-                                decoded_backings.clear()
-                                prepared_backings.clear()
+                                backings.clear()
                         with span("features", "score_features"):
                             result = self.scoring.execute_step(
                                 score_plan,
@@ -1518,6 +1523,7 @@ class DecisionAdvancementApplication:
                             )
                         if day == through.get(index):
                             del prepared_inputs[index]
+                            backings.finished(index)
                         evidence = (score_plan.plan_hash, str(result.evidence[0].content_hash))
                         # The whole source, the Panel's files with it, before the receipt publishes.
                         carried = carried.recheck()
@@ -1537,8 +1543,7 @@ class DecisionAdvancementApplication:
                     sealed.append((index, feature_preparation))
                     products.append(held.content_hash)
             finally:
-                decoded_backings.clear()
-                prepared_backings.clear()
+                backings.clear()
                 prepared_inputs.clear()
             self._record_kept(task, plan, sealed, without_rebases)
             if not checked and carried.recheck().source_identity != source:

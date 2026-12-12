@@ -104,6 +104,7 @@ from .contracts import (
 from .workspace_history import (
     RebaseKeep,
     WorkspaceObservationBacking,
+    WorkspaceObservationHistoryFrontier,
     WorkspaceObservationHistoryRetention,
     _WorkspaceObservationHistoryStore,
     patched,
@@ -255,21 +256,39 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
         )
 
     def load_workspace_observation_history(
-        self, scope_hash: str, *, backing: WorkspaceObservationBacking | None = None
+        self,
+        scope_hash: str,
+        *,
+        backing: WorkspaceObservationBacking | None = None,
+        frontier: WorkspaceObservationHistoryFrontier | None = None,
     ) -> tuple[WorkspaceObservationHistoryHead, Mapping[str, npt.NDArray[np.float64]]] | None:
         """Verify a stable component/source slot and return immutable exact observation columns.
 
         An absent initial marker is cold. Corrupt or missing named current/previous artifacts
         refuse without repair; the caller proves the actual current dependency prefix before reuse.
         A caller holding the retained roots for one step can share verified decoded values
-        between its reads through ``backing``. Each slot's marker and heads are still verified.
+        between its reads through ``backing``. Each slot's marker and heads are still verified;
+        a ``frontier`` the caller read of the slot (`workspace_observation_history_frontier`)
+        stands for its marker and current head, which are then not read again.
         """
         loaded = _WorkspaceObservationHistoryStore(
             self.root, error=AlphaCurrentArtifactReadbackError
-        ).load(scope_hash, backing=backing)
+        ).load(scope_hash, backing=backing, frontier=frontier)
         return cast(
             tuple[WorkspaceObservationHistoryHead, Mapping[str, npt.NDArray[np.float64]]] | None,
             loaded,
+        )
+
+    def workspace_observation_history_frontier(
+        self, scope_hash: str
+    ) -> WorkspaceObservationHistoryFrontier:
+        """The slot's marker, current head and the step backing key that head loads under, read
+        once without its columns; a cold slot's are None."""
+        return cast(
+            WorkspaceObservationHistoryFrontier,
+            _WorkspaceObservationHistoryStore(
+                self.root, error=AlphaCurrentArtifactReadbackError
+            ).frontier(scope_hash),
         )
 
     def publish_workspace_observation_history(
