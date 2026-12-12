@@ -2480,13 +2480,25 @@ class _RoadHost(_FirstUseHost):
                 answer = {
                     "activation": {"status": "INACTIVE", "next_requests": {"activate": activate}}
                 }
-            case "STRATEGY_ACTIVATE":
+            case "STRATEGY_ACTIVATE_RUN":
+                assert document["task_id"] == "t-book"
+                answer = {**task, "task_id": "t-activate"}
+            case "STATUS" if document.get("task_id") == "t-activate":
                 plan = {"status": "HELD" if self.held else "PLANNED"}
                 update = {"plan": plan, **({} if self.held else {"run": {**task, "task_id": "u"}})}
-                answer = {"status": "ACTIVE", "strategy_package_id": "pkg", "update": update}
+                activation = {
+                    "status": "ACTIVATED",
+                    "strategy_package_id": "pkg",
+                    "update": update,
+                }
                 if self.road:
                     review = {"operation": "ROAD_RUN", "road_id": "r-1"}
-                    answer["next_requests"] = {"review": review}
+                    activation["next_requests"] = {"review": review}
+                answer = {
+                    "lifecycle": "SUCCEEDED",
+                    "task_id": "t-activate",
+                    "activation_result": activation,
+                }
             case "ROAD_PROPOSE":  # the road a folder's checkpoints named, on its update
                 found = {"road_id": "r-1", "road_inputs": {"update_task_id": "u"}}
                 answer = {"status": "ROAD_PROPOSED", **(found if self.road else {})}
@@ -2540,13 +2552,13 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     answer = _first_use(host, bundle_root=tmp_path / "analysts")
 
     sent = [d["operation"] for d in host.sent]
-    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE", "ROAD_RUN")
+    road = ("RESEARCH_STRATEGY_INSTALL", "RUN", "STRATEGY_ACTIVATE_RUN", "ROAD_RUN")
     assert [sent.index(operation) for operation in road] == sorted(
         sent.index(operation) for operation in road
     )
     assert sent.index("WORKSPACE_PREPARE_CONFIRM") < sent.index("RESEARCH_STRATEGY_CONTROLS")
     statuses = {d["task_id"] for d in host.sent if d["operation"] == "STATUS"}
-    assert {"t-resumed", "t-strategy", "t-book"} <= statuses
+    assert {"t-resumed", "t-strategy", "t-book", "t-activate"} <= statuses
     assert "u" not in statuses  # the road is joined at once, never after the update
     joined = next(d for d in host.sent if d["operation"] == "ROAD_RUN")
     named = str((tmp_path / "analysts").resolve())  # `--dir`, named in the activation
@@ -2554,7 +2566,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
         "operation": "ROAD_RUN",
         "road_id": "r-1",
     }
-    activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE")
+    activated = next(d for d in host.sent if d["operation"] == "STRATEGY_ACTIVATE_RUN")
     assert activated["bundle_directory"] == named
     assert (answer["status"], answer["road_id"]) == ("JUDGEMENT", "r-1")
     assert answer["first_use"]["road"] and answer["first_use"]["date"]
@@ -2581,7 +2593,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     )
     assert woken["status"] == "JUDGEMENT", woken
     again = {d["operation"] for d in host.sent[sent_before:]}
-    assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE"}, again
+    assert not again & {"RESEARCH_STRATEGY_CONTROLS", "RUN", "STRATEGY_ACTIVATE_RUN"}, again
     assert "ROAD_PROPOSE" in again and not any(
         d.get("task_id") == "u" for d in host.sent[sent_before:]
     )
@@ -2607,7 +2619,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     again = host.sent[sent_before:]
     proposed = [d["road_inputs"] for d in again if d["operation"] == "ROAD_PROPOSE"]
     assert proposed == [client_module.first_use_review("pkg", named, book="t-book")["road_inputs"]]
-    assert not {d["operation"] for d in again} & {"RUN", "STRATEGY_ACTIVATE"}, again
+    assert not {d["operation"] for d in again} & {"RUN", "STRATEGY_ACTIVATE_RUN"}, again
     host.active = False
     # A fresh start still refuses a folder holding files the review did not write, before its book.
     fresh = _RoadHost(tmp_path / "workspace-8")

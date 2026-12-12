@@ -65,6 +65,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     MODEL_TRAINING_INPUT_TASK_KIND,
     PORTFOLIO_UPDATE_TASK_KIND,
     RESEARCH_STRATEGY_TASK_KIND,
+    STRATEGY_ACTIVATION_TASK_KIND,
     STRATEGY_CALIBRATION_TASK_KIND,
     STRATEGY_SCORE_TASK_KIND,
     STUDY_VERIFICATION_TASK_KIND,
@@ -1480,6 +1481,7 @@ class LocalPortfolioWebSession:
                 else operations.manifests.current
             )
             if operations.has_portfolio:
+                factories[STRATEGY_ACTIVATION_TASK_KIND] = lambda: operations.activation_task
                 if operations.has_data_update:
                     factories[ADVANCEMENT_TASK_KIND] = partial(
                         _portfolio_recovery, operations, ADVANCEMENT_TASK_KIND
@@ -1974,6 +1976,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/plugins/run", "PLUGIN_INVOKE"),
     # A person runs a reviewed research book's strategy forward, or stops it (LS1, OW12).
     ("POST", "/api/strategy/activate", "STRATEGY_ACTIVATE"),
+    ("POST", "/api/strategy/activate/run", "STRATEGY_ACTIVATE_RUN"),
     ("POST", "/api/strategy/deactivate", "STRATEGY_DEACTIVATE"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),

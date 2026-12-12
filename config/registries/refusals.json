@@ -18531,6 +18531,10 @@
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
 },
+"strategy_activation.result_unreadable": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
 "strategy_activation.review_required": {
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"

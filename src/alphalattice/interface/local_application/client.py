@@ -4272,7 +4272,15 @@ def _booked(
         activate = chain.offered(activation, "activate")
         if activate is None:
             return chain.stop("activation", controls)
-        activated = chain.send("activate", {**activate, "bundle_directory": str(root)})
+        activated = chain.send(
+            "activate",
+            {**activate, "operation": "STRATEGY_ACTIVATE_RUN", "bundle_directory": str(root)},
+        )
+        if outcome_of(activated) == "PENDING":
+            if (ended := chain.followed("activate", activated)) is not None:
+                return ended
+            assert chain.followed_answer is not None
+            activated = chain.followed_answer["activation_result"]
         if outcome_of(activated) != "REFUSED" and (
             review := chain.offered(activated, "review")
         ):  # the Host's road on the activated book: its briefs come before the update ends

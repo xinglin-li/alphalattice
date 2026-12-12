@@ -1373,6 +1373,17 @@ def test_an_operation_only_a_person_completes_is_marked_so(
     names = {op: command for command, ops in COMMANDS.items() for op in ops}
     digest = fixture_digest("person-only operation")
     for operation in sorted(PERSON_ONLY):
+        if GRAMMAR[operation].internal:
+            assert operation not in names
+            answer = client.LocalResearchClient(live.workspace).request(
+                {
+                    "operation": operation,
+                    **{name: values.get(name, digest) for name in fields(operation)[0]},
+                }
+            )
+            assert answer["status"] == "REFUSED", (operation, answer)
+            assert "human" in answer["failure_code"], (operation, answer)
+            continue
         noun, verb = names[operation]
         shown = GRAMMAR[operation].positional
         arguments = [

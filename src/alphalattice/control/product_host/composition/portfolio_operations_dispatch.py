@@ -644,7 +644,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         decisions = self.goals.store.decisions
         kind: Literal["activation", "confirmation"] = (
             "activation"
-            if request.operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
+            if request.operation == "STRATEGY_ACTIVATE_RUN"
+            or request.operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
             else "confirmation"
         )
         binding = decision_hash(
@@ -844,7 +845,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
 
             return read_portfolio(self, request, caller=caller)
-        if request.operation in {"STRATEGY_ACTIVATE", "STRATEGY_DEACTIVATE"}:
+        if request.operation in {
+            "STRATEGY_ACTIVATE",
+            "STRATEGY_ACTIVATE_RUN",
+            "STRATEGY_DEACTIVATE",
+        }:
             return self._strategy_activation(request, caller)
         if request.operation in {
             "FEATURE_EXTENSIONS",

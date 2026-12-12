@@ -235,6 +235,18 @@
 "research-strategy-input"
 ]
 },
+"task_kind:strategy_activation": {
+"owner": "task_kind:strategy_activation",
+"description": "The selected book and authorized request for a strategy activation Task.",
+"readers": [
+"src/alphalattice/control/product_host/composition/local_web_session.py",
+"src/alphalattice/control/product_host/composition/strategy_activation_task.py"
+],
+"upgraders": [],
+"version": [
+"strategy-activation"
+]
+},
 "task_kind:strategy_score_preparation": {
 "owner": "task_kind:strategy_score_preparation",
 "readers": [

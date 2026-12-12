@@ -135,6 +135,10 @@ def task_is_unrecoverable(task: TaskRecord) -> bool:
 def _cancel_available(task: TaskRecord) -> bool:
     """Whether a cancel may be requested: a live Task, or a BLOCKED one, which the person
     closes on their confirmation so every goal it served can complete."""
+    if task.task_kind == "strategy_activation" and task.started_at is not None:
+        # Once this activation starts, it owns its binding and its first update and review
+        # handoff together. Before it starts, the queued request can still be cancelled.
+        return task.lifecycle is TaskLifecycle.BLOCKED
     return task.lifecycle not in _TERMINAL_TASKS or task.lifecycle is TaskLifecycle.BLOCKED
 
 

@@ -200,6 +200,8 @@ if TYPE_CHECKING:
     )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 
+    from .strategy_activation_task import StrategyActivationCommand
+
 
 PORTFOLIO_RUN_COMMAND = "portfolio_public_development_replay"
 
@@ -476,6 +478,9 @@ class _PortfolioOperationsCore:
         init=False, default=None, repr=False, metadata={"owner": "sweep"}
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
+    _activation_task: StrategyActivationCommand | None = field(
+        init=False, default=None, repr=False, metadata={"owner": "activation_task"}
+    )
     _evidence_install: EvidenceInstall | None = field(
         init=False, default=None, repr=False, metadata={"owner": "evidence_install"}
     )
@@ -910,6 +915,17 @@ class _PortfolioOperationsCore:
                         self.workspace_session, clock=self.dispatcher.clock
                     )
         return self._feature_builds
+
+    @property
+    def activation_task(self) -> StrategyActivationCommand:
+        """Bind the activation Task owner when the Host needs its command or recovery."""
+        if self._activation_task is None:
+            with self._owner_lock:
+                if self._activation_task is None:
+                    from . import strategy_activation_task  # lazy: the activation worker's owners
+
+                    self._activation_task = strategy_activation_task.StrategyActivationCommand(self)
+        return self._activation_task
 
     @property
     def evidence_install(self) -> EvidenceInstall:

@@ -372,5 +372,39 @@ const projection=(task,lifecycle)=>({[task]:{...TASKS[task],lifecycle}});
     await T.open(id);await settled();
     assert.equal(body.innerHTML.includes('task-result'),offered,kind+': Open result only where a result page exists');
   }
+  c.typedBtn=c.btn;
+  const id='interrupted-activation';
+  TASKS[id]={...TASKS['task-b'],task_id:id,task_kind:'strategy_activation',lifecycle:'RECOVERY_REQUIRED',latest_failure_code:'TASK_EXECUTION_INTERRUPTED'};
+  const interrupted=recoveryView(id,liveness('STALE','DURABLE',60,null));
+  recoveryViews[id]={...interrupted,task_kind:'strategy_activation',lifecycle:'RECOVERY_REQUIRED',operation_running:false,
+    actions:interrupted.actions.map(action=>action.action==='RECOVER'?{...action,available:true,reason:null}:action),
+    next_requests:{recover:{operation:'RECOVER',task_id:id,expected_task_hash:H('e')}}};
+  const completed=[];
+  await T.open(id,undefined,answer=>completed.push(answer));await settled();await T.refresh();
+  assert.deepEqual(completed.map(answer=>[answer.task_id,answer.lifecycle]),[[id,'RECOVERY_REQUIRED']]);
+  assert.ok(body.innerHTML.includes('task-recovery'),'the stopped activation keeps its Resume action');
+  const readStatus=responses['/api/status'];
+  for(const missing of ['running','failed']) {
+    const id='completed-activation-'+missing;
+    const result={status:'ACTIVATED',book_task_id:'task-b'};
+    TASKS[id]={...TASKS['task-b'],task_id:id,task_kind:'strategy_activation',lifecycle:'SUCCEEDED'};
+    recoveryViews[id]={...recoveryView(id,liveness('OBSERVED','DURABLE',0,null)),task_kind:'strategy_activation',lifecycle:'SUCCEEDED',operation_running:false};
+    let verified=false;
+    responses['/api/status']=q=>{
+      if(q.get('task_id')!==id)return readStatus(q);
+      if(verified)return {...TASKS[id],activation_result:result};
+      if(missing==='running')return {...TASKS[id],lifecycle:'RUNNING'};
+    };
+    const seen=[];
+    timers.length=0;
+    await T.open(id,undefined,answer=>seen.push(answer));await settled();
+    assert.equal(seen.length,0,missing+': a terminal recovery view cannot answer activation completion');
+    const follow=timers.findLast(timer=>timer.callback===T.refresh);
+    assert.ok(follow,missing+': the shared follower schedules the next STATUS read');
+    verified=true;
+    await follow.callback();await T.refresh();
+    assert.deepEqual(seen.map(answer=>[answer.task_id,answer.lifecycle,answer.activation_result]),[[id,'SUCCEEDED',result]],missing+': verified STATUS completes activation once');
+  }
+  responses['/api/status']=readStatus;
   finish();
 })().catch(e=>{console.error(e);process.exitCode=1;});

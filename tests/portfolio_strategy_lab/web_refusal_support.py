@@ -596,11 +596,12 @@ def activation_owner_probes(live: Any) -> tuple[RouteProbe, ...]:
 
 
 def exercise_activation_owner_matrix(
-    live: Any, monkeypatch: Any, cases: Iterable[RefusalCase]
+    live: Any, monkeypatch: Any, cases: Iterable[RefusalCase], operation: str
 ) -> None:
-    """Every typed owner error passes through the activation owner's real catch."""
+    """Every typed owner error passes through the selected activation operation."""
+    (probe,) = (probe for probe in activation_owner_probes(live) if probe.operation == operation)
     # Returned REFUSED dictionaries retain this route's HTTP200 answer contract.
-    exercise_matrix(live, monkeypatch, activation_owner_probes(live), cases, 200)
+    exercise_matrix(live, monkeypatch, (probe,), cases, 200)
 
 
 def exercise_observed_owner_matrix(
@@ -662,7 +663,7 @@ def exercise_observed_owner_matrix(
     assert all(marker not in rendered for case in cases for marker in case.private_markers)
 
 
-def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any) -> None:
+def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any, *, activation_live: Any) -> None:
     """Genuine faults remain HTTP500, with fingerprints and withheld private text."""
     marker = "PRIVATE-WEB-FAULT-PAYLOAD/never-serve-this"
     fault = FaultCase(
@@ -672,19 +673,21 @@ def exercise_untyped_fault_matrix(live: Any, monkeypatch: Any) -> None:
     for probe in registered_route_probes(live):
         representatives.setdefault(probe.seam, probe)
     assert set(representatives) == PUBLIC_SEAMS
-    for probe in activation_owner_probes(live):
-        assert probe.seam not in representatives, probe.seam
-        representatives[probe.seam] = probe
-    assert set(representatives) == PUBLIC_SEAMS | ACTIVATION_SEAMS
-    assert live.web is not None
-    for probe in representatives.values():
+    activation = {probe.seam: probe for probe in activation_owner_probes(activation_live)}
+    assert set(activation) == ACTIVATION_SEAMS and not (activation.keys() & representatives.keys())
+    probes = [
+        *((live, probe) for probe in representatives.values()),
+        *((activation_live, probe) for probe in activation.values()),
+    ]
+    for host, probe in probes:
+        assert host.web is not None
         original_handler = probe.route.handler
         with monkeypatch.context() as patch:
-            counter = inject_public_refusal(patch, live, probe, fault)
-            status, answer = over_loopback(live, probe)
+            counter = inject_public_refusal(patch, host, probe, fault)
+            status, answer = over_loopback(host, probe)
         label = (probe.key, probe.seam)
         assert counter["calls"] == 1, (label, "owner not reached", status, answer)
-        assert live.web.application.routes[probe.key].handler is original_handler, label
+        assert host.web.application.routes[probe.key].handler is original_handler, label
         assert status == 500, (label, status, answer)
         code = answer.get("failure_code") or answer.get("refused")
         assert untyped_failure(str(code)), (label, answer)

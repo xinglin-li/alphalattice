@@ -11668,6 +11668,52 @@
    }
   ]
  },
+ "STRATEGY_ACTIVATE_RUN": {
+  "fields": [
+   {
+    "name": "status",
+    "kind": "string",
+    "required": true,
+    "meaning": "`ADMITTED`: the strategy activation is queued to verify the book and prepare its first dated update."
+   },
+   {
+    "name": "task_id",
+    "kind": "string",
+    "required": true,
+    "meaning": "The activation's Task, by its id. Follow this Task for its result."
+   },
+   {
+    "name": "lifecycle",
+    "kind": "string",
+    "required": true,
+    "meaning": "The activation Task's lifecycle at admission."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": true,
+    "meaning": "`status`: read or follow the activation Task. Its terminal result names the checkpoint, first update and review offer."
+   },
+   {
+    "name": "attributed_goal_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   },
+   {
+    "name": "network_use",
+    "kind": "object",
+    "required": false,
+    "meaning": "Present when the admitted work may reach the network while it is on: `under`, whose setting allows it (`PERSON`, `RELAYED_YES` or `FIRST_USE_DELEGATION`), and `words`, the one line to say to the person."
+   },
+   {
+    "name": "ask_now",
+    "kind": "array",
+    "required": false,
+    "meaning": "Present with `network_use`: its `words`, the one line to say to the person now, as returned."
+   }
+  ]
+ },
  "STRATEGY_DEACTIVATE": {
   "fields": [
    {

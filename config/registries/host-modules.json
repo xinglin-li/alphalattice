@@ -49,6 +49,7 @@
     "src/alphalattice/control/product_host/composition/portfolio_operations_core.py": {"kind": "COMPOSITION", "description": "Holds the operation owner's state and the owners it opens, with the module's shared types and helpers."},
     "src/alphalattice/control/product_host/composition/portfolio_operations_dispatch.py": {"kind": "COMPOSITION", "description": "Executes one operation request: delivery, observation, memory and the Host's own operations."},
     "src/alphalattice/control/product_host/composition/portfolio_operations_installs.py": {"kind": "COMPOSITION", "description": "Installs strategies and Evidence, activates strategies and serves the committee's floor."},
+    "src/alphalattice/control/product_host/composition/strategy_activation_task.py": {"kind": "COMPOSITION", "description": "Dispatches the strategy activation owner and first dated update through Task Control, and publishes the verified answer."},
     "src/alphalattice/control/product_host/composition/portfolio_operations_plans.py": {"kind": "COMPOSITION", "description": "Serves PLAN, RUN and STATUS, readbacks, positions, ways on and pending decisions."},
     "src/alphalattice/control/product_host/composition/portfolio_operations_recovery.py": {"kind": "COMPOSITION", "description": "Serves upgrade, replans, Task recovery, the Guardian read and the Task listing."},
     "src/alphalattice/control/product_host/composition/portfolio_operations_results.py": {"kind": "COMPOSITION", "description": "Serves results, reports, comparison, freeze, finalization, export and Evidence reads."},

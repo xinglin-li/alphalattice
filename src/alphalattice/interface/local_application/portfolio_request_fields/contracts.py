@@ -188,6 +188,7 @@ type PortfolioResearchOperation = Literal[
     "MODEL_ACTIVATE",
     "MODEL_DEACTIVATE",
     "STRATEGY_ACTIVATE",
+    "STRATEGY_ACTIVATE_RUN",
     "STRATEGY_DEACTIVATE",
     "COMMITTEE_OPEN",
     "COMMITTEE_SUBMIT",

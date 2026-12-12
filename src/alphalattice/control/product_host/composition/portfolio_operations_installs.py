@@ -286,14 +286,7 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
     def _strategy_activation(
         self, request: PortfolioResearchOperationRequest, caller: OperationCaller
     ) -> dict[str, object]:
-        """A person runs a research book's strategy forward, or stops it (LS1, OW12).
-
-        As with a model (OW11), any other caller is refused by name first. A first-use goal's
-        delegation carries the activation, the person's authority kept in its record; the person
-        deactivates it. The date's positions are reviewed on their own publication, so activation
-        asks for no review of the book's
-        history. Activation admits the first update in the same act (`_first_update`).
-        """
+        """Admit a person's activation without verifying the book on the request thread."""
         if caller != "HUMAN":
             return cast(
                 dict[str, object], refused("strategy_activation.human_confirmation_required")
@@ -302,45 +295,76 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             return cast(
                 dict[str, object], refused("strategy_activation.research_strategy_required")
             )
-        provenance = REQUEST_PROVENANCE.get()
-        try:
-            if request.operation != "STRATEGY_ACTIVATE":
-                assert request.strategy_package_id is not None
+        if request.operation == "STRATEGY_DEACTIVATE":
+            assert request.strategy_package_id is not None
+            try:
                 return self.activations.deactivate(request.strategy_package_id)
-            assert request.task_id is not None
-            activated = self.activations.activate(request.task_id)
-        except MemoryError:
-            return refused(MEMORY_ALLOCATION_REFUSED)
-        except Exception as error:
-            if owner_failure_code(error) is None and not isinstance(
-                error, (ValueError, OSError, KeyError)
-            ):
-                raise
-            failure = located_failure(error, "strategy_activation.refused")
-            code = str(failure["failure_code"])
-            return {
-                "status": "REFUSED",
-                **failure,
-                **explain(code),
-                **(
-                    {
-                        "next_requests": {
-                            "cap": {"operation": "STORAGE_CAP_SHOW"},
-                            "storage": {"operation": "STORAGE_READBACK"},
-                            "cleanup": {"operation": "STORAGE_PLAN"},
+            except MemoryError:
+                return refused(MEMORY_ALLOCATION_REFUSED)
+            except Exception as error:
+                if owner_failure_code(error) is None and not isinstance(
+                    error, (ValueError, OSError, KeyError)
+                ):
+                    raise
+                failure = located_failure(error, "strategy_activation.refused")
+                code = str(failure["failure_code"])
+                return {
+                    "status": "REFUSED",
+                    **failure,
+                    **explain(code),
+                    **(
+                        {
+                            "next_requests": {
+                                "cap": {"operation": "STORAGE_CAP_SHOW"},
+                                "storage": {"operation": "STORAGE_READBACK"},
+                                "cleanup": {"operation": "STORAGE_PLAN"},
+                            }
                         }
-                    }
-                    if code == "storage.managed_capacity_exceeded"
-                    else {}
-                ),
-            }
-        # The activation stands; its first update answers for itself.
-        from .research_update_automation import (  # lazy: activation request
-            first_update,
-        )
+                        if code == "storage.managed_capacity_exceeded"
+                        else {}
+                    ),
+                }
 
-        named = {"bundle_directory": request.bundle_directory} if request.bundle_directory else {}
-        return {**activated, **first_update(self, {**activated, **named}, provenance)}
+        assert request.task_id is not None
+        sent = self.dispatcher.submit(
+            self.activation_task.for_book(
+                request.task_id,
+                request.bundle_directory,
+                REQUEST_PROVENANCE.get(),
+            )
+        )
+        if sent.task_id is None:
+            return sent.answer()
+        if request.operation == "STRATEGY_ACTIVATE":
+            return self._activation_legacy_result(sent.task_id)
+        task_id = str(sent.task_id)
+        return {
+            "status": sent.disposition,
+            "task_id": task_id,
+            "lifecycle": sent.lifecycle,
+            "next_requests": {"status": {"operation": "STATUS", "task_id": task_id}},
+        }
+
+    def _activation_legacy_result(self, task_id: UUID) -> dict[str, object]:
+        """Keep the legacy response by waiting on the same worker's Task result."""
+        while not self.dispatcher.stop_requested():
+            body = self.status(task_id, wait_seconds=5.0)
+            if body["lifecycle"] in _LIVE_LIFECYCLES:
+                continue
+            if body["lifecycle"] == "SUCCEEDED" and "activation_result" in body:
+                return cast(dict[str, object], body["activation_result"])
+            code = str(
+                body.get("failure_code")
+                or body.get("latest_failure_code")
+                or "strategy_activation.refused"
+            )
+            if code in {"TASK_EXECUTION_INTERRUPTED", "host.resource_left_open"}:
+                raise RuntimeError("strategy activation worker did not return a verified result")
+            answer = refused(code)
+            if code == "storage.managed_capacity_exceeded":
+                answer["next_requests"] = body["next_requests"]
+            return answer
+        return refused("local_application.dispatcher_closed")
 
     def _committee(
         self, request: PortfolioResearchOperationRequest, caller: str

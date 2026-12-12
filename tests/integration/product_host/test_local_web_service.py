@@ -1917,12 +1917,12 @@ def test_a_published_input_refreshes_every_manifest_holder(live: LocalPortfolioW
 
 @pytest.mark.untyped_failure
 def test_a_genuine_fault_stays_a_fault_at_every_web_owner_entry(
-    read_only_live, monkeypatch
+    read_only_live, live, monkeypatch
 ) -> None:
     "each public handler dependency and the activation owner still"
     from tests.portfolio_strategy_lab.web_refusal_support import exercise_untyped_fault_matrix
 
-    exercise_untyped_fault_matrix(read_only_live, monkeypatch)
+    exercise_untyped_fault_matrix(read_only_live, monkeypatch, activation_live=live)
 
 
 def test_a_port_the_browser_refuses_is_never_the_workbenchs():
@@ -2251,22 +2251,49 @@ def test_results_selects_reused_task_metadata_without_scanning_reports(
     assert body["next_action"] == "COPY_FULL_TASK_ID_FROM_HISTORY"
 
 
+_ACTIVATION_REFUSAL_BATCHES = 8
+_REGISTERED_REFUSAL_BATCHES = 4
+
+
+@pytest.mark.parametrize(
+    "group",
+    (
+        ("deactivation", None),
+        ("observed", None),
+        *(("registered", batch) for batch in range(_REGISTERED_REFUSAL_BATCHES)),
+        *(("queued", batch) for batch in range(_ACTIVATION_REFUSAL_BATCHES)),
+    ),
+    ids=lambda group: group[0] if group[1] is None else f"{group[0]}-{group[1] + 1}",
+)
 def test_every_web_handler_preserves_every_typed_owner_exception(
-    read_only_live, monkeypatch
+    request, monkeypatch, group
 ) -> None:
-    "Every web handler preserves every typed owner exception."
+    "Synchronous handlers and queued activation preserve every typed owner exception."
     from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
-    from tests.portfolio_strategy_lab.web_refusal_support import exercise_registered_handler_matrix
+    from tests.portfolio_strategy_lab.web_refusal_support import (
+        exercise_activation_owner_matrix,
+        exercise_observed_owner_matrix,
+        exercise_registered_handler_matrix,
+    )
 
-    exercise_registered_handler_matrix(read_only_live, monkeypatch, typed_owner_cases())
-    from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
-    from tests.portfolio_strategy_lab.web_refusal_support import exercise_activation_owner_matrix
-
-    exercise_activation_owner_matrix(read_only_live, monkeypatch, typed_owner_cases())
-    from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
-    from tests.portfolio_strategy_lab.web_refusal_support import exercise_observed_owner_matrix
-
-    exercise_observed_owner_matrix(read_only_live, monkeypatch, typed_owner_cases())
+    cases = typed_owner_cases()
+    path, batch = group
+    if path == "queued":
+        # Each case creates a real Task. Bound the number of Tasks one test starts.
+        live = request.getfixturevalue("live")
+        exercise_activation_owner_matrix(
+            live, monkeypatch, cases[batch::_ACTIVATION_REFUSAL_BATCHES], "STRATEGY_ACTIVATE"
+        )
+        return
+    read_only_live = request.getfixturevalue("read_only_live")
+    if path == "registered":
+        exercise_registered_handler_matrix(
+            read_only_live, monkeypatch, cases[batch::_REGISTERED_REFUSAL_BATCHES]
+        )
+    elif path == "deactivation":
+        exercise_activation_owner_matrix(read_only_live, monkeypatch, cases, "STRATEGY_DEACTIVATE")
+    else:
+        exercise_observed_owner_matrix(read_only_live, monkeypatch, cases)
 
 
 def test_report_html_is_the_sealed_page_read_back(completed_host: LocalPortfolioWebSession) -> None:

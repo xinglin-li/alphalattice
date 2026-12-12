@@ -13,6 +13,7 @@ const LiveTasks = (() => {
   // unfinished Task as Guanyin sees it; `incidents`: the incident records, open first; `remedy`:
   // the last remedy attempted from this page, said in place
   const S={selected:null,record:null,view:null,status:null,guardian:null,incidents:null,remedy:null,error:'',fetching:null,timer:null,confirming:null,busy:false,painted:'',settling:false,closureFailures:[]};
+  let completed = null;
   const subjects=new Map(); // admission context, refreshed by receipts; never current Task state
   const shownTasks=()=>Data.tasks().filter(v=>stateMoving(v.lifecycle)).slice(0,LOBBY.shown);
   function subjectContext(id,renewed=false) {
@@ -44,9 +45,8 @@ const LiveTasks = (() => {
     const content=String(LiveViews.runningGroup(!home));
     if(currentPaint.get(slot)!==content){const saved=preserveSurface(slot);fillStackSlot(slot,content);currentPaint.set(slot,content);restoreSurface(saved);}
   }
-  /* Keep polling while Task Control says the Task moves or the dispatcher says its operation
-   * has not returned; the two facts are read apart and never masked over each other. */
-  const alive=()=>stateMoving(S.record?.lifecycle) || (S.view ? stateMoving(S.view.lifecycle) || S.view.operation_running : false);
+  /* Keep polling while work is in progress or the selected activation's STATUS answer is due. */
+  const alive=()=>completed?.id===S.selected || stateMoving(S.record?.lifecycle) || (S.view ? stateMoving(S.view.lifecycle) || S.view.operation_running : false);
   // The already-read STATUS span belongs only to the exact Task the body names.
   const timedTask=(v)=>S.status?.task_id===v.task_id ? {...v,timing:S.status.timing} : v;
   // An owner's sentence keeps its meaning; only installed operation identifiers take their
@@ -375,6 +375,15 @@ const LiveTasks = (() => {
           S.record=record; S.view=view; S.status=status; S.error=''; S.settling=false;
           if(view)subjects.set(selected,{pending:false,view});
           if(ended) LiveReview.taskFinished(selected);
+          // STATUS owns the verified activation result. A recovery projection can advance
+          // independently, so keep following until STATUS can answer the completion itself.
+          const answered = status?.lifecycle === 'SUCCEEDED' ? Boolean(status.activation_result)
+            : ['BLOCKED', 'CANCELLED', 'RECOVERY_REQUIRED'].includes(status?.lifecycle);
+          if (completed?.id === selected && status?.task_id === selected && answered) {
+            const notify = completed.notify;
+            completed = null;
+            notify(status);
+          }
         }
       } catch(e) { S.error=e.message; }
     })();
@@ -406,16 +415,17 @@ const LiveTasks = (() => {
   /* The Task opens in the inspector: the same body from a row's Enter or Space, the
    * Home, History, a study's link or a cold address. Closing the inspector clears the selection
    * and the address; the poll stops with it. */
-  function open(id, wanted=()=>true) {
+  function open(id, wanted=()=>true, onComplete=null) {
     if(!id || !wanted()) return Promise.resolve(false);
     const same=S.selected===id;
+    if (!same || onComplete) completed = onComplete ? {id, notify:onComplete} : null;
     S.selected=id; if(!same) { S.record=null; S.view=null; S.status=null; S.remedy=null; S.error=''; S.painted=''; }
     Inspect.selectAddressMode('task', {task:id});
     LiveActivity.markSeen();
     Inspect.closeLens(false); closeDialog();
     // law 149 (the user, 2026-09-24: 侧栏点出来会闪烁): the record opens whole -- read first and shown
     // once, the list giving way in the same frame; a read slower than OPEN_WAIT shows its skeleton first
-    const closed=({nextMode}={})=>{ if(S.selected===id) { S.selected=null; S.record=null; S.view=null; S.status=null; S.remedy=null; S.painted=''; clearTimeout(S.timer); if(hashParams().get('task')===id && (nextMode!=='record' || app.page!=='tasks')) replaceHash({task:''}); patchMain(); } };
+    const closed=({nextMode}={})=>{ if(S.selected===id) { completed=null; S.selected=null; S.record=null; S.view=null; S.status=null; S.remedy=null; S.painted=''; clearTimeout(S.timer); if(hashParams().get('task')===id && (nextMode!=='record' || app.page!=='tasks')) replaceHash({task:''}); patchMain(); } };
     const show=()=>{ if(!wanted() || S.selected!==id || (Window.inspectorMode()==='task' && Window.openedBy('task',id))) return; const nextMode=Inspect.addressedMode(); if(nextMode!=='task' || hashParams().get('task')!==id) { closed({nextMode}); return; } const recorded=S.record; Window.openInspector({mode:'task', readHeader:()=>({title:titleOf(id,recorded),kind:t('Task')}), title:titleOf(id), kind:t('Task'), body:runBody(), by:['task',id], onClose:closed}); S.painted=String(runBody()); };
     if(same && S.record) { show(); return refresh(); }
     const switching=Window.inspectorMode()==='task'; // another Task's record is shown: it stays until this one is read, then this one replaces it at once

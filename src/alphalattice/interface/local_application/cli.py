@@ -1116,7 +1116,7 @@ def schema(operation: str) -> dict[str, Any]:
     )
 
     required, allowed = _fields(operation)
-    noun, verb = next(name for name, ops in _commands().items() if operation in ops)
+    command = next((name for name, ops in _commands().items() if operation in ops), None)
     request = operation_schema(
         full_request_document().model_json_schema(),
         ["operation", *sorted(allowed)],
@@ -1129,11 +1129,13 @@ def schema(operation: str) -> dict[str, Any]:
         **request,
     }
     shown = command_table()["positional"].get(operation)
+    invocation = f"alphalattice {' '.join(command)}{' <id>' if shown else ''}" if command else None
     answer = ANSWERS.get(operation)
     written = _WRITTEN_BY.get(operation)
     lines = [
-        f"# {operation}: alphalattice {noun} {verb}{' <id>' if shown else ''}, or this file "
-        "with alphalattice request --file <file>",
+        f"# {operation}: {invocation}, or this file with alphalattice request --file <file>"
+        if invocation
+        else f"# {operation}: sent by a composed client flow",
         *([f"# Its declaration is written elsewhere: {written}."] if written else []),
         f"operation: {operation}",
     ]
@@ -1145,7 +1147,7 @@ def schema(operation: str) -> dict[str, Any]:
             lines.append(f"# {name}:  # optional; {kinds}")
     return {
         "operation": operation,
-        "command": f"alphalattice {noun} {verb}{' <id>' if shown else ''}",
+        **({"command": invocation} if invocation else {}),
         "required": sorted(required),
         "allowed": sorted(allowed),
         **request,

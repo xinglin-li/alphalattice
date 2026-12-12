@@ -819,29 +819,33 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
 ) -> None:
     """Delegated activation admits its update and leaves direct-person approval to the person."""
 
-    from alphalattice.control.product_host.composition.portfolio_research_operations import (
-        PortfolioResearchOperations,
-    )
-
-    owner = SimpleNamespace(
-        activations=SimpleNamespace(activate=lambda _task: {"status": "ACTIVATED"}),
-    )
-    update = {"update": {"run": {"task_id": "u"}}}
-    monkeypatch.setattr(
-        "alphalattice.control.product_host.composition.research_update_automation.first_update",
-        lambda _host, _activated, _given: update,
-    )
-    request = Request(operation="STRATEGY_ACTIVATE", task_id=UUID(int=3))
-    scope = REQUEST_PROVENANCE.set(
-        RequestProvenance(goal_id=str(UUID(int=7)), delegation=f"first-use-goal:{UUID(int=7)}")
-    )
-    try:
-        answer = PortfolioResearchOperations._strategy_activation(owner, request, "HUMAN")  # type: ignore[arg-type]
-    finally:
-        REQUEST_PROVENANCE.reset(scope)
-    assert answer["status"] == "ACTIVATED" and answer["update"] == {"run": {"task_id": "u"}}
+    from tests.portfolio_strategy_lab.host_requests import _activation_result
 
     operations = live.operations
+    observed = []
+    update = {"update": {"run": {"task_id": "u"}}}
+
+    def activate(_task):
+        observed.append(REQUEST_PROVENANCE.get())
+        return {"status": "ACTIVATED"}
+
+    monkeypatch.setattr(operations, "activations", SimpleNamespace(activate=activate))
+    monkeypatch.setattr(
+        "alphalattice.control.product_host.composition.strategy_activation_task.first_update",
+        lambda _host, _activated, _given: update,
+    )
+    request = Request(operation="STRATEGY_ACTIVATE_RUN", task_id=UUID(int=3))
+    provenance = RequestProvenance(
+        goal_id=str(UUID(int=7)), delegation=f"first-use-goal:{UUID(int=7)}"
+    )
+    scope = REQUEST_PROVENANCE.set(provenance)
+    try:
+        admitted = operations._execute_observed(request, caller="EXTERNAL_AUTOMATION")
+    finally:
+        REQUEST_PROVENANCE.reset(scope)
+    answer = _activation_result(live, admitted)
+    assert answer["status"] == "ACTIVATED" and answer["update"] == {"run": {"task_id": "u"}}
+    assert observed == [provenance]
     code = "strategy_activation.research_strategy_required"
 
     def refuse_activation(_task: UUID) -> None:
@@ -855,15 +859,16 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
         delegated = operations._execute_observed(request, caller="EXTERNAL_AUTOMATION")
     finally:
         REQUEST_PROVENANCE.reset(scope)
+    delegated = _activation_result(live, delegated)
     assert delegated["status"] == "REFUSED" and delegated["failure_code"] == code
     decisions = operations.goals.store.decisions.path
     assert not decisions.exists()
-    direct = operations.execute(request, caller="HUMAN")
+    direct = _activation_result(live, operations.execute(request, caller="HUMAN"))
     assert direct["status"] == "REFUSED" and direct["failure_code"] == code
     with closing(sqlite3.connect(decisions)) as ledger:
         assert ledger.execute(
             "SELECT kind, operation, answer, consumed FROM decision"
-        ).fetchall() == [("activation", "STRATEGY_ACTIVATE", "approve", 1)]
+        ).fetchall() == [("activation", "STRATEGY_ACTIVATE_RUN", "approve", 1)]
 
 
 def test_an_activation_admits_the_first_uses_dated_update_in_the_same_act(tmp_path: Path) -> None:

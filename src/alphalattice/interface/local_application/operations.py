@@ -52,6 +52,13 @@ class Command:
     Numerical arrays and evidence inside one exact result remain that result's single read."""
     alternate_for: str | None = None
     """The operation that owns this command when the two are alternate selector branches."""
+    internal_consumers: tuple[str, ...] = ()
+    """The composed clients of an operation without a standalone command."""
+
+    @property
+    def internal(self) -> bool:
+        """Whether callers reach this operation through a composed flow."""
+        return bool(self.internal_consumers)
 
 
 GRAMMAR: Final[dict[str, Command]] = {
@@ -875,6 +882,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "selected Portfolio book when one is installed.",
         "task_id",
     ),
+    "STRATEGY_ACTIVATE_RUN": Command(
+        "strategy",
+        "activate-run",
+        "Queues the strategy activation and returns the Task that owns it.",
+        "task_id",
+        internal_consumers=("client:first-use prepare", "workbench:live-activation"),
+    ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
@@ -1279,6 +1293,8 @@ def cli_name(operation: str) -> tuple[str, str]:
 def _registered_commands() -> dict[tuple[str, str], tuple[str, ...]]:
     commands: dict[tuple[str, str], tuple[str, ...]] = {}
     for operation in sorted(OPERATIONS):
+        if GRAMMAR[operation].internal:
+            continue
         words = cli_name(operation)
         existing = commands.get(words, ())
         if existing != ((alternate,) if (alternate := GRAMMAR[operation].alternate_for) else ()):
@@ -1612,6 +1628,7 @@ def table() -> dict[str, Any]:
         "first_use": sorted(FIRST_USE_STEPS),
         # The first use's own operations, which the MCP server offers as tools.
         "journey": sorted(TOOL_OPERATIONS),
+        "internal": sorted(op for op, command in GRAMMAR.items() if command.internal),
         # The operations that change nothing (the activity ledger's): each answer names what it
         # read and reads again from itself through `--from`.
         "reads": sorted(READ_OPERATIONS),

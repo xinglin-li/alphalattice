@@ -282,6 +282,7 @@ _ROUTES = (
             "PORTFOLIO_READBACK",
             "RESEARCH_HISTORY",
             "STRATEGY_ACTIVATE",
+            "STRATEGY_ACTIVATE_RUN",
             "STRATEGY_DEACTIVATE",
             "UPGRADE_ACKNOWLEDGE",
             "UPGRADE_OVERVIEW",

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -20,7 +22,7 @@ from tests.portfolio_strategy_lab.activation_review_support import (
     publish_activation_review,
 )
 from tests.portfolio_strategy_lab.cli_support import _cli
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _activation_result, _json
 
 pytestmark = pytest.mark.usefixtures("review_on_the_store")  # its review runs on the Host's store
 
@@ -31,6 +33,7 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
 ):
     """Activation surfaces read the exact book's published review without starting research work."""
 
+    from alphalattice.control.product_host.composition import strategy_activation_task
     from alphalattice.interface.local_application.cli_contract import refusal_words
     from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.alternative_evidence_desk.review_http_support import build_authority
@@ -239,9 +242,86 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
             len(live.session.task_control_registry.tasks()),
             live.review.artifacts.write_count,
         ) == (before)
-        activated = _json(
-            live, "/api/strategy/activate", method="POST", payload={"task_id": task_id}
-        )
+        routes = _json(live, "/api/session")["routes"]
+        route = routes.get("STRATEGY_ACTIVATE_RUN", routes["STRATEGY_ACTIVATE"])["path"]
+        entered, release = Event(), Event()
+        committed, finish_handoff = Event(), Event()
+        first_update = strategy_activation_task.first_update
+        activations = live.operations.activations
+        run_activation = activations.activate
+
+        def held(book_id):
+            entered.set()
+            assert release.wait(15), "the serving-path checks did not finish"
+            return run_activation(book_id)
+
+        def held_handoff(host, activated, provenance):
+            assert activated["status"] == "ACTIVATED"
+            committed.set()
+            assert finish_handoff.wait(15), "the cancellation check did not finish"
+            return first_update(host, activated, provenance)
+
+        with monkeypatch.context() as blocked, ThreadPoolExecutor(max_workers=1) as callers:
+            blocked.setattr(activations, "activate", held)
+            blocked.setattr(strategy_activation_task, "first_update", held_handoff)
+            try:
+                try:
+                    admitted = _json(
+                        live, route, method="POST", payload={"task_id": task_id}, timeout=3.0
+                    )
+                except TimeoutError:
+                    pytest.fail("Activation did not return its Task ID while the step was held")
+                assert admitted["status"] == "ADMITTED" and admitted["task_id"] != task_id
+                assert entered.wait(5)
+                joined = _json(
+                    live, route, method="POST", payload={"task_id": task_id}, timeout=3.0
+                )
+                assert joined["status"] == "JOINED" and joined["task_id"] == admitted["task_id"]
+                follower = callers.submit(_activation_result, live, admitted)
+                status = fresh.request({"operation": "STATUS", "task_id": task_id}, timeout=3)
+                assert status["lifecycle"] == "SUCCEEDED"
+                exit_code, followed, _stdout = _cli(
+                    live.workspace,
+                    "--request-timeout",
+                    "3",
+                    "task",
+                    "show",
+                    task_id,
+                    "--wait",
+                    "--max-wait",
+                    "3",
+                )
+                assert exit_code == 0 and followed["data"]["lifecycle"] == "SUCCEEDED"
+                held_status = fresh.request(
+                    {"operation": "STATUS", "task_id": admitted["task_id"], "wait_seconds": 0.1},
+                    timeout=3,
+                )
+                assert held_status["lifecycle"] == "RUNNING"
+                assert not follower.done()
+                release.set()
+                assert committed.wait(30)
+                task_read = {"operation": "STATUS", "task_id": admitted["task_id"]}
+                activated_status = fresh.request(task_read, timeout=3)
+                assert activated_status["current_stage"] == "first_update"
+                assert activated_status["cancel_available"] is False
+                cancelled = fresh.request({**task_read, "operation": "CANCEL"}, timeout=3)
+                assert cancelled["cancel_requested"] is False
+            finally:
+                release.set()
+                finish_handoff.set()
+            activated = follower.result(timeout=300)
+        assert activated["task_id"] == admitted["task_id"]
+        assert activated["lifecycle"] == "SUCCEEDED", {
+            k: activated.get(k)
+            for k in (
+                "failure_code",
+                "latest_failure_code",
+                "failure_cause",
+                "worker_failure",
+                "current_stage",
+            )
+        }
+        activated = activated["activation_result"]
         assert activated["status"] == "ACTIVATED", activated
         assert activated["fit_calls"] == 0
         assert activated["review_standing"] == standing
@@ -269,6 +349,24 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
             "update": plan_request,
             "deactivate": {"operation": "STRATEGY_DEACTIVATE", "strategy_package_id": PACKAGE},
         }
+
+        stopped = _json(
+            live,
+            "/api/strategy/deactivate",
+            method="POST",
+            payload={"strategy_package_id": PACKAGE},
+        )
+        assert stopped["status"] == "DEACTIVATED"
+        legacy = _json(live, "/api/strategy/activate", method="POST", payload={"task_id": task_id})
+        assert "task_id" not in legacy and "activation_result" not in legacy
+        for key in (
+            "status",
+            "book_task_id",
+            "strategy_package_id",
+            "review_standing",
+            "fit_calls",
+        ):
+            assert legacy[key] == activated[key]
 
         def no_review_read(*_args, **_kwargs):
             raise AssertionError("Automation discovery opened full review standing")

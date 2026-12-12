@@ -458,6 +458,7 @@ requirements = {
     # A person runs a reviewed research book's strategy forward, or stops it (LS1); a first
     # use's activation may name the folder its review road prepares.
     "STRATEGY_ACTIVATE": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
+    "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEACTIVATE": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id"}),

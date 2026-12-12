@@ -79,3 +79,21 @@ def _json(session: LocalPortfolioWebSession, path: str, **kwargs: Any) -> dict[s
     status, _headers, body = _request(session, path, **kwargs)
     assert status == 200, (status, body[:400])
     return json.loads(body)
+
+
+def _activation_result(
+    session: LocalPortfolioWebSession, admission: dict[str, Any]
+) -> dict[str, Any]:
+    """Read the terminal result of a human activation through the real CLI follower."""
+    from tests.portfolio_strategy_lab.cli_support import _cli
+
+    if not admission.get("task_id") or admission.get("status") == "REFUSED":
+        return admission
+    _code, answer, _stdout = _cli(
+        session.workspace, "task", "show", admission["task_id"], "--wait", "--max-wait", "110"
+    )
+    terminal = {
+        **{key: answer[key] for key in ("status", "task_id", "failure_code") if key in answer},
+        **answer["data"],
+    }
+    return {**terminal, **terminal.get("activation_result", {})}

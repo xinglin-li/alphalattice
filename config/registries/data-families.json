@@ -2866,6 +2866,27 @@
         "product_host.composition.portfolio_research_operations"
       ]
     },
+    "strategy-activation": {
+      "summary": "Verified activation and first-update answers for Strategy Activation Tasks",
+      "class": "backup-install",
+      "tier": 4,
+      "home": "Content-addressed stage answers opened through Task Control's verified receipts",
+      "location": "workspace-file",
+      "bytes": null,
+      "covers": [
+        "artifacts:artifacts/strategy-activation"
+      ],
+      "authority_owners": [
+        "product_host.composition.strategy_activation_task.StrategyActivationCommand"
+      ],
+      "writers": [
+        "workspace_runtime.content_store:ContentAddressedStore"
+      ],
+      "readers": [
+        "product_host.composition.portfolio_operations_plans",
+        "product_host.composition.strategy_activation_task"
+      ]
+    },
     "evidence-install": {
       "summary": "the Evidence install Task's stage outputs",
       "class": "backup-install",

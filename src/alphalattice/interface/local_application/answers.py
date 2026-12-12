@@ -148,6 +148,10 @@ class TaskStatusAnswer(_Answer):
     view (`recovery show <task>`), and its owner's own requests where the Host has them. A
     DEFERRED one's: `resume`, its plan sent again once `retry_after_at` has passed, and `read`,
     its owner's readback."""
+    activation_result: dict[str, Any] | None = None
+    """A succeeded strategy activation's verified result: the reviewed book and bound models,
+    calibration seed and decision checkpoint, the first dated update's plan and run or hold,
+    and the update, deactivation and review offers the activation supplied."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
     preview: dict[str, Any] | None = None

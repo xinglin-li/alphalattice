@@ -4972,6 +4972,34 @@
       },
       "stability": "userspace"
     },
+    "operation:STRATEGY_ACTIVATE_RUN": {
+      "conformance_suite": [],
+      "consumers": [
+        "client:first-use prepare",
+        "workbench:live-activation"
+      ],
+      "description": "Queues the strategy activation and returns the Task that owns it.",
+      "implementations": [
+        "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyActivateRunAnswer",
+        "request": {
+          "allowed": [
+            "bundle_directory",
+            "person_confirmation",
+            "task_id"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "task_id"
+          ]
+        }
+      },
+      "stability": "internal"
+    },
     "operation:STRATEGY_CALIBRATION_PLAN": {
       "conformance_suite": [],
       "consumers": [

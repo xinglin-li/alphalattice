@@ -47,6 +47,27 @@
         "zh-CN": "证据包中有一段摘录不属于发行人清单。宿主未提供材料包，请告知你的负责人哪项准备停住了。"
       }
     },
+    "strategy_activation.unreadable_result_guidance": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The activation's recorded answer could not be read. Open the strategy's book controls to see whether it runs forward.",
+        "zh-CN": "无法读取策略启用的结果记录。请打开该策略的账本控制面板，查看它是否正在向前运行。"
+      }
+    },
+    "workbench.strategy.activation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Strategy activation", "zh-CN": "策略启用" }
+    },
+    "workbench.strategy.start_activation": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": { "en": "Start strategy activation", "zh-CN": "开始启用策略" }
+    },
     "workbench.risk.return_preparation": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

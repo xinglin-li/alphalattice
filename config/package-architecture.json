@@ -780,6 +780,7 @@
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
     "alphalattice.control.product_host.composition.entry": "Load the shared workspace binder after the MCP entry has reserved protocol stdout.",
+    "alphalattice.control.product_host.composition.strategy_activation_task": "Open the activation Task adapter when admission or recovery needs it.",
     "alphalattice.control.product_host.composition.evidence_authority_setup": "Read, admit or recover a workspace Evidence installation.",
     "alphalattice.control.product_host.composition.evidence_review_application": "Compose a workspace Evidence review when admitted.",
     "alphalattice.control.product_host.composition.evidence_review_bundles": "Read or change the Analyst's answer-read setting.",

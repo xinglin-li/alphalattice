@@ -15,6 +15,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
 )
 from alphalattice.control.product_host.composition.plain_refusals import (
     deferral,
+    refused,
     task_record_refusal,
 )
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -33,6 +34,7 @@ from alphalattice.control.product_host.composition.review_updates import (
 )
 from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
+    STRATEGY_ACTIVATION_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     resolved_read,
@@ -318,6 +320,24 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 "read": {"operation": "TASK_INCIDENTS"},
             }
         )
+        if projection.task_kind == STRATEGY_ACTIVATION_TASK_KIND:
+            if projection.lifecycle is TaskLifecycle.SUCCEEDED:
+                try:
+                    activation = self.activation_task.readback(task_id)
+                    body["activation_result"] = activation
+                    if "next_requests" in activation:
+                        body["next_requests"] = activation["next_requests"]
+                except (OSError, ValueError):
+                    body.update(refused("strategy_activation.result_unreadable"))
+            elif projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
+                code = projection.latest_failure_code
+                body.update(refused(code))
+                if code == "storage.managed_capacity_exceeded":
+                    body["next_requests"] = {
+                        "cap": {"operation": "STORAGE_CAP_SHOW"},
+                        "storage": {"operation": "STORAGE_READBACK"},
+                        "cleanup": {"operation": "STORAGE_PLAN"},
+                    }
         return body
 
     def _preparation_readback(self, task_id: UUID | None) -> dict[str, Any]:

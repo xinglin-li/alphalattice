@@ -37,6 +37,7 @@ from alphalattice.interface.local_application.cli_contract import (
     SCHEMA_VERSION,
     Outcome,
     client_refusal,
+    command_table,
     host_checked,
     worded,
 )
@@ -548,7 +549,7 @@ def _ui_requests(
     return requests
 
 
-def _relay_forms(forms: dict[str, set[str]]) -> list[str]:
+def _relay_forms(forms: dict[str, set[str]], internal: set[str]) -> list[str]:
     from alphalattice.interface.local_application.operations import fields
     from alphalattice.interface.local_application.portfolio_research import PERSON_DECISIONS
 
@@ -556,7 +557,10 @@ def _relay_forms(forms: dict[str, set[str]]) -> list[str]:
         f"person relay => {operation}; add the CLI form or the relay"
         for operation in PERSON_DECISIONS
         if "person_confirmation" not in fields(operation)[1]
-        or not {"--person-said", "--asked"} <= forms.get(operation, set())
+        or (
+            operation not in internal
+            and not {"--person-said", "--asked"} <= forms.get(operation, set())
+        )
     ]
 
 
@@ -572,6 +576,7 @@ def ui_agent_parity(
 
     options = _cli_options()
     forms = {op: options[form] for form, ops in COMMANDS.items() if form in options for op in ops}
+    internal = set(command_table()["internal"])
     routes, external = _ui_host_routes(root)
     client_paths = _ui_client_paths(root) & external
     allowed = UI_ONLY_ACTIONS if gaps is None else gaps
@@ -584,10 +589,10 @@ def ui_agent_parity(
         f"{action}: no Workbench handler; add the CLI form or the relay"
         for action in inventory.get("unhandled", ())
     )
-    out.extend(_relay_forms(forms))
+    out.extend(_relay_forms(forms, internal))
     unresolved: set[str] = set()
     for row in (*inventory.get("actions", ()), *inventory.get("posts", ())):
-        for request in _ui_requests(row, routes, client_paths) - forms.keys():
+        for request in _ui_requests(row, routes, client_paths) - forms.keys() - internal:
             key = f"{row['action']} => {request}"
             unresolved.add(key)
             if not allowed.get(key):
@@ -1261,8 +1266,10 @@ def problems(root: Path) -> list[str]:
 
     known = set(OPERATIONS)
     out: list[str] = []
-    if sorted(op for ops in COMMANDS.values() for op in ops) != sorted(OPERATIONS):
-        out.append("an operation has no CLI command, or two")
+    declared_table = table_text()
+    cli_operations = sorted(known - set(json.loads(declared_table)["internal"]))
+    if sorted(op for ops in COMMANDS.values() for op in ops) != cli_operations:
+        out.append("a public operation has no CLI command, or two")
     for (noun, verb), ops in sorted(COMMANDS.items()):
         selectors = [PortfolioResearchOperationRequest.field_contract(op)[0] for op in ops]  # type: ignore[arg-type]
         if len(ops) > 1 and any(
@@ -1315,7 +1322,7 @@ def problems(root: Path) -> list[str]:
     out.extend(incomplete_offers(root))
     out.extend(userspace_problems(root))
     table = root / "src/alphalattice/interface/local_application/operations.json"
-    if not table.is_file() or table.read_text(encoding="utf-8") != table_text():
+    if not table.is_file() or table.read_text(encoding="utf-8") != declared_table:
         out.append(
             "operations.json is not the registry's table (the CLI reads it): "
             "python -m devtools.architecture.operation_registry --write"

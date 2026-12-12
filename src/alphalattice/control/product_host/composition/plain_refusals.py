@@ -240,6 +240,10 @@ _STRATEGY_ACTIVATION_WORDS = {
         "studies and install it, then run and review its book."
     ),
     "strategy_activation.book_task_absent": "No Task has this id; `study list` names the books.",
+    "strategy_activation.result_unreadable": (
+        "The activation's recorded answer could not be read. Open the strategy's book controls "
+        "to see whether it runs forward."
+    ),
     "strategy_activation.book_task_required": (
         "A strategy runs forward from one of its books: name a completed run of an installed "
         "strategy's book."
