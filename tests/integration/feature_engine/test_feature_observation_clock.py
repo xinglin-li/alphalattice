@@ -662,7 +662,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
                     "PanelClosureArtifactStore",
                     "ArtifactOnlyPanelRematerializer",
                     "FeaturePanelObservationClockVerifier",
-                    "duckdb",
+                    "connect_duckdb",
                 ):
                     patched.setattr(driver, attribute, tripwire(attribute), raising=True)
                 with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
@@ -763,7 +763,7 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
                     "PanelClosureArtifactStore",
                     "ArtifactOnlyPanelRematerializer",
                     "FeaturePanelObservationClockVerifier",
-                    "duckdb",
+                    "connect_duckdb",
                 ):
                     patched.setattr(driver, attribute, tripwire(attribute), raising=True)
                 with pytest.raises(driver.DevelopmentWorkspaceRefused, match=code):
@@ -801,7 +801,12 @@ def test_the_panel_driver_never_deletes_a_development_workspace(
         patched.setattr(
             sys, "argv", ["run_feature_observation_clock_panel.py", "--stage", "verify"]
         )
-        for attribute in ("MarketDataRepository", "WorkspaceRuntime", "ArtifactResolver", "duckdb"):
+        for attribute in (
+            "MarketDataRepository",
+            "WorkspaceRuntime",
+            "ArtifactResolver",
+            "connect_duckdb",
+        ):
             patched.setattr(driver, attribute, tripwire(attribute), raising=True)
         patched.setattr(driver, "apply_process_affinity", tripwire("apply_process_affinity"))
         opened.clear()

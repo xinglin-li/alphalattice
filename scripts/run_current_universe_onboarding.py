@@ -24,6 +24,8 @@ from pathlib import Path
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 
+import pyarrow.compute as pc  # noqa: E402
+
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule  # noqa: E402
 from alphalattice.control.data_platform.preflight import (  # noqa: E402
     resolve_trading_session_authority,
@@ -68,19 +70,12 @@ def _latest_common_us_session(*, on_or_before: date, observed_at: datetime) -> d
         end=on_or_before,
         as_of_timestamp=observed_at,
     )
-    calendar_count_by_session: dict[date, int] = {}
-    for row in schedule.to_pylist():
-        session_close = row["session_close_timestamp"]
-        if session_close.tzinfo is None:
-            session_close = session_close.replace(tzinfo=UTC)
-        if session_close > observed_at:
-            continue
-        session = row["session_date"]
-        calendar_count_by_session[session] = calendar_count_by_session.get(session, 0) + 1
-    common = [session for session, count in calendar_count_by_session.items() if count == 2]
-    if not common:
+    counts = pc.value_counts(schedule["session_date"])
+    common = pc.filter(counts.field("values"), pc.equal(counts.field("counts"), 2))
+    latest = pc.max(common).as_py()
+    if latest is None:
         raise ValueError("could not resolve a common XNAS/XNYS as-of session")
-    return max(common)
+    return latest
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -56,6 +56,7 @@ import numpy as np  # noqa: E402
 import broad_ensemble_research_closure as closure  # noqa: E402
 from alphalattice.capabilities.alpha_modeling.contracts import AlphaEstimatorContent  # noqa: E402
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash  # noqa: E402
+from alphalattice.foundation.data_layer.array_archive import open_npz  # noqa: E402
 from alphalattice.investment.alpha_research.inputs.panel_feature_materialization import (  # noqa: E402
     materialize_panel_feature_projection,
     preflight_panel_feature_plan,
@@ -366,7 +367,7 @@ def _specialist_bundle(
                 )
             )
             payloads[(vintage, seed)] = booster_path
-            with np.load(prediction_path, allow_pickle=False) as payload:
+            with open_npz(prediction_path) as payload:
                 raw = np.asarray(payload["scores"], dtype=np.float64)
             expected[(vintage, seed)] = _stack_rows(
                 row_sessions=sessions,
@@ -511,14 +512,11 @@ def _g0_bundle(
                 )
             )
             payloads[(str(spec["month"]), seed)] = payload_path
-            with np.load(
-                args.g0_axis_root / f"{spec['month']}.npz", allow_pickle=False
-            ) as axis_payload:
+            with open_npz(args.g0_axis_root / f"{spec['month']}.npz") as axis_payload:
                 row_sessions = np.asarray(axis_payload["row_sessions"])
                 row_listings = np.asarray(axis_payload["row_listing_ids"])
-            with np.load(
-                args.g0_prediction_root / spec["month"] / f"seed-{seed}.npz",
-                allow_pickle=False,
+            with open_npz(
+                args.g0_prediction_root / spec["month"] / f"seed-{seed}.npz"
             ) as prediction_payload:
                 raw = np.asarray(prediction_payload["scores"], dtype=np.float64)
             expected[(str(spec["month"]), seed)] = _stack_rows(
