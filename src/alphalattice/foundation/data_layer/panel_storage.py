@@ -1219,14 +1219,15 @@ def panel_snapshot_missing_files(
     chunks = manifest.get("chunks")
     if not isinstance(chunks, list):
         raise ValueError(f"feature_panel.chunk_unserved: manifest {snapshot_hash}")
-    missing = []
+    missing, present = [], []
     for chunk in chunks:
         if "storage" not in chunk:
             path = resolver._feature_panel_chunk_path(str(chunk["chunk_hash"])).resolve()
             if not path.is_file():
                 missing.append(path)
                 continue
-        open_panel_manifest_part(resolver, chunk)
+        present.append(chunk)
+    open_panel_manifest_parts(resolver, present)
     return tuple(missing)
 
 
@@ -1275,8 +1276,8 @@ def panel_storage_facts(
 
     paths: dict[tuple[str, str | None], set[tuple[Path | None, str]]] = {}
     catalog: dict[Path, dict[str, list[tuple[str, str | None]]]] = {}
-    for key, entry in reachable.items():
-        part = open_panel_manifest_part(resolver, entry)
+    opened = open_panel_manifest_parts(resolver, list(reachable.values()))
+    for key, part in zip(reachable, opened, strict=True):
         if isinstance(part, PanelChunkFile):
             paths[key] = {(None, str(part.path))}
         else:
@@ -1488,8 +1489,7 @@ def legacy_panel_retirement_targets(
 
     current = entries(active)
     try:
-        for chunk in current:
-            open_panel_manifest_part(resolver, chunk)
+        open_panel_manifest_parts(resolver, current)
     except (FileNotFoundError, ValueError) as error:
         raise ValueError("storage.current_panel_root_unavailable") from error
     if busy:

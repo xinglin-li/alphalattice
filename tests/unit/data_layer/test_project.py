@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import project as projections
 from alphalattice.foundation.data_layer.project import (
     definition_names,
     dims,
     input_digest,
     recipe_key,
+    register,
     registry_us,
     task_parent,
 )
@@ -165,3 +168,81 @@ def test_a_task_control_time_is_read_to_the_microsecond(text, us):
             registry_us(text)
     else:
         assert registry_us(text) == us
+
+
+class _Engine:
+    """A connection that records each call into the engine by the table it names, and answers a
+    read from the rows given for that table."""
+
+    def __init__(self, answers: dict[str, list[tuple]]) -> None:
+        self.answers, self.calls = answers, []
+
+    def execute(self, sql: str, params: object = ()) -> SimpleNamespace:
+        table = re.search(r"(?:FROM|INTO) (\w+)", sql)[1]
+        self.calls.append(("execute", table))
+        rows = self.answers.get(table, [])
+        return SimpleNamespace(fetchone=lambda: rows[0] if rows else None, fetchall=lambda: rows)
+
+    def executemany(self, sql: str, rows: list[tuple]) -> None:
+        self.calls.append(("executemany", re.search(r"INTO (\w+)", sql)[1], len(rows)))
+
+
+MEASURES = [["sharpe", 1, {}, 0.5], ["sortino", 1, {}, 0.2], ["sharpe", 2, {"h": 21}, 0.6]]
+LINES = [["book", "cash", "USD", -15], ["market", "cash", "USD", 15]] * 2
+SPEC = json.dumps({"measures": ["sharpe", "sortino", "sharpe"]})
+METRICS = {"definition_name": [(json.dumps({"sharpe": "m1", "sortino": "m2"}),)]}
+
+
+def _measured(engine):
+    event = {"subject_id": "a1", "seq": 7}
+    projections.HANDLERS["result.recorded"](engine, event, {"measures": MEASURES}, None)
+
+
+def _posted(engine):
+    event = {"subject_id": "b1", "seq": 8}
+    projections.HANDLERS["ledger.posted"](engine, event, {"lines": LINES}, None)
+
+
+def _registered(engine):
+    register(engine, "artifact_type", "outcome", 2, "standard", "host", "", SPEC, 9, 9, 9)
+
+
+@pytest.mark.proves("data_layer.a_projection_writes_an_events_items_as_one_statement")
+@pytest.mark.parametrize(
+    ("write", "answers", "calls"),
+    [
+        pytest.param(
+            _measured,
+            METRICS | {"artifact": [(None,)]},
+            [
+                ("execute", "definition_name"),
+                ("executemany", "measure", 3),
+                ("execute", "artifact"),
+            ],
+            id="measures",
+        ),
+        pytest.param(
+            _posted,
+            {},
+            [("executemany", "ledger_entry", 4), ("execute", "ledger_unbalanced")],
+            id="ledger-lines",
+        ),
+        pytest.param(
+            _registered,
+            METRICS,
+            [
+                ("execute", "definition_name"),
+                ("execute", "definition_version"),
+                ("execute", "definition_name"),
+                ("executemany", "definition_ref", 3),
+            ],
+            id="definition-refs",
+        ),
+    ],
+)
+def test_a_projection_writes_an_events_items_as_one_statement_per_table(write, answers, calls):
+    """Each measure, ledger line and definition reference of one event goes in its table's one
+    statement, and the metrics they name are read as one set: never one statement per item."""
+    engine = _Engine(answers)
+    write(engine)
+    assert engine.calls == calls

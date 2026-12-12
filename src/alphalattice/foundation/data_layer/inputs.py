@@ -1114,14 +1114,22 @@ def hold(
         (relation[0],),
     )
     artifacts.extend(_kept_panel_artifact(log.read, artifact, state) for artifact, state in panel)
-    for artifact in dict.fromkeys(artifacts):
-        held = log.read(
-            "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace'"
-            " AND root_id = ?",
-            (artifact, workspace),
+    wanted = list(dict.fromkeys(artifacts))
+    held = {
+        str(row[0])
+        for row in log.read(
+            "SELECT artifact_id FROM live_ref WHERE root_kind = 'workspace' AND root_id = ?"
+            " AND artifact_id IN (SELECT value FROM json_each(?))",
+            (workspace, json.dumps(wanted)),
         )
-        if not held:
-            log.record("artifact.held", ("artifact", artifact), {}, workspace=workspace)
+    }
+    log.record_set(
+        [
+            ("artifact.held", ("artifact", artifact), {}, workspace)
+            for artifact in wanted
+            if artifact not in held
+        ]
+    )
 
 
 def drop_views(root: Path, read: Any) -> int:

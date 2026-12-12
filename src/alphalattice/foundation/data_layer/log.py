@@ -397,7 +397,7 @@ class HostLog:
         return self.append(row, text, body, committed=committed)
 
     def record_set(self, rows: Sequence[LogSetEvent], *, node: str = "kernel") -> None:
-        """Record one decision's ordered, textless collection or validation events."""
+        """Record one decision's ordered, textless collection, validation or experience events."""
         if not rows:
             return
         kinds = {type_ for type_, _, _, _ in rows}
@@ -411,7 +411,7 @@ class HostLog:
         elif kinds == {"artifact.collected"}:
             if any(attrs for _, _, attrs, _ in rows):
                 raise ValueError("collection set events carry only their artifact identity")
-        elif kinds != {"protected_validation.claimed"}:
+        elif kinds not in ({"protected_validation.claimed"}, {"experience.recorded"}):
             raise ValueError("event types cannot be recorded together as a set")
         with self.unit() as con:
             definitions = {}

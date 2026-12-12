@@ -15,7 +15,7 @@ from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.verified_facts import file_proof_version
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import catalog_archive_sources
-from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
+from alphalattice.foundation.data_layer.log import LogSetEvent, read_committed_log, uuid7
 from alphalattice.foundation.data_layer.result_receipts import (
     ResultReceiptFrontier,
     read_result_receipts,
@@ -368,29 +368,31 @@ def write_risk_covariance(
             (_RISK_FORMATION,),
         )[0][0]
         identities = []
+        events: list[LogSetEvent] = []
         with log.unit():
             for day, seal in zip(sessions, matrix_hashes, strict=True):
                 profile = existing.get(day)
                 if profile is None:
                     identity = uuid7()
-                    log.record(
-                        "artifact.produced",
-                        ("artifact", identity),
-                        {
-                            "type": _RISK_FORMATION,
-                            "type_version": int(version),
-                            "identity_kind": "content",
-                            "storage": "table",
-                            "meaning": "Sealed covariance for one Risk formation.",
-                            "content_digest": chunk_hash,
-                            "shape": {"axis_hash": axis_hash, "matrix_hash": seal},
-                            "valid_from": day,
-                            "valid_to": day,
-                            "row_count": width,
-                            "held": True,
-                        },
-                        workspace=workspace,
-                        node="host",
+                    events.append(
+                        (
+                            "artifact.produced",
+                            ("artifact", identity),
+                            {
+                                "type": _RISK_FORMATION,
+                                "type_version": int(version),
+                                "identity_kind": "content",
+                                "storage": "table",
+                                "meaning": "Sealed covariance for one Risk formation.",
+                                "content_digest": chunk_hash,
+                                "shape": {"axis_hash": axis_hash, "matrix_hash": seal},
+                                "valid_from": day,
+                                "valid_to": day,
+                                "row_count": width,
+                                "held": True,
+                            },
+                            workspace,
+                        )
                     )
                 else:
                     identity, state, count, recorded = profile
@@ -404,14 +406,9 @@ def write_risk_covariance(
                         " AND root_kind = 'workspace' AND root_id = ?",
                         (identity, workspace),
                     ):
-                        log.record(
-                            "artifact.held",
-                            ("artifact", identity),
-                            {},
-                            workspace=workspace,
-                            node="host",
-                        )
+                        events.append(("artifact.held", ("artifact", identity), {}, workspace))
                 identities.append(identity)
+            log.record_set(events, node="host")
         log.flush()
 
         held = set()

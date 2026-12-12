@@ -297,24 +297,28 @@ def _write_surface_chunks(
                 "SELECT max(version) FROM definition WHERE family = 'artifact_type' AND name = ?",
                 (kind,),
             )
-            for artifact, content_hash, table, descriptor in minted:
-                log.record(
-                    "artifact.produced",
-                    ("artifact", artifact),
-                    {
-                        "type": kind,
-                        "type_version": int(version[0][0]),
-                        "identity_kind": "content",
-                        "storage": "table",
-                        "meaning": _kind(kind)[1],
-                        "content_digest": content_hash,
-                        **({"shape": descriptor} if descriptor else {}),
-                        "row_count": table.num_rows,
-                        "held": _open["workspace"] is not None,
-                    },
-                    workspace=_open["workspace"],
-                    node="host",
-                )
+            log.record_set(
+                [
+                    (
+                        "artifact.produced",
+                        ("artifact", artifact),
+                        {
+                            "type": kind,
+                            "type_version": int(version[0][0]),
+                            "identity_kind": "content",
+                            "storage": "table",
+                            "meaning": _kind(kind)[1],
+                            "content_digest": content_hash,
+                            **({"shape": descriptor} if descriptor else {}),
+                            "row_count": table.num_rows,
+                            "held": _open["workspace"] is not None,
+                        },
+                        _open["workspace"],
+                    )
+                    for artifact, content_hash, table, descriptor in minted
+                ],
+                node="host",
+            )
             log.flush()
             for artifact, _hash, table, _descriptor in minted:
                 _record_result_count(log, artifact, table.num_rows)

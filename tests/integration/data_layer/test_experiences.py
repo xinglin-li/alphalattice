@@ -438,7 +438,7 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
 
 
 @pytest.mark.proves("data_layer.an_experience_renders_again_equal")
-def test_a_grown_log_replays_its_experiences_equal(tmp_path):
+def test_a_grown_log_replays_its_experiences_equal(tmp_path, monkeypatch):
     """A log grown to many trials, each reviewed, rendered, re-rendered and some replaced, replays
     ALL EQUAL from its events, and each body renders again to the bytes its event named."""
     root = tmp_path / "data"
@@ -456,9 +456,19 @@ def test_a_grown_log_replays_its_experiences_equal(tmp_path):
             _note(log, "trial", f"t{n}", "failure")
         _note(log, "task", "k1")
         _review_task(log, "r1", [f"t{n}" for n in range(0, 200, 7)])
+        sets, alone = [], []
+        record_set, append = log.record_set, log.append
+        monkeypatch.setattr(
+            log, "record_set", lambda rows, **kw: sets.append(len(rows)) or record_set(rows, **kw)
+        )
+        monkeypatch.setattr(
+            log, "append", lambda row, *a, **kw: alone.append(row["type"]) or append(row, *a, **kw)
+        )
         made = experiences.render_pending(log, root / "blobs")
+        monkeypatch.undo()
         log.flush()
     assert len(made) == 222
+    assert (sets, alone) == ([222], [])  # the experiences are one set, none written alone
     with (
         closing(sqlite3.connect(root / "machine" / "log.sqlite")) as source,
         closing(replay(source, tmp_path / "replayed.sqlite")) as again,

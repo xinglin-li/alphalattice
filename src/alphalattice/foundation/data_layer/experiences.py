@@ -25,7 +25,7 @@ from uuid import uuid4
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
 from alphalattice.foundation.data_layer.chain import canonical, digest
-from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, LogSetEvent, uuid7
 from alphalattice.foundation.data_layer.root import make_body_directory, publish_body
 from alphalattice.kernel.identity import blake3_hex, seal_bytes
 
@@ -217,38 +217,44 @@ def render_pending(log: HostLog, blobs: Path) -> list[str]:
     """Render each note with no experience yet, in log order (so a later note on a layer replaces
     an earlier one), and each experience an older renderer wrote as its next version. Each body is
     written to `blobs` before its event; returns the experiences recorded."""
-    made = []
+    rendered = []
     for note_seq, experience, version in log.read(_DUE, (RENDERER_VERSION,)):
         note = dict(zip(_COLUMNS, log.read(_NOTE, (note_seq,))[0], strict=True))
         body = render(note, note["text"])
         named = digest(body)
         _keep(blobs, named, body)
-        with log.unit() as con:  # a note another renderer took meanwhile is not rendered twice
-            if (
-                version == 0
-                and con.execute(
-                    "SELECT 1 FROM experience_version WHERE note_seq = ? LIMIT 1", (note_seq,)
-                ).fetchone()
-            ):
+        attrs = {
+            "version": version + 1,
+            "note_seq": note_seq,
+            "body": named,
+            "size": len(body),
+            "renderer_version": RENDERER_VERSION,
+            "known_us": note["occurred_us"],
+        }
+        if note["task_id"] is not None:
+            attrs["task_id"] = note["task_id"]
+        rendered.append((experience, attrs, note["workspace_id"]))
+    if not rendered:
+        return []
+    made = []
+    with log.unit() as con:  # a note another renderer took meanwhile is not rendered twice
+        taken = set(
+            json.loads(
+                con.execute(
+                    "SELECT json_group_array(DISTINCT note_seq) FROM experience_version"
+                    " WHERE note_seq IN (SELECT value FROM json_each(?))",
+                    (json.dumps([attrs["note_seq"] for _, attrs, _ in rendered]),),
+                ).fetchone()[0]
+            )
+        )
+        events: list[LogSetEvent] = []
+        for experience, attrs, workspace in rendered:
+            if attrs["version"] == 1 and attrs["note_seq"] in taken:
                 continue
             experience = experience or str(uuid7())
-            attrs = {
-                "version": version + 1,
-                "note_seq": note_seq,
-                "body": named,
-                "size": len(body),
-                "renderer_version": RENDERER_VERSION,
-                "known_us": note["occurred_us"],
-            }
-            if note["task_id"] is not None:
-                attrs["task_id"] = note["task_id"]
-            log.record(
-                "experience.recorded",
-                ("experience", experience),
-                attrs,
-                workspace=note["workspace_id"],
-            )
-        made.append(experience)
+            events.append(("experience.recorded", ("experience", experience), attrs, workspace))
+            made.append(experience)
+        log.record_set(events)
     return made
 
 

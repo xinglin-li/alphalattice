@@ -1059,6 +1059,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_projection_writes_an_events_items_as_one_statement": {
+      "description": "A projection writes an event's artifacts, tags, measures and ledger lines as one statement per table, and reads the metrics it measures as one set.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_reads_answer_and_refusal_cross_the_reader": {
       "description": "A reading view's answer reaches the Host from the reader's process as the read returned it, a mapping too; the read's own refusal arrives by its code; any other failure is refused as the history being unavailable.",
       "owner": "alphalattice.foundation.data_layer",

@@ -405,6 +405,43 @@ def _existing(port: _PanelPort, kind: str, content_hash: str, storage_form: str)
     return found[:-1] if found is not None else None
 
 
+def _admissions(port: _PanelPort, keys: Sequence[tuple[str, str, str]]) -> list[tuple | None]:
+    """Each (kind, content_hash, storage_form)'s admission in one read, in the order given:
+    `_existing`'s row with its admissions' count last, or None."""
+    kinds, hashes, forms = (list(column) for column in zip(*keys, strict=True))
+    facts = port.lake.sql(
+        "SELECT k.ordinal, b.artifact_id, b.schema_wire, b.body_digest, b.row_count,"
+        " b.storage_form, count(*) OVER (PARTITION BY k.ordinal) FROM (SELECT"
+        " unnest(?::VARCHAR[]) AS kind, unnest(?::VARCHAR[]) AS content_hash,"
+        " unnest(?::VARCHAR[]) AS storage_form, unnest(range(?)) AS ordinal) k"
+        f" JOIN {BODY_ROWS} b ON b.kind = k.kind AND b.content_hash = k.content_hash"
+        " AND (b.kind <> ? OR b.storage_form = k.storage_form)"
+        " WHERE b.content_hash IN (SELECT unnest(?::VARCHAR[]))",
+        params=(kinds, hashes, forms, len(keys), PART_KIND, hashes),
+    ).to_arrow_table()
+    found: dict[int, tuple] = {}
+    columns = [column.to_numpy(zero_copy_only=False) for column in facts.columns]
+    for ordinal, *held in zip(*columns, strict=True):
+        found.setdefault(int(ordinal), tuple(held))
+    return [found.get(ordinal) for ordinal in range(len(keys))]
+
+
+def _collected(port: _PanelPort, keys: Sequence[tuple[str, str, str]]) -> set[int]:
+    """The positions in `keys` whose part was collected (`_require_uncollected`), in one read."""
+    wanted = [[kind, content_hash, form == "arrow"] for kind, content_hash, form in keys]
+    return {
+        int(row[0])
+        for row in port.log.read(
+            "SELECT DISTINCT k.key FROM json_each(?) k JOIN definition d"
+            " ON d.family = 'artifact_type' AND d.name = json_extract(k.value, '$[0]')"
+            " JOIN artifact a ON d.definition_id = a.type_id AND d.version = a.type_version"
+            " AND a.content_digest = json_extract(k.value, '$[1]') WHERE (d.name <> ? OR"
+            " (json_extract(a.shape, '$.body_bytes') IS NOT NULL) = json_extract(k.value, '$[2]'))",
+            (json.dumps(wanted), PART_KIND),
+        )
+    }
+
+
 def _name(
     port: _PanelPort,
     *,
@@ -640,14 +677,25 @@ def admit_panel_files(port: _PanelPort, seals: Sequence[PanelFileSeal], *, works
         _tables(port)
         names: dict[tuple[str, str], str] = {}
         fresh = []
-        for key, seal in unique.items():
-            held = _existing(port, *key, seal.storage_form)
+        keys = [(*key, seal.storage_form) for key, seal in unique.items()]
+        admissions = _admissions(port, keys)
+        absent = [at for at, held in enumerate(admissions) if held is None]
+        found = _collected(port, [keys[at] for at in absent]) if absent else set()
+        collected = {absent[at] for at in found}
+        for at, ((key, seal), held) in enumerate(zip(unique.items(), admissions, strict=True)):
             if held is None:
-                _require_uncollected(port, *key, seal.storage_form)
+                if at in collected:
+                    raise DataError(
+                        "The Panel part was collected", code="data_layer.panel_collected"
+                    )
                 artifact_id = uuid7()
                 fresh.append((artifact_id, *key, seal.facts))
+            elif held[-1] != 1:
+                raise DataError(
+                    "Panel part has several admissions", code="data_layer.panel_incomplete"
+                )
             else:
-                artifact_id, *facts = held
+                artifact_id, *facts = held[:-1]
                 if tuple(facts) != seal.facts:
                     raise DataError(
                         "Panel part commitment conflict",
