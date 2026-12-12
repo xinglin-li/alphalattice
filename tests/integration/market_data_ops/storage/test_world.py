@@ -542,20 +542,26 @@ def _universe_records_follow_their_rows(
         decided_at=datetime(2026, 7, 30, 16, tzinfo=UTC),
         event_hash="",
     )
-    journal_reads: list[str] = []
-    journal = world.membership_events
-
-    def counted(profile_id: str, *args: Any, **kwargs: Any) -> Any:
-        journal_reads.append(profile_id)
-        return journal(profile_id, *args, **kwargs)
-
-    monkeypatch.setattr(world, "membership_events", counted)
-    with writer.writing():
-        writer.append_membership_events((reentry,))
+    statements: list[str] = []
+    identity = world.universe_lineage("w1", profile)
+    with port.log.reading() as log:
+        log.set_trace_callback(statements.append)
+    try:
+        with writer.writing():
+            writer.append_membership_events((reentry,))
+    finally:
+        with port.log.reading() as log:
+            log.set_trace_callback(None)
     # the append and the publication's admission each read the journal once; retiring the
     # stage reads none of it
-    assert journal_reads == [profile, profile]
-    monkeypatch.setattr(world, "membership_events", journal)
+    journal_reads = [
+        sql
+        for sql in statements
+        if sql.startswith(
+            "SELECT type, occurred_us, attrs FROM event WHERE subject_kind = 'universe'"
+        )
+    ]
+    assert len(journal_reads) == 2 and all(str(identity) in sql for sql in journal_reads)
     with writer.writing():
         assert writer.membership_events(profile) == (*event, reentry)
         assert store.universe_bootstrap(profile) == record

@@ -516,17 +516,22 @@ def project_research_columns(
         volume_split = volumes.astype(np.float64) * later
     total_return = np.empty(len(sessions))
     total_return[-1] = close_split[-1]
-    # Divide each prior value in the original order. A cumulative product of
-    # reciprocals would round differently and change persisted derived hashes.
-    for index in range(len(sessions) - 1, 0, -1):
-        gross_return = (
-            float(projection_multipliers[index])
-            * (float(closes[index]) + float(dividends[index]))
-            / float(closes[index - 1])
-        )
-        if gross_return <= 0:
-            raise FeatureAdmissionBlocked("INVALID_GROSS_RETURN", str(sessions[index]))
-        total_return[index - 1] = float(total_return[index]) / gross_return
+    if len(sessions) > 1:
+        gross_returns = total_return[:-1]
+        prior_closes = closes[:-1]
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
+            np.add(closes[1:], dividends[1:], dtype=np.float64, out=gross_returns)
+            np.multiply(projection_multipliers[1:], gross_returns, out=gross_returns)
+            np.divide(gross_returns, prior_closes, dtype=np.float64, out=gross_returns)
+            invalid = (gross_returns <= 0.0) | (prior_closes == 0.0)
+            if invalid.any():
+                index = len(prior_closes) - 1 - int(invalid[::-1].argmax())
+                if prior_closes[index] == 0.0:
+                    raise ZeroDivisionError("float division by zero")
+                raise FeatureAdmissionBlocked("INVALID_GROSS_RETURN", str(sessions[index + 1]))
+            # Scan from the anchor with the original divisions and rounding.
+            reverse_returns = total_return[::-1]
+            np.divide.accumulate(reverse_returns, out=reverse_returns)
     return ProjectedColumns(
         listing,
         sessions,

@@ -62,7 +62,10 @@ def test_projection_columns_keep_the_original_action_order_and_cash_refusals() -
     research = project_research_columns(bars, actions)
     assert research is not None
     assert research.open_split_adjusted[0] == 100.0 / ((0.3 * 0.2) * 0.1)
-    assert research.total_return[-1] == research.close_split_adjusted[-1] == 100.0
+    third = 100.0 / 0.3
+    second = third / 0.2
+    assert research.total_return.tolist() == [second / 0.1, second, third, 100.0]
+    assert research.close_split_adjusted[-1] == 100.0
     dividend = CorporateActionEvent(
         "listing-aapl", "fixture", sessions[1], "CASH_DIVIDEND", cash_amount=0.25
     )

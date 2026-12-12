@@ -11558,6 +11558,11 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/foundation/market_data_ops/storage/rebase.py::_REBASE_VALUES_MAX_ROWS::32": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Maximum receipt rows in one DuckDB VALUES statement before using an Arrow relation."
+},
 "src/alphalattice/control/data_platform/data_decision_rule.py::SHIPPED_REBASE_PRECISION::1e-06": {
 "class": "METHOD",
 "count": 1

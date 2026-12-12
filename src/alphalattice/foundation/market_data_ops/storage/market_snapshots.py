@@ -173,10 +173,13 @@ def closed_selection(connection: Any, database: Path) -> tuple[int, int] | None:
     if not enabled(connection):
         return None
     anchor = storage.first(connection.execute(f"SELECT snapshot_id, cutoff_us FROM {ANCHOR}"))
-    if anchor is None or any(
-        storage.first(connection.execute(f"SELECT 1 FROM {pending_table(database, table)} LIMIT 1"))
-        for table in OVERLAYS
-    ):
+    if anchor is None:
+        raise ValueError("market_data_ops.catalog_selection_unpublished")
+    checks = " OR ".join(
+        f"EXISTS (SELECT 1 FROM {pending_table(database, table)})" for table in OVERLAYS
+    )
+    (pending,) = storage.first(connection.execute(f"SELECT {checks}"))
+    if pending:
         raise ValueError("market_data_ops.catalog_selection_unpublished")
     return int(anchor[0]), int(anchor[1])
 
@@ -448,12 +451,25 @@ def content_hash(connection: Any, catalog: str, *, scratch: Path | None) -> str:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     contents = {}
     quoted_catalog = '"' + catalog.replace('"', '""') + '"'
+    tables = _main_tables(connection, catalog)
+    relations = [f'{quoted_catalog}.main."' + name.replace('"', '""') + '"' for name in tables]
     with TemporaryDirectory(prefix="content-hash-", dir=scratch) as spill:
-        for name in _main_tables(connection, catalog):
-            quoted = '"' + name.replace('"', '""') + '"'
-            relation = f"{quoted_catalog}.main.{quoted}"
-            # the count and the sorted rows read one transaction's snapshot, or a read-only file
-            (rows,) = storage.first(connection.execute(f"SELECT count(*) FROM {relation}"))
+        # The counts and sorted rows read the same transaction snapshot or read-only file.
+        if len(relations) == 1:
+            counts = storage.first(connection.execute(f"SELECT count(*) FROM {relations[0]}"))
+        elif relations:
+            statements = " UNION ALL ".join(
+                f"SELECT {index} AS table_ordinal, count(*) AS row_count FROM {relation}"
+                for index, relation in enumerate(relations)
+            )
+            (counts,) = storage.first(
+                connection.execute(
+                    f"SELECT list(row_count ORDER BY table_ordinal) FROM ({statements})"
+                )
+            )
+        else:
+            counts = ()
+        for name, relation, rows in zip(tables, relations, counts, strict=True):
             contents[name] = _table_digests(
                 connection, f"SELECT * FROM {relation}", int(rows), Path(spill)
             )

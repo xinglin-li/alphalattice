@@ -233,8 +233,9 @@ def _universe_journal(events: Sequence[Any], workspace_id: str) -> None:
             },
         )
     epoch = datetime(1970, 1, 1, tzinfo=UTC)
+    lineages = _universe_lineages(workspace_id, (event.market_profile_id for event in events))
     for event in events:
-        identity = universe_lineage(workspace_id, event.market_profile_id)
+        identity = lineages.get(event.market_profile_id)
         if identity is None:
             raise ValueError("universe manifest is not registered")
         attrs = {
@@ -271,15 +272,27 @@ def membership_events(
     through: int | None = None,
 ) -> tuple[Any, ...]:
     """Rebuild the 0.2.7 journal from the machine's registered events."""
-    connection = _universe_surface(connection)
+    _universe_surface(connection)
+    identity = universe_lineage(workspace_id, market_profile_id, log=log)
+    return _membership_events_for_lineage(market_profile_id, identity, cutoff_us, log, through)
+
+
+def _membership_events_for_lineage(
+    market_profile_id: str,
+    identity: str | None,
+    cutoff_us: int | None,
+    log: sqlite3.Connection | None = None,
+    through: int | None = None,
+) -> tuple[MembershipEvent, ...]:
+    if identity is None:
+        return ()
     sequence_bound = "" if through is None else " AND seq <= ?"
     rows = _log_rows(
         "SELECT type, occurred_us, attrs FROM event WHERE subject_kind = 'universe'"
         " AND subject_id = ? AND type IN ('universe.member_added', 'universe.member_removed')"
         " AND (? IS NULL OR occurred_us <= ?)"
         f"{sequence_bound} ORDER BY CAST(json_extract(attrs, '$.sequence') AS INTEGER)",
-        (universe_lineage(workspace_id, market_profile_id, log=log), cutoff_us, cutoff_us)
-        + (() if through is None else (through,)),
+        (identity, cutoff_us, cutoff_us) + (() if through is None else (through,)),
         log=log,
     )
     return tuple(_membership_event(market_profile_id, *row) for row in rows)
@@ -309,6 +322,12 @@ def _universe_lineages(
 ) -> dict[str, str]:
     """Each governed profile's universe lineage that exists, read at once."""
     names = {universe_name(workspace_id, profile): profile for profile in profiles}
+    if not names:
+        return {}
+    if len(names) == 1:
+        name, profile = next(iter(names.items()))
+        identity = _lineage("universe", name, log=log)
+        return {} if identity is None else {profile: identity}
     rows = _log_rows(
         "SELECT name, definition_id FROM definition_name WHERE family = 'universe'"
         " AND name IN (SELECT value FROM json_each(?))",
@@ -637,12 +656,24 @@ def universe_bootstrap(
 ) -> Any:
     """Rebuild the frozen bootstrap boundary and its cohort at the selection's cutoff."""
     connection = _universe_surface(connection)
+    identity = universe_lineage(workspace_id, market_profile_id, log=log)
+    return _universe_bootstrap_for_lineage(connection, identity, cutoff_us, log, through)
+
+
+def _universe_bootstrap_for_lineage(
+    connection: Any,
+    identity: str | None,
+    cutoff_us: int,
+    log: sqlite3.Connection | None = None,
+    through: int | None = None,
+) -> UniverseBootstrapRecord | None:
+    if identity is None:
+        return None
     sequence_bound = "" if through is None else " AND seq <= ?"
     found = _log_rows(
         "SELECT attrs FROM event WHERE type = 'universe.bootstrapped'"
         f" AND subject_id = ? AND occurred_us <= ?{sequence_bound}",
-        (universe_lineage(workspace_id, market_profile_id, log=log), cutoff_us)
-        + (() if through is None else (through,)),
+        (identity, cutoff_us) + (() if through is None else (through,)),
         log=log,
     )
     if not found:
@@ -1065,15 +1096,18 @@ def _admit_universe_contents(
     providers = dict(
         zip(source_providers["market_profile_id"], source_providers["provider"], strict=True)
     )
+    catalog = _universe_surface()
+    lineages = _universe_lineages(workspace_id, profiles)
     minted: list[Callable[[], None]] = []
     placed = {}
     for profile in sorted(profiles):
         staged = market._workspace_universe_bootstrap(profile)
-        bootstrap = staged or universe_bootstrap(profile, LATEST, workspace_id=workspace_id)
+        identity = lineages.get(profile)
+        bootstrap = staged or _universe_bootstrap_for_lineage(catalog, identity, LATEST)
         if bootstrap is None:
             continue
         pending = market._workspace_membership_events(profile)
-        settled = membership_events(profile, workspace_id=workspace_id)
+        settled = _membership_events_for_lineage(profile, identity, None)
         events = merge_membership_events(settled, pending)
         tail = events[len(settled) :]
         provider = providers[profile]
@@ -1090,7 +1124,7 @@ def _admit_universe_contents(
             _admit_universe_intervals(bootstrap, events, provider, workspace_id)
             _after_commit(lambda: _universe_journal(tail, workspace_id))
 
-        if universe_lineage(workspace_id, profile) is None:
+        if identity is None:
             minted.append(intervals)
         else:
             intervals()
@@ -1426,25 +1460,22 @@ def _universe_archive_tables(
 ) -> dict[str, Any]:
     staged = UniverseWorkspaceReader(database.parent, through=connection)
     workspace_id, sequence, _event_id = home
-    profiles = connection.sql(
-        "SELECT market_profile_id FROM market_profile ORDER BY market_profile_id"
-    ).to_arrow_table()
+    profiles = (
+        connection.sql("SELECT market_profile_id FROM market_profile ORDER BY market_profile_id")
+        .to_arrow_table()["market_profile_id"]
+        .to_numpy(zero_copy_only=False)
+    )
+    lineages = _universe_lineages(workspace_id, profiles, log=log)
     bootstraps, events = [], []
-    for profile in profiles["market_profile_id"].to_numpy(zero_copy_only=False):
+    for profile in profiles:
+        identity = lineages.get(profile)
         pending_bootstrap = staged._workspace_universe_bootstrap(profile)
-        record = pending_bootstrap or universe_bootstrap(
-            profile,
-            LATEST,
-            workspace_id=workspace_id,
-            connection=catalog,
-            log=log,
-            through=sequence,
+        record = pending_bootstrap or _universe_bootstrap_for_lineage(
+            catalog, identity, LATEST, log, sequence
         )
         if record is not None:
             bootstraps.append(bootstrap_values(record))
-        settled = membership_events(
-            profile, workspace_id=workspace_id, connection=catalog, log=log, through=sequence
-        )
+        settled = _membership_events_for_lineage(profile, identity, None, log, sequence)
         pending = staged._workspace_membership_events(profile)
         events.extend(map(membership_values, merge_membership_events(settled, pending)))
     result = {
