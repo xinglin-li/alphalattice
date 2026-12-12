@@ -336,14 +336,21 @@ def _verified_lifecycle_source[S, T](
     read: Callable[[], S],
     verify: Callable[[S], T],
     digest: Callable[[S], str],
+    admit: Callable[[], object] = lambda: None,
 ) -> _LifecycleSource[T]:
-    """A recent file proves its bytes from the same read that supplies validation."""
+    """A recent file proves its bytes from the same read that supplies validation.
+
+    `admit` is the source's own check (its place), run before any of its bytes are read: a cold
+    read, a moved stamp and an unsettled one alike. Only a settled stamp the memo holds is
+    answered without a read, and so without the check.
+    """
     values = _lifecycle_file_memo()
     assert values is not None
     _, version, settled = file_proof_observation(path)
     key = ("source", path, *key)
     if version is None:
         values.pop(key, None)
+        admit()
         return _LifecycleSource(verify(read()))
     held = cast(
         tuple[tuple[int, int, int, int, int], str | None, _LifecycleSource[T]] | None,
@@ -351,6 +358,7 @@ def _verified_lifecycle_source[S, T](
     )
     if held is not None and held[0] == version and settled:
         return held[2]
+    admit()
     raw = read()
     checked_digest = None
     if not settled:
@@ -1082,7 +1090,10 @@ class AlphaDevelopmentArtifactStore:
                     identity_field=identity_field,
                 )
             )
-        path, resolved = self._identity_json_source(category, content_hash)
+        # Every read of the file's bytes resolves it and holds it inside the root first (`admit`);
+        # a settled stamp the memo holds is answered without a read, so it resolves no path (a
+        # resolve per held read cost seconds per research Task).
+        path = self._document_path(self.root / category / f"{blake3_filename(content_hash)}.json")
 
         def read() -> _FileSnapshot:
             try:
@@ -1103,11 +1114,12 @@ class AlphaDevelopmentArtifactStore:
             return value
 
         return _verified_lifecycle_source(
-            (self.root, resolved, category, content_hash, identity_field, model),
+            (self.root, category, content_hash, identity_field, model),
             path,
             read,
             verify,
             lambda snapshot: tagged_blake3(integrity_blake3(snapshot[0])),
+            lambda: self._identity_json_source(category, content_hash),
         )
 
     def _read_lifecycle_import(self, content_hash: str) -> _LifecycleSource[AlphaEstimatorContent]:

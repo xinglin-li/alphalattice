@@ -1,0 +1,83 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:25a798ad4a81491835a8f9ec5d69b879a6dd535af0ec9f6cbdc72cb37cb2795e",
+   "successor": "blake3:25ecfc9812e5c526c6ecfb99d9a9a4544ee1b7ed4212ceed559f66bc3cfe98f5",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:954b3e1fbdb94837cc137d57a595fa4a49af125ad111985527c46da7c4be7c47",
+   "successor": "blake3:166e26629156a9153ee0a6f0a635c57544c7ad697184ce0095f3db0ba77fd3c4",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:5a5cac827d88f4ce2ddeb2b74029a064dad9fcaaf602099b1734b4e182c93bac",
+   "successor": "blake3:0886c201ea7fc01cc12dcef3fdfe7215759f035324c2578e28bf3c0118cebaac",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:20e52432b81506ab4f286d27650ce1e2a856a0331b115230cf63c350c9744694",
+   "successor": "blake3:2a48a989542444f6328d290f408d6117a201382eab925575351f1437e521fc27",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:9e9b2951f4258f59a03e6dc9c9cd6688bd3510202be8554c600a209d9917cc47",
+   "successor": "blake3:d6f33819e705392dd674c97b38d617f8b3c3fe44270888259cd14e666e185690",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:a26d9b0f91032af0534fb54141b75903c28a2d81d7dfa7f7e30a8556f454a0fc",
+   "successor": "blake3:dca46960aa4b40b41e9b68b17d786f0caad846acf7c14229d443a5b4e9b8e955",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:f489acbb1d710e05aa8c503f0018eff6c5bd2ca76d4a34dacd39a525232d6ded",
+   "successor": "blake3:7a85ea494b91b51ee9106f24be93f64db05fe6cdb5fa628987651ca4c51db2e5",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:992b027fb6cf2bbf45892b4b46c95bc43baf2480e06975e985cfa0f5968eddbe",
+   "successor": "blake3:6933ff176358e979c4e182b7bc253181c496f3bd415acf8a4fac0feab1b5aef4",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:992b027fb6cf2bbf45892b4b46c95bc43baf2480e06975e985cfa0f5968eddbe",
+   "successor": "blake3:6933ff176358e979c4e182b7bc253181c496f3bd415acf8a4fac0feab1b5aef4",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:cfef72dea126326e3c89d46e95647cc7ae7d0be1bb1493598aab5c989ce27203",
+   "successor": "blake3:fd106ef285803941e92500615f472c160d8c5a37ac6028f4f3693bf8bd51673d",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:dd61084949e0188a199108e7d1bfcdd568fcc4cad8f8df446eebab0dd3677e00",
+   "successor": "blake3:562120d700e2804292fb859c026462be834ca2d4e72579bc2f54b826a9de8684",
+   "change": "A held lifecycle read resolves no path",
+   "reason": "Only the lifecycle JSON read's memo and admission moved: every read of a file's bytes is resolved and held in the root first, as before; a settled stamp the Task's memo holds is answered without a read and so without a resolve. The development replay reads ALL EQUAL over 47,372 records; what is read, verified and published is unchanged."
+  }
+ ]
+}

@@ -966,21 +966,55 @@ alpha:
         _, first = read_lifecycle_child(
             output_store, child, component=component, copy_estimator=False
         )
-        _, again = read_lifecycle_child(
-            output_store, child, component=component, copy_estimator=False
-        )
+        from alphalattice.kernel.identity import FileDigestTrust, file_facts
+
+        real, snap = Path.resolve, FileDigestTrust.read_snapshot
+        resolved = []
+        with monkeypatch.context() as patch:
+            patch.setattr(file_facts, "RACY_SECONDS", 0)  # a settled stamp: the memo answers
+            patch.setattr(Path, "resolve", lambda path, *a: resolved.append(path) or real(path, *a))
+            _, again = read_lifecycle_child(
+                output_store, child, component=component, copy_estimator=False
+            )
         assert sum(row["count"] for row in ledger.rows() if row["detail"] == "lifecycle_child") == 1
         assert first is again
+        assert resolved == []  # a held settled read resolves no path
+        unsettled = []
+        with monkeypatch.context() as patch:
+            patch.setattr(file_facts, "RACY_SECONDS", 3600.0)  # the same stamp, read again
+            patch.setattr(
+                Path, "resolve", lambda p, *a: unsettled.append(("resolve", p)) or real(p, *a)
+            )
+            patch.setattr(
+                FileDigestTrust, "read_snapshot", lambda p: unsettled.append(("read", p)) or snap(p)
+            )
+            read_lifecycle_child(output_store, child, component=component, copy_estimator=False)
+        # An unsettled stamp reads its bytes, so its file is resolved and held in the root first.
+        assert unsettled.index(("resolve", prepared_path)) < unsettled.index(
+            ("read", prepared_path)
+        )
         prepared_path.write_bytes(
             original_prepared.replace(
                 child.prepared_hash.encode(), child.estimator_hash.encode(), 1
             )
         )
+        order = []
         try:
-            with pytest.raises(ValueError, match="Alpha JSON requested identity is invalid"):
-                read_lifecycle_child(output_store, child, component=component, copy_estimator=False)
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    Path, "resolve", lambda p, *a: order.append(("resolve", p)) or real(p, *a)
+                )
+                patch.setattr(
+                    FileDigestTrust, "read_snapshot", lambda p: order.append(("read", p)) or snap(p)
+                )
+                with pytest.raises(ValueError, match="Alpha JSON requested identity is invalid"):
+                    read_lifecycle_child(
+                        output_store, child, component=component, copy_estimator=False
+                    )
         finally:
             prepared_path.write_bytes(original_prepared)
+        # The changed file is a miss: it is resolved and held in the root before its bytes are read.
+        assert order.index(("resolve", prepared_path)) < order.index(("read", prepared_path))
     path = output_store._packed_source_path("lifecycle-arrays", receipt.projection_files[0])
     assert opened[path] >= 1  # the run and its replay read the array in full
     original = path.read_bytes()
