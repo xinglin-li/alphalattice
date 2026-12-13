@@ -23,6 +23,7 @@ from uuid import UUID
 
 import yaml
 
+from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.real_use_report import write_files
 
 ROOTS = (
@@ -592,6 +593,52 @@ HOST_MARKS = frozenset({"alphalattice.control.product_host.composition.web_launc
 `alphalattice serve`."""
 
 
+def process_snapshot(
+    processes_api: Any, attrs: list[str]
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Try one parent census, then let psutil read each parent if the census fails."""
+    try:
+        parents = processes_api._ppid_map()
+    except Exception as census:
+        reason = f"parent_census.{type(census).__name__}"
+        try:
+            readings = [p.info for p in processes_api.process_iter([*attrs, "ppid"])]
+        except Exception as fallback:
+            return [], f"{reason}/process_parents.{type(fallback).__name__}"
+        if any(p.get("ppid") is None for p in readings):
+            return readings, f"{reason}/process_parents.unreadable"
+        return readings, None
+    return [p.info | {"ppid": parents.get(p.pid)} for p in processes_api.process_iter(attrs)], None
+
+
+def read_sample(journey: Path, processes_api: Any) -> dict[str, Any]:
+    """Read one external tick. A failed read leaves a named gap in the day."""
+    attrs = ["exe", "cmdline", "memory_info", "pid", "create_time"]
+    if hasattr(processes_api.Process, "cpu_affinity"):
+        attrs.append("cpu_affinity")
+    try:
+        processes, problem = process_snapshot(processes_api, attrs)
+        row = sample_row(
+            journey,
+            processes,
+            processes_api.cpu_percent(None),
+            processes_api.virtual_memory(),
+            processes_api.cpu_count() or 1,
+        )
+    except Exception as error:
+        return {
+            "t": time.strftime("%H:%M:%S"),
+            "at": datetime.now(UTC).isoformat(),
+            "host_memory_unmeasured": f"sample.{type(error).__name__}",
+        }
+    if problem:
+        row["host_processes"] = []
+        row["host_memory_unmeasured"] = problem
+        if not processes:
+            row["host_instances"] = None
+    return row
+
+
 def sample_row(
     journey: Path,
     processes: Iterable[Mapping[str, Any]],
@@ -614,6 +661,31 @@ def sample_row(
         if p.get("memory_info") and root in line
     ]
     hosts = [p for p, line in named if root in line and HOST_MARKS & {*line.split()}]
+    observed = {
+        p["pid"]: p
+        for p, _ in named
+        if type(p.get("pid")) is int and p.get("create_time") is not None
+    }
+    host_pids = {p["pid"] for p in hosts if p.get("pid") in observed}
+    tree = []
+    for pid, process in observed.items():
+        parent = observed.get(process.get("ppid"))
+        memory_info = process.get("memory_info")
+        tree.append(
+            {
+                "pid": pid,
+                "birth": process["create_time"],
+                "parent": (
+                    parent["pid"]
+                    if parent is not None and parent["create_time"] <= process["create_time"]
+                    else None
+                ),
+                "kind": "host" if pid in host_pids else "child",
+                "rss": getattr(memory_info, "rss", None),
+                "private": getattr(memory_info, "private", None),
+            }
+        )
+    members = host_tree_members(tree, host_pids)
     return {
         "t": time.strftime("%H:%M:%S"),
         "at": datetime.now(UTC).isoformat(),
@@ -633,4 +705,5 @@ def sample_row(
         "mem_pct": memory.percent,
         "procs": len(mine),
         "sum_rss_mb": sum(mine),
+        "host_processes": [p for p in tree if p["pid"] in members],
     }

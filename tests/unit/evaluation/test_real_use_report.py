@@ -1,6 +1,7 @@
 """A real use's report comes from its kept transcript, Task list and usage readings."""
 
 import json
+import os
 import re
 from datetime import datetime
 from types import SimpleNamespace
@@ -295,6 +296,101 @@ def test_the_report_reads_its_turn_its_cost_by_role_and_unscripted_words(tmp_pat
         assert incomplete["journey_status"] == "INCOMPLETE"
         assert incomplete["minutes_to_report"] is None
         assert incomplete["first_missing_transition"] == "dated Evidence and CRO review published"
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["machine-samples", "kept-turn-samples"])
+def test_the_report_reads_the_host_tree_and_its_memory_kill(tmp_path, legacy):
+    """The r24 peak sample, reduced to its two Host roots and their descendant readings."""
+    stage = tmp_path / "leg" / "real-use" / "first-day"
+    transcript = write(stage / "lead.jsonl", day())
+    tasks = stage / "tasks.tsv"
+    tasks.touch()
+    roots = [[22720, ts(1)], [80584, ts(1)]]
+    tree = [
+        dict(pid=pid, parent=parent, private=private, rss=rss)
+        for pid, parent, private, rss in (
+            (80584, 62980, 843776, 4902912),
+            (19892, 80584, 1257472, 8704000),
+            (22720, 80584, 5772808192, 5117861888),
+            (26736, 22720, 847872, 4898816),
+            (31716, 26736, 1253376, 8708096),
+            (88196, 26736, 153690112, 91893760),
+            (81076, 22720, 332767232, 370790400),
+            (106040, 22720, 331833344, 369926144),
+            (13704, 22720, 331710464, 369963008),
+            (44280, 22720, 333709312, 371417088),
+            (19608, 22720, 333557760, 371294208),
+            (43828, 22720, 333971456, 371027968),
+            (27068, 22720, 332984320, 370946048),
+            (105788, 22720, 332541952, 370421760),
+        )
+    ]
+    old_row = next(p for p in tree if p["pid"] == 81076)
+    resident_later = [p if p is not old_row else p | {"private": 1, "rss": 500000000} for p in tree]
+    rows = [
+        {
+            "at": at(second),
+            "t": datetime.fromtimestamp(ts(second)).strftime("%H:%M:%S"),
+            "cpu": 27,
+            "sum_rss_mb": 5370,
+            "host_instances": roots,
+        }
+        for second in (10, 30, 50, 70)
+    ]
+    turn = stage / "turn-1-memory.json"
+    if legacy:
+        rows.insert(0, rows[0] | {"at": at(5), "host_instances": [], "host_processes": []})
+        foreign = dict(pid=99, parent=11, private=20000000000, rss=10000000000)
+        turn.write_text(
+            json.dumps(
+                [
+                    {"at": at(20), "processes": [*tree, foreign]},
+                    {"at": at(40), "processes": resident_later},
+                    {"at": at(71), "processes": [*tree, foreign]},  # no trailing Host observation
+                ]
+            ),
+            encoding="utf-8",
+        )
+    else:
+        rows[0].update(host_processes=tree)
+        rows[1].update(host_processes=resident_later)
+    samples = write(tmp_path / "samples.jsonl", rows)
+    logs = tmp_path / "leg" / "journey" / "leg" / "child-temp"
+    logs.mkdir(parents=True)
+    log = logs / "alphalattice-host-r24.log"
+    log.write_text(
+        "spawn.tree_memory_limit: kind=host budget_bytes=10000000000"
+        " peak_bytes=10006781952 mode=enforce\n"
+        "spawn.tree_memory_limit: kind=host budget_bytes=10000000000"
+        " peak_bytes=12000000000 mode=observe\n",
+        encoding="utf-8",
+    )
+    os.utime(log, (ts(48), ts(48)))
+    result = report(
+        transcript=transcript,
+        tasks=tasks,
+        report_turn=1,
+        samples=samples,
+    )
+    memory = result["host_memory"]
+    assert memory["source"] == ("kept_turn_samples" if legacy else "sampler")
+    assert memory["peak_private_commit_bytes"] == 8593776640
+    assert memory["peak_resident_bytes"] == 8331965696
+    assert memory["resident_at_commit_peak_bytes"] == 8202756096
+    assert memory["commit_to_resident_at_commit_peak"] == 1.048
+    assert len(memory["processes"]) == 14
+    child = next(p for p in memory["processes"] if p["pid"] == 81076)
+    assert (child["peak_private_commit_bytes"], child["peak_resident_bytes"]) == (
+        332767232,
+        500000000,
+    )
+    assert [kill["peak_bytes"] for kill in memory["kills"]] == [10006781952]
+    assert memory["kills"][0]["budget_bytes"] == 10000000000
+    assert memory["last_release_resident"]["delta_bytes"] == 337 * 2**20
+    assert "10,006,781,952 bytes" in readme(result)
+    assert "Host tree process" in readme(result)
+    del result["host_memory"]
+    assert "Host tree process" not in readme(result)  # a report written before this field
 
 
 @pytest.mark.parametrize(

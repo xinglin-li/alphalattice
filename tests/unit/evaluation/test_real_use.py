@@ -470,12 +470,24 @@ def test_the_confined_roots_are_the_isolation_owners_and_a_sample_counts_the_jou
         "cmdline": ["-m", next(iter(real.HOST_MARKS - {"serve"}))],
         "pid": 40,
         "create_time": 180.0,
+        "memory_info": SimpleNamespace(rss=2**21, private=2**22),
     }
+    child = {
+        "pid": 41,
+        "ppid": 40,
+        "create_time": 181.0,
+        "memory_info": SimpleNamespace(rss=2**20, private=2**21),
+    }
+    older = child | {"pid": 39, "create_time": 179.0}  # its parent PID has since been reused
     wide = {**mine, "cpu_affinity": list(range(8))}  # another journey process, not the Host
     pinned = real.sample_row(
-        Path("V:/j"), [wide, host | {"cpu_affinity": [0, 1, 2, 3]}], 25.0, memory, 8
+        Path("V:/j"), [wide, older, host | {"cpu_affinity": [0, 1, 2, 3]}, child], 25.0, memory, 8
     )
     assert (pinned["processors"], pinned["granted_processors"]) == (8, 4)
     assert pinned["host_instances"] == [(40, 180.0)]
+    assert [(p["pid"], p["rss"], p["private"]) for p in pinned["host_processes"]] == [
+        (40, 2**21, 2**22),
+        (41, 2**20, 2**21),
+    ]
     assert row["host_instances"] == []
     assert real.sample_row(Path("V:/j"), [host], 25.0, memory, 8)["granted_processors"] == 8

@@ -5,7 +5,7 @@ run:
 - the lead session's transcript (Claude Code JSONL), and each role's usage readings: the lead's
   and its subagents';
 - the Host's Tasks of the span, one per line: "start_utc_iso<TAB>release_utc_iso<TAB>kind";
-- the machine sampler's rows (local `t`, `cpu`, `mem_used_gb`, `sum_rss_mb`), when kept;
+- the machine sampler's rows, the kept turn samples and the Host's memory-limit logs;
 - the scenario's words, one file per scripted person turn, when given;
 - the day's review, committee and goal transitions from the Host's committed log.
 
@@ -17,7 +17,7 @@ Writes report.json and README.md:
 - model calls, and tokens and cost by role and model at the named list prices (`PRICES`). A
   spawned subagent with no reading is counted as not kept, never estimated;
 - defects: refusals, stalls with their spans, interventions and observed Host exits and restarts;
-- the machine's load over the span;
+- the machine's load, the Host tree's and processes' memory peaks, and the release comparison;
 - the storage after the day, when given (agreement 1201-L-6): each pinned root's bytes and every
   file or relation held in two places, declared or undeclared, as the day's storage audit
   reads them.
@@ -28,12 +28,15 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Sequence
+from bisect import bisect_right
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
 from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, replace_with_retry
+from devtools.evaluation.host_resource import host_tree_members
 
 PRICES: dict[str, dict[str, float]] = {
     "claude-haiku-5-5": {
@@ -650,6 +653,219 @@ def host_changes(
     return changes
 
 
+_MEMORY_LIMIT = re.compile(
+    r"^spawn\.tree_memory_limit: kind=(\S+) budget_bytes=(\d+) peak_bytes=(\d+) mode=enforce$"
+)
+_LAST_RELEASE_RESIDENT = {"release": "0.2.12", "journey_rss_peak_mb": 5033}
+"""The 0.2.12 first-use baseline measured whole-journey resident memory in MiB."""
+
+
+def _memory_inputs(stage: Path) -> tuple[list[Path], list[Path]]:
+    """The day's turns and the run's Host logs, including a Host launched on an earlier day."""
+    real_use = stage.parent
+    shared = real_use.parent / "journey" / "leg" / "child-temp"
+    with os.scandir(real_use) as entries:
+        days = sorted(Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False))
+    turns = [
+        path
+        for path in sorted(stage.iterdir())
+        if path.name.startswith("turn-") and path.name.endswith("-memory.json")
+    ]
+    return turns, [shared, *(day / "child-temp" for day in days)]
+
+
+def _host_log_paths(folder: Path) -> list[Path] | None:
+    """An absent runner folder kept no logs. Any other failure to enumerate it is a refusal."""
+    if folder.resolve() != folder.absolute():
+        raise ValueError(f"real_use_report.host_logs_aliased: {folder}")
+    try:
+        paths = sorted(folder.iterdir())
+    except FileNotFoundError:
+        return None
+    return [p for p in paths if p.name.startswith("alphalattice-host-") and p.suffix == ".log"]
+
+
+def _memory_kills(
+    folders: Sequence[Path], start: float, stop: float
+) -> list[dict[str, Any]] | None:
+    kept = [paths for folder in folders if (paths := _host_log_paths(folder)) is not None]
+    if not kept:
+        return None
+    kills = []
+    for path in chain.from_iterable(kept):
+        if path.resolve() != path.absolute():
+            raise ValueError(f"real_use_report.host_logs_aliased: {path}")
+        # The Host prints no time on the limit line. Its stopped log's write time
+        # places the event in the day, with that basis recorded beside the receipt.
+        ended = path.stat().st_mtime
+        if not start <= ended <= stop:
+            continue
+        with path.open(encoding="utf-8", errors="replace") as log:
+            for line in log:
+                if match := _MEMORY_LIMIT.fullmatch(line.strip()):
+                    kind, budget, peak = match.groups()
+                    kills.append(
+                        {
+                            "failure_code": "spawn.tree_memory_limit",
+                            "kind": kind,
+                            "peak_bytes": int(peak),
+                            "budget_bytes": int(budget),
+                            "at": _iso(ended),
+                            "time_basis": "log_mtime",
+                            "log": path.name,
+                        }
+                    )
+    return sorted(kills, key=lambda row: row["at"])
+
+
+def _legacy_host_rows(
+    samples: Sequence[dict[str, Any]], paths: Sequence[Path], start: float, stop: float
+) -> Iterable[tuple[str, list[dict[str, Any]]]]:
+    """Recover old turn snapshots only where machine samples bracket the same Host identities."""
+    anchors = sorted(
+        (_t(row["at"]), {tuple(pair) for pair in row["host_instances"]})
+        for row in samples
+        if row.get("at") and row.get("host_instances") is not None
+    )
+    ticks = [at for at, _ in anchors]
+    for path in paths:
+        for row in json.loads(path.read_bytes()):
+            stamp = row["at"]
+            at = _t(stamp)
+            if not start <= at <= stop:
+                continue
+            kept = row["processes"]
+            if row.get("host_tree_observed") and row.get("host_tree_complete"):
+                yield stamp, [p for p in kept if p["pid"] in row["host_tree_members"]]
+                continue
+            index = bisect_right(ticks, at)
+            if not 0 < index < len(anchors):
+                continue
+            roots = dict(anchors[index - 1][1] & anchors[index][1])
+            if not roots or not roots.keys() <= {p["pid"] for p in kept}:
+                continue
+            members = host_tree_members(kept, roots)
+            yield (
+                stamp,
+                [
+                    {
+                        **p,
+                        "birth": roots.get(p["pid"]),
+                        "kind": "host" if p["pid"] in roots else p.get("kind") or "child",
+                    }
+                    for p in kept
+                    if p["pid"] in members
+                ],
+            )
+
+
+def _peak(previous: int | None, value: int | None) -> int | None:
+    return previous if value is None else value if previous is None else max(previous, value)
+
+
+def _bytes(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _resident_comparison(
+    release: Mapping[str, Any] | None,
+    host_resident: int | None,
+    journey_resident: int | None,
+) -> dict[str, Any] | None:
+    if release is None:
+        return None
+    old_tree = _bytes(release.get("host_tree_peak_resident_bytes"))
+    prior, current, metric = (
+        (old_tree, host_resident, "host_tree_resident")
+        if old_tree is not None
+        else (
+            _bytes(release.get("journey_rss_peak_mb")),
+            journey_resident,
+            "journey_rss",
+        )
+    )
+    if metric == "journey_rss":
+        prior = None if prior is None else prior * 2**20
+        current = None if current is None else current * 2**20
+    return {
+        "release": release["release"],
+        "metric": metric,
+        "previous_bytes": prior,
+        "current_bytes": current,
+        "delta_bytes": None if prior is None or current is None else current - prior,
+    }
+
+
+def _host_memory(
+    samples: list[dict[str, Any]],
+    process_samples: Sequence[Path],
+    host_logs: Sequence[Path],
+    release_resident: Mapping[str, Any] | None,
+    load_row: Mapping[str, Any] | None,
+    start: float,
+    stop: float,
+) -> dict[str, Any]:
+    """Peak each process separately and compare only paired tree readings."""
+    current_rows = [
+        (row["at"], row["host_processes"])
+        for row in samples
+        if row.get("host_processes") and start <= _t(row["at"]) <= stop
+    ]
+    rows = current_rows or _legacy_host_rows(samples, process_samples, start, stop)
+    processes: dict[tuple[int, float | None], dict[str, Any]] = {}
+    commit_peak = resident_peak = resident_at_commit_peak = commit_peak_at = None
+    for stamp, tree in rows:
+        if not tree:
+            continue
+        resident = [_bytes(p.get("rss")) for p in tree]
+        commit = [_bytes(p.get("private")) for p in tree]
+        for p, rss, private in zip(tree, resident, commit, strict=True):
+            key = p["pid"], p.get("birth")
+            row = processes.setdefault(
+                key,
+                {
+                    "pid": key[0],
+                    "birth": key[1],
+                    "parent": p.get("parent"),
+                    "kind": p.get("kind") or "child",
+                    "peak_resident_bytes": None,
+                    "peak_private_commit_bytes": None,
+                },
+            )
+            row["peak_resident_bytes"] = _peak(row["peak_resident_bytes"], rss)
+            row["peak_private_commit_bytes"] = _peak(row["peak_private_commit_bytes"], private)
+        rss_total = None if None in resident else sum(v for v in resident if v is not None)
+        resident_peak = _peak(resident_peak, rss_total)
+        if None not in commit:
+            total = sum(v for v in commit if v is not None)
+            if commit_peak is None or total > commit_peak:
+                commit_peak, resident_at_commit_peak, commit_peak_at = total, rss_total, stamp
+    return {
+        "source": ("sampler" if current_rows else "kept_turn_samples") if processes else None,
+        "unmeasured_samples": [
+            {"at": row["at"], "reason": row["host_memory_unmeasured"]}
+            for row in samples
+            if row.get("host_memory_unmeasured") and start <= _t(row["at"]) <= stop
+        ],
+        "peak_private_commit_bytes": commit_peak,
+        "peak_resident_bytes": resident_peak,
+        "commit_peak_at": commit_peak_at,
+        "resident_at_commit_peak_bytes": resident_at_commit_peak,
+        "commit_to_resident_at_commit_peak": (
+            None
+            if commit_peak is None or not resident_at_commit_peak
+            else round(commit_peak / resident_at_commit_peak, 3)
+        ),
+        "processes": sorted(processes.values(), key=lambda row: (row["pid"], row["birth"] or 0)),
+        "kills": _memory_kills(host_logs, start, stop),
+        "last_release_resident": _resident_comparison(
+            release_resident,
+            resident_peak,
+            None if load_row is None else load_row["journey_rss_peak_mb"],
+        ),
+    }
+
+
 def report(
     *,
     transcript: Path,
@@ -662,6 +878,9 @@ def report(
     storage: dict[str, Any] | None = None,
     records: Sequence[dict[str, Any]] = (),
     daily: bool = False,
+    process_samples: Sequence[Path] | None = None,
+    host_logs: Path | None = None,
+    release_resident: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The real use's report.json from its kept files and each role's usage reading, the lead's
     first; `storage`, the day's storage audit, is carried as read, or None when not audited."""
@@ -721,6 +940,14 @@ def report(
         if completed_at > report_end:
             report_end = next((e for e in sorted(ends) if completed_at <= e <= stop), completed_at)
         minutes = round((report_end - start) / 60, 1)
+    log_folders: tuple[Path, ...] = () if host_logs is None else (host_logs,)
+    if tasks.parent.parent.name == "real-use" and tasks.parent.parent.parent.name == "leg":
+        kept_turns, kept_logs = _memory_inputs(tasks.parent)
+        if process_samples is None:
+            process_samples = kept_turns
+        if host_logs is None:
+            log_folders = tuple(kept_logs)
+    load_row = load(sample_rows, start, stop)
     return {
         "span": {"start": stages["start"], "end": stages["end"], "turns": turns},
         "journey_status": "COMPLETE" if missing is None else "INCOMPLETE",
@@ -746,7 +973,16 @@ def report(
             "interventions": interventions,
             "host_changes": host_changes(sample_rows, start, stop),
         },
-        "load": load(sample_rows, start, stop),
+        "load": load_row,
+        "host_memory": _host_memory(
+            sample_rows,
+            process_samples or (),
+            log_folders,
+            _LAST_RELEASE_RESIDENT if release_resident is None else release_resident,
+            load_row,
+            start,
+            stop,
+        ),
         "storage": storage,
         "split": stages,
     }
@@ -754,6 +990,51 @@ def report(
 
 def _mb(size: int) -> str:
     return f"{size / 2**20:,.1f} MB"
+
+
+def _memory_lines(memory: Mapping[str, Any]) -> list[str]:
+    def size(value: int | None) -> str:
+        return "unmeasured" if value is None else f"{value / 2**20:,.1f} MiB"
+
+    ratio = memory["commit_to_resident_at_commit_peak"]
+    ratio_text = "unmeasured" if ratio is None else f"{ratio:.3f}x"
+    comparison = memory["last_release_resident"]
+    lines = [
+        f"- The Host tree's peak private commit was {size(memory['peak_private_commit_bytes'])}"
+        f" and peak resident was {size(memory['peak_resident_bytes'])}."
+        f" Commit-to-resident at the commit peak was {ratio_text}."
+    ]
+    if comparison is not None:
+        label = "Host tree" if comparison["metric"] == "host_tree_resident" else "whole journey"
+        delta = comparison["delta_bytes"]
+        lines.append(
+            f"- Resident comparison with {comparison['release']} ({label}) was"
+            f" {size(comparison['current_bytes'])} versus {size(comparison['previous_bytes'])}"
+            + (f" ({delta / 2**20:+,.1f} MiB)." if delta is not None else ".")
+        )
+    else:
+        lines.append("- The last release resident comparison is unavailable.")
+    if memory["kills"] is None:
+        lines.append("- Host memory kill evidence was not kept.")
+    else:
+        lines.append(f"- Recorded memory kills **{len(memory['kills'])}**.")
+        lines.extend(
+            f"  - {kill['failure_code']} ({kill['kind']}) at {kill['at']}"
+            f" with peak {kill['peak_bytes']:,} bytes and budget {kill['budget_bytes']:,} bytes."
+            for kill in memory["kills"]
+        )
+    if memory["processes"]:
+        lines += [
+            "",
+            "| Host tree process | PID | Private commit peak | Resident peak |",
+            "|---|---:|---:|---:|",
+        ]
+        lines.extend(
+            f"| {p['kind']} | {p['pid']} | {size(p['peak_private_commit_bytes'])}"
+            f" | {size(p['peak_resident_bytes'])} |"
+            for p in memory["processes"]
+        )
+    return lines
 
 
 def storage_lines(audit: dict[str, Any] | None) -> list[str]:
@@ -845,6 +1126,13 @@ def readme(result: dict[str, Any]) -> str:
             )
             + f" the journey's memory peak {load_row['journey_rss_peak_mb']} MB."
         )
+    if memory := r.get("host_memory"):
+        if "unmeasured_samples" in memory and (gaps := memory["unmeasured_samples"]):
+            lines.append(
+                f"- Host memory was unmeasured on {len(gaps)} sampler ticks."
+                f" The first reason was {gaps[0]['reason']}."
+            )
+        lines += _memory_lines(memory)
     lines += ["", "| Stage | Minutes |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in r["stage_minutes"].items()]
     lines += storage_lines(r.get("storage"))
