@@ -573,12 +573,17 @@ _REVIEW_SUBJECT = ("update_task_id", "update_publication_hash", "review_publicat
 
 
 def journey_completion(
-    rows: Sequence[dict[str, Any]], start: float, stop: float, *, daily: bool
+    rows: Sequence[dict[str, Any]] | None, start: float, stop: float, *, daily: bool
 ) -> tuple[str | None, float | None]:
-    """Read a dated review and its own terminal transition in ledger order."""
+    """Read a dated review and its own terminal transition in ledger order; a day whose journey
+    no one log holds (None) is incomplete by that, not by a review it could not read."""
+    if rows is None:
+        return "one journey ledger admitted", None
     published: dict[tuple[str, str], tuple[str, ...]] = {}
     convened: set[tuple[str, str, str]] = set()
     reviewed_goals: dict[tuple[str, str], tuple[str, ...]] = {}
+    reviews: set[str] = set()  # the review Task's publications
+    roads: set[str] = set()  # the publications a road's end names
     for row in rows:
         at = _t(row["at"])
         if not start <= at <= stop:
@@ -586,6 +591,11 @@ def journey_completion(
         workspace, operation, status = row["workspace"], row["operation"], row["status"]
         subject = row["subject"]
         selection = tuple(subject.get(key, "") for key in _REVIEW_SUBJECT)
+        if operation == "task.transition":
+            reviews.add(selection[2])
+            continue
+        if operation == "road.ended":
+            roads.add(selection[2])
         goal = subject.get("goal_id")
         if not goal:
             continue
@@ -613,6 +623,8 @@ def journey_completion(
         ):
             return None, at
     if not published:
+        if reviews - roads:
+            return "review published outside a road", None
         return "dated Evidence and CRO review published", None
     if not reviewed_goals:
         return "dated review completion read", None
@@ -876,7 +888,7 @@ def report(
     words: Path | None = None,
     readings: Sequence[tuple[str, Any]] = (),
     storage: dict[str, Any] | None = None,
-    records: Sequence[dict[str, Any]] = (),
+    records: Sequence[dict[str, Any]] | None = (),
     daily: bool = False,
     process_samples: Sequence[Path] | None = None,
     host_logs: Path | None = None,

@@ -11,6 +11,7 @@ import pytest
 from scripts.release import install_smoke
 
 from devtools.evaluation import real_use as real
+from devtools.evaluation import real_use_report as report
 from devtools.testing import isolation
 
 TEST_SOURCE = "src/devtools/evaluation/real_use.py"
@@ -411,6 +412,7 @@ def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
         requested,
         datetime(2026, 12, 8, 17, 2, tzinfo=UTC),
         lambda _: nullcontext(SimpleNamespace(execute=execute)),
+        tmp_path,
     )
 
     delivery, daily = rows
@@ -418,6 +420,75 @@ def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
     assert delivery["subject"].get("review_publication_hash") == "review"
     assert delivery["closed_committee"] is closed
     assert (daily["status"], daily["subject"]) == ("COMPLETE", {"goal_id": goal})
+
+
+_PUBLISHED = {
+    "state": "REVIEW_PUBLISHED",
+    "review_publication_hash": "review",
+    "subject": {"update_task_id": "dated", "update_publication_hash": "positions"},
+}
+_RUN_ROOT = "journey/leg/data-root"
+
+
+@pytest.mark.parametrize(
+    ("data_root", "road", "task_published", "missing"),
+    [
+        ("journey/alphalattice-release/alphalattice-data", _PUBLISHED, True, None),
+        (_RUN_ROOT, _PUBLISHED, True, None),
+        (_RUN_ROOT, None, True, "review published outside a road"),
+        (_RUN_ROOT, {}, False, "dated Evidence and CRO review published"),
+        (_RUN_ROOT, {**_PUBLISHED, "subject": {"update_task_id": "dated"}}, True,
+         "dated Evidence and CRO review published"),  # a road end that lost a key
+        ("../elsewhere/data-root", _PUBLISHED, True, "one journey ledger admitted"),
+    ],
+    ids=["folder-root", "run-root", "outside-a-road", "no-publication", "key-lost", "outside-run"],
+)  # fmt: skip
+def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
+    tmp_path, data_root, road, task_published, missing
+):
+    """requirement: a day credits only a road's published review, from the one log its run holds."""
+    run, began = tmp_path / "run", datetime(2026, 12, 8, 17, tzinfo=UTC)
+    workspace = run / "journey" / "alphalattice-release" / "my-research"
+    (workspace / "runtime" / "execution").mkdir(parents=True)
+    (workspace / "runtime" / "execution" / "tasks.jsonl").touch()
+    data = (run / data_root).resolve()
+    (data / "machine").mkdir(parents=True)
+    (data / "machine" / "log.sqlite").touch()
+    manifest = {"workspace_id": "research", "data_root": str(data)}
+    (workspace / "research-workspace.json").write_text(json.dumps(manifest))
+    (stage := run / "real-use" / "next-day").mkdir(parents=True)
+    goal = {"goal_id": str(UUID(int=1))}
+    task = dict(
+        task_class="chief_risk_officer.portfolio_review",
+        task_lifecycle="SUCCEEDED",
+        last_verified_result_ref="semantic://chief-risk-officer/cro_review_publication/review",
+    )
+    events = [("task.transition", task, None)] if task_published else []
+    if road is not None:
+        events = [
+            ("road.approved", goal, None),
+            *events,
+            ("road.ended", {}, json.dumps({"publication": road} if road else {})),
+            ("product.operation", dict(operation="ROAD_RUN", status="ENDED", subject=goal), None),
+        ]
+    events.append(
+        ("product.operation", dict(operation="GOAL_SUBMIT", status="COMPLETE", subject=goal), None)
+    )
+    stamp, read = int(began.timestamp() * 1e6), []
+    rows = [
+        (stamp + seq, "research", "road", kind, json.dumps(attrs), text, seq, None, None, None)
+        for seq, (kind, attrs, text) in enumerate(events, 1)
+    ]
+
+    def read_log(root):
+        read.append(root)
+        return nullcontext(SimpleNamespace(execute=lambda _sql, _params: rows))
+
+    files = real.day_files(stage, workspace.parent, None, began, stage / "s.jsonl", read_log)
+    reading = report.journey_completion(files["records"], stamp / 1e6, stamp / 1e6 + 60, daily=True)
+
+    assert reading == (missing, None if missing else (stamp + len(events)) / 1e6)
+    assert read == ([] if data_root.startswith("..") else [data])
 
 
 def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):

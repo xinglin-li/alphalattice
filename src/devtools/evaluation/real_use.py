@@ -417,8 +417,16 @@ def _closed_export_floor(
     )
 
 
-def _journey_ledgers(folder: Path, spaces: Iterable[Path]) -> dict[Path, dict[str, list[Path]]]:
-    """Find the committed log the journey's workspace manifests actually name."""
+REVIEW_RESULT = "/cro_review_publication/"
+"""The CRO review Task's result names its publication: `.../cro_review_publication/<hash>`."""
+
+
+def _journey_ledgers(
+    folder: Path, spaces: Iterable[Path], run: Path
+) -> dict[Path, dict[str, list[Path]]]:
+    """Find the committed log the journey's workspace manifests actually name: a data root in the
+    folder, as an install line that names one there leaves it, or one the run confined the day to,
+    as an install that keeps the environment's root leaves it; never one outside the run."""
     ledgers: dict[Path, dict[str, list[Path]]] = {}
     for space in spaces:
         space = space.resolve()
@@ -436,15 +444,21 @@ def _journey_ledgers(folder: Path, spaces: Iterable[Path]) -> dict[Path, dict[st
             continue
         data = Path(root).resolve()
         log = data / "machine" / "log.sqlite"
-        if data.is_relative_to(folder) and log.resolve() == log and log.is_file():
+        if data.is_relative_to(run) and log.resolve() == log and log.is_file():
             ledgers.setdefault(data, {}).setdefault(workspace, []).append(space)
     return ledgers
 
 
 def journey_records(
-    folder: Path, spaces: Iterable[Path], start: datetime, stop: datetime, read_log: LogReader
-) -> list[dict[str, Any]]:
-    """Keep only the committed product transitions used to decide whether the day closed."""
+    folder: Path,
+    spaces: Iterable[Path],
+    start: datetime,
+    stop: datetime,
+    read_log: LogReader,
+    run: Path,
+) -> list[dict[str, Any]] | None:
+    """Keep only the committed product transitions used to decide whether the day closed; None
+    when no one log of the run is the journey's."""
     operations = ("ROAD_RUN", "COMMITTEE_OPEN", "EXPERIMENT_DELIVERY_EXPORT", "GOAL_SUBMIT")
     subject_keys = (
         "update_task_id",
@@ -453,13 +467,13 @@ def journey_records(
         "export_hash",
         "goal_id",
     )
-    folder = folder.resolve()
-    ledgers = _journey_ledgers(folder, spaces)
+    folder, run = folder.resolve(), run.resolve()
+    ledgers = _journey_ledgers(folder, spaces, run)
     # A day reports one journey. More than one admitted log leaves its identity unproved.
     if len(ledgers) != 1:
-        return []
+        return None
     root, workspaces = next(iter(ledgers.items()))
-    ledger = root.relative_to(folder)
+    ledger = root.relative_to(run)
     rows = []
     goals: dict[tuple[str, str], str] = {}
     verdicts: dict[tuple[str, str, str], int] = {}
@@ -476,6 +490,8 @@ def journey_records(
             " OR (e.type = 'agent.activity'"
             " AND json_extract(e.attrs, '$.event_kind') = 'NATIVE_COORDINATION_MESSAGE')"
             " OR (e.occurred_us >= ? AND (e.type = 'road.ended'"
+            " OR (e.type = 'task.transition'"
+            " AND json_extract(e.attrs, '$.task_class') = 'chief_risk_officer.portfolio_review')"
             " OR (e.type = 'product.operation' AND e.phase = 'completed')))) ORDER BY e.seq",
             (
                 round(stop.timestamp() * 1e6),
@@ -515,7 +531,14 @@ def journey_records(
                 ):
                     verdicts.setdefault((workspace, goal, task), seq)
                 continue
-            if kind == "road.ended":
+            if kind == "task.transition":
+                # The CRO review Task's own publication, whichever submission admitted it.
+                result = str(event.get("last_verified_result_ref") or "")
+                if event.get("task_lifecycle") != "SUCCEEDED" or REVIEW_RESULT not in result:
+                    continue
+                operation, status = kind, "REVIEW_PUBLISHED"
+                subject = {"review_publication_hash": result.rpartition("/")[2]}
+            elif kind == "road.ended":
                 answer = json.loads(text or "{}")
                 publication = answer.get("publication") or {}
                 operation, status = kind, publication.get("state")
@@ -583,7 +606,8 @@ def day_files(
         samples=samples if samples.is_file() else None,
         words=words_path if words is not None else None,
         storage=storage,
-        records=journey_records(folder, spaces, began, ended, read_log),
+        # The day's stage is <run>/real-use/<day>; the run holds every root it confined.
+        records=journey_records(folder, spaces, began, ended, read_log, stage.parent.parent),
         daily=stage.name == "next-day",
     )
 
