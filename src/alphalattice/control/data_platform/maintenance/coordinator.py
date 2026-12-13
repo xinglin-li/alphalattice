@@ -1989,7 +1989,7 @@ class WorkspaceMaintenanceCoordinator:
             missing_ids,
             provider=self.provider.name,
         )
-        seeded_count = 0
+        seeds: list[ActionAuditChainReceipt] = []
         for listing_id in missing_ids:
             provider_receipt = provider_receipts.get(listing_id)
             if provider_receipt is None:
@@ -2015,9 +2015,10 @@ class WorkspaceMaintenanceCoordinator:
                     else provider_receipt.observed_at
                 ),
             )
-            if self.registry.record_action_audit(receipt):
-                seeded_count += 1
+            seeds.append(receipt)
             receipts[listing_id] = receipt
+        # The seeds are recorded together, in one transaction, each as it would be alone.
+        seeded_count = sum(self.registry.record_action_audits(seeds))
         publish_progress(
             2,
             current_item="mapping revisions",
