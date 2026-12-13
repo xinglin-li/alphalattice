@@ -426,7 +426,7 @@ const LiveViews = (() => {
     const f = resumeFacts(prep, unprepared);
     const meta = html`<span>${icon('task')}${countText(openTaskCount(), '{n} Task needs a decision', '{n} Tasks need a decision')}</span><span>${icon('lock')}${t('Local workspace')}</span>`;
     // an open goal's question titles Home; a completed one stays named among the facts, so its words (often a
-    // state it reached, "reviewed") never stand over today's positions as their state
+    // state it reached, "reviewed") never stand over the date's positions as their state
     const goal=Data.currentGoal(), title=goal?.state!=='COMPLETE' && goal?.question || t('Home'), date=goal?.target_date || goal?.declaration?.target_date;
     const facts=homeChips().filter(Boolean);
     if(goal)facts.unshift([t('Current goal'),html`${btn(t(goal.title || goal.declaration?.title || 'Goal'),'goal-open',goal.goal_id || goal.goal_hash,'text-btn')}${date ? html` · ${date}` : ''}${goal.state==='COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
