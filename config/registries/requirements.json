@@ -3765,6 +3765,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "pipeline.agent_guide_loads_whole_in_codex": {
+      "description": "If the agent guide filled Codex's 32 KiB project instruction budget, a person's own AGENTS.md at their repository's root would cut its tail, the person-owned activation rule with it.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "lower_layer": "It proves the shipped AGENTS.md's own bytes, a checkout file the unit layer contract refuses to open outside a temporary directory.",
+      "seconds": 1
+    },
     "pipeline.code_health_reports_every_row": {
       "description": "The daily code-health report reads sizes, boundaries, growers, dead code, dependencies and complexity from the tree, reuses an unchanged tree's rows, and reads a failed row as unmeasured, never zero.",
       "owner": "devtools.pipeline",

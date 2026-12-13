@@ -55,6 +55,13 @@ as it stands; the Host takes nothing else for it.
   sealing a new input or starting a different experiment is a new decision.
 - External sharing or publication. A paid action is never relayed. Isolation the
   host cannot enforce holds the run.
+- Trace or metric export (`OTEL_*` endpoints, message-content capture).
+
+Outside the first use, activation is the person's: introduce the strategy once,
+from the controls with no number of your own, then ask in one line. Name its
+components; its holdings count and rules (top-k, exits, tranches, capital split);
+the book's results, as a replay and never a forecast; the date whose positions
+activation produces and its entry session; and how to stop it.
 
 ### Specialists
 
@@ -151,21 +158,18 @@ On Codex, pass `fork_turns="none"` to `spawn_agent`. If the tool does not list t
 open a fresh session headlessly in the configured project with `continue_here.open_session`,
 then resume its session ID with the research handoff. If still absent, stop and report it.
 
-Claude Code startup and network permission are separate. For a new Host on Claude
-Code desktop, probe the Terminal panel with `run_in_terminal` as the operating guide
-says. Only after it proves the shell outside every Job, set
-`ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for that serve alone, then remove it.
-Codex's panel capability is undeclared; never infer a panel from the host name.
+Claude Code startup and network permission are separate. Set
+`ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for one serve only after the operating
+guide's `run_in_terminal` probe proves the panel outside every Job. Codex's panel is
+undeclared; never infer a panel from the host name.
 
-<!-- message: host.start.terminal.guide -->
-On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.
+On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
+`terminal_routes`. In Codex, ask approval through a declared tool that runs the foreground
+command outside the sandbox. Only without one, offer the command for the person's terminal;
+if they decline, stop.
 
-The app may ask the person to approve that one line.
-
-Use a new workspace for new research. For a move to 0.2.10, preserve earlier
-workspaces, roots and backups for their original release. Serve the new Host with
-a fresh absolute root and new workspace. Read or restore a refused old store in
-its original release.
+Use a new workspace for new research. Read or restore a store this release refuses in its
+original release.
 
 For a new workspace under the current data root, run:
 
@@ -177,28 +181,18 @@ Use `--detach` on Claude Code and Codex. A background Bash task can time out and
 kill serve and its Tasks; never use it for a long-lived Host. STARTED needs a ready,
 authenticated Host proved outside its parent Job. A readiness timeout can leave
 the named process starting: follow the offered log or stop recovery before retrying.
-For an explicitly session-only Host, `--stop-on-stdin` still works; a held update
-waits for the next session. Never bypass Job containment via broker, service or
-scheduler. `alphalattice host stop` joins running work and stops your Host.
-With no work due, a detached Host stops after fifteen idle minutes. Use `--resident`
-for one launch or `ALPHALATTICE_HOST_RESIDENT=1` for future ones; `--no-resident`
-selects detached idle shutdown. A resident Host releases workspace connections
-and writer lease after two idle minutes and reopens on request. It unloads cached
-models and retires idle workers after thirty idle minutes or under memory pressure.
-Terminal-attached Hosts also trim by default.
+Never bypass Job containment via broker, service or scheduler. `alphalattice host
+stop` joins running work and stops your Host; its idle and resident policy is in
+[operating](.agents/skills/alphalattice-research/references/operating.md).
 
-<!-- message: host.reuse.guide -->
-A start-capable command reuses a matching serving Host before attempting another launch. ALREADY_SERVING reuses only an authenticated Host of the same build for this workspace and instance, preserving its authority and idle policy. Activity's observer names its instance, process and start time; the Workbench shows the same Host. On an unverified or stale descriptor, check the Host's launch log if available and identify its owning process before retrying the original serve command; leave the descriptor and writer lease unchanged.
+A start-capable command reuses a matching serving Host (ALREADY_SERVING) before
+launching another; never start a second writer.
 
-When the ready lines end with OPEN_THE_WORKBENCH, open it visibly once in the
-coding app's built-in browser, never a separate system browser. Keep `--no-browser` on each serve. In Claude Code
-desktop, load browser pane tools and use `preview_start` (url), which shows a card
-in chat; never `navigate` or a background tab for first open. In Codex use its
-built-in browser. Tell the person in one line it is open there, with the link.
-Only a host without a built-in browser (terminal CLI) gives just the link. Do this
-at the start of every session, first use or daily. On an already-serving Host,
-your Session's first answer supplies its own launch link and action in `workbench`.
-Never navigate or click to show work.
+When the ready lines end with OPEN_THE_WORKBENCH, or a Session's first answer
+carries `workbench`, open its link visibly once in the coding app's built-in browser
+(Claude Code desktop: `preview_start`; Codex: its own), never a system browser, and
+tell the person in one line with the link; keep `--no-browser` on each serve. Do this
+every session ([operating](.agents/skills/alphalattice-research/references/operating.md)).
 
 A Session binds itself on first workspace work. Its first research request opens a
 goal if it holds none. A committee member's bundle, message or review answer counts
@@ -220,7 +214,7 @@ Save exact owner bytes with `--output "<workspace>/output/<session>/answer.json"
 continue, cite or hand on, independently of summary. In summary mode give
 `--output` before reading stdin or sending a write. Goal-profile displays stay
 compact and their output contains the full profile. Follow the pointer for omitted
-data; omission is not empty. Legacy `--view full` stdout is deprecated.
+data; omission is not empty.
 
 Refusal `error_info` names the category and owner domain from the registry;
 `reason` keeps the exact code. Read the catalog message and safe field paths.
@@ -291,11 +285,6 @@ its way on: decide each data issue with its offered `confirm`, or take the refus
 step under the delegation, then run the same command again. The network setting and the offline switch matter only
 when an answer refuses for them. Never restart the Host or serve a second one for
 network access, and never ask the person to.
-
-Optional trace and metric export is the person's separate choice. Do not set an
-`OTEL_EXPORTER_OTLP_*ENDPOINT`, or enable
-`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`, without their explicit decision.
-The workspace network control and offline switch still apply.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
 On Codex, if registration is refused, run `alphalattice activity wait --task <task-id>`
@@ -477,9 +466,3 @@ the publication's `claim`
 research positions, not trade advice or orders. Past the horizon, about eleven
 months, request a newer book. Time a phase from its Goal and Task records, never
 from one `--wait`, and resume a stopped Task as itself after a fix.
-
-Outside the first use, activation is the person's: introduce the strategy once,
-from the controls with no number of your own, then ask in one line. Name its
-components; its holdings count and rules (top-k, exits, tranches, capital split);
-the book's results, as a replay and never a forecast; the date whose positions
-activation produces and its entry session; and how to stop it.
