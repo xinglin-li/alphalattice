@@ -938,8 +938,9 @@ const LiveWorkspace = (() => {
   // Keep the inert membership facts with the figures that open them; it cannot interrupt
   // the shared stack between the following visible sections.
   function dataFigures(b, membership) {
-    const i=b.inputs || {}, m=b.maintenance, store=get('storage');
-    const pending=(x)=>x==null ? html`<span class="ph ph-short" aria-label="${t('Reading')}"></span>` : x;
+    const i=b.inputs || {}, m=b.maintenance, store=get('storage'), storeFailed=Boolean(states.get('storage')?.error);
+    // a figure whose owner is still being read is its skeleton; one whose read failed is an empty slot (ST7)
+    const pending=(x)=>x==null ? storeFailed ? '' : html`<span class="ph ph-short" aria-label="${t('Reading')}"></span>` : x;
     const listings=m?.counts?.listings ?? b.membership?.bootstrap?.cohort_size ?? store?.budget?.active_listing_count;
     const sessions=store ? (store.budget?.research_session_count != null ? count(store.budget.research_session_count) : '') : null;
     const asOf=i.panel_through || i.data_through;
@@ -1029,8 +1030,17 @@ const LiveWorkspace = (() => {
     if(!b) return html`${head}${notices}`;
     const blocker=between ? banner(t('The workspace is between states'),t('The data owner asks for a new update plan before anything else; previewing one names the pending transition.'),'warning',primary('Preview update','preview','update')) : b.current_input_failure ? notRead(t('Current inputs not readable'),b.current_input_failure,t('The working store\'s current inputs could not be read; the update owner names the cause. Nothing is inferred from it.')) : '';
     const membership=membershipFacts(b);
-    const updates=!b.task_id ? emptyState(t('No update recorded yet'),between ? '' : primary('Preview update','preview','update')) : v ? updateRows(b,v,state) : notRead(t('Task not read'),state.viewError,t('The update owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'));
+    const updates=!b.task_id ? updateRecord(b,between) : v ? updateRows(b,v,state) : notRead(t('Task not read'),state.viewError,t('The update owner names a Task, but its recovery view was not read. Tasks and the activity feed are unaffected; refresh to ask again.'));
     return html`${head}${notices}${dataFigures(b,membership)}${blocker}${removedMemberTails(b)}${updates}${dataHealth(b.daily_health)}${issuesSection()}${detail({readback:b,recovery:v},'Exact identity, scope and receipt')}`;
+  }
+  /* The data's last update when no update Task of its own names it (ST1): the update owner's receipt
+   * (one a research update ran, say), else the first use's preparation that brought the data in; only
+   * with neither is no update recorded. */
+  function updateRecord(b, between) {
+    const r=b.receipt, prep=Data.preparation(), way=between ? '' : primary('Preview update','preview','update');
+    if(r?.after?.data_through) return noteLine(t('data.update.last'),html`${dateMove(r.before?.data_through,r.after.data_through)}${r.completed_at ? html` · ${when(r.completed_at)}` : ''}`,'neutral',way,'checkcircle');
+    if(prep?.status==='SUCCEEDED' && prep.task_id) return noteLine(t('data.update.prepared'),b.inputs?.data_through ? t('data.update.through',{date:b.inputs.data_through}) : '','neutral',action('Inspect task','task',prep.task_id),'checkcircle');
+    return emptyState(t('No update recorded yet'),way);
   }
   /* Data issues are Data maintenance's (N5 of the open-issues plan; the user, 2026-09-24): the owner's cases
    * as the lobby's groups -- a Task waiting for the reader before them, the recorded ones folded -- where it

@@ -77,6 +77,10 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   assert.ok(markup.includes('FIG(As of:2026-07-31') && markup.includes('FIG(Listings:120>facts-open)') && !markup.includes('FIG(Input versions') && !markup.includes('>issues)') && !markup.includes('>storage)'),'the strip says the data\'s own facts; the versions and the storage are the other tabs (N5): '+markup.slice(0,400));
   assert.ok(markup.includes('EMPTY(No update recorded yet)BTN(Preview update:workspace-preview:update:)'),'the returning user sees the one explicit way in, in the empty list\'s place');
   assert.equal(posts.length,0,'reading the data page posts nothing');assert.equal(c.app.data,'2026-07-31');
+  // with no update Task of its own, the owner's receipt (a research update's) is the last update, with its move (ST1)
+  bodies['/api/data-update']=readback({receipt});await w.refresh('data');markup=w.page();
+  assert.ok(markup.includes(c.t('data.update.last'))&&markup.includes('2026-08-03')&&!markup.includes('EMPTY(No update recorded yet)'),'the receipt is the last data update, never no update');
+  bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
   draft={input_id:'factor-development',input_binding_hash:OLD}; // the draft's version is marked on Research inputs (below), never an overview figure
   // ---- preview: the owner's plan in its own terms; commit admits; the scene is this page ----
   await w.preview('update');

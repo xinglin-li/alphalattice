@@ -85,6 +85,10 @@ function stateLine(x, o = {}) {
   const wait = html`${o.since ? html`<span class="state-time">· ${t('since')} ${when(o.since)}</span>` : ''}${o.until ? html`<span class="state-time">· ${t('retries at')} ${when(o.until)}</span>` : ''}`;
   return html`<span class="state ${a.tone}" data-status="${a.key}"${o.live ? ' data-live="true"' : ''}${STATUS_ATTR}>${o.dot === false ? '' : html`<i aria-hidden="true"></i>`}<span class="state-word">${word}</span>${time || at ? html`<span class="state-time">· ${time || at}</span>` : ''}${wait}${next ? html`<span class="state-next">· ${next}</span>` : ''}</span>`;
 }
+/* A book's positions as every page names them, from their one reader (Data.positionsState): their
+ * date, then their review -- published (with its day), in review, or not reviewed. */
+const positionsName = (p) => p?.date ? t(p.basis === 'CONDITIONAL_ESTIMATE' ? 'positions.proposed' : 'Positions for {date}', {date: p.date}) : t('Positions not stated'); // a pending proposal is named as one, never as saved holdings
+const positionsReview = (p) => p?.review ? stateLine('positions_' + p.review, {word: p.review === 'reviewed' && p.at ? t('Reviewed {date}', {date: p.at}) : undefined, next: ''}) : '';
 /* The shape before the content: rows, a head or a body in the face's grey, shown
  * after the 400 ms hold, never a spinner and never a word; a slow shimmer where motion is allowed. */
 function skeleton(shape = 'rows', n = 3) {

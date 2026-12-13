@@ -391,12 +391,16 @@ const LiveViews = (() => {
   function homeOutcomeRows(reading) {
     const {selection:s,value:v,error}=reading, selector=v?.review_selector || s?.review_selector;
     if(!s)return [];
-    const date=v?.schedule?.entry_session || s.positions_session, extra={review_selector:JSON.stringify(selector)};
-    const rows=[objectRow({lead:'portfolio',name:date ? t('Positions for {date}',{date}) : t('Positions not stated'),why:error ? t('Positions not read') : '',to:{page:'evidence',extra}}, {key:'positions:'+s.task_id+':'+selector.update_publication_hash,columns:['book'],props:[s.book_task_id ? link(t('Portfolio study'),'portfolio','text-btn',{book:s.book_task_id,performance:'forward'}) : '']})];
+    const extra={review_selector:JSON.stringify(selector)};
+    // the one reader's state: the same date and review every page names for these positions
+    const p=Data.positionsState(selector,v?.schedule?.entry_session || s.positions_session,v?.review_standing), publication=p?.publication || '';
+    // positions open the positions (the book's forward holdings); the review row opens the review
+    const rows=[objectRow({lead:'portfolio',name:positionsName(p),why:error ? t('Positions not read') : '',to:s.book_task_id ? {page:'portfolio',extra:{book:s.book_task_id,performance:'forward'}} : {page:'evidence',extra}}, {key:'positions:'+s.task_id+':'+selector.update_publication_hash})];
     if(error)return [...rows,notRead(t('Positions not read'),error)];
+    // the review the reader already knows (History, a moving review Task) is said while the update's own read is pending
+    if(p?.review)rows.push(objectRow({lead:'review',name:t('Review'),why:positionsReview(p),to:{page:p.review==='reviewed' ? 'handoff' : 'evidence',extra:{...extra,review_publication:publication}}},{key:'review:'+(publication || s.task_id)}));
     if(!v)return rows;
-    const review=v.review_standing, publication=review?.review_publication_hash, committee=v.committee_context;
-    if(review)rows.push(objectRow({lead:'review',name:t('Review'),why:codeWords(review.status),to:{page:'handoff',extra:{...extra,review_publication:publication || ''}}},{key:'review:'+(publication || s.task_id)}));
+    const committee=v.committee_context;
     if(committee)rows.push(objectRow({lead:'team',name:t('Committee'),why:codeWords(committee.verdict?.outcome || committee.stage),to:{page:'team-committee',extra:{team:committee.native_session_id,committee:committee.update_task_id}}},{key:'committee:'+committee.update_task_id}));
     if(publication)rows.push(objectRow({lead:'file',name:t('Report'),to:{page:'report',extra:{...extra,review_publication:publication}}},{key:'report:'+publication}));
     return rows;
@@ -421,9 +425,11 @@ const LiveViews = (() => {
     const prep = Data.preparation(), unprepared = Boolean(prep) && !prep.inputs?.length;
     const f = resumeFacts(prep, unprepared);
     const meta = html`<span>${icon('task')}${countText(openTaskCount(), '{n} Task needs a decision', '{n} Tasks need a decision')}</span><span>${icon('lock')}${t('Local workspace')}</span>`;
-    const goal=Data.currentGoal(), title=goal?.question || t('Home'), date=goal?.target_date || goal?.declaration?.target_date;
+    // an open goal's question titles Home; a completed one stays named among the facts, so its words (often a
+    // state it reached, "reviewed") never stand over today's positions as their state
+    const goal=Data.currentGoal(), title=goal?.state!=='COMPLETE' && goal?.question || t('Home'), date=goal?.target_date || goal?.declaration?.target_date;
     const facts=homeChips().filter(Boolean);
-    if(goal)facts.unshift([t('Current goal'),html`${btn(t(goal.title || goal.declaration?.title || 'Goal'),'goal-open',goal.goal_id || goal.goal_hash,'text-btn')}${date ? html` · ${date}` : ''}`]);
+    if(goal)facts.unshift([t('Current goal'),html`${btn(t(goal.title || goal.declaration?.title || 'Goal'),'goal-open',goal.goal_id || goal.goal_hash,'text-btn')}${date ? html` · ${date}` : ''}${goal.state==='COMPLETE' && goal.outcome ? html` · ${LiveGoals.outcomeWord(goal.outcome)}` : ''}`]);
     return html`${objectHead(title, meta, html`${f.secondary}${f.primary}`, f.state, HOME_TOOLS(), {object:true,facts})}${unprepared || LiveWorkspace.selectedTask('welcome') ? html`<section class="first-use" aria-label="${t('First use')}">${LiveWorkspace.firstUse()}</section>` : ''}<section class="home-groups" aria-label="${t('Home')}">${homeGroups(unprepared)}</section>`;
   }
   function tasks() {

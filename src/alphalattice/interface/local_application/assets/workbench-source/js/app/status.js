@@ -52,6 +52,11 @@ const STATES = {
   alternative_evidence_superseded: {word: 'Superseded', tone: TONE.attention, line: 'This analysis was superseded; a current review needs newer evidence. Its publications remain readable.', next: 'prepare newer evidence'},
   review_input_incomplete: {word: 'Review input incomplete', tone: TONE.attention, line: 'This book lacks a sealed preceding session or pretrade weights; it stays readable and missing changes are not zero.'},
   review_published: {word: 'Review published', tone: TONE.done, line: 'A CRO review is published for this exact book and evidence version.'},
+  // a book's positions, as Data.positionsState reads them for every page
+  positions_reviewed: {word: 'positions.reviewed', tone: TONE.done, line: 'positions.reviewed_line'},
+  positions_in_review: {word: 'positions.in_review', tone: TONE.active, line: 'positions.in_review_line', moving: true},
+  positions_not_reviewed: {word: 'Not reviewed', tone: TONE.rest, line: 'positions.not_reviewed_line'},
+  positions_unreadable: {word: 'Unreadable', tone: TONE.attention, line: 'positions.unreadable_line'},
   // the book's sources: an issuer's holding, a unit of a coverage run, a checked resource's outcome, a check's outcome
   held: {word: 'Held', tone: TONE.rest, line: 'The workspace holds this issuer\'s admitted documents; they are verified against their references at use, never assumed current.'},
   no_source: {word: 'No source', tone: TONE.attention, line: 'No admitted document is held for this issuer; nothing is invented for it.', next: 'prepare, or admit a source'},

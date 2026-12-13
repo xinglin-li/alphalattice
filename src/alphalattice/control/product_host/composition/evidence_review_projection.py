@@ -30,6 +30,7 @@ from alphalattice.evidence.alternative_evidence.runtime.progress import StageWor
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.evidence_cro import (
     MANAGED_WORK_NOTE,
+    READINGS_UNFILED_EXPLANATION,
     EvidenceCroBook,
     EvidenceCroCoverageProgress,
     EvidenceCroEvidenceVersion,
@@ -58,6 +59,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 )
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
+    PortfolioEvidenceReviewError,
     PortfolioReviewInputIncomplete,
 )
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
@@ -376,9 +378,24 @@ class EvidenceCroProjector:
         }
         # Eligible earlier readings can support a dossier even when every unit
         # lacks a current analysis. The dossier owner decides their eligibility.
-        dossier, _cutoff, awaiting = self.app._review_dossier_read(
-            chosen, resolved=resolved, for_review=True
-        )
+        try:
+            dossier, _cutoff, awaiting = self.app._review_dossier_read(
+                chosen, resolved=resolved, for_review=True
+            )
+        except PortfolioEvidenceReviewError as error:
+            if str(error) != "alternative_evidence.briefed_reading_unfiled":
+                raise
+            # The review is in progress while the book's Analysts file the readings it carries:
+            # this view still reads the book and its progress; the submission and the road keep
+            # the refusal, so no review reads a carry whose analysis is not there.
+            return finish(
+                replace(
+                    evidence_refresh_in_progress(book=book),
+                    explanation=READINGS_UNFILED_EXPLANATION,
+                    coverage_progress=progress,
+                ),
+                next_requests={},
+            )
         if isinstance(dossier, ReviewOutcome) and dossier.disposition in DOSSIER_STANDINGS:
             # A dossier these analyses cannot make is the book's standing, said with its way on;
             # the book's read never fails on it.

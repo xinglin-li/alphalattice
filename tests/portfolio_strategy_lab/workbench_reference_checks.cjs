@@ -35,6 +35,7 @@ const meanings={
   'live-review.js:contWords:COMPLETE':'continuation completion',
   'live-review.js:cycle:COMPLETE':'delivery counts',
   'live-review.js:viewFacts:COMPLETE':'delivery facts',
+  'live-views.js:overview:COMPLETE':'a completed goal record: its question no longer titles Home; its outcome is named beside it',
   'live-workspace.js:HEALTH_STATUS:PASS':'one named data-health check passed, its check id shown beside it'
 };
 assert.deepEqual([...readers].sort(),Object.keys(meanings).sort(),

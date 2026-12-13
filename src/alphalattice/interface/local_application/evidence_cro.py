@@ -590,6 +590,10 @@ REFRESH_EXPLANATION = (
     "and this workspace runs one task at a time, so a review admitted now would wait "
     "behind it."
 )
+READINGS_UNFILED_EXPLANATION = (
+    "The review is in progress: the book's Analysts are filing the readings it carries. "
+    "The book, its sources and its readings are shown; the review is read once they are filed."
+)
 
 AWAITING_EVIDENCE_EXPLANATION = (
     "No admitted Alternative Evidence analysis covers this book's issuers yet. "
