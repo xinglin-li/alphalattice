@@ -1,7 +1,32 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-08 against 0.2.12
+Last checked: 2026-12-08 against 0.2.13
+
+## Upgrade from 0.2.12
+
+0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.13 command for your shell from
+   [Install and start](install.md#start-alphalattice-0213). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.13. Start it with the updated checkout's launcher on the same data
+   root and workspace.
 
 ## Upgrade from 0.2.11
+
+**Historical: 0.2.11 or 0.2.10 to 0.2.12.**
 
 0.2.12 opens a 0.2.11 or 0.2.10 data root and research workspace in place.
 Use these steps for either version.
@@ -10,8 +35,8 @@ Use these steps for either version.
    workspace's absolute path.
 2. Stop the existing Host with `alphalattice host stop` and wait until it has
    released the workspace.
-3. Install 0.2.12 with Python 3.14 as [Getting started](getting-started.md)
-   describes. Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+3. Install the wheel from the [0.2.12 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.12) with Python 3.14.
+   Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
    the Host on the same workspace:
 
    ```powershell
@@ -48,7 +73,7 @@ read the records or restore those backups.
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
    and data-root paths. Stop your own Host with `alphalattice host stop` and wait
    for it to release its workspace if you are replacing that installation.
-2. Follow the [0.2.12 installation instructions](install.md) with Python 3.14.
+2. Follow the [installation instructions](install.md) with Python 3.14.
 3. Set `ALPHALATTICE_DATA_ROOT` to the absolute path of a fresh data root in
    the shell where you launch the Host. You can also give the absolute path
    through the global `--data-root` option. With that root selected, use a
