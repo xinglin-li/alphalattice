@@ -72,8 +72,17 @@ def _typed(value: Any, key: str = "") -> Any:
 
 
 def _schema_surface(name: str, schema: dict[str, Any]) -> dict[str, Any]:
-    models = {name: schema} | {f"{name}/{k}": v for k, v in schema.get("$defs", {}).items()}
-    return {model: _typed(spec) for model, spec in models.items() if "properties" not in spec} | {
+    definitions = schema.get("$defs", {})
+    models = {name: schema} | {f"{name}/{k}": v for k, v in definitions.items()}
+    shapes = {model: _typed(spec) for model, spec in models.items() if "properties" not in spec}
+    # An answer can add a form while keeping its first object form's published fields.
+    if name.startswith("answer:") and schema.keys() <= {"$defs", "anyOf", "title", "description"}:
+        alternatives = schema.get("anyOf", [])
+        if alternatives and set(alternatives[0]) == {"$ref"}:
+            primary = definitions.get(alternatives[0]["$ref"].removeprefix("#/$defs/"), {})
+            if "properties" in primary:
+                models[name] = primary
+    return shapes | {
         f"{model}.{field}": {"required": field in spec.get("required", []), "schema": _typed(value)}
         for model, spec in models.items()
         for field, value in spec.get("properties", {}).items()

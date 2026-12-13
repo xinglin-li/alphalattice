@@ -720,6 +720,8 @@ def _declared(operation: str, row: dict[str, Any], purpose: str) -> type[BaseMod
         annotation = functools.reduce(
             operator.or_, (_KINDS[kind] for kind in str(field["kind"]).split("|"))
         )
+        if name == "status" and "values" in field:
+            annotation = Literal[tuple(field["values"])]
         reserved = name in dir(BaseModel) or name.startswith("_")
         fields[name + ("_" if reserved else "")] = (
             annotation,
@@ -768,10 +770,17 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
                 "copy of the answer keeps so `--from` reads the same read again.",
             },
         ]
-    return {
+    models = {
         operation: _declared(operation, row, contract["purposes"][operation])
         for operation, row in rows.items()
     }
+    models["STRATEGY_ACTIVATE"] = create_model(
+        "StrategyActivateForms",
+        __base__=RootModel,
+        __doc__="The completed activation, or the Task to follow when the request ends first.",
+        root=(models["STRATEGY_ACTIVATE"] | models["STRATEGY_ACTIVATE_RUN"], ...),
+    )
+    return models
 
 
 class GoalProfileAnswer(_Answer):

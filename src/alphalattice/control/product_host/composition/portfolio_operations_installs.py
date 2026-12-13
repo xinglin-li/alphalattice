@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from time import monotonic
 from typing import (
     Any,
+    Final,
     cast,
 )
 from uuid import UUID
@@ -33,6 +35,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.task_control.runner import (
     MEMORY_ALLOCATION_REFUSED,
 )
+from alphalattice.control.workspace_runtime.mutation_gate import current_deadline
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
 )
@@ -56,6 +59,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.resolution impor
     StrategyPortfolioResolver,
 )
 from alphalattice.kernel.identity import is_blake3
+
+_LEGACY_ACTIVATION_WAIT_SECONDS: Final = 20.0
+"""The legacy route's wait uses one Task STATUS request's maximum allowance."""
 
 
 class PortfolioOperationsInstalls(_PortfolioOperationsCore):
@@ -322,6 +328,21 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 }
 
         assert request.task_id is not None
+        deadline = monotonic() + _LEGACY_ACTIVATION_WAIT_SECONDS
+        if (bound := current_deadline()) is not None:
+            deadline = min(deadline, bound)
+        try:
+            self.activations.check_admission(request.task_id)
+        except MemoryError:
+            return refused(MEMORY_ALLOCATION_REFUSED)
+        except Exception as error:
+            if owner_failure_code(error) is None and not isinstance(
+                error, (ValueError, OSError, KeyError)
+            ):
+                raise
+            return refused(
+                str(located_failure(error, "strategy_activation.refused")["failure_code"])
+            )
         sent = self.dispatcher.submit(
             self.activation_task.for_book(
                 request.task_id,
@@ -331,21 +352,28 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         )
         if sent.task_id is None:
             return sent.answer()
-        if request.operation == "STRATEGY_ACTIVATE":
-            return self._activation_legacy_result(sent.task_id)
         task_id = str(sent.task_id)
-        return {
+        admitted: dict[str, object] = {
             "status": sent.disposition,
             "task_id": task_id,
             "lifecycle": sent.lifecycle,
             "next_requests": {"status": {"operation": "STATUS", "task_id": task_id}},
         }
+        if request.operation == "STRATEGY_ACTIVATE":
+            return self._activation_legacy_result(sent.task_id, admitted, deadline)
+        return admitted
 
-    def _activation_legacy_result(self, task_id: UUID) -> dict[str, object]:
-        """Keep the legacy response by waiting on the same worker's Task result."""
+    def _activation_legacy_result(
+        self, task_id: UUID, admitted: dict[str, object], deadline: float
+    ) -> dict[str, object]:
+        """Read the Task's result within this request, or hand the same Task to its follower."""
         while not self.dispatcher.stop_requested():
-            body = self.status(task_id, wait_seconds=5.0)
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return admitted
+            body = self.status(task_id, wait_seconds=min(5.0, remaining))
             if body["lifecycle"] in _LIVE_LIFECYCLES:
+                admitted["lifecycle"] = body["lifecycle"]
                 continue
             if body["lifecycle"] == "SUCCEEDED" and "activation_result" in body:
                 return cast(dict[str, object], body["activation_result"])
@@ -354,6 +382,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 or body.get("latest_failure_code")
                 or "strategy_activation.refused"
             )
+            if code == "HOST_STOP_REQUESTED" and self.dispatcher.stop_requested():
+                break
             if code in {"TASK_EXECUTION_INTERRUPTED", "host.resource_left_open"}:
                 raise RuntimeError("strategy activation worker did not return a verified result")
             answer = refused(code)

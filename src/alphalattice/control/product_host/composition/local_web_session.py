@@ -1152,7 +1152,9 @@ class LocalPortfolioWebSession:
             version_moved_error=TaskTransitionRejected,
             version_stale_error=TaskVersionStale,
             clock=self.clock,
-            stop_requested=lambda: self.stop_requested(),
+            stop_requested=lambda: (
+                self.stop_requested() or (self.dispatcher is not None and self.dispatcher.closing)
+            ),
             workers=lambda: running_places(read_queue_setting(self.workspace / "runtime"))[0],
             verified_run=session.verified_run,
         )

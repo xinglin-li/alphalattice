@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -422,3 +423,79 @@ def test_an_absent_or_inactive_book_keeps_its_selected_way_on(live):
     code, scored, _ = _cli(live.workspace, "score", "plan", "--package", "RETURN_G6_MU_ONLY")
     assert code == 2 and scored["next_requests"]["books"] == package, scored
     assert "--package RETURN_G6_MU_ONLY" in scored["next_commands"]["books"]
+
+
+@pytest.mark.proves("product_host.a_legacy_activation_refuses_or_hands_off_and_joins_at_stop")
+@pytest.mark.parametrize("terminal", ["refused", "ended", "in-flight"])
+def test_activation_follow_and_stop_leave_no_writer(tmp_path, monkeypatch, terminal):
+    """An activation's request and worker each leave their own part of the Host's stop."""
+    from alphalattice.control.workspace_runtime.mutation_gate import request_deadline
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+    from alphalattice.kernel.execution import EVENTS
+    from tests.portfolio_strategy_lab.activation_review_support import activation_review_host
+
+    route = "/api/strategy/activate"
+    with activation_review_host(tmp_path / "workspace") as book:
+        live = book.live
+        dispatcher, web, session = live.dispatcher, live.web, live.session
+        assert dispatcher is not None and web is not None and session is not None
+        lease = session.writer_lease
+        assert lease is not None and lease.held
+        request = {"task_id": str(book.task_id)}
+        read_after_drain = models_started = None
+        if terminal == "in-flight":
+            entered, read_after_drain, models_started = Event(), Event(), Event()
+            read_review = book.activation.read_review
+            assert read_review is not None
+
+            def held_review(task_id):
+                standing = read_review(task_id)
+                (task,) = dispatcher.finishing()
+                with EVENTS.subscribed(("task", task)) as moved:
+                    entered.set()
+                    end = monotonic() + 10
+                    seen = 0
+                    while not dispatcher.closing:
+                        seen = moved.wait(seen, timeout=end - monotonic(), what="activation drain")
+                read_after_drain.set()
+                return standing
+
+            def read_model_study(_task_id):
+                models_started.set()
+                raise AssertionError("activation started reading models during Host drain")
+
+            monkeypatch.setattr(book.activation, "read_review", held_review)
+            monkeypatch.setattr(book.activation, "read_experiment", read_model_study)
+        try:
+            if terminal == "in-flight":
+                assert live.operations is not None
+                with request_deadline(monotonic() + 0.2):
+                    first = live.operations.execute(
+                        PortfolioResearchOperationRequest("STRATEGY_ACTIVATE", task_id=book.task_id)
+                    )
+                assert entered.wait(5)
+                assert first["status"] == "ADMITTED"
+                assert first["next_requests"] == {
+                    "status": {"operation": "STATUS", "task_id": first["task_id"]}
+                }
+            else:
+                first = _json(live, route, method="POST", payload=request)
+                result = _activation_result(live, first)
+                assert result["status"] == "ACTIVATED"
+                if terminal == "refused":
+                    before = dispatcher.admissions
+                    again = _json(live, route, method="POST", payload=request)
+                    assert again["failure_code"] == "strategy_activation.already_active"
+                    assert dispatcher.admissions == before
+        finally:
+            live.stop()
+            # Close the captured dispatcher even if the assertion finds a leaked scope.
+            worker_alive = dispatcher.worker_alive
+            if worker_alive:
+                dispatcher.close(timeout=5)
+        assert not worker_alive and not lease.held and not web.live_request_threads()
+        if read_after_drain is not None:
+            assert read_after_drain.is_set()
+            assert not models_started.is_set()

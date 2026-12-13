@@ -249,6 +249,8 @@ def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:
     entries = agent_surface(root)
     assert entries["view:full"] == {"const": "full"}
     assert entries["view:summary"] == {"const": "summary"}
+    assert entries["answer:STRATEGY_ACTIVATE.book_task_id"] == _TEXT
+    assert entries["answer:STRATEGY_ACTIVATE/StrategyActivateRunAnswer.task_id"] == _TEXT
     assert "command:committee show" in entries and "option:committee show/--update" in entries
     assert "law:product/PR1" in entries and "law:workbench/PR1" in entries
     assert "message:RULES/STANCE" in entries and "exchange:CORRECTION" in entries

@@ -824,17 +824,24 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
     operations = live.operations
     observed = []
     update = {"update": {"run": {"task_id": "u"}}}
+    request = Request(operation="STRATEGY_ACTIVATE_RUN", task_id=UUID(int=3))
+
+    def admit(task_id: UUID) -> None:
+        assert task_id == request.task_id
 
     def activate(_task):
         observed.append(REQUEST_PROVENANCE.get())
         return {"status": "ACTIVATED"}
 
-    monkeypatch.setattr(operations, "activations", SimpleNamespace(activate=activate))
+    monkeypatch.setattr(
+        operations,
+        "activations",
+        SimpleNamespace(check_admission=admit, activate=activate),
+    )
     monkeypatch.setattr(
         "alphalattice.control.product_host.composition.strategy_activation_task.first_update",
         lambda _host, _activated, _given: update,
     )
-    request = Request(operation="STRATEGY_ACTIVATE_RUN", task_id=UUID(int=3))
     provenance = RequestProvenance(
         goal_id=str(UUID(int=7)), delegation=f"first-use-goal:{UUID(int=7)}"
     )
@@ -848,10 +855,10 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
     assert observed == [provenance]
     code = "strategy_activation.research_strategy_required"
 
-    def refuse_activation(_task: UUID) -> None:
+    def refuse_admission(_task: UUID) -> None:
         raise ValueError(code)
 
-    monkeypatch.setattr(operations, "activations", SimpleNamespace(activate=refuse_activation))
+    monkeypatch.setattr(operations.activations, "check_admission", refuse_admission)
     scope = REQUEST_PROVENANCE.set(
         RequestProvenance(goal_id=str(UUID(int=7)), delegation=f"first-use-goal:{UUID(int=7)}")
     )
@@ -865,6 +872,7 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
     assert not decisions.exists()
     direct = _activation_result(live, operations.execute(request, caller="HUMAN"))
     assert direct["status"] == "REFUSED" and direct["failure_code"] == code
+    assert observed == [provenance]
     with closing(sqlite3.connect(decisions)) as ledger:
         assert ledger.execute(
             "SELECT kind, operation, answer, consumed FROM decision"

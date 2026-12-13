@@ -11674,7 +11674,8 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`ADMITTED`: the strategy activation is queued to verify the book and prepare its first dated update."
+        "values": ["ADMITTED", "JOINED"],
+        "meaning": "`ADMITTED`: the activation Task was queued. `JOINED`: follow the existing activation Task for this book."
    },
    {
     "name": "task_id",

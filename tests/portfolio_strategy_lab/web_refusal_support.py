@@ -516,6 +516,14 @@ def inject_public_refusal(
     target, attribute, owner = public_seam(live, probe.seam)
     counter = {"calls": 0}
 
+    if probe.seam == "activate":
+        # The queued probe starts at the worker's owner. Its synthetic book has
+        # an eligible request, then the actual Task runs the planted exception.
+        def admit_probe(activation: Any, task_id: Any) -> None:
+            assert activation is owner and str(task_id) == probe.fields["task_id"]
+
+        patch.setattr(target, "check_admission", admit_probe)
+
     def raise_refusal(*args: Any, **kwargs: Any) -> Any:
         if owner is not None:
             assert args[0] is owner, (probe.key, case.name, probe.seam)

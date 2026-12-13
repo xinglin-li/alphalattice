@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.host_stop import HostStopping, stop_requested
 from alphalattice.capabilities.domain_contracts.source_identity import source_role_acquisition
 from alphalattice.control.product_host.composition.research_read_scopes import (
     verified_study_evidence,
@@ -205,6 +206,8 @@ class StrategyActivationCommand:
                 StageDisposition.BLOCKED, failure_code=MEMORY_ALLOCATION_REFUSED
             )
         except Exception as error:
+            if isinstance(error, HostStopping) and stop_requested():
+                raise
             if isinstance(error, ResourceLeftOpen) and owner_failure_code(error) in {
                 None,
                 ResourceLeftOpen.failure_class,

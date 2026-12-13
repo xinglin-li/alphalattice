@@ -4287,6 +4287,13 @@
       "seconds": 10,
       "lower_layer": "It needs the real CLI over the Host's HTTP door, the road's walk, its Tasks and the sub-agents' submissions together, which no unit holds."
     },
+    "product_host.a_legacy_activation_refuses_or_hands_off_and_joins_at_stop": {
+      "description": "A legacy activation refuses an already active book before admission, gives the caller the exact Task to follow when its wait ends, and releases its writer when the Host stops in any of those states.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The HTTP reply, admission count, cooperative drain, and release of the real workspace writer lease are only observable together through a live Host."
+    },
     "product_host.a_moved_update_binding_refuses_its_start_for_good": {
       "description": "If a queued update whose sealed binding moved were refused before Task Control's start, it would sit queued forever with nothing to run or end it.",
       "owner": "alphalattice.control.product_host",

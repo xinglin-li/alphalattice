@@ -4957,7 +4957,7 @@
       "kind": "operation",
       "owner": "alphalattice.control.product_host.composition.portfolio_research_operations",
       "schema": {
-        "answer": "alphalattice.interface.local_application.answers.StrategyActivateAnswer",
+        "answer": "alphalattice.interface.local_application.answers.StrategyActivateForms",
         "request": {
           "allowed": [
             "bundle_directory",

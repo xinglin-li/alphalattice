@@ -66,14 +66,13 @@ CLASSIFIED: dict[str, str] = {
         WORKSPACE + "; bind the exact sealed source book program to its checkpoint's "
         "package before extending the report; neither is inferred from an installed recipe"
     ),
-    "control/product_host/composition/strategy_activation.py::StrategyActivation._book": WORKSPACE,
     "control/product_host/composition/strategy_activation.py::StrategyActivation._grant": (
         WORKSPACE
     ),
     "control/product_host/composition/strategy_activation.py::"
-    "StrategyActivation._activation_book": (
-        WORKSPACE + "; the unchanged already-active package/hash guard is in the shared "
-        "book admission read used by activation, its offer and REPORT standing"
+    "StrategyActivation._activation_inputs": (
+        WORKSPACE + "; the selected and active package hashes are read by request admission "
+        "and rechecked by the worker, its offer and REPORT standing"
     ),
     "control/product_host/composition/strategy_activation.py::StrategyActivation._state": WORKSPACE,
     "control/product_host/composition/strategy_activation.py::StrategyActivation.dates": (

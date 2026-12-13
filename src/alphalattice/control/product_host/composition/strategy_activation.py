@@ -39,6 +39,7 @@ import numpy.typing as npt
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint as stop_checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.readiness import _latest_common_us_session
 from alphalattice.control.product_host.composition.application_session import (
@@ -401,7 +402,10 @@ class StrategyActivation:
             raise ValueError("strategy_activation.research_book_required")
         return source
 
-    def _book(self, task_id: UUID, manifest: ResearchWorkspaceManifest) -> _Book:
+    def _activation_inputs(
+        self, task_id: UUID, manifest: ResearchWorkspaceManifest
+    ) -> tuple[FrozenStrategyPackage, ResearchWorkspaceArtifact]:
+        """Refuse ineligible or already active books from Task and manifest metadata."""
         try:
             task = self.session.task_control_registry.task(task_id)
         except TaskNotFoundError as error:
@@ -422,7 +426,23 @@ class StrategyActivation:
             or durable.selected_score_source_mode != "HISTORICAL_ARRAY_REPLAY"
         ):
             raise ValueError("strategy_activation.book_package_moved")
-        source = self._research_source(durable.selected_strategy_package_id, artifact)
+        if any(
+            value.strategy_package_id == package.strategy_id
+            and value.strategy_package_hash == package.package_hash
+            for value in manifest.decision_updates or ()
+        ):
+            raise ValueError("strategy_activation.already_active")
+        return package, artifact
+
+    def check_admission(self, task_id: UUID) -> None:
+        """Check request-thread refusals without taking the writer gate or opening the book."""
+        require_no_pending_cleanup(self.workspace)
+        self._activation_inputs(task_id, self.manifest())
+
+    def _activation_book(self, task_id: UUID, manifest: ResearchWorkspaceManifest) -> _Book:
+        """Verify the sealed book after the same admission rule, under its caller's scope."""
+        package, artifact = self._activation_inputs(task_id, manifest)
+        source = self._research_source(package.strategy_id, artifact)
         recipe = source.recipe
         result_hash = self.book_result_hash(task_id)
         if result_hash is None:
@@ -446,17 +466,6 @@ class StrategyActivation:
         ):
             raise ValueError("strategy_activation.book_shorter_than_its_activation")
         return _Book(task_id, package, recipe, source, execution, boundary)
-
-    def _activation_book(self, task_id: UUID, manifest: ResearchWorkspaceManifest) -> _Book:
-        """The existing book and already-active admission, shared by every reader (OW10)."""
-        book = self._book(task_id, manifest)
-        if any(
-            value.strategy_package_id == book.package.strategy_id
-            and value.strategy_package_hash == book.package.package_hash
-            for value in manifest.decision_updates or ()
-        ):
-            raise ValueError("strategy_activation.already_active")
-        return book
 
     def standing(self, task_id: UUID | None, *, result_hash: str | None = None) -> ResultStanding:
         """A verified installed result's marks, with activation from its existing owner rule."""
@@ -1511,6 +1520,7 @@ class StrategyActivation:
         self, seconds: dict[str, float], package_id: str | None, name: str
     ) -> Iterator[None]:
         """One phase of an activation, timed; its package's summary names it while it runs."""
+        stop_checkpoint()
         started = time.monotonic()
         if package_id is not None:
             self._in_flight[package_id] = (name, started)
