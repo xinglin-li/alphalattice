@@ -4301,20 +4301,20 @@
       "defined_by": [
         "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::_READ"
       ],
-      "definition_line": 45,
+      "definition_line": 54,
       "key": "catalog data root, published anchor and committed writer revision, proved frozen content identity or legacy version-index digest",
       "dependency_coverage": "The published anchor and source generation bind the catalog versions the held columns are read by",
-      "invalidation_rule": "A moved anchor or generation refills from the catalog; LRU eviction, idle Host release or process restart",
+      "invalidation_rule": "A moved anchor or generation reads the catalog again; an entry goes at its last holder's release (a Task's end, or the end of a call outside any Task), by LRU past four selections, or at process restart",
       "size_bound": "4 entries",
       "bound_scope": "4 entries",
-      "eviction": "LRU",
-      "safe_to_drop": "Yes: the next fresh instance reads the selection from the catalog again",
+      "eviction": "LRU past four selections, or at its last holder's release",
+      "safe_to_drop": "Yes: the next reader reads the selection from the catalog again",
       "location": {
         "scope": "process",
         "path_expression": "In-memory _READ in its module, instance, or call namespace"
       },
       "source_commit": "469ee7d0f13fd56f1e7151dc97f0c69e0158fba7",
-      "description": "Keeps each published market selection's Arrow tables so equivalent workspace readers can share the same columns without another catalog read."
+      "description": "Keeps each published market selection's Arrow tables, with the readers holding them, so every reader of one selection shares one catalog read until the last releases it."
     },
     "src/alphalattice/kernel/telemetry/meter.py::_KINDS::process-kind-labels": {
       "owner": "alphalattice.kernel.telemetry",

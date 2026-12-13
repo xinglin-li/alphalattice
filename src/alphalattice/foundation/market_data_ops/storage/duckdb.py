@@ -3708,6 +3708,12 @@ class MarketDataRepository(WorkspaceRepository):
         return str(row[0]), document, row[2], row[3]
 
     def onboarding_preview(self, onboarding_id: str) -> dict[str, Any] | None:
+        """`_onboarding_preview`, holding the Market selection it binds for this call alone when
+        it runs outside a Task (the Host's preview of a preparation it polls)."""
+        with market_snapshots.held_for_the_call():
+            return self._onboarding_preview(onboarding_id)
+
+    def _onboarding_preview(self, onboarding_id: str) -> dict[str, Any] | None:
         """One preparation's onboarding as a preview reads it (PREPARATION_PREVIEW): the
         onboarding the preparation ran (`onboarding_id`), never a later one sharing its candidate
         manifest, such as a maintenance retry of its failed candidates; its candidates, the

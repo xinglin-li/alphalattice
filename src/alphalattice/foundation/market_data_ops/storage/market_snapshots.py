@@ -5,12 +5,13 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, wait
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager
 from contextvars import ContextVar, copy_context
 from datetime import date
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import RLock
 from typing import Any, Final
 from uuid import UUID, uuid4
 
@@ -25,6 +26,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
 from alphalattice.capabilities.domain_contracts.environment import file_trust
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.workspace_runtime.database import (
+    SELECTION_READER,
     MarketProjection,
     WorkspaceDatabase,
     bind_each_connection,
@@ -48,9 +50,16 @@ INDEX_REVISION: Final = "index_revision"
 """The anchor's marker of the version index, minted by each placement (`place_versions`) and by
 nothing else: a held selection is read again when it moves, not when a pending write lands."""
 UNIVERSE_SELECTION: Final = "universe_manifest_selection"
-type _ReadKey = tuple[str, object] | tuple[str, object, str | UUID]
-_READ: BoundedMemo[_ReadKey, MarketProjection] = BoundedMemo(capacity=4)
-"""Up to four projections, reusable across equivalent files within their owning Task."""
+type _ReadKey = tuple[str, object]
+_READ: BoundedMemo[_ReadKey, tuple[MarketProjection, set[str | UUID | None]]] = BoundedMemo(
+    capacity=4
+)
+"""Up to four projections, one per catalog root and selection (its anchor and sealed revision),
+each with the readers holding it (a Task, or a call outside any Task): read once while any holds
+it, and dropped at the last one's release."""
+_READ_LOCK = RLock()
+"""Orders a reader's admission against a release: a reader takes the held projection before it is
+dropped, or reads the selection again after it."""
 DATES = {
     "raw_bar": "session_date",
     "corporate_action": "effective_date",
@@ -904,23 +913,41 @@ def _require_held(connection: Any, bodies: Mapping[str, pa.Table | str]) -> None
         raise ValueError("market_data_ops.catalog_selection_unavailable")
 
 
-def _read_key(root: Path, selected: object) -> _ReadKey:
-    owner = market_projection_owner()
-    return (str(root), selected) if owner is None else (str(root), selected, owner)
-
-
 def _read_of(root: Path, selected: object) -> MarketProjection | None:
-    """Find this reader's proved selection across equivalent workspace files."""
-    return _READ.get(_read_key(root, selected))
+    """Hold the process's proved read of this selection across equivalent workspace files."""
+    key = (str(root), selected)
+    with _READ_LOCK:
+        held = _READ.get(key)
+        if held is None:
+            return None
+        held[1].add(market_projection_owner())
+        return held[0]
+
+
+@contextmanager
+def held_for_the_call() -> Iterator[None]:
+    """Outside any Task, hold the Market selection this call reads for the call alone, released
+    at its end; inside a Task, its Task holds it."""
+    if market_projection_owner() is not None:
+        yield
+        return
+    token = SELECTION_READER.set(uuid4())
+    try:
+        yield
+    finally:
+        try:
+            release_selection_reads()
+        finally:
+            SELECTION_READER.reset(token)
 
 
 def release_selection_reads() -> None:
-    """Release the current reader's selection bodies at the end of its Task."""
+    """Release the current reader's hold at the end of its Task; a projection goes at the last."""
     owner = market_projection_owner()
-    suffix = () if owner is None else (owner,)
-    for key in _READ:
-        if key[2:] == suffix:
-            with suppress(KeyError):
+    with _READ_LOCK:
+        for key, (_, holders) in list(_READ.items()):
+            holders.discard(owner)
+            if not holders:
                 del _READ[key]
 
 
@@ -932,21 +959,22 @@ def _read_selection(
     if generation is None:
         generation = _legacy_generation(connection)
     selected = (anchor, generation)
-    bodies = _read_of(root, selected)
-    if bodies is not None:
+    with _READ_LOCK:  # one read of a selection, whichever readers ask for it at once
+        bodies = _read_of(root, selected)
+        if bodies is not None:
+            return bodies
+        if not attached:
+            return None
+        relations = version_relations(VERSIONS, "workspace_market")
+        bodies = MarketProjection(
+            {
+                name: connection.sql(f"SELECT * FROM ({sql}) ORDER BY listing_id").to_arrow_table()
+                for name, sql in relations.items()
+            }
+        )
+        _require_held(connection, bodies)
+        _READ[str(root), selected] = bodies, {market_projection_owner()}
         return bodies
-    if not attached:
-        return None
-    relations = version_relations(VERSIONS, "workspace_market")
-    bodies = MarketProjection(
-        {
-            name: connection.sql(f"SELECT * FROM ({sql}) ORDER BY listing_id").to_arrow_table()
-            for name, sql in relations.items()
-        }
-    )
-    _require_held(connection, bodies)
-    _READ[_read_key(root, selected)] = bodies
-    return bodies
 
 
 def write_back(

@@ -51,7 +51,6 @@ from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.content_store import (
     full_proof,
     verified_array_read_scope,
-    verified_npz_arrays,
     verified_request_proof,
     verified_request_value,
     verified_source_value,
@@ -168,27 +167,6 @@ def _array_file(store: AlphaDevelopmentArtifactStore, **arrays: npt.NDArray[np.g
 
 def _arrays(store: AlphaDevelopmentArtifactStore, identity: str) -> dict[str, FloatArray]:
     values, _ = store._frozen_arrays_with_identity("lifecycle-arrays", identity)
-    return values
-
-
-def _array_values(
-    store: AlphaDevelopmentArtifactStore,
-    identity: str,
-    payload: bytes | memoryview,
-    file_identity: tuple[object, ...],
-) -> dict[str, FloatArray]:
-    values = verified_npz_arrays(
-        payload,
-        decode=immutable_npz_arrays,
-        identity=(
-            "alpha-development",
-            str(store.root),
-            "lifecycle-arrays",
-            identity,
-            *file_identity,
-        ),
-        sealed=True,  # a lifecycle-arrays body, read through the array door
-    )
     return values
 
 
@@ -1016,16 +994,29 @@ def _verify_prepared_values(
     values: dict[str, FloatArray] | None = None
 
     def check() -> None:
-        payload, file_identity = store._frozen_payload_with_identity(
-            "lifecycle-arrays", prepared.array_file_hash
-        )
+        if read_values:
+            # The values a caller reads are the sealed arrays every reader shares (`_arrays`):
+            # one decode, never a second copy beside it.
+            held, file_identity = store._frozen_arrays_with_identity(
+                "lifecycle-arrays", prepared.array_file_hash
+            )
 
-        def reconcile() -> None:
-            nonlocal values
-            decoded = _array_values(store, prepared.array_file_hash, payload, file_identity)
-            _check_prepared_values(prepared, decoded)
-            if read_values:
-                values = decoded
+            def reconcile() -> None:
+                nonlocal values
+                _check_prepared_values(prepared, held)
+                values = held
+
+        else:
+            payload, file_identity = store._frozen_payload_with_identity(
+                "lifecycle-arrays", prepared.array_file_hash
+            )
+
+            def reconcile() -> None:
+                # Decoded for this proof alone: no memo keeps them, since a proof is kept and
+                # never decodes again.
+                with span("serialize", "npz_decode"):
+                    decoded = dict(immutable_npz_arrays(payload))
+                _check_prepared_values(prepared, decoded)
 
         verified_request_proof(
             (

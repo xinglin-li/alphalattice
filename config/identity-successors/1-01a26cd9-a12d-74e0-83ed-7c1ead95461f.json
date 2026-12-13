@@ -1,0 +1,76 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:25ecfc9812e5c526c6ecfb99d9a9a4544ee1b7ed4212ceed559f66bc3cfe98f5",
+   "successor": "blake3:8e3e6720a3206e2d9c29a0c6b2841719484910f3caf4e0ad074f57eb5e77f329",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:166e26629156a9153ee0a6f0a635c57544c7ad697184ce0095f3db0ba77fd3c4",
+   "successor": "blake3:899e1ecc2f1f7b7bb2313633bb21e4e7c5f92ee38be943ad4aa7e0d1199ce1f0",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:0886c201ea7fc01cc12dcef3fdfe7215759f035324c2578e28bf3c0118cebaac",
+   "successor": "blake3:37cf47021c7ff5cbf6933619783da510dfa5d4954cfb8347de4e93459ddbbb8d",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:2a48a989542444f6328d290f408d6117a201382eab925575351f1437e521fc27",
+   "successor": "blake3:d586cbc7379219d12a9afcb42d56f043d07229676f4cc0879f6292eaaad4eb6b",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8381e8b85b0444493a900a92417a21b1a64f1b14e2e0468416e237bd44137f26",
+   "successor": "blake3:fd613401b4cef94a5f9b7dfa410bac6bcd6400bd9ae89b15a347350ba05ff9c6",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d6f33819e705392dd674c97b38d617f8b3c3fe44270888259cd14e666e185690",
+   "successor": "blake3:81651d18ae0c4602b90638a5e4b79ecfac03fa66a8581a4d28c7d002355a0d18",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:dca46960aa4b40b41e9b68b17d786f0caad846acf7c14229d443a5b4e9b8e955",
+   "successor": "blake3:44c2f27ea229f7b4c78e9f310eb86c737974ad94a861d110eb26840febfc0002",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7a85ea494b91b51ee9106f24be93f64db05fe6cdb5fa628987651ca4c51db2e5",
+   "successor": "blake3:5cdefb49f7b7361b87571865d1feca9e8c90bd15b7ee4d8a1a2ee0d78c055753",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:6933ff176358e979c4e182b7bc253181c496f3bd415acf8a4fac0feab1b5aef4",
+   "successor": "blake3:84f868a7e9b90df8ee9a2c0af0ec2a28d8cd4c2dbcd7b4a090fb1855e4350a9e",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:6933ff176358e979c4e182b7bc253181c496f3bd415acf8a4fac0feab1b5aef4",
+   "successor": "blake3:84f868a7e9b90df8ee9a2c0af0ec2a28d8cd4c2dbcd7b4a090fb1855e4350a9e",
+   "change": "Research runs use less memory by sharing one copy of market data",
+   "reason": "model renewal keeps none of the arrays it decodes, value readers share one sealed decode, and overlapping Tasks share one market selection read; every published result is unchanged (carried across composition on 66608588b703f79256c98dc54d10e1880aa22951)"
+  }
+ ]
+}

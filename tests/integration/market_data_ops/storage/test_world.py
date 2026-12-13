@@ -236,13 +236,14 @@ def test_selection_read_uses_the_writer_revision_without_visiting_version_rows(
     ):
         _, selected = generation(writer, writer_path)
         bodies = {"committed_raw_bars": pa.table({"listing_id": ["L"], "close": [101.0]})}
-        market_snapshots._READ[(str(root), selected)] = bodies
+        market_snapshots._READ[(str(root), selected)] = bodies, set()
         try:
             reader, copied = generation(copy, copy_path)
             assert copied == selected
             assert market_snapshots._read_selection(reader, False, copied, root=root) is bodies
         finally:
-            del market_snapshots._READ[(str(root), selected)]
+            market_snapshots.release_selection_reads()
+            assert (str(root), selected) not in market_snapshots._READ
 
     assert not any(
         market_snapshots.VERSIONS in sql or "market_delta" in sql for sql in statements

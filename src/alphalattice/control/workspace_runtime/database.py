@@ -37,6 +37,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1171,10 +1172,14 @@ _UNKNOWN_HOLDER = "workspace_database.file_held_by_an_unknown_holder"
 _OUTSIDE_HELD = "workspace_database.outside_access_meets_this_threads_connection"
 
 
+SELECTION_READER: ContextVar[UUID | None] = ContextVar("selection_reader", default=None)
+"""A Market read outside any Task: its call's own holder (`market_snapshots.held_for_the_call`)."""
+
+
 def market_projection_owner() -> str | UUID | None:
-    """Return the Task holding a Market read, if there is a Task in this context."""
+    """Return the Task holding a Market read, else the call holding it outside any Task."""
     lease = task_resource_owner()
-    return lease.holder if lease is not None else None
+    return lease.holder if lease is not None else SELECTION_READER.get()
 
 
 def _is_file_lock_refusal(error: duckdb.IOException) -> bool:

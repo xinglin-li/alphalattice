@@ -190,7 +190,7 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
         ending_tables.append(
             [
                 (name, ref(table))
-                for bodies in market_snapshots._READ.values()
+                for bodies, _ in market_snapshots._READ.values()
                 for name, table in bodies.items()
                 if table.num_rows
             ]
