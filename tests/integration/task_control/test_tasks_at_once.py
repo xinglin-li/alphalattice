@@ -207,7 +207,10 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
         (tables,) = ending_tables
         assert tables, f"market_selection.task_allocation_unobserved: {kind} {allocation}"
         alive = [name for name, table in tables if table() is not None]
-        assert not alive, f"market_selection.task_arrow_table_retained: {kind} {allocation} {alive}"
+        assert not alive, (
+            f"market_selection.task_arrow_table_retained: {kind} {allocation} {alive}"
+            + _holders(tables)  # read only on failure: a passing check keeps no reference
+        )
         ending_tables.clear()
 
     monkeypatch.setattr(market_snapshots, "release_selection_reads", observe_release)
@@ -236,6 +239,99 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
             sent = training.prepare(plan["plan_hash"], caller="HUMAN", dispatcher=live.dispatcher)
             live.dispatcher.drain_for_tests(timeout=600)
             check_end(live, UUID(str(sent["task_id"])), training.task_kind)
+
+
+def _holders(tables: list[tuple[str, Any]]) -> str:
+    """What keeps each table alive at a failed ending check, read only when the check fails.
+
+    A pyarrow Table, and a tuple or dict holding only such values, is not tracked by the
+    collector, so `gc.get_referrers` cannot see its holder. Each tracked object is searched
+    downward through those untracked containers, and each holder's referrers are followed up
+    to a module global, a frame or a class; one holder of several tables (a projection's
+    mapping) is named for each. Then the threads whose stacks hold a table, and whether each
+    table is still alive once the others die or 2 s pass, and after `gc.collect`. Each table
+    keeps its own lines, at most four, so a bound never hides one."""
+    import gc
+    import sys
+    import types
+    from threading import Event
+    from threading import enumerate as threads
+    from weakref import finalize
+
+    own = {id(frame) for frame in _stack(sys._getframe())}
+    # ids only: a strong reference here would keep a table alive through the later checks
+    targets = {id(ref()): f"#{i} {name}" for i, (name, ref) in enumerate(tables) if ref()}
+    found: dict[int, list[str]] = {target: [] for target in targets}
+
+    def inside(obj: object, depth: int) -> set[int]:
+        hits = set()
+        for inner in gc.get_referents(obj):
+            if id(inner) in targets:
+                hits.add(id(inner))
+            elif depth and type(inner) in (tuple, list, dict, set) and not gc.is_tracked(inner):
+                hits |= inside(inner, depth - 1)
+        return hits
+
+    def named(obj: object) -> str:
+        if isinstance(obj, types.FrameType):
+            return f"frame {obj.f_code.co_name} {obj.f_code.co_filename}:{obj.f_lineno}"
+        module = next((m for m, v in list(sys.modules.items()) if vars(v) is obj), None)
+        return f"module {module}" if module else type(obj).__qualname__
+
+    objects = gc.get_objects()  # read once; never a holder in a chain
+
+    def chain(obj: object) -> list[str]:
+        path, seen = [named(obj)], own | {id(obj), id(objects)}
+        for _ in range(6):
+            if path[-1].startswith(("module", "frame")):
+                break
+            up = [r for r in gc.get_referrers(obj) if id(r) not in seen]
+            seen.add(id(up))  # this search's own list, never a holder
+            if not up:
+                break
+            obj = next((r for r in up if named(r).startswith("module")), up[0])
+            seen.add(id(obj))
+            path.append(named(obj))
+        return path
+
+    for obj in objects:
+        hits = set() if id(obj) in own else {t for t in inside(obj, 4) if len(found[t]) < 4}
+        line = " <- ".join(chain(obj)) if hits else ""
+        for target in hits:
+            found[target].append(f"held by {line}")
+    objects.clear()  # it holds every tracked object: a cycle must be free to die below
+    obj = None
+
+    def stacks() -> None:  # its frames end with it, before either liveness reading
+        names = {thread.ident: thread.name for thread in threads()}
+        for ident, frame in sys._current_frames().items():
+            for f in _stack(frame):
+                for target in {id(v) for v in list(f.f_locals.values())} & found.keys():
+                    where = f"{f.f_code.co_name} {f.f_code.co_filename}:{f.f_lineno}"
+                    found[target].append(f"thread {names.get(ident)} frame {where}")
+
+    stacks()
+    dead, live = Event(), [ref for _, ref in tables if ref() is not None]
+    for ref in live:
+        if (table := ref()) is not None:
+            finalize(table, lambda: live.pop() if len(live) > 1 else dead.set())
+    table = None
+    dead.wait(2)  # the step itself: every table's death, bounded at 2 s
+    later = [name for name, ref in tables if ref() is not None]
+    gc.collect()
+    collected = [name for name, ref in tables if ref() is not None]
+    return (
+        "".join(f"\n{targets[t]}: {lines or ['no tracked holder']}" for t, lines in found.items())
+        + f"\nalive after up to 2 s: {later}\nalive after gc.collect: {collected}"
+    )
+
+
+def _stack(frame: Any) -> list[Any]:
+    frames = []
+    while frame is not None:
+        frames.append(frame)
+        frame = frame.f_back
+    return frames
 
 
 _KINDS = {"factor": "factor.screening-development", "risk": "risk.covariance-development"}
