@@ -153,6 +153,72 @@ def import_clock_threads(tmp_path: Path, monkeypatch) -> None:
         assert guard.library_import_seconds > 0
 
 
+def bystander_threads(tmp_path: Path) -> None:
+    """A unit test's contract judges every thread the test starts, in any phase, never one already
+    running when the contract was made (the process timer, a kept pool): that thread reads outside
+    the test's root and lives on. A thread started in setup and read in call, or started in call and
+    read in teardown, is refused by name; an integration contract refuses an older thread's
+    non-loopback socket."""
+    import socket
+    import threading
+    from types import SimpleNamespace
+
+    from devtools.testing.contracts import LayerContract
+
+    outside = Path(__file__)  # a project file, outside the test's temporary root
+    outcomes: dict[str, object] = {}
+
+    def later(name: str, gate: threading.Event, act) -> threading.Thread:
+        def run() -> None:
+            assert gate.wait(30), "the phase never came"
+            try:
+                outcomes[name] = act()
+            except AssertionError as refusal:
+                outcomes[name] = str(refusal)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
+
+    def read() -> bool:
+        return len(outside.read_bytes()) > 0
+
+    older_go, setup_go, call_go = threading.Event(), threading.Event(), threading.Event()
+    older = later("bystander", older_go, read)  # alive before the contract is made
+    guard = LayerContract("unit", tmp_path, ({"kind": "module", "name": "refused_backend"},))
+    with guard.active():  # setup
+        from_setup = later("setup-in-call", setup_go, read)
+    with guard.active():  # call
+        older_go.set()
+        setup_go.set()
+        older.join(30)
+        from_setup.join(30)
+        from_call = later("call-in-teardown", call_go, read)
+    with guard.active():  # teardown
+        call_go.set()
+        from_call.join(30)
+    assert outcomes["bystander"] is True, outcomes
+    refused = "testing.layer_contract: unit file outside temporary root"
+    assert refused in str(outcomes["setup-in-call"]), outcomes
+    assert refused in str(outcomes["call-in-teardown"]), outcomes
+
+    def connect() -> bool:  # the audit event alone: no socket is made and nothing is sent
+        integration.note(
+            "socket.connect", (SimpleNamespace(family=socket.AF_INET), ("192.0.2.1", 9))
+        )
+        return True
+
+    socket_go = threading.Event()
+    older = later("integration-socket", socket_go, connect)  # alive before the contract is made
+    integration = LayerContract("integration", tmp_path)
+    with integration.active():
+        socket_go.set()
+        older.join(30)
+    assert "testing.layer_contract: integration socket.connect" in str(
+        outcomes["integration-socket"]
+    ), outcomes
+
+
 def native_loads(tmp_path: Path, monkeypatch, case: str, refused: bool) -> None:
     """A unit test's native loads: the identity owner's file stamp and what a library's import
     loads or imports are admitted; a product module's import load and a load outside any import
@@ -275,6 +341,9 @@ def test_explicit_layers_refuse_resources_and_keep_their_execution_bound(
         return
     if case == "load-import-clock-threads":
         import_clock_threads(tmp_path, monkeypatch)
+        return
+    if case == "load-bystander-threads":
+        bystander_threads(tmp_path)
         return
     if case.startswith("load-"):
         native_loads(tmp_path, monkeypatch, case, refused)
