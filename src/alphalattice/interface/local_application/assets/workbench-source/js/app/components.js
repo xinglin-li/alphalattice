@@ -800,8 +800,8 @@ function refCell(uri) {
 /* A hash as one cell: its leading `n` characters, the whole on hover, the copy glyph beside it. */
 function hashCell(h, n = SHORT.hash) {
   if (!h) return '';
-  const s = String(h);
-  return html`<span class="run-ref"><span class="mono" data-tip="${s}">${s.length > n ? s.slice(0, n) + '…' : s}</span>${btnAttrs(icon('copy'), 'copy-text', s, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
+  const s = String(h), hex = s.replace(/^[a-z][a-z0-9]*:(?=[0-9a-f]{32,}$)/i, ''); // a typed hash shows its hex, as short() cuts it
+  return html`<span class="run-ref"><span class="mono" data-tip="${s}">${hex.length > n ? hex.slice(0, n) + '…' : hex}</span>${btnAttrs(icon('copy'), 'copy-text', s, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
 }
 /* A locator or a path by its ends -- its scheme and host, then its last segment, the middle elided --
  * cut at its column's edge if even that is too long, whole on hover; `locatorCell` adds the copy glyph. */
@@ -1051,7 +1051,7 @@ function objectRow({lead: ic = '', state = null, name = '', why = '', ref = '', 
     const column = slots?.columns ? html` data-column="${slots.columns[i]}"` : '';
     return !p ? html`<span data-empty${column}></span>` : Array.isArray(p) ? html`<span${column}${p[2] === 'drop' ? ' data-drop' : ''}>${p[0] ? icon(p[0]) : ''}${p[1]}</span>` : html`<span${column}>${p}</span>`;
   }) : [];
-  const props = facts.length || ref ? html`<span class="list-row-props"${slots?.columns ? html` data-columns="${slots.columns.join(' ')}"` : ''}>${facts}${ref ? html`<span class="list-row-ref mono" data-column="ref">${ref}</span>` : ''}</span>` : '';
+  const props = facts.length || ref ? html`<span class="list-row-props"${slots?.columns ? html` data-columns="${slots.columns.join(' ')}"` : ''}>${facts}${ref ? html`<span class="list-row-ref mono" data-column="ref" data-tip="${t('Reference')}">${ref}</span>` : ''}</span>` : ''; // the identifier is a labeled detail; the row's name is what a person recognizes
   const time = slots?.time ? html`<span class="list-row-time" data-column="time">${slots.time}</span>` : '';
   const actions = slots?.actions ? html`<span class="row-actions">${rowMenu(slots.actions)}</span>` : '';
   return html`<div class="list-row ${cls}" data-row${slots?.columns ? html` data-row-columns="${slots.columns.join(' ')}"` : ''}${leadKind ? html` data-lead="${leadKind}"` : ''}${slots?.selected ? ' aria-current="true"' : ''}${slots?.key ? html` data-key="${slots.key}"` : ''}${slots?.attrs ? html` ${slots.attrs}` : ''}>${lead}${main}${props}${time}${actions}${to && !slots?.actions ? icon('chevron') : slots?.actions ? '' : html`<span class="icon chevron-slot" aria-hidden="true"></span>`}${slots?.under || ''}</div>`;
@@ -1152,7 +1152,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   const lede = m ? raw(m[1]) : typeof meta === 'string' ? meta : '';
   const top = html`<template class="page-menu">${railTools(tools)}</template><template class="page-actions">${actions}</template>${lede ? html`<template class="page-info">${lede}</template>` : ''}${state && !details.object ? html`<template class="page-state">${state}</template>` : ''}`;
   const chosen = details.object ? details.top : html`${details.top || ''}${details.subject || ''}`;
-  const controls = String(chosen || '').trim() ? html`<div class="page-controls" role="group" aria-label="${t('What this page shows')}">${chosen}</div>` : '';
+  const controls = !isBlank(chosen) ? html`<div class="page-controls" role="group" aria-label="${t('What this page shows')}">${chosen}</div>` : '';
   // laws 122-123: the chosen object this page reads (`details.scope`: {name, href, self}) opens
   // the path; the frame reads the template after the paint. `self`: the page is the object's own.
   const scope = details.scope ? html`<template class="page-scope" data-href="${details.scope.href || ''}" data-self="${details.scope.self ? 'true' : 'false'}">${details.scope.name}</template>` : '';
@@ -1495,7 +1495,7 @@ function fitCharts(root = document) {
     const id = target.dataset.chartId || 'portfolio', spec = CHART_ROWS.get(id);
     if (!spec) continue;
     const compact = wrap.classList.contains('chart-module');
-    wrap.outerHTML = String(chart(spec.kind, compact, {id, rows: spec.rows, lines: spec.lines, window: spec.window, tick: spec.tick, axis: spec.axis, value: spec.value, note: spec.note, title: spec.title, label: spec.label, geometry: {w: width, h: height, pad: chartGeometry().pad}}));
+    wrap.outerHTML = markupOf(chart(spec.kind, compact, {id, rows: spec.rows, lines: spec.lines, window: spec.window, tick: spec.tick, axis: spec.axis, value: spec.value, note: spec.note, title: spec.title, label: spec.label, geometry: {w: width, h: height, pad: chartGeometry().pad}}));
     fitted += 1;
   }
   return fitted;
@@ -1805,6 +1805,18 @@ const CODE_WORDS = {
   NO_COMMON_INTERSECTION_OR_ZERO_FILL: 'No common intersection or zero filling',
   NO_STATISTICAL_SIGNIFICANCE_OR_SELECTION_CLAIM: 'No statistical significance or selection claim',
   'unstructured document': 'Unstructured document',
+  // The plugin registry's lifecycle and what a capability's run may change (Plugins).
+  "DISCOVERED": "plugins.state.discovered",
+  "EVICTED": "Evicted",
+  "READ_ONLY": "plugins.effect.read_only",
+  "STAGING_WRITE": "plugins.effect.staging_write",
+  "LEDGER_COMMIT": "plugins.effect.ledger_commit",
+  // what Portfolio's Research context says of a book's realized forward performance and holdings
+  "NO_INSTALLED_STRATEGY": "portfolio.forward_status.no_installed_strategy",
+  "NO_REALIZED_FORWARD_PUBLICATION": "portfolio.forward_status.no_realized_forward_publication",
+  "NO_RECORDED_FORWARD_HOLDINGS": "portfolio.forward_status.no_recorded_forward_holdings",
+  "RECORDED_REALIZED_FORWARD_WINDOW": "portfolio.forward_status.recorded_realized_forward_window",
+  "COST_LANE_NOT_RECORDED": "portfolio.forward_status.cost_lane_not_recorded",
   // Existing bilingual owner states, source metadata, structure and claim limits.
   "ABANDONED": "Abandoned",
   "ACCEPTED": "Accepted",
@@ -2220,7 +2232,7 @@ const CODE_WORDS = {
   // the evidence service's reuse counters, since it started
   excerpt_reuses: 'Excerpts reused', canonical_reuses: 'Canonical texts reused', canonical_revisions_damaged: 'Canonical texts found damaged', selection_reuses: 'Selections reused', generation_releases: 'Index generations released', generation_builds_avoided: 'Index builds avoided',
   // the artifacts a Task's owner reads back, and why one cannot be
-  PortfolioResearchResult: 'Portfolio result', ResearchExecutionEvidence: 'Experiment evidence',
+  PortfolioResearchResult: 'Portfolio result', ResearchExecutionEvidence: 'Experiment evidence', PortfolioReviewPublication: 'Review publication',
   'tasks.artifact_readback_absent': 'Its owner found no artifact', 'tasks.artifact_readback_failed': 'Its owner could not read it back',
   // a backup's refusals and its last automatic attempt's failure, in words
   'workspace_backup.refused': 'The backup was refused', 'workspace_backup.object_changed_while_copied': 'A file changed while it was copied', 'workspace_backup.root_inside_workspace': 'The backup root is inside the workspace', 'workspace_backup.workspace_id_invalid': 'The workspace identity is invalid', 'workspace_backup.generation_invalid': 'A kept generation is invalid', 'workspace_backup.generations_kept_invalid': 'The kept count is invalid', 'workspace_backup.table_not_held': 'A held table is missing', 'workspace_backup.object_invalid': 'A stored object is invalid',
@@ -2351,11 +2363,14 @@ Object.assign(CODE_LINES, {
   "alternative_evidence.artifact_unavailable": "The named evidence artifact could not be read. Its contents are unknown. Inspect storage and backup list; restore a generation that holds it into a new directory before reading it there.",
   "task_control.task_not_found": "The named Task is not held by Task Control in this workspace. Read workspace show and backup list; restore a generation that holds it into a new directory, or follow the offered owner action to plan new work.",
 });
-const explainCode = (message) => { const s = String(message || ''); const code = Object.keys(CODE_LINES).find((k) => s.includes(k)); return code ? t(CODE_LINES[code]) : ''; };
+/* A code whose words live in the product's message catalog (config/registries/messages.json, their one home):
+ * its words in the reader's language, through t(). */
+const catalogWord = (code) => (typeof MESSAGE_WORDS === 'object' && typeof code === 'string' && Object.hasOwn(MESSAGE_WORDS, code) ? code : '');
+const explainCode = (message) => { const s = String(message || ''); const code = Object.keys(CODE_LINES).find((k) => s.includes(k)); const listed = catalogWord(s.match(/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+/)?.[0]); return code ? t(CODE_LINES[code]) : listed ? t(listed) : ''; };
 /* LABELS from labels.json owns installed titles and their Chinese form; ids stay in code cell tips/copy. */
 const labelOf = (id) => (typeof LABELS !== 'undefined' && id !== null && id !== undefined && Object.prototype.hasOwnProperty.call(LABELS, String(id)) ? LABELS[String(id)] : null);
 const labelWords = (label) => (typeof I18N !== 'undefined' && I18N.locale === 'zh-CN' ? label.title_zh : label.title);
-const declaredCodeWord = (code) => CODE_WORDS[code] || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || '';
+const declaredCodeWord = (code) => CODE_WORDS[code] || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
 const codeWords = (code) => {
   if (code === null || code === undefined || code === '') return '';
   if (labelOf(code)) return labelWords(labelOf(code));
@@ -2528,7 +2543,8 @@ const LOBBY = {shown: PARAMETER_VALUES['lobby-rows']}; // a group's rows before 
  * run it is a handle and stays where it is; inside a word, a readable id up to three handles long is kept
  * whole, a longer one to the end of that word. */
 const short = (v, n = SHORT.id) => {
-  const s = String(v || ''), sep = /[-_:./\s]/;
+  // a typed hash (`blake3:<hex>`) is cut on its hex: the algorithm's name is no handle (rows read `blake3:1`)
+  const s = String(v || '').replace(/^[a-z][a-z0-9]*:(?=[0-9a-f]{32,}$)/i, ''), sep = /[-_:./\s]/;
   if (s.length <= n) return s;
   let a = n, b = n;
   while (a > 0 && !sep.test(s[a - 1])) a--;

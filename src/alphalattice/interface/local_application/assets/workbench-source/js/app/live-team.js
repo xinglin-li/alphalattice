@@ -691,7 +691,7 @@ const LiveTeam = (() => {
     if (members.length < 2) return '';
     const chip = (pt) => {
       const {made, latest} = TeamMembers.activities(pt, all, ROLE_SAME, MESSAGE_KINDS), pressed = actor === pt.id;
-      const declared = String(roleLabel(pt, s)).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); // who it declared itself to be (law 17: the lead is a declaration)
+      const declared = textOf(roleLabel(pt, s)).replace(/\s+/g, ' ').trim(); // who it declared itself to be (law 17: the lead is a declaration)
       const differs = [...pt.usage.values()].flatMap((u) => u.pinDiffers);
       const tip = [declared, made || t('No exchange retained'), latest ? `${t('Latest contribution')} ${clock(latest.at)}` : '', pt.sharedUsage ? t('Usage shown with this thread’s first role') : usageWords(pt), pinWords(pt), differs.length ? t('differs from its card: {what}', {what: [...new Set(differs)].map((x) => codeWords(x)).join(', ')}) : ''].filter(Boolean).join(' · ');
       return btnAttrs(html`${icon(ROLE_ICONS[pt.displayRole] || roleIcon(s, pt.id))}<span>${pt.displayRole ? roleName(pt.displayRole) : actorName(s, pt.id)}</span>${differs.length ? icon('warning') : ''}`, 'team-actor', pressed ? '' : pt.id, 'team-chip team-member-chip', html`aria-pressed="${pressed}" data-role="${ROLE_TONES[pt.displayRole] || roleTone(s, pt.id)}" data-declared-role="${[...pt.roles].join(' ')}" data-tip="${tip}"`);

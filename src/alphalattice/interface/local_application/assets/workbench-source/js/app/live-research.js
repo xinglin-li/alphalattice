@@ -577,7 +577,7 @@ const LiveResearch = (() => {
     const at=b.document_location, most=b.expected?.['portfolio.policy.top_k']?.maximum, next=b.next_requests || {}, draft=next.portfolio_draft, promote=next.promote;
     const words=[at ? t('The YAML stopped at line {line}, column {column}.',{line:at.line,column:at.column}) : '',most!=null ? t('At most {n} names: the listings the Alpha study scored.',{n:count(most)}) : ''].filter(Boolean).join(' ');
     const ways=html`${draft?.task_id && draft?.candidate_id ? btn(t('Open the Portfolio draft again'),'research-portfolio-redraft',JSON.stringify([draft.task_id,draft.candidate_id]),'button compact') : ''}${promote?.task_id ? btn(t('Open the explored study'),'task-result',promote.task_id,'button compact') : ''}`;
-    return words || String(ways) ? html`${words ? html`<p class="caption">${words}</p>` : ''}${String(ways) ? html`<div class="flow">${ways}</div>` : ''}` : '';
+    return words || !isBlank(ways) ? html`${words ? html`<p class="caption">${words}</p>` : ''}${!isBlank(ways) ? html`<div class="flow">${ways}</div>` : ''}` : '';
   }
   function reviewRun() {
     if(!S.plan || S.busy) return;
@@ -1049,7 +1049,7 @@ const LiveResearch = (() => {
     dirty:unsaved,observe,watch,dismissWork,readWork:()=>readWork(false,true),guideRead,guideChange,guideOpen,entryState,
     // the area's words and declared scope for the Task on the page, for consumers without the composed area
     declaredOf,
-    sceneFacts:()=>{const w=S.work,kind=familyOf(w),d=declaredFor(w),count=declaredCount(d,kind);return {family:kind || null,title:familyWords(w).title,reader:familyWords(w).reader,count:count ? String(count).replace(/<[^>]+>/g,'') : t('1 unit'),declared:String(declaredLine(d,kind,w?.view || {})),calls:d?.calls!=null ? t(d.callsCounted ? '{n} recorded by the completing execution' : '{n} estimated by the PLAN for a fresh execution',{n:d.calls}) : t('not previewed on this page')};},
+    sceneFacts:()=>{const w=S.work,kind=familyOf(w),d=declaredFor(w),count=declaredCount(d,kind);return {family:kind || null,title:familyWords(w).title,reader:familyWords(w).reader,count:count ? textOf(count) : t('1 unit'),declared:markupOf(declaredLine(d,kind,w?.view || {})),calls:d?.calls!=null ? t(d.callsCounted ? '{n} recorded by the completing execution' : '{n} estimated by the PLAN for a fresh execution',{n:d.calls}) : t('not previewed on this page')};},
     // An explicit move into the editor from another page (the preparation scene, the inputs page)
     // makes the one history entry for the place being left, like every other explicit navigation.
     useInput:async key=>{const chosen=Data.navigationIntent();if(unsaved()&&!(await askReplace()))return;if(!Data.navigationCurrent(chosen))return;S.initialized=true;S.handoff=null;objectEntry('page:lab');app.page='lab';replaceHash({page:'lab',origin:'',draft_source:''});const loading=load('factor.screening-development',key),navigation=Data.navigationIntent();await loading;if(Data.navigationCurrent(navigation))replaceHash({page:'lab',...routeContext()});},

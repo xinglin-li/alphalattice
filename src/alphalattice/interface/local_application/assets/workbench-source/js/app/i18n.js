@@ -222,9 +222,9 @@ const I18N = (() => {
   }
 
   return {
-    t: (key, vars) => validCatalog() ? message(key, vars, t) : '',
+    t: (key, vars) => validCatalog() ? composed(vars, (v) => message(key, v, t)) : '',
     said: (text) => validCatalog() ? message(text, null, said) : '',
-    plural: (count, one, many, vars) => validCatalog() ? plural(count, one, many, vars) : '',
+    plural: (count, one, many, vars) => validCatalog() ? composed(vars, (v) => plural(count, one, many, v)) : '',
     set,
     ensure,
     get locale() {
@@ -247,6 +247,17 @@ const I18N = (() => {
     if (!Object.hasOwn(words, key)) return legacy(text, vars);
     return raw.match(/^\s*/)[0] +
       interpolate(words[key][locale === 'zh-CN' ? 'zh-CN' : 'en'], vars) + raw.match(/\s*$/)[0];
+  }
+  /* A sentence whose slot holds a fragment (a number in its mono span) stays a fragment: the
+   * sentence is translated around a mark in that slot, its words escaped and the fragment kept,
+   * where interpolating the fragment as text would print its tags. */
+  function composed(vars, sentence) {
+    const fragments = [];
+    const marked = vars && typeof Markup !== 'undefined' && Object.values(vars).some((v) => v instanceof Markup)
+      ? Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, v instanceof Markup ? '\u0001' + (fragments.push(v) - 1) + '\u0001' : v]))
+      : null;
+    if (!marked) return sentence(vars);
+    return raw(sentence(marked).split(/\u0001(\d+)\u0001/).map((part, i) => (i % 2 ? fragments[part].markup : esc(part))).join(''));
   }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;

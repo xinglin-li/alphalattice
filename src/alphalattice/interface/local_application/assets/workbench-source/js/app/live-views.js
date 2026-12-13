@@ -89,7 +89,8 @@ const LiveViews = (() => {
       parts.push(taskKind); words.push(taskKind);
     }
     else { parts.push(entry?.strategy_package_id); words.push(entry?.strategy_package_id ? codeWords(entry.strategy_package_id) : ''); }
-    const [type, value] = String(entry?.entry_id || (declared?.task_id ? 'task:' + declared.task_id : '')).split(':');
+    // an entry id is `<type>:<reference>`, the reference itself typed (`result:blake3:<hex>`): split at its first colon only
+    const [, type = '', value = ''] = /^([^:]*):?(.*)$/.exec(String(entry?.entry_id || (declared?.task_id ? 'task:' + declared.task_id : '')));
     const sessions = declared?.sessions;
     return {
       summary: parts.filter(Boolean).join(' · '),
@@ -413,7 +414,7 @@ const LiveViews = (() => {
   /* Outcome first, then the person's decisions and moving work; the audit stays in History. */
   function homeGroups(unprepared) {
     const reading=Data.homeOutcome(), outcome=homeOutcomeRows(reading), decide=decisionRows(), running=runningGroup(), deliveries=homeDeliveries(reading);
-    if(!outcome.length && !decide.length && !String(running).trim() && !deliveries.length)return html`${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
+    if(!outcome.length && !decide.length && isBlank(running) && !deliveries.length)return html`${stackSlot('homeRunning','')}${emptyState(t('No saved research yet.'), unprepared ? '' : link(t('New experiment'),'lab','button primary'),'page-empty')}`;
     return html`${group(t('Positions'),outcome,undefined,null)}${decisionGroup(decide)}${stackSlot('homeRunning',running)}${group(t('Latest deliveries'),deliveries,undefined,deliveries.length,'','',LOBBY.shown)}`;
   }
   function overview() {
@@ -685,8 +686,8 @@ const LiveViews = (() => {
       const f=Data.forwardPerformance(), p=f?.selected_window_metric_provenance || {};
       if(key==='observation') return row ? html`<p class="proof-intro">${t('The realized per-session net return as supplied by Portfolio.')}</p>${kv([[t('Formation session'),row.formation_session || ''],[t('Entry session'),row.entry_session || ''],[t('Holding end'),row.holding_end_session || ''],[t('Net simple return'),row.net_simple_return ?? '']])}` : t('No realized observation is recorded for this window.');
       if(key in Data.metrics() || metricAbsence(key)) return html`<p class="proof-intro">${t('Owner-reported metric for the selected realized window; never combined with historical research metrics.')}</p>${kv([[t('Published metric'),key],[t('Value'),Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key],6) : absentMetric(key)],[t('Value as returned'),f?.selected_window_metrics?.[({annual:'annualized_return',vol:'annualized_volatility',drawdown:'maximum_drawdown',sharpe:'sharpe',sortino:'sortino'})[key]] ?? ''],[t('Unit'),['annual','vol','drawdown'].includes(key)?'%':'ratio'],[t('Owner return unit'),p.return_unit || 'FRACTION'],[t('Window'),`${p.selected_start || ''} — ${p.selected_end || ''}`],[t('Window proof'),hashCell(p.window_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('Source book task'),hashCell(p.source_book_task_id,Infinity)],[t('Observed through'),p.observed_through || ''],[t('Published'),p.published_at || ''],[t('Annualization sessions'),p.annualization_sessions_per_year ?? ''],[t('Volatility degrees of freedom'),p.volatility_degrees_of_freedom ?? ''],[t('Sharpe cash return per session'),p.sharpe_cash_return_per_session ?? ''],[t('Sortino downside threshold'),p.sortino_downside_threshold ?? ''],[t('Claim'),p.claim ? t(p.claim) : ''],[t('Execution basis'),p.execution_basis ? t(p.execution_basis) : '']])}`;
-      if(Data.performanceMode?.()==='forward' && key in {annual:1,vol:1,drawdown:1,sharpe:1,sortino:1}) return html`<p class="proof-intro">${t('No eligible realized forward publication was returned for this book and cost lane.')}</p>${kv([[t('Status'),f?.status || ''],[t('Requested exact book task'),hashCell(Data.subject()?.task_id,Infinity)]])}`;
-      if(key==='context') return html`<p class="proof-intro">${t('Realized forward performance is an owner readback for the exact installed book and cost lane.')}</p>${kv([[t('Status'),f?.status || ''],[t('Strategy package'),hashCell(p.strategy_package_hash)],[t('Checkpoint'),hashCell(p.checkpoint_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('History prefix'),hashCell(p.history_prefix_hash)],[t('Settlement path'),hashCell(p.settlement_path_hash)],[t('Source snapshot'),hashCell(p.source_snapshot_hash)],[t('Window proof'),hashCell(p.window_hash)]])}`;
+      if(Data.performanceMode?.()==='forward' && key in {annual:1,vol:1,drawdown:1,sharpe:1,sortino:1}) return html`<p class="proof-intro">${t('No eligible realized forward publication was returned for this book and cost lane.')}</p>${kv([[t('Status'),f?.status ? coded(f.status) : ''],[t('Requested exact book task'),hashCell(Data.subject()?.task_id,Infinity)]])}`;
+      if(key==='context') return html`<p class="proof-intro">${t('Realized forward performance is an owner readback for the exact installed book and cost lane.')}</p>${kv([[t('Status'),f?.status ? coded(f.status) : ''],[t('Strategy package'),hashCell(p.strategy_package_hash)],[t('Checkpoint'),hashCell(p.checkpoint_hash)],[t('Publication'),hashCell(p.publication_hash)],[t('History prefix'),hashCell(p.history_prefix_hash)],[t('Settlement path'),hashCell(p.settlement_path_hash)],[t('Source snapshot'),hashCell(p.source_snapshot_hash)],[t('Window proof'),hashCell(p.window_hash)]])}`;
     }
     if (app.page === 'portfolio' && Data.performanceMode?.() === 'historical' && Data.rollingPerformance?.()) {
       const rolling = Data.rollingPerformance(), metrics = rolling.metrics || {}, fields = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino'};

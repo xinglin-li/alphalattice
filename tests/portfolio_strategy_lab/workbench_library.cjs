@@ -123,6 +123,10 @@ library.into = (c, appDir) => {
     if (!c.Data.posts) c.Data.posts = (op) => routes[op]?.method === 'POST';
     c.Data.route = (op) => { if (!routes[op]) throw Error('local_web.operation_route_absent: ' + op); return routes[op].path; };
   }
+  // html.js's reads of a fragment, for a context whose html is its own stub (a fragment there is its markup string)
+  if (!('markupOf' in c)) c.markupOf = (value) => Array.isArray(value) ? value.map(c.markupOf).join('') : String(value ?? '');
+  if (!('isBlank' in c)) c.isBlank = (value) => !c.markupOf(value).trim();
+  if (!('textOf' in c)) c.textOf = (value) => c.markupOf(value).replace(/<[^>]*>/g, '');
   // the reading helpers (`when`) read the locale: a context reads English unless it says otherwise
   if (!('I18N' in c)) c.I18N = {zh: false};
   if (!('said' in c)) c.said = (value) => c.I18N.said ? c.I18N.said(value) : c.t(String(value ?? ''));

@@ -196,8 +196,8 @@ function performanceReader(source,locale,theme,width) {
   let selectedMode='forward';
   const view={...c,app:{...app},PAGES:{},ACTIONS:{},ON_INPUT:{},ON_CHANGE:{},
     innerWidth:width,window:{ALPHA_PRODUCT:true},document:{documentElement:{lang:'en'},body:{dataset:{theme}}},
-    raw:(markup)=>markup,railTools:()=>'',Inspect:{...c.Inspect,hasFacts:()=>false},
-    CODE_WORDS:{},STATES:{},stageWord:()=>null,LABELS:ownerLabels,
+    raw:(markup)=>markup,isBlank:(markup)=>!String(markup ?? '').trim(),railTools:()=>'',Inspect:{...c.Inspect,hasFacts:()=>false},
+    CODE_WORDS:{},STATES:{},stageWord:()=>null,catalogWord:()=>'',LABELS:ownerLabels,
     LiveViews:{...c.LiveViews},
     Data:{...Data,raw:()=>owner,subject:()=>owner.subject,forwardPerformance:()=>owner.forward_performance,
       performanceMode:()=>selectedMode,series:()=>selectedMode==='forward' ? owner.forward_performance?.available===true ? owner.forward_performance.series || [] : [] : historicalRows},
@@ -207,6 +207,8 @@ function performanceReader(source,locale,theme,width) {
   vm.runInContext(fs.readFileSync(path.join(appDir,'i18n.js'),'utf8'),view,{filename:'i18n.js'});
   vm.runInContext(componentsSource.slice(emptyFrom,emptyTo)+componentsSource.slice(wordsFrom,wordsTo)+codedSource+componentsSource.slice(headFrom,headTo),view,{filename:'components-performance-readers.js'});
   vm.runInContext(viewsSource.slice(strategyFactsFrom,strategyFactsTo)+'\nglobalThis.strategyFacts=studyFacts;',view,{filename:'shared-study-naming.js'});
+  // a result entry's reference is itself typed (`result:blake3:<hex>`): its row reads the hex handle, never `blake3`
+  {const hex='ab'.repeat(32),{short}=library(appDir);view.shortRef=(v)=>short(v,8);view.REFERENCE_WORDS={};assert.equal(view.strategyFacts(null,{entry_id:'result:blake3:'+hex}).ref,hex.slice(0,8),'a typed result reference reads its hex handle');delete view.shortRef;delete view.REFERENCE_WORDS;}
   view.LiveViews.studyFacts=view.strategyFacts;
   vm.runInContext('globalThis.translate=t;globalThis.chooseLocale=I18N.set;',view);
   view.chooseLocale(locale);

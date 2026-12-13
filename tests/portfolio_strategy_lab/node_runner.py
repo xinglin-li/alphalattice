@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +54,26 @@ def run_node(
         if directory.is_absolute():
             environment["PLAYWRIGHT_BROWSERS_PATH"] = str(directory.resolve())
     kwargs["env"] = environment
-    return spawn.run([node, *arguments], **kwargs)
+    if not kwargs.pop("check", False):
+        return spawn.run([node, *arguments], **kwargs)
+    # A checked harness that fails on node:assert fails its test with that assertion, not as a
+    # crash; any other non-zero exit stays the CalledProcessError it is.
+    piped = not kwargs.get("capture_output") and "stderr" not in kwargs
+    if piped:
+        kwargs["stderr"] = subprocess.PIPE
+    ran = spawn.run([node, *arguments], **kwargs)
+    said = (
+        ran.stderr
+        if isinstance(ran.stderr, str)
+        else (ran.stderr or b"").decode("utf-8", "replace")
+    )
+    if piped:
+        sys.stderr.write(said)
+    if ran.returncode and re.search(r"(?m)^AssertionError\b", said):
+        raise AssertionError(said[-4000:])
+    if ran.returncode:
+        raise subprocess.CalledProcessError(ran.returncode, ran.args, ran.stdout, ran.stderr)
+    return ran
 
 
 _CATALOG_READER = r"""

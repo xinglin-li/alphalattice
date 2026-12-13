@@ -42,7 +42,7 @@ const LiveTasks = (() => {
   function paintCurrent() {
     const home=app.page==='overview', slot=$(home ? '#homeRunning' : '#currentWork');
     if(!slot)return;
-    const content=String(LiveViews.runningGroup(!home));
+    const content=markupOf(LiveViews.runningGroup(!home));
     if(currentPaint.get(slot)!==content){const saved=preserveSurface(slot);fillStackSlot(slot,content);currentPaint.set(slot,content);restoreSurface(saved);}
   }
   /* Keep polling while work is in progress or the selected activation's STATUS answer is due. */
@@ -336,7 +336,7 @@ const LiveTasks = (() => {
    * Center page is patched section by section. */
   function refreshInspector() {
     if(S.selected && Window.inspectorMode()==='task' && Window.openedBy('task',S.selected)) { // the card shows the selected Task: while another Task's record is read, the one shown stays whole (law 149: no collapse on a switch)
-      const body=runBody(), markup=String(body);
+      const body=runBody(), markup=markupOf(body);
       if(S.painted!==markup) { Window.setInspectorBody(body); S.painted=markup; }
     }
   }
@@ -426,7 +426,7 @@ const LiveTasks = (() => {
     // law 149 (the user, 2026-09-24: 侧栏点出来会闪烁): the record opens whole -- read first and shown
     // once, the list giving way in the same frame; a read slower than OPEN_WAIT shows its skeleton first
     const closed=({nextMode}={})=>{ if(S.selected===id) { completed=null; S.selected=null; S.record=null; S.view=null; S.status=null; S.remedy=null; S.painted=''; clearTimeout(S.timer); if(hashParams().get('task')===id && (nextMode!=='record' || app.page!=='tasks')) replaceHash({task:''}); patchMain(); } };
-    const show=()=>{ if(!wanted() || S.selected!==id || (Window.inspectorMode()==='task' && Window.openedBy('task',id))) return; const nextMode=Inspect.addressedMode(); if(nextMode!=='task' || hashParams().get('task')!==id) { closed({nextMode}); return; } const recorded=S.record; Window.openInspector({mode:'task', readHeader:()=>({title:titleOf(id,recorded),kind:t('Task')}), title:titleOf(id), kind:t('Task'), body:runBody(), by:['task',id], onClose:closed}); S.painted=String(runBody()); };
+    const show=()=>{ if(!wanted() || S.selected!==id || (Window.inspectorMode()==='task' && Window.openedBy('task',id))) return; const nextMode=Inspect.addressedMode(); if(nextMode!=='task' || hashParams().get('task')!==id) { closed({nextMode}); return; } const recorded=S.record; Window.openInspector({mode:'task', readHeader:()=>({title:titleOf(id,recorded),kind:t('Task')}), title:titleOf(id), kind:t('Task'), body:runBody(), by:['task',id], onClose:closed}); S.painted=markupOf(runBody()); };
     if(same && S.record) { show(); return refresh(); }
     const switching=Window.inspectorMode()==='task'; // another Task's record is shown: it stays until this one is read, then this one replaces it at once
     const slow=switching ? null : setTimeout(show,OPEN_WAIT);
