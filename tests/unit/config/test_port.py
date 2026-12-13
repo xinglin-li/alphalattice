@@ -13,6 +13,7 @@ from alphalattice.kernel.config import (
     cache_root,
     current,
     declare,
+    native_override,
     override,
     using,
 )
@@ -22,12 +23,14 @@ TEST_SOURCE = "src/alphalattice/kernel/config/port.py"
 
 @pytest.mark.proves("config.environment_access_uses_the_config_port")
 @pytest.mark.parametrize(
-    "specimen", ("port-read", "secret-log", "test-override", "declared-change")
+    "specimen",
+    ("port-read", "secret-log", "test-override", "declared-change", "native-override"),
 )
 def test_the_environment_is_held_and_read_through_its_config_port(
-    specimen: str, caplog: pytest.LogCaptureFixture
+    specimen: str, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The port keeps one snapshot and changes it only through a declaration."""
+    """The port keeps one snapshot and changes it only through a declaration; a native override
+    held for one library's load writes back exactly the native values it found."""
     credential = "planted-secret-for-config-specimen"
     supplied = {
         "OMP_NUM_THREADS": "4",
@@ -69,6 +72,15 @@ def test_the_environment_is_held_and_read_through_its_config_port(
                 assert current().settings.network_disabled and not config.settings.network_disabled
                 assert changed.event.kind == "operator-policy"
                 assert changed.event.names == ("ALPHALATTICE_NETWORK_DISABLED",)
+            case "native-override":
+                monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")
+                monkeypatch.delenv("BLIS_NUM_THREADS", raising=False)
+                held = {"OPENBLAS_NUM_THREADS": "1", "BLIS_NUM_THREADS": "1"}
+                with native_override(Change("library-load", held)):
+                    assert {name: os.environ.get(name) for name in held} == held
+                assert os.environ.get("OPENBLAS_NUM_THREADS") == "8"
+                assert "BLIS_NUM_THREADS" not in os.environ
+                assert current().get("OMP_NUM_THREADS") == "4"  # the snapshot is untouched
     assert reads == 1
 
 

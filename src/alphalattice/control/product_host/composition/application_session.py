@@ -88,7 +88,7 @@ from alphalattice.interface.local_application.thin_cli import (
     ABORT_INSTANCE_PREFIX,
     ended_path,
     host_abort_path,
-    host_ended,
+    host_end,
 )
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.execution import KeptWorkerAdmission, install_kept_worker_admission
@@ -816,9 +816,9 @@ def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> Non
     """Use the last Host's recorded cause when the exclusive writer proves it has gone: a Task
     it left running is owed a recovery under that cause, which settles each readiness it had
     entered (`RESUMED_READINESS`)."""
-    ended = host_ended(root)
+    ended, tree = host_end(root)  # one read: the cause and the ended tree's holders
     registry.reconcile_after_writer_acquisition(
-        observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED"
+        observed_at=utc_now(), interrupted_by=ended or "TASK_WRITER_INTERRUPTED", ended_tree=tree
     )
     if ended:
         ended_path(root).unlink(missing_ok=True)

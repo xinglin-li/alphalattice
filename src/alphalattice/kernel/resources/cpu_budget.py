@@ -17,6 +17,12 @@ EXECUTION_DIRECTORY = "execution"
 CPU_BUDGET_FILE = "cpu-budget.json"
 MAXIMUM_CPU_BUDGET = 1024
 NATIVE_THREAD_VARIABLES = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+BLAS_THREAD_CAP = 8
+"""The most threads a BLAS pool runs. Each OpenBLAS thread commits its own buffer, about 31 MB
+for each copy loaded (NumPy's and SciPy's), whether or not it touches it, and a memory budget
+counts commit; the product's BLAS work (Ridge's gram and eigh) is no faster past eight threads.
+OpenMP, LightGBM's and scikit-learn's pool, keeps the full width."""
+BLAS_THREAD_VARIABLES = frozenset({"OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS"})
 _BUDGET_LOCK = Lock()
 
 
@@ -25,9 +31,14 @@ def logical_cpu_count() -> int | None:
     return os.cpu_count()
 
 
+def native_thread_width(name: str, width: int) -> int:
+    """The width a numerical library's variable publishes: a BLAS pool's is capped."""
+    return min(width, BLAS_THREAD_CAP) if name in BLAS_THREAD_VARIABLES else width
+
+
 def native_worker_thread_settings(width: int) -> dict[str, str]:
     """Publish an admitted width for the numerical libraries in a child environment."""
-    return dict.fromkeys(NATIVE_THREAD_VARIABLES, str(width))
+    return {name: str(native_thread_width(name, width)) for name in NATIVE_THREAD_VARIABLES}
 
 
 def _declare_numerical_threads(
@@ -38,7 +49,7 @@ def _declare_numerical_threads(
     preserve_inherited: bool = False,
 ) -> None:
     settings = native_worker_thread_settings(width)
-    settings.update(dict.fromkeys(supplemental, str(width)))
+    settings.update({name: str(native_thread_width(name, width)) for name in supplemental})
     if preserve_inherited:
         inherited = process_config().child_environment()
         settings = {name: value for name, value in settings.items() if name not in inherited}

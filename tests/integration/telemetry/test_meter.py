@@ -36,6 +36,9 @@ def test_the_meter_reads_private_bytes_on_every_platform() -> None:
     held = private_bytes()
     assert held is not None and held > 0
     assert private_bytes(_NEVER_A_PID) is None
+    assert meter.memory_sample(_NEVER_A_PID) is None
+    sample = meter.memory_sample(os.getpid())
+    assert sample is not None and sample[0] > 0 and sample[1] > 0
     lifetime = lifetime_peak_bytes()
     if sys.platform.startswith("linux"):
         assert lifetime is None  # Linux keeps no private peak
@@ -75,10 +78,22 @@ def test_a_linux_member_reads_by_its_state(state: str, monkeypatch) -> None:
     private bytes; only an ended or unreadable member reads None, which the tree watch refuses
     while that member still runs."""
     read, expected = _LINUX_MEMBERS[state]
+    reads: list[Path] = []
     with monkeypatch.context() as patched:
         patched.setattr(Path, "read_bytes", read)
         held = meter._linux_private(4242)
+        patched.setattr(Path, "read_bytes", lambda path: reads.append(path) or read(path))
+        patched.setattr(meter.sys, "platform", "linux")
+        sample = meter.memory_sample(4242)  # private and resident lines of the one read
+    assert len(reads) == 1  # one sample, never two moments
     assert held == expected
+    assert sample == (
+        (7 * 1024, 900 * 1024)
+        if state == "live"
+        else (0, 0)
+        if state.endswith("no Private line")
+        else None
+    )
 
 
 _KINDS = runtime_json("config/registries/process-budgets.json")["kinds"]

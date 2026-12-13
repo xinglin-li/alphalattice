@@ -32,7 +32,7 @@ from enum import IntEnum
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
 from time import monotonic
-from typing import Final, Literal, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
@@ -412,26 +412,52 @@ def _existing_end_receipt(path: Path) -> bool:
 
 
 ABORT_INSTANCE_PREFIX: Final = b"Host instance: "
+END_RECEIPT_BYTES: Final = 64 * 1024 + 1
+"""The most of a memory end record read: its budget, peak and at most sixteen bounded member
+rows fit far within it; a longer file is unreadable, as before."""
+
+
+def _memory_end(path: Path) -> dict[str, Any] | None:
+    """The memory end receipt its Host wrote at `path`, or None when there is none or it is
+    unreadable."""
+    try:
+        if _existing_end_receipt(path):
+            with path.open("rb") as memory_file:
+                record = json.loads(memory_file.read(END_RECEIPT_BYTES))
+                return record if isinstance(record, dict) else None
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def host_ended(
     workspace: Path, *, instance: str | None = None
 ) -> Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None:
     """Read the recorded end. An in-flight client must match its addressed Host instance."""
+    return host_end(workspace, instance=instance)[0]
+
+
+def host_end(
+    workspace: Path, *, instance: str | None = None
+) -> tuple[Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None, dict[str, object]]:
+    """The recorded end and, from that same read when a memory budget ended the tree, its kind,
+    budget, peak and holders: each member's commit and resident bytes, or why none were read.
+    An in-flight client must match its addressed Host instance."""
     path = ended_path(workspace)
-    record = None
-    try:
-        if _existing_end_receipt(path):
-            with path.open("rb") as memory_file:
-                record = json.loads(memory_file.read(4097))
-    except (OSError, ValueError):
-        pass
+    record = _memory_end(path)
     if (
         isinstance(record, dict)
         and record.get("failure_code") == TREE_MEMORY_LIMIT
         and (instance is None or record.get("instance") == instance)
     ):
-        return TREE_MEMORY_LIMIT
+        ended = {
+            f"ended_{name}": record[name]
+            for name in ("kind", "budget_bytes", "peak_bytes", "members", "members_absent")
+            if name in record
+        }
+        if "members" not in record and "members_absent" not in record:
+            ended["ended_members_absent"] = "not recorded by its Host"
+        return TREE_MEMORY_LIMIT, ended
     try:
         abort = path.with_suffix(".abort")
         if _existing_end_receipt(abort):
@@ -439,15 +465,15 @@ def host_ended(
                 line = trace.readline(160).rstrip(b"\r\n")
                 if line.startswith(ABORT_INSTANCE_PREFIX):
                     if instance is not None and line != ABORT_INSTANCE_PREFIX + instance.encode():
-                        return None
+                        return None, {}
                     line = trace.readline(48).rstrip(b"\r\n")
                 elif instance is not None:
-                    return None
+                    return None, {}
                 if line == b"Fatal Python error: Aborted":
-                    return HOST_ABORTED
+                    return HOST_ABORTED, {}
     except OSError:
         pass
-    return None
+    return None, {}
 
 
 def delivery_loss(

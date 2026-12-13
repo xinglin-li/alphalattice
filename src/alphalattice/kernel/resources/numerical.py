@@ -10,6 +10,10 @@ from contextlib import contextmanager, suppress
 from functools import cache
 from typing import Any
 
+from alphalattice.kernel.config import Change, native_override
+
+from .cpu_budget import BLAS_THREAD_CAP, BLAS_THREAD_VARIABLES
+
 SINGLE_THREAD_NUMERICAL_WIDTH = 1
 """The width requested by recipes that seal single-threaded arithmetic."""
 _SNAPSHOT_ATTEMPTS = 16
@@ -138,8 +142,42 @@ _LIMITS_LOCK = threading.Lock()
 
 
 def _hold(limits: int, view: Any) -> None:
-    """Set every pool in ``view`` to ``limits``, kept for the last close to undo."""
-    _UNLIMITED.append((view, view.limit(limits=limits)))
+    """Set the pools in ``view``, kept for the last close to undo: OpenMP to ``limits``, BLAS to
+    at most `BLAS_THREAD_CAP`, and SciPy's own BLAS copy to one thread.
+
+    Each OpenBLAS thread commits its own buffer, and SciPy ships a second OpenBLAS beside
+    NumPy's, so every copy run wide doubles a memory budget's commit for nothing: SciPy's BLAS
+    work here (`eigvalsh` on a covariance, scikit-learn's coordinate descent) is as fast or
+    faster on one thread, and NumPy's (a Ridge gram and its eigh) no faster past eight.
+    """
+    pools = view.info()
+    blas = [pool["filepath"] for pool in pools if pool.get("user_api") == "blas"]
+    scipy = [path for path in blas if _scipy_blas(path)]
+    numpy = [path for path in blas if path not in scipy]
+    openmp = [pool["filepath"] for pool in pools if pool.get("user_api") == "openmp"]
+    # One limiter for each pool, never one for every BLAS at once: raising SciPy's copy past one
+    # thread, even for an instant, commits its buffers for the process's life.
+    for paths, width in ((openmp, limits), (numpy, min(limits, BLAS_THREAD_CAP)), (scipy, 1)):
+        if paths:
+            _UNLIMITED.append((view, view.select(filepath=paths).limit(limits=width)))
+
+
+def _scipy_library_roots() -> tuple[str, ...]:
+    """Where SciPy's own native libraries are installed: its package and its vendored folder."""
+    import scipy  # lazy: located only once a scope holds BLAS
+
+    package = os.path.dirname(os.path.abspath(scipy.__file__))
+    return tuple(
+        os.path.normcase(root) + os.sep
+        for root in (package, os.path.join(os.path.dirname(package), "scipy.libs"))
+    )
+
+
+def _scipy_blas(filepath: str | None) -> bool:
+    """Whether a BLAS library is SciPy's own copy, not the one NumPy links."""
+    return filepath is not None and os.path.normcase(os.path.abspath(filepath)).startswith(
+        _scipy_library_roots()
+    )
 
 
 def _blas_pools(view: Any) -> frozenset[str]:
@@ -151,7 +189,8 @@ def _blas_pools(view: Any) -> frozenset[str]:
 def _load_limited_libraries(*, preload_models: bool) -> None:
     """Load the numerical libraries a limit holds before it is set: one first loaded inside a
     limited block would start at its own default threads, which the limit never reaches."""
-    import scipy.linalg  # noqa: F401  # lazy: SciPy's BLAS
+    if "scipy.linalg" not in sys.modules:
+        _load_scipy_blas_at_one()
 
     if not preload_models:
         return
@@ -159,6 +198,16 @@ def _load_limited_libraries(*, preload_models: bool) -> None:
 
     with suppress(ImportError, OSError):  # LightGBM needs its OpenMP runtime to load at all
         import lightgbm  # noqa: F401  # lazy: LightGBM's own OpenMP runtime
+
+
+def _load_scipy_blas_at_one() -> None:
+    """Load SciPy's own OpenBLAS at one thread: the width it loads at commits a buffer per
+    thread for the process's life, and a scope holds it at one thread (`_hold`). The BLAS
+    variables are the process's native startup values again once it has loaded."""
+    with native_override(
+        Change("scipy-blas-load", dict.fromkeys(sorted(BLAS_THREAD_VARIABLES), "1"))
+    ):
+        import scipy.linalg  # noqa: F401  # lazy: SciPy's BLAS
 
 
 def _take_blas_control() -> None:
@@ -184,12 +233,15 @@ def limit_numerical_threads(limits: int, *, preload_models: bool) -> Iterator[No
     library loaded inside a scope bypassed the preload: that scope's close refuses it by name,
     after holding it at the limit of any scope still open.
     """
-    _load_limited_libraries(preload_models=preload_models)
     with _LIMITS_LOCK:
+        # under the scope lock: the process-wide SciPy load override has one owner, and the pool
+        # view below is taken only once every preloaded library has finished loading
+        _load_limited_libraries(preload_models=preload_models)
         _take_blas_control()
         held, view = min(_LIMITS, default=None), _thread_pool_controller()
         opened = view, _blas_pools(view)  # read before any setting a refusal would leave
-        if held is None or limits < held or view is not _UNLIMITED[-1][0]:
+        # nothing recorded: no pool was seen (macOS's Accelerate reports none), so hold again
+        if held is None or limits < held or not _UNLIMITED or view is not _UNLIMITED[-1][0]:
             _hold(limits if held is None else min(limits, held), view)
         _LIMITS.append(limits)
     try:

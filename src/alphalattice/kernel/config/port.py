@@ -305,6 +305,21 @@ def declare_native_startup(change: Change) -> None:
         _write_native(change)
 
 
+@contextmanager
+def native_override(change: Change) -> Iterator[None]:
+    """Hold native library variables for a load that reads them at import, then write back
+    exactly the values the process's native environment held before."""
+    with _startup_lock:
+        _start()
+        prior = {name: os.environ.get(name) for name in change.values}
+        _write_native(change)
+    try:
+        yield
+    finally:
+        with _startup_lock:
+            _write_native(Change("restore-" + change.kind, prior))
+
+
 def consume_secret(name: str) -> Secret | None:
     """Take a protected handoff once and remove it from subsequent child environments."""
     with _startup_lock:

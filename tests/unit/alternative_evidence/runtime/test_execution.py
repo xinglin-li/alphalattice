@@ -95,6 +95,13 @@ def test_resource_leases_keep_one_budget_and_reclaim_the_exact_holder(monkeypatc
                 assert native_worker_thread_settings(cpu_width(requested)) == dict.fromkeys(
                     NATIVE_THREAD_VARIABLES, str(admitted)
                 )
+        # A wide worker's BLAS pools are capped (each OpenBLAS thread commits its own buffer);
+        # OpenMP, LightGBM's pool, keeps the full width.
+        assert native_worker_thread_settings(24) == {
+            "OPENBLAS_NUM_THREADS": "8",
+            "OMP_NUM_THREADS": "24",
+            "MKL_NUM_THREADS": "8",
+        }
         return
     if case == "share-four-cores":
         from alphalattice.kernel import resources

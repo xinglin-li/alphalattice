@@ -693,15 +693,40 @@ def test_the_queue_keeps_the_operators_places_and_a_recovery_holds_no_running_pl
         )
     assert registry.queued_task() == registry.task(admitted[1].task_id)  # the queue's head
 
-    # The next writer keeps the cause that stopped its predecessor.
+    # The next writer keeps the cause that stopped its predecessor, and the ended tree's budget,
+    # peak and holders in the Task's recovery event.
     failure_code = "spawn.tree_memory_limit"
+    ended = {
+        "ended_kind": "host",
+        "ended_budget_bytes": 10_000_000_000,
+        "ended_peak_bytes": 10_040_659_968,
+        "ended_members": [
+            {
+                "pid": 101420,
+                "name": "python.exe",
+                "commit_bytes": 1_947_000_000,
+                "resident_bytes": 437_000_000,
+            }
+        ],
+    }
     (interrupted,) = registry.reconcile_after_writer_acquisition(
-        observed_at=now + timedelta(seconds=5), interrupted_by=failure_code
+        observed_at=now + timedelta(seconds=5), interrupted_by=failure_code, ended_tree=ended
     )
     assert (interrupted.lifecycle, interrupted.failure_code) == (
         TaskLifecycle.RECOVERY_REQUIRED,
         failure_code,
     )
+    (details,) = registry._read(
+        lambda connection: connection.execute(
+            "SELECT details_json FROM workspace_task_event WHERE task_id = ? AND kind = ?",
+            [str(interrupted.task_id), "task.recovery_required"],
+        ).fetchone()
+    )
+    assert json.loads(details) == {
+        "failure_code": failure_code,
+        "boundary": "WRITER_ACQUIRED",
+        **ended,
+    }
     second = registry.start_next(
         compatibility=compatibility(contracts[1][2]),
         worker_instance_id=uuid4(),

@@ -594,16 +594,26 @@ def test_studies_other_than_alpha_and_the_install_may_run_beside_others() -> Non
     assert Experiments.risk_returns(writer, risk.task_id, "another-input") is None
 
 
-_PRELOADED_INSIDE = """import json
+_PRELOADED_INSIDE = """import contextlib, json
 import numpy  # numpy's BLAS is loaded before any scope opens
 from alphalattice.capabilities.domain_contracts.environment import (
     numerical_thread_limit, numerical_thread_pools)
-def pools(): return sorted((p["internal_api"], p["num_threads"]) for p in numerical_thread_pools())
+from alphalattice.kernel.resources import numerical
+from alphalattice.kernel.resources.numerical import _scipy_blas
+loads, override = [], numerical.native_override
+@contextlib.contextmanager
+def watched(change):  # SciPy's load override: held under the scope lock, by one owner
+    loads.append(numerical._LIMITS_LOCK.locked())
+    with override(change):
+        yield
+numerical.native_override = watched
+def pools(): return sorted((p["internal_api"], _scipy_blas(p["filepath"]), p["num_threads"])
+                           for p in numerical_thread_pools())
 with numerical_thread_limit(2, preload_models=False):  # loads SciPy's BLAS, not OpenMP
     outer = pools()
     with numerical_thread_limit(3):  # its preload loads scikit-learn's OpenMP inside the scope
         inner = pools()
-print(json.dumps({"outer": outer, "inner": inner}))
+print(json.dumps({"outer": outer, "inner": inner, "after": pools(), "loads": loads}))
 """
 
 
@@ -615,6 +625,7 @@ print(json.dumps({"outer": outer, "inner": inner}))
         pytest.param("preloaded-inside", id="a-nested-scopes-preload-is-held"),
         pytest.param("blas-inside", id="a-blas-pool-loaded-inside-is-refused"),
         pytest.param("refused-at-close", id="a-discovery-refused-at-close-still-restores"),
+        pytest.param("no-pools", id="a-nested-scope-over-no-reported-pool-opens"),
     ],
 )
 def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
@@ -627,17 +638,23 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
     def counts() -> list[int]:
         return [pool["num_threads"] for pool in numerical_thread_pools()]
 
-    if case in {"blas-inside", "refused-at-close"}:  # a stubbed pool report through the owner
-        pools = [{"user_api": "blas", "filepath": "preloaded-blas"}]
+    if case in {"blas-inside", "refused-at-close", "no-pools"}:  # a stubbed pool report
+        pools = [] if case == "no-pools" else [{"user_api": "blas", "filepath": "preloaded-blas"}]
         limited: list[tuple[list[str], int]] = []
         restored: list[int] = []
 
-        class View:  # the owner's pool view: what it reports and what it limits
+        class View:  # the owner's pool view: what it reports, selects and limits
+            def __init__(self, held: list[dict] | None = None) -> None:
+                self.held = held
+
             def info(self) -> list[dict]:
-                return list(pools)
+                return list(pools if self.held is None else self.held)
+
+            def select(self, filepath: list[str]) -> View:
+                return View([pool for pool in self.info() if pool["filepath"] in filepath])
 
             def limit(self, limits: int) -> View:
-                limited.append((sorted(pool["filepath"] for pool in pools), limits))
+                limited.append((sorted(pool["filepath"] for pool in self.info()), limits))
                 return self
 
             def restore_original_limits(self) -> None:
@@ -650,6 +667,14 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
 
         owner = "alphalattice.kernel.resources.numerical"
         monkeypatch.setattr(f"{owner}._thread_pool_controller", read)
+    if case == "no-pools":  # macOS's Accelerate: the outer scope holds nothing, the inner opens
+        with (
+            numerical_thread_limit(2, preload_models=False),
+            numerical_thread_limit(3, preload_models=False),
+        ):
+            pass
+        assert limited == []
+        return
     if case == "refused-at-close":  # the close's discovery refuses: its setting is still undone
         with pytest.raises(RuntimeError, match="unavailable"), numerical_thread_limit(1):
             pass
@@ -677,8 +702,16 @@ def test_thread_limits_closing_out_of_order_never_leave_an_open_scope_unlimited(
         )
         assert probe.returncode == 0, probe.stdout + probe.stderr
         read = json.loads(probe.stdout)
-        assert "openmp" not in dict(read["outer"]) and "openmp" in dict(read["inner"])
-        assert {threads for _, threads in read["inner"]} == {2}, read
+        assert read["loads"] == [True], read  # SciPy loaded once, under the scope lock
+        apis = {scope: {api for api, _, _ in read[scope]} for scope in ("outer", "inner")}
+        assert "openmp" not in apis["outer"] and "openmp" in apis["inner"]
+        # SciPy's own BLAS copy stays at one thread; every other pool holds the inner limit.
+        # Where SciPy links a BLAS threadpoolctl does not report (macOS's Accelerate) there is
+        # no copy to read, so its set is empty there and {1} wherever it is seen.
+        assert {threads for _, scipy, threads in read["inner"] if not scipy} == {2}, read
+        assert {threads for _, scipy, threads in read["inner"] if scipy} <= {1}, read
+        # ... and it loaded at one: the closed scopes restore it to its load width, still one.
+        assert {threads for _, scipy, threads in read["after"] if scipy} <= {1}, read
         return
 
     def fitted_once() -> None:  # a Host thread that ran one fit and stays alive

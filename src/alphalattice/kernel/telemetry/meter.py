@@ -28,8 +28,8 @@ from typing import Any, Final
 
 _QUERY_LIMITED_AND_READ: Final = 0x1000 | 0x0010  # PROCESS_QUERY_LIMITED_INFORMATION, VM_READ
 _RUSAGE_INFO_V4: Final = 4
-_FOOTPRINT, _STARTED, _LIFETIME_MAX_FOOTPRINT = 7, 8, 28
-"""Where rusage_info_v4 keeps ri_phys_footprint, ri_proc_start_abstime and
+_RESIDENT, _FOOTPRINT, _STARTED, _LIFETIME_MAX_FOOTPRINT = 6, 7, 8, 28
+"""Where rusage_info_v4 keeps ri_resident_size, ri_phys_footprint, ri_proc_start_abstime and
 ri_lifetime_max_phys_footprint, counted in the 64-bit fields that follow its 16-byte uuid."""
 
 
@@ -235,6 +235,32 @@ def _tree(snapshot: dict[int, int], root: int) -> tuple[dict[int, int | None], d
             started[pid], parents[pid] = began, parent
             waiting.append(pid)
     return started, parents
+
+
+def memory_sample(pid: int) -> tuple[int, int] | None:
+    """Process `pid`'s private and resident bytes, both from one sample of its platform's counters:
+    Windows' commit and working set, macOS' footprint and resident size, Linux's private and
+    resident lines of one smaps_rollup read. None when it has ended, may not be read, or its
+    platform keeps no such count."""
+    if sys.platform == "win32":
+        counters = _windows_counters(pid)
+        return (
+            None if counters is None else (int(counters.PrivateUsage), int(counters.WorkingSetSize))
+        )
+    if sys.platform == "darwin":
+        usage = _darwin_usage(pid)
+        return (
+            None if usage is None else (int(usage.fields[_FOOTPRINT]), int(usage.fields[_RESIDENT]))
+        )
+    if sys.platform.startswith("linux"):
+        try:
+            lines = Path(f"/proc/{pid}/smaps_rollup").read_bytes().splitlines()
+        except OSError:  # it has ended, or this process may not read it
+            return None
+        private = sum(int(line.split()[1]) for line in lines if line.startswith(b"Private"))
+        resident = sum(int(line.split()[1]) for line in lines if line.startswith(b"Rss:"))
+        return private * 1024, resident * 1024
+    return None
 
 
 def tree_reading(processes: Any) -> dict[str, Any]:

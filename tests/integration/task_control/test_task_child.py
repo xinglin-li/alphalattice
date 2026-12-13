@@ -1238,7 +1238,10 @@ class Controller:
     def __init__(self):
         self.number = len(built) + 1
         built.append(self)
-    def info(self): return [{"internal_api": "fixture", "num_threads": self.number}]
+    def info(self):
+        return [{"user_api": "blas", "internal_api": "fixture", "filepath": "fixture-blas",
+                 "num_threads": self.number}]
+    def select(self, filepath): return self  # the scope holds each pool through its own limiter
     def limit(self, limits):
         limited.append((self.number, limits))
         return self

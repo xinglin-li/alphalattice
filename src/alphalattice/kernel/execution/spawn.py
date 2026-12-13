@@ -40,7 +40,7 @@ from alphalattice.kernel.resources import (
     register_task_resource,
     worker_width,
 )
-from alphalattice.kernel.telemetry import label, private_bytes
+from alphalattice.kernel.telemetry import label, memory_sample, private_bytes
 
 from .cancel import ExecutionStopped, interruptible, stop_reason
 from .darwin_tree import DarwinTree
@@ -119,13 +119,17 @@ class TreeMemory:
         self.ended: tuple[Path, dict[str, str]] | None = None
         """Where an enforced breach is recorded, with the owner's fields, before the tree ends:
         a tree that holds its own process (the Host's) can answer nothing once ended."""
+        self.members: Callable[[], list[dict[str, object]]] | None = None
+        """The tree's members as its owner reads them: each one's commit and resident bytes,
+        largest commit first. A breach records them, so an ended tree names its holders: the
+        budget counts commit, which can run far past what the members hold resident."""
 
     def __getstate__(self) -> dict[str, object]:
         """The copy a spawned observer receives (the Linux Host's): its budget and policy, never
         the serving process's admission lock, live reader or reservations, which stay here."""
         state = dict(self.__dict__)
         del state["_reserve_lock"]
-        return state | {"read_bytes": None, "_reserved_bytes": 0}
+        return state | {"read_bytes": None, "members": None, "_reserved_bytes": 0}
 
     def __setstate__(self, state: dict[str, object]) -> None:
         """Rebuild a received copy with its own admission lock."""
@@ -177,12 +181,27 @@ class TreeMemory:
             return False
         if not self.breached:
             self.breached = True
+            members, absent = self._held_members()
             _LOG.warning("spawn.tree_memory_limit: %s", self._details())
+            _LOG.warning("spawn.tree_memory_members: %s", json.dumps(members or absent))
             if self.enforce:
-                self._record_end()
+                self._record_end(members, absent)
         return self.enforce
 
-    def _record_end(self) -> None:
+    def _held_members(self) -> tuple[list[dict[str, object]] | None, str | None]:
+        """The members the owner reads at a breach, or why there are none: no reader bound, an
+        unreadable tree, or one the system had already ended. Never a delay past one walk."""
+        if self.members is None:
+            return None, "no member reader bound"
+        try:
+            rows = self.members()
+        except (OSError, RuntimeError, ValueError, MemoryError) as error:
+            return None, f"unreadable: {type(error).__name__}"
+        return (rows, None) if rows else (None, "the tree had ended before it was read")
+
+    def _record_end(
+        self, members: list[dict[str, object]] | None = None, absent: str | None = None
+    ) -> None:
         """Write the breach where `ended` names, whole or not at all; a failed write never
         delays the end."""
         if self.ended is None:
@@ -194,6 +213,7 @@ class TreeMemory:
                 "kind": self.kind,
                 "budget_bytes": self.budget_bytes,
                 "peak_bytes": self.peak_bytes,
+                **({"members": members} if members is not None else {"members_absent": absent}),
                 **fields,
             }
             temporary = path.with_name(f"{path.name}.{os.getpid()}.partial")
@@ -325,6 +345,54 @@ class ProcessObservations(Protocol):
     def wait_procs(self, members: list[Any], /, *, timeout: float) -> tuple[list[Any], list[Any]]:
         """Return the exited and live members within a bounded wait."""
         ...
+
+
+TREE_MEMBERS_RECORDED = 16
+"""The most members a breach records: the largest commits name the holders."""
+TREE_MEMBER_NAME_CHARS = 64
+"""A recorded member's image name, cut so the whole end record stays one bounded read."""
+
+
+def tree_members(processes: ProcessObservations, root: int) -> list[dict[str, object]]:
+    """The tree at `root`, largest commit first: each member's pid, image, commit (private)
+    bytes and resident bytes (`ranked_members`)."""
+    refused: type[Exception] = getattr(processes, "Error", processes.NoSuchProcess)
+    try:
+        top = processes.Process(root)
+        found = [top, *top.children(recursive=True)]
+    except (refused, OSError):
+        return []
+    named: list[tuple[int, str | None]] = []
+    for member in found:
+        try:
+            named.append((member.pid, member.name()))
+        except (refused, OSError):
+            named.append((member.pid, None))  # exited or refused inspection since the walk
+    return ranked_members(named)
+
+
+def ranked_members(named: Iterable[tuple[int, str | None]]) -> list[dict[str, object]]:
+    """Each named member's commit and resident bytes from one counter sample, largest commit
+    first, at most `TREE_MEMBERS_RECORDED`. A member that has ended or cannot be read, or whose
+    platform keeps no such counts, is counted in a last ``unread_members`` row."""
+    measured: list[tuple[int, dict[str, object]]] = []
+    unread = 0
+    for pid, name in named:
+        sample = memory_sample(pid)  # commit and resident from one counter sample
+        if sample is None or name is None:
+            unread += 1  # counted, never read
+        else:
+            commit, resident = sample
+            row = {
+                "pid": pid,
+                "name": name[:TREE_MEMBER_NAME_CHARS],
+                "commit_bytes": commit,
+                "resident_bytes": resident,
+            }
+            measured.append((commit, row))
+    measured.sort(key=lambda item: -item[0])
+    rows = [row for _, row in measured[:TREE_MEMBERS_RECORDED]]
+    return [*rows, {"unread_members": unread}] if unread else rows
 
 
 class TreeNotStopped(RuntimeError):
@@ -1140,6 +1208,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
     """Own a real serving process throughout its operating-system lifetime."""
     label(os.getpid(), memory.kind)
     _HELD.append(memory)
+    memory.members = partial(tree_members, processes, os.getpid())
     try:
         if sys.platform == "win32":
             job = ChildJob(memory=memory)
@@ -1163,6 +1232,7 @@ def current_tree(processes: ProcessObservations, memory: TreeMemory) -> Iterator
                 yield
     finally:
         memory.read_bytes = None
+        memory.members = None
         _HELD.remove(memory)
 
 
@@ -1204,6 +1274,8 @@ def _observe_linux_host(
             departure = vars(os)["pidfd_open"](pid)
             resources.callback(os.close, departure)
             scope = attach_linux_scope(pid, limit, supervisor=True)
+            # its received copy carries no reader: the members are the serving cgroup's own
+            memory.members = lambda: ranked_members(scope.processes())
         except (OSError, subprocess.SubprocessError) as error:
             host.send_bytes(f"refused {type(error).__name__}: {error}"[:500].encode())
             return
