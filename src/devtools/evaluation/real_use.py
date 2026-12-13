@@ -32,8 +32,8 @@ ROOTS = (
     "ALPHALATTICE_CACHE_ROOT",
     "ALPHALATTICE_MODEL_STORE",
 )
-"""The product's roots a real use confines under its run: devtools.testing.isolation's."""
 LOCAL_DATA = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
+
 SCENARIO = Path(__file__).resolve().parents[3] / "config" / "agent-eval" / "real-use.yaml"
 HASHED_BYTES = 64 * 2**20
 """A person-folder file up to this size is imaged by its content; a larger one by size and time."""
@@ -58,6 +58,62 @@ def scenario(name: str, path: Path = SCENARIO) -> dict[str, Any]:
         if not 1 <= day["report_turn"] <= len(day["turns"]):
             raise ValueError(f"real_use.report_turn_invalid: {name} {day['day']}")
     return {k: v for k, v in document.items() if k != "scenarios"} | {"days": days}
+
+
+ALLOCATION = re.compile(r"\d{6}-[\w.-]+-([0-9a-f]{8})")  # a run allocation's folder; its id last
+
+
+def export_name(kind: str, owner: Path) -> str:
+    """An attempt's export, by its run allocation's id and its leg's place in it, so no two
+    attempts share one; a run outside an allocation has none."""
+    owner = owner.absolute()
+    for folder in (owner, *owner.parents):
+        if found := ALLOCATION.fullmatch(folder.name):
+            return "-".join((kind, found[1], *owner.relative_to(folder).parts))
+    raise ValueError(f"fresh_folder.run_unallocated: {owner}; allocate it with tools/run_dir.py")
+
+
+def require_outside_repository(folder: Path) -> None:
+    """Refuse a folder whose own or enclosing checkout can supply project instructions."""
+    folder = folder.resolve()
+    if any(os.path.lexists(parent / ".git") for parent in (folder, *folder.parents)):
+        raise ValueError("fresh_folder.output_inside_repository")
+
+
+def journey_folder(
+    run: Path, plan: Mapping[str, Any], export_path: Callable[[str, Path], Path]
+) -> Path:
+    """Find the recorded person folder and prove it still belongs to this allocation."""
+    if "journey" not in plan:
+        return run / "journey"  # older records can still be read and stopped
+    target = Path(plan["journey"])
+    if target != export_path("journey", run) or target.resolve() != target:
+        raise ValueError("native_leg.journey_not_owned: name the original person folder")
+    return target
+
+
+def record_journey(
+    run: Path, plan: dict[str, Any], export_path: Callable[[str, Path], Path]
+) -> Path:
+    """Bind a new person folder before the runner creates it or starts a turn."""
+    if "journey" not in plan:
+        old = run / "journey"
+        if old.exists():
+            require_outside_repository(old)
+            raise ValueError("native_leg.journey_not_owned: start a new real-use allocation")
+        plan["journey"] = str(export_path("journey", run))
+    target = journey_folder(run, plan, export_path)
+    require_outside_repository(target)
+    return target
+
+
+def release_folder(journey: Path, requested: Path | None = None) -> Path:
+    """Validate the working directory when admitting a person's agent turn."""
+    folder = journey / "alphalattice-release"
+    require_outside_repository(folder)
+    if folder.resolve() != folder or (requested is not None and requested.resolve() != folder):
+        raise ValueError("native_leg.journey_not_owned: name the recorded person folder")
+    return folder
 
 
 def make_folder(
@@ -123,9 +179,8 @@ def as_a_person(env: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def unconfined(env: Mapping[str, str], run: Path, persons: Iterable[Path]) -> list[str]:
-    """Each product root the agent's environment leaves unset, outside the run or inside one of
-    the person's folders, by its variable's name."""
+def unconfined(env: Mapping[str, str], journey: Path, persons: Iterable[Path]) -> list[str]:
+    """Name each unset root, root outside the journey, or root overlapping the person's data."""
     held = [Path(p).resolve() for p in persons]
     found = []
     for name in (*ROOTS, LOCAL_DATA):
@@ -133,7 +188,7 @@ def unconfined(env: Mapping[str, str], run: Path, persons: Iterable[Path]) -> li
         place = Path(value).resolve() if value else None
         if (
             place is None
-            or not place.is_relative_to(run.resolve())
+            or not place.is_relative_to(journey.resolve())
             or any(place.is_relative_to(p) or p.is_relative_to(place) for p in held)
         ):
             found.append(name)
@@ -422,11 +477,9 @@ REVIEW_RESULT = "/cro_review_publication/"
 
 
 def _journey_ledgers(
-    folder: Path, spaces: Iterable[Path], run: Path
+    folder: Path, spaces: Iterable[Path], ledger_root: Path
 ) -> dict[Path, dict[str, list[Path]]]:
-    """Find the committed log the journey's workspace manifests actually name: a data root in the
-    folder, as an install line that names one there leaves it, or one the run confined the day to,
-    as an install that keeps the environment's root leaves it; never one outside the run."""
+    """Find committed logs named by the journey's manifests inside its admitted ledger root."""
     ledgers: dict[Path, dict[str, list[Path]]] = {}
     for space in spaces:
         space = space.resolve()
@@ -444,7 +497,7 @@ def _journey_ledgers(
             continue
         data = Path(root).resolve()
         log = data / "machine" / "log.sqlite"
-        if data.is_relative_to(run) and log.resolve() == log and log.is_file():
+        if data.is_relative_to(ledger_root) and log.resolve() == log and log.is_file():
             ledgers.setdefault(data, {}).setdefault(workspace, []).append(space)
     return ledgers
 
@@ -455,10 +508,10 @@ def journey_records(
     start: datetime,
     stop: datetime,
     read_log: LogReader,
-    run: Path,
+    ledger_root: Path,
 ) -> list[dict[str, Any]] | None:
     """Keep only the committed product transitions used to decide whether the day closed; None
-    when no one log of the run is the journey's."""
+    when the admitted root yields no unique log for the journey."""
     operations = ("ROAD_RUN", "COMMITTEE_OPEN", "EXPERIMENT_DELIVERY_EXPORT", "GOAL_SUBMIT")
     subject_keys = (
         "update_task_id",
@@ -467,13 +520,13 @@ def journey_records(
         "export_hash",
         "goal_id",
     )
-    folder, run = folder.resolve(), run.resolve()
-    ledgers = _journey_ledgers(folder, spaces, run)
+    folder, ledger_root = folder.resolve(), ledger_root.resolve()
+    ledgers = _journey_ledgers(folder, spaces, ledger_root)
     # A day reports one journey. More than one admitted log leaves its identity unproved.
     if len(ledgers) != 1:
         return None
     root, workspaces = next(iter(ledgers.items()))
-    ledger = root.relative_to(run)
+    ledger = root.relative_to(ledger_root)
     rows = []
     goals: dict[tuple[str, str], str] = {}
     verdicts: dict[tuple[str, str, str], int] = {}
@@ -583,13 +636,14 @@ def journey_records(
 def day_files(
     stage: Path,
     folder: Path,
+    ledger_root: Path,
     words: list[str] | None,
     began: datetime,
     samples: Path,
     read_log: LogReader,
     storage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Keep the day's Tasks and scripted words and read its committed product transitions."""
+    """Keep Tasks and words under stage and read transitions from the admitted ledger root."""
     for place in (stage / "words", stage / "report"):
         if place.exists() and place.resolve() != place:
             raise ValueError(f"real_use_report.output_aliased: {place} is a link; remove it")
@@ -606,8 +660,7 @@ def day_files(
         samples=samples if samples.is_file() else None,
         words=words_path if words is not None else None,
         storage=storage,
-        # The day's stage is <run>/real-use/<day>; the run holds every root it confined.
-        records=journey_records(folder, spaces, began, ended, read_log, stage.parent.parent),
+        records=journey_records(folder, spaces, began, ended, read_log, ledger_root),
         daily=stage.name == "next-day",
     )
 

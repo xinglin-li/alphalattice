@@ -2185,6 +2185,13 @@
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
+    "evaluation.a_native_real_use_owns_an_external_person_folder": {
+      "description": "The native runner prepares the allocation-derived person folder outside any repository, keeps tool evidence in the run, confines both hosts' product roots and refuses a repository before export.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The real folder step composes the native runner and public snapshot owner, whose release modules import subprocess and cannot load in a unit test."
+    },
     "evaluation.a_real_use_day_names_each_copy_of_its_storage_once": {
       "description": "A real use's day reads one disjoint census of its pinned roots and its folder and names each file or market relation held twice once, declared or undeclared, opening no database outside the run.",
       "owner": "devtools.evaluation",
@@ -2212,7 +2219,7 @@
       "seconds": 1
     },
     "evaluation.a_real_use_runs_confined_from_a_named_wheel": {
-      "description": "A real use runs from a named wheel in a new folder with the release files, its product roots confined under the run, the person's folders imaged before and after, and a repeated road launch stopped by name.",
+      "description": "A real use starts from a named wheel, confines product roots to its person folder, images the person's folders before and after, and names repeated road launches.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1

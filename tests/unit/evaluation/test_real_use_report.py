@@ -355,7 +355,11 @@ def test_the_report_reads_the_host_tree_and_its_memory_kill(tmp_path, legacy):
         rows[0].update(host_processes=tree)
         rows[1].update(host_processes=resident_later)
     samples = write(tmp_path / "samples.jsonl", rows)
-    logs = tmp_path / "leg" / "journey" / "leg" / "child-temp"
+    logs = (
+        tmp_path / "leg" / "journey" / "leg" / "child-temp"
+        if legacy
+        else stage.parent / "child-temp"
+    )
     logs.mkdir(parents=True)
     log = logs / "alphalattice-host-r24.log"
     log.write_text(

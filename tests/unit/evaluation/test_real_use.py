@@ -304,7 +304,9 @@ def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
     def read_log(path: Path):
         pytest.fail(f"No product log is kept at {path}")
 
-    files = real.day_files(stage, folder, ["hello", "yes"], began, samples, read_log, audit)
+    files = real.day_files(
+        stage, folder, tmp_path, ["hello", "yes"], began, samples, read_log, audit
+    )
 
     lines = files["tasks"].read_text(encoding="utf-8").splitlines()
     assert [line.split("\t")[2] for line in lines] == ["prepare", "update"]
@@ -431,27 +433,32 @@ _RUN_ROOT = "journey/leg/data-root"
 
 
 @pytest.mark.parametrize(
-    ("data_root", "road", "task_published", "missing"),
+    ("data_root", "road", "task_published", "missing", "external"),
     [
-        ("journey/alphalattice-release/alphalattice-data", _PUBLISHED, True, None),
-        (_RUN_ROOT, _PUBLISHED, True, None),
-        (_RUN_ROOT, None, True, "review published outside a road"),
-        (_RUN_ROOT, {}, False, "dated Evidence and CRO review published"),
+        ("journey/alphalattice-release/alphalattice-data", _PUBLISHED, True, None, False),
+        (_RUN_ROOT, _PUBLISHED, True, None, False),
+        (_RUN_ROOT, None, True, "review published outside a road", False),
+        (_RUN_ROOT, {}, False, "dated Evidence and CRO review published", False),
         (_RUN_ROOT, {**_PUBLISHED, "subject": {"update_task_id": "dated"}}, True,
-         "dated Evidence and CRO review published"),  # a road end that lost a key
-        ("../elsewhere/data-root", _PUBLISHED, True, "one journey ledger admitted"),
+         "dated Evidence and CRO review published", False),  # a road end that lost a key
+        ("../elsewhere/data-root", _PUBLISHED, True, "one journey ledger admitted", False),
+        ("leg/data-root", _PUBLISHED, True, None, True),
+        ("../../run/data-root", _PUBLISHED, True, "one journey ledger admitted", True),
     ],
-    ids=["folder-root", "run-root", "outside-a-road", "no-publication", "key-lost", "outside-run"],
+    ids=["folder-root", "run-root", "outside-a-road", "no-publication", "key-lost", "outside-run",
+         "split-folder", "split-folder-refuses-report-root"],
 )  # fmt: skip
 def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
-    tmp_path, data_root, road, task_published, missing
+    tmp_path, data_root, road, task_published, missing, external
 ):
     """requirement: a day credits only a road's published review, from the one log its run holds."""
     run, began = tmp_path / "run", datetime(2026, 12, 8, 17, tzinfo=UTC)
-    workspace = run / "journey" / "alphalattice-release" / "my-research"
+    journey = tmp_path / "fresh_exports" / "journey" if external else run / "journey"
+    ledger_root = journey if external else run
+    workspace = journey / "alphalattice-release" / "my-research"
     (workspace / "runtime" / "execution").mkdir(parents=True)
     (workspace / "runtime" / "execution" / "tasks.jsonl").touch()
-    data = (run / data_root).resolve()
+    data = (ledger_root / data_root).resolve()
     (data / "machine").mkdir(parents=True)
     (data / "machine" / "log.sqlite").touch()
     manifest = {"workspace_id": "research", "data_root": str(data)}
@@ -484,9 +491,12 @@ def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
         read.append(root)
         return nullcontext(SimpleNamespace(execute=lambda _sql, _params: rows))
 
-    files = real.day_files(stage, workspace.parent, None, began, stage / "s.jsonl", read_log)
+    files = real.day_files(
+        stage, workspace.parent, ledger_root, None, began, stage / "s.jsonl", read_log
+    )
     reading = report.journey_completion(files["records"], stamp / 1e6, stamp / 1e6 + 60, daily=True)
 
+    assert files["tasks"] == stage / "tasks.tsv"
     assert reading == (missing, None if missing else (stamp + len(events)) / 1e6)
     assert read == ([] if data_root.startswith("..") else [data])
 

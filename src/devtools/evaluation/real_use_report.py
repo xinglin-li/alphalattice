@@ -683,7 +683,7 @@ def _memory_inputs(stage: Path) -> tuple[list[Path], list[Path]]:
         for path in sorted(stage.iterdir())
         if path.name.startswith("turn-") and path.name.endswith("-memory.json")
     ]
-    return turns, [shared, *(day / "child-temp" for day in days)]
+    return turns, [real_use / "child-temp", shared, *(day / "child-temp" for day in days)]
 
 
 def _host_log_paths(folder: Path) -> list[Path] | None:
