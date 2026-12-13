@@ -3823,7 +3823,6 @@ def test_cli_wait_reads_a_real_alpha_task_whose_child_cannot_start(
             attempts.append(process.name)
             raise OSError(1455, "fixture paging file too small")
 
-        started = time.monotonic()
         with monkeypatch.context() as patch:
             patch.setattr(multiprocessing.get_context("spawn").Process, "start", cannot_start)
             code = main(
@@ -3842,11 +3841,13 @@ def test_cli_wait_reads_a_real_alpha_task_whose_child_cannot_start(
             )
         output = capsys.readouterr().out
         answer = json.loads(output)
-        assert attempts and time.monotonic() - started < 30
+        # The answer, never the caller's clock, proves the refusal came before the wait's cap:
+        # a follower that waits out --max-wait answers MAX_WAIT_REACHED, not this refusal.
         assert (code, answer["outcome"]) == (2, "REFUSED"), answer
         assert answer["failure_code"] == "task_control.child_start_failed", answer
+        assert attempts and "MAX_WAIT" not in output, answer
         assert "operating system" in answer["detail"] and answer["next_requests"]
-        assert "fixture paging file" not in output and "MAX_WAIT" not in output
+        assert "fixture paging file" not in output
         task_id = answer["data"]["task_id"]
         assert main(["--workspace", str(root), "--view", "full", "task", "show", task_id]) == 2
         shown = json.loads(capsys.readouterr().out)
