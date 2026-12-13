@@ -4704,7 +4704,8 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 2,
-      "lower_layer": "The release is the Host's install operation, which a unit test may not import (testing.layer_contract)."
+      "lower_layer": "The release is the Host's install operation, which a unit test may not import (testing.layer_contract).",
+      "retired": "2026-12-13: the kept decodes are removed; a settled observation block is decoded in its request only, so no decode outlives its reader (workspace_runtime.a_request_only_value_ends_with_its_request)"
     },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",
@@ -5496,7 +5497,8 @@
       "description": "If a build's Tasks each decoded a settled block again, or a source check read it outside its request, a build would repeat seconds of settled work.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-13: the kept decodes are removed; a settled observation block is decoded in its request only, so no decode outlives its reader (workspace_runtime.a_request_only_value_ends_with_its_request)"
     },
     "workspace_runtime.a_derived_view_answers_its_readers": {
       "description": "A declared derived view answers in its workspace table's place only under its setting, and is refused by name without a setup.",
@@ -5548,6 +5550,12 @@
     },
     "workspace_runtime.a_published_body_is_proved_once_per_scope": {
       "description": "If each link or reread of a body published moments ago hashed it again, a stage naming one chunk in many listings would hash it once per name.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.a_request_only_value_ends_with_its_request": {
+      "description": "If a request-only value outlived its request, a Host would hold a build's settled decodes after their reader ended; if a source build's checks built it apart from the build, a build would repeat its decode.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
       "seconds": 1

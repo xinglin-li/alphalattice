@@ -599,46 +599,42 @@ def test_a_runs_tasks_share_the_centers_proofs_until_a_file_moves(
         facts.release_file_facts(tmp_path)
 
 
-def _kept_value(built: list[str], stamp: str, *, kept: bool = True) -> tuple[str, str]:
-    """A settled decode under its stamp, counting each build."""
+def _request_value(built: list[str], stamp: str) -> tuple[str, str]:
+    """A settled decode under its stamp, request-only, counting each build."""
     build = lambda: built.append(stamp) or ("decoded", stamp)
-    scope = {"_kept": True} if kept else {"_request_only": True}
-    return content_store.verified_request_value(("kept", stamp), build, nbytes=8, **scope)
+    return content_store.verified_request_value(
+        ("request", stamp), build, nbytes=8, _request_only=True
+    )
 
 
-@pytest.mark.proves("workspace_runtime.a_builds_settled_decode_is_kept_until_its_install")
-def test_a_kept_decode_serves_a_builds_requests_until_its_release():
-    """requirement: a settled decode is built once across requests, and again under a changed
-    stamp, by full proof and after its release; a request-only one in each request."""
+@pytest.mark.proves("workspace_runtime.a_request_only_value_ends_with_its_request")
+def test_a_request_only_value_is_built_again_in_the_next_request():
+    """requirement: a request-only decode is built once in its request and again in the next,
+    so no decode outlives the request that read it."""
     built: list[str] = []
-    content_store.release_verified_kept_values()
     with content_store.verified_array_read_scope():
-        first = _kept_value(built, "a")
+        first = _request_value(built, "a")
+        assert _request_value(built, "a") is first
     with content_store.verified_array_read_scope():  # the build's next Task
-        assert _kept_value(built, "a") is first and _kept_value(built, "b") != first
-    with content_store.verified_array_read_scope(), content_store.full_content_proof():
-        assert _kept_value(built, "a") is not first
-    content_store.release_verified_kept_values()
-    for stamp in ("a", "request", "request"):
-        with content_store.verified_array_read_scope():
-            _kept_value(built, stamp, kept=stamp == "a")
-    assert built == ["a", "b", "a", "a", "request", "request"]
+        assert _request_value(built, "a") is not first
+    assert built == ["a", "a"]
 
 
-@pytest.mark.proves("workspace_runtime.a_builds_settled_decode_is_kept_until_its_install")
-def test_a_kept_decode_inside_a_source_build_is_built_once_with_its_checks(tmp_path, monkeypatch):
-    """requirement: inside a source build a kept decode is its request's, so the build and its
-    source checks, run on the check pool, build it once."""
+@pytest.mark.proves("workspace_runtime.a_request_only_value_ends_with_its_request")
+def test_a_request_only_value_inside_a_source_build_is_built_once_with_its_checks(
+    tmp_path, monkeypatch
+):
+    """requirement: inside a source build a request-only decode is its request's, so the build
+    and its source checks, run on the check pool, build it once."""
     monkeypatch.setattr(content_store, "worker_width", lambda _: 2)
     (tmp_path / "sealed.bin").write_bytes(b"sealed")
     built: list[str] = []
     read: list[tuple[str, str]] = []
 
     def source() -> None:
-        read.append(_kept_value(built, "a"))
-        content_store.verify_source_checks((lambda: read.append(_kept_value(built, "a")),) * 2)
+        read.append(_request_value(built, "a"))
+        content_store.verify_source_checks((lambda: read.append(_request_value(built, "a")),) * 2)
 
-    content_store.release_verified_kept_values()
     with content_store.verified_array_read_scope():
         content_store.verified_source_value(("s",), (tmp_path / "sealed.bin",), source, nbytes=0)
     assert built == ["a"] and len(read) == 3 and all(value is read[0] for value in read)

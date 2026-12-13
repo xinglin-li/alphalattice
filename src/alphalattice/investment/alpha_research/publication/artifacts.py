@@ -749,9 +749,8 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
     def _frozen_observation_part(self, content_hash: str) -> dict[str, npt.NDArray[Any]]:
         """Join a block using the exact physical version verified by the array door.
 
-        A settled file's decode is kept for the process under its stamp, until the strategy
-        install that ends a build; an unsettled one's for the request only. A replaced or
-        unsettled file is examined through the door before its values can be joined.
+        Retain decoded values in the existing request scope only. A replaced or unsettled
+        file is examined through the door before its values can be joined.
         """
         category = "frozen-observation-arrays"
         path = self._packed_source_path(category, content_hash)
@@ -775,9 +774,11 @@ class AlphaCurrentArtifactStore(AlphaDevelopmentArtifactStore):
                 raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
             return self._decoded_observation_part(content_hash, payload)
 
-        # Bound to the file's stamp: a changed stamp proves and decodes again.
         kept = verified_request_value(
-            (*key, str(path), observed[1]), decode, nbytes=_decoded_bytes, _kept=True
+            (*key, str(path), observed[1]),
+            decode,
+            nbytes=_decoded_bytes,
+            _request_only=True,
         )
         if file_proof_version(path) != observed:
             raise self._packed_readback_error("alpha_research.frozen_input_content_invalid")
