@@ -3352,6 +3352,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.an_audited_batch_commits_its_outcomes_together": {
+      "description": "An audited batch's quality admissions and its ready units commit in one transaction after its world reads, so the batch pays one commit for its outcomes.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 7,
+      "lower_layer": "Its proof is the onboarding runner's audited batch against the real store and world's published reads, which no unit test of one function holds."
+    },
     "market_data_ops.an_instance_attaches_the_catalog_only_to_read_it": {
       "description": "If each fresh workspace instance attached the market catalog before its first market read, a Host would load the catalog's extensions again for every instance, even one whose selection it had already read.",
       "owner": "alphalattice.foundation.market_data_ops",

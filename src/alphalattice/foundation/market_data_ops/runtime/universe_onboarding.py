@@ -667,11 +667,13 @@ class CurrentUniverseOnboarding:
     def _admit_qualities(
         self,
         verdicts: Sequence[_Admitted],
+        *,
+        outcomes: Sequence[tuple[str, str, str | None, date | None]] = (),
     ) -> None:
-        """Record the quality gate's verdicts (which move the units' states) in one
-        transaction, then announce each."""
+        """Record the quality gate's verdicts (which move the units' states) and `outcomes`,
+        units' later states, in one transaction, then announce each verdict."""
         self.store.record_current_universe_quality_admission(
-            [admission for _item, admission in verdicts]
+            [admission for _item, admission in verdicts], outcomes=outcomes
         )
         for item, admission in verdicts:
             self._announce(
@@ -1601,12 +1603,23 @@ class CurrentUniverseOnboarding:
     def _qualify_listings(
         self, items: Sequence[CurrentUniverseOnboardingListing], *, observed_at: datetime
     ) -> set[str]:
+        """The quality gate of several units (``_quality_verdicts``), its admissions recorded
+        in one transaction. Returns the units that pass."""
+        passing, admitted = self._quality_verdicts(items, observed_at=observed_at)
+        if admitted:
+            self._admit_qualities(admitted)
+        return passing
+
+    def _quality_verdicts(
+        self, items: Sequence[CurrentUniverseOnboardingListing], *, observed_at: datetime
+    ) -> tuple[set[str], list[_Admitted]]:
         """The quality gate of several units over one read of their rows, as columns.
 
         A unit's rows are its staged overlay, or its durable history when it has no stage. Each
         verdict is the one the unit gets alone: a staged unit that passes is only prechecked
         (its admission is published from world after its payload and audit have committed
-        together); every other verdict is admitted. Returns the units that pass.
+        together); every other verdict is admitted. Returns the units that pass and the
+        admissions to record.
         """
         listing_ids = [item.listing_id for item in items]
         table = self.store._onboarding_bar_table(
@@ -1675,9 +1688,7 @@ class CurrentUniverseOnboarding:
                     ),
                 )
             )
-        if admitted:
-            self._admit_qualities(admitted)
-        return passing
+        return passing, admitted
 
     def _audit_feature_admission(
         self,
@@ -1892,32 +1903,36 @@ class CurrentUniverseOnboarding:
         if not audited:
             return refused
         self._admit_audited(observed_at)
-        passing = self._qualify_listings([item for item, *_ in audited], observed_at=observed_at)
-        admitted = [unit for unit in audited if unit[0].listing_id in passing]
-        if not admitted:
-            return refused
-        with self._hold.released():
-            adjusted = self.store._adjusted_sessions_by_listing(
-                {item.listing_id: sessions[0].item() for item, _e, sessions, _o in admitted},
-                through=self.as_of_session,
-                cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
-            )
-        ready = []
-        for item, _evidence, sessions, _observation in admitted:
-            if not np.array_equal(adjusted[item.listing_id], np.unique(sessions)):
-                self._record_listing_failure(
-                    item,
-                    code="data.provider_adjusted_series_incomplete",
-                    observed_at=observed_at,
-                    state="AUDIT_FAILED",
-                )
-                continue
-            ready.append(item)
-        self.store.update_current_universe_onboarding_listing(
-            onboarding_id=self.onboarding_id,
-            units=[(item.listing_id, "FEATURE_READY", None, None) for item in ready],
-            observed_at=observed_at,
+        passing, verdicts = self._quality_verdicts(
+            [item for item, *_ in audited], observed_at=observed_at
         )
+        admitted = [unit for unit in audited if unit[0].listing_id in passing]
+        adjusted: dict[str, np.ndarray] = {}
+        if admitted:
+            with self._hold.released():
+                adjusted = self.store._adjusted_sessions_by_listing(
+                    {item.listing_id: sessions[0].item() for item, _e, sessions, _o in admitted},
+                    through=self.as_of_session,
+                    cutoff_us=self._selection_cutoff_us or world_reads.cutoff(observed_at),
+                )
+        ready, incomplete = [], []
+        for item, _evidence, sessions, _observation in admitted:
+            whole = np.array_equal(adjusted[item.listing_id], np.unique(sessions))
+            (ready if whole else incomplete).append(item)
+        # Both reads above are world's; the batch's admissions and its ready units then
+        # commit together, and a unit whose adjusted series is incomplete ends alone after.
+        if verdicts:
+            self._admit_qualities(
+                verdicts,
+                outcomes=[(item.listing_id, "FEATURE_READY", None, None) for item in ready],
+            )
+        for item in incomplete:
+            self._record_listing_failure(
+                item,
+                code="data.provider_adjusted_series_incomplete",
+                observed_at=observed_at,
+                state="AUDIT_FAILED",
+            )
         for item in ready:
             self._announce(item, state="FEATURE_READY", observed_at=observed_at, origin="LOCAL")
         return refused

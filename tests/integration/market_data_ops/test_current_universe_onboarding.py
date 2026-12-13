@@ -370,6 +370,7 @@ def _bootstrap(
     )
 
 
+@pytest.mark.proves("market_data_ops.an_audited_batch_commits_its_outcomes_together")
 def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest(
     tmp_path, monkeypatch, request
 ) -> None:
@@ -416,6 +417,18 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         return result
 
     monkeypatch.setattr(StorePort, "commit", completed)
+    # A ready unit is written staged, then once ready, in its admissions' transaction.
+    update = store.update_current_universe_onboarding_listing
+    written: dict[str, list[tuple[str, bool]]] = {}
+
+    def spied(**kwargs):
+        for listing_id, state, *_ in kwargs["units"]:
+            written.setdefault(listing_id, []).append(
+                (state, kwargs.get("_connection") is not None)
+            )
+        return update(**kwargs)
+
+    monkeypatch.setattr(store, "update_current_universe_onboarding_listing", spied)
     # The optional observer is told each unit transition after the store recorded it:
     # one announcement per transition, in order, never for a unit that was not advanced.
     announced: list[ListingUnitObservation] = []
@@ -500,6 +513,10 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
     assert provider.daily_calls["AAPL"] == 1
     assert provider.daily_calls["MSFT"] == 1
     assert resumed.feature_ready == 2
+    ready = {item: states for item, states in written.items() if states[-1][0] == "FEATURE_READY"}
+    assert len(ready) == 2, ready
+    ready_writes = [("RAW_READY", True), ("FEATURE_READY", True)]
+    assert all(states == ready_writes for states in ready.values()), ready
     assert resumed.failed == 2
     assert resumed.exclusion_counts == {
         "acquisition_failure": 1,

@@ -4139,11 +4139,16 @@ class MarketDataRepository(WorkspaceRepository):
                 raise ValueError("onboarding listing does not exist")
 
     def record_current_universe_quality_admission(
-        self, admissions: Sequence[CurrentUniverseQualityAdmission]
+        self,
+        admissions: Sequence[CurrentUniverseQualityAdmission],
+        *,
+        outcomes: Sequence[tuple[str, str, str | None, date | None]] = (),
     ) -> None:
         """Persist the original quality thresholds before action-audit admission: distinct units
         of one onboarding, evaluated at one time, in one transaction, each admission with its
-        unit's state and, when ineligible, its listing's data quality."""
+        unit's state and, when ineligible, its listing's data quality. `outcomes` are units'
+        later states (``update_current_universe_onboarding_listing``): a unit named there is
+        written once, in its outcome's state instead of its admission's."""
         if not admissions:
             return
         onboarding_id, evaluated_at = admissions[0].onboarding_id, admissions[0].evaluated_at
@@ -4190,17 +4195,19 @@ class MarketDataRepository(WorkspaceRepository):
                         observed,
                     ],
                 )
+                units: dict[str, tuple[str, str, str | None, date | None]] = {
+                    item.listing_id: (
+                        item.listing_id,
+                        "QUALITY_ELIGIBLE" if item.eligible else "QUALITY_INELIGIBLE",
+                        None,
+                        None,
+                    )
+                    for item in admissions
+                }
+                units.update((unit[0], unit) for unit in outcomes)
                 self.update_current_universe_onboarding_listing(
                     onboarding_id=onboarding_id,
-                    units=[
-                        (
-                            item.listing_id,
-                            "QUALITY_ELIGIBLE" if item.eligible else "QUALITY_INELIGIBLE",
-                            None,
-                            None,
-                        )
-                        for item in admissions
-                    ],
+                    units=list(units.values()),
                     observed_at=evaluated_at,
                     _connection=connection,
                 )
