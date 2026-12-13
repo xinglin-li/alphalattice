@@ -186,7 +186,7 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
     ending_tables = []
     release = market_snapshots.release_selection_reads
 
-    def observe_release() -> None:
+    def observe_release(reader: object) -> None:
         ending_tables.append(
             [
                 (name, ref(table))
@@ -195,7 +195,7 @@ def test_preparation_tasks_release_market_selection_tables(tmp_path, monkeypatch
                 if table.num_rows
             ]
         )
-        release()
+        release(reader)
 
     def check_end(live, task_id: UUID, kind: str) -> None:
         record = live.session.task_control_registry.task(task_id)

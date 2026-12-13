@@ -236,13 +236,14 @@ def test_selection_read_uses_the_writer_revision_without_visiting_version_rows(
     ):
         _, selected = generation(writer, writer_path)
         bodies = {"committed_raw_bars": pa.table({"listing_id": ["L"], "close": [101.0]})}
-        market_snapshots._READ[(str(root), selected)] = bodies, set()
+        market_snapshots._READ[(str(root), selected)] = bodies, {"writer"}
         try:
             reader, copied = generation(copy, copy_path)
             assert copied == selected
-            assert market_snapshots._read_selection(reader, False, copied, root=root) is bodies
+            with market_snapshots.held_for_the_call():
+                assert market_snapshots._read_selection(reader, False, copied, root=root) is bodies
         finally:
-            market_snapshots.release_selection_reads()
+            market_snapshots.release_selection_reads("writer")
             assert (str(root), selected) not in market_snapshots._READ
 
     assert not any(
@@ -1738,7 +1739,6 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with copied.database.read_transaction() as connection:
         assert connection.execute("SELECT count(*) FROM market_profile").fetchone() is not None
     assert world.carry_selection(tmp_path / "data", sealed.path) == len(named)
-    market_snapshots.release_selection_reads()
     statements: list[str] = []
     hold = WorkspaceConnection.hold_market_selection
 
@@ -1763,6 +1763,8 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with monkeypatch.context() as cold:
         cold.setattr(WorkspaceConnection, "hold_market_selection", observed_hold)
         assert reads(sealed) == there
+    # its connection held the selection while it read, and its close released it
+    assert not [key for key in market_snapshots._READ if key[0] == str(tmp_path / "data")]
     # Raw bars and adjusted closes have one projection each from the same catalog table.
     for table, projections in (("raw_bar", 2), ("corporate_action", 1), ("provider_symbol", 1)):
         join = f"JOIN workspace_market.world.{table} "

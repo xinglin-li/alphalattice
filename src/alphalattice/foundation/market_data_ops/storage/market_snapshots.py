@@ -51,12 +51,10 @@ INDEX_REVISION: Final = "index_revision"
 nothing else: a held selection is read again when it moves, not when a pending write lands."""
 UNIVERSE_SELECTION: Final = "universe_manifest_selection"
 type _ReadKey = tuple[str, object]
-_READ: BoundedMemo[_ReadKey, tuple[MarketProjection, set[str | UUID | None]]] = BoundedMemo(
-    capacity=4
-)
+_READ: BoundedMemo[_ReadKey, tuple[MarketProjection, set[str | UUID]]] = BoundedMemo(capacity=4)
 """Up to four projections, one per catalog root and selection (its anchor and sealed revision),
-each with the readers holding it (a Task, or a call outside any Task): read once while any holds
-it, and dropped at the last one's release."""
+each with the readers holding it (a Task; outside any Task, a call or a connection): read once
+while any holds it, and dropped at the last one's release."""
 _READ_LOCK = RLock()
 """Orders a reader's admission against a release: a reader takes the held projection before it is
 dropped, or reads the selection again after it."""
@@ -913,14 +911,15 @@ def _require_held(connection: Any, bodies: Mapping[str, pa.Table | str]) -> None
         raise ValueError("market_data_ops.catalog_selection_unavailable")
 
 
-def _read_of(root: Path, selected: object) -> MarketProjection | None:
-    """Hold the process's proved read of this selection across equivalent workspace files."""
+def _read_of(root: Path, selected: object, reader: str | UUID) -> MarketProjection | None:
+    """Hold the process's proved read of this selection across equivalent workspace files for
+    `reader`."""
     key = (str(root), selected)
     with _READ_LOCK:
         held = _READ.get(key)
         if held is None:
             return None
-        held[1].add(market_projection_owner())
+        held[1].add(reader)
         return held[0]
 
 
@@ -931,22 +930,39 @@ def held_for_the_call() -> Iterator[None]:
     if market_projection_owner() is not None:
         yield
         return
-    token = SELECTION_READER.set(uuid4())
+    reader = uuid4()
+    token = SELECTION_READER.set(reader)
     try:
         yield
     finally:
         try:
-            release_selection_reads()
+            release_selection_reads(reader)
         finally:
             SELECTION_READER.reset(token)
 
 
-def release_selection_reads() -> None:
-    """Release the current reader's hold at the end of its Task; a projection goes at the last."""
-    owner = market_projection_owner()
+@contextmanager
+def held_for_the_connection(connection: Any) -> Iterator[None]:
+    """Outside any Task or call, the connection binding a Market selection holds it for its own
+    use, released at its close; inside either, that reader holds it."""
+    if market_projection_owner() is not None:
+        yield
+        return
+    reader = uuid4()
+    connection.at_close(partial(release_selection_reads, reader))
+    token = SELECTION_READER.set(reader)
+    try:
+        yield
+    finally:
+        SELECTION_READER.reset(token)
+
+
+def release_selection_reads(reader: str | UUID) -> None:
+    """Release `reader`'s holds, named as it was admitted (a Task's lease may end first); a
+    projection goes at its last holder's release."""
     with _READ_LOCK:
         for key, (_, holders) in list(_READ.items()):
-            holders.discard(owner)
+            holders.discard(reader)
             if not holders:
                 del _READ[key]
 
@@ -954,13 +970,18 @@ def release_selection_reads() -> None:
 def _read_selection(
     connection: Any, attached: bool, selected: tuple[object, object], *, root: Path
 ) -> MarketProjection | None:
-    """Read the selected bodies once. A legacy index falls back to proving its version rows."""
+    """Read the selected bodies once while any reader holds them: a Task, a call or a connection
+    (`held_for_the_connection`), never a read no one releases. A legacy index falls back to
+    proving its version rows."""
+    reader = market_projection_owner()
+    if reader is None:
+        raise ValueError("market_data_ops.selection_read_without_a_holder")
     anchor, generation = selected
     if generation is None:
         generation = _legacy_generation(connection)
     selected = (anchor, generation)
     with _READ_LOCK:  # one read of a selection, whichever readers ask for it at once
-        bodies = _read_of(root, selected)
+        bodies = _read_of(root, selected, reader)
         if bodies is not None:
             return bodies
         if not attached:
@@ -973,7 +994,7 @@ def _read_selection(
             }
         )
         _require_held(connection, bodies)
-        _READ[str(root), selected] = bodies, {market_projection_owner()}
+        _READ[str(root), selected] = bodies, {reader}
         return bodies
 
 
@@ -1074,11 +1095,12 @@ def bind_pending_reads(
 
     def bound(table: str) -> None:
         if not held:  # a connection that reads no market row attaches no catalog
-            bodies = connection.hold_market_selection(
-                partial(_selection_generation, database=database),
-                partial(_read_selection, root=root),
-                root,
-            )
+            with held_for_the_connection(connection):
+                bodies = connection.hold_market_selection(
+                    partial(_selection_generation, database=database),
+                    partial(_read_selection, root=root),
+                    root,
+                )
             if bodies is None:
                 connection.attach_market_catalog(root)
                 _require_held(connection, committed)

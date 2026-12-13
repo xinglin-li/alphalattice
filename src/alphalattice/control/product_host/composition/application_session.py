@@ -45,6 +45,7 @@ from alphalattice.control.task_control.runner import TaskControlRunner, TaskDoma
 from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 from alphalattice.control.workspace_runtime.database import (
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+    market_projection_owner,
     release_idle_workspace_databases,
     retain_workspace_database,
 )
@@ -528,7 +529,11 @@ class WorkspaceApplicationSession:
                 parallel_width=live_width if preparation else None,
             ),
         ):
-            after_task_resources.callback(market_snapshots.release_selection_reads)
+            # The Task's Market reads hold under the identity they were admitted with; its
+            # release names that identity, since the lease may end before the release runs.
+            reader = market_projection_owner()
+            assert reader is not None
+            after_task_resources.callback(market_snapshots.release_selection_reads, reader)
             grant = current_resource_lease()
             assert grant is not None
             admitted_budget, admitted_machine, reason = TASK_LEASES.admitted_policy

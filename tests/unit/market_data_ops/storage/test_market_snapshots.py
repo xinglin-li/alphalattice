@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
+from uuid import UUID
 
 import pyarrow as pa
 import pytest
@@ -59,144 +61,212 @@ class _Catalog:
         pass
 
 
+class _Opened:
+    """A connection in no Task or call: what it binds is released at its close."""
+
+    def __init__(self) -> None:
+        self.closing: list[Any] = []
+
+    def at_close(self, release: Any) -> None:
+        self.closing.append(release)
+
+    @property
+    def reader(self) -> object:
+        (release,) = self.closing
+        return release.args[0]
+
+    def close(self) -> None:
+        for release in self.closing:
+            release()
+
+
+A = ((7, 1_000), ("index", "committed-a"))
+B = ((7, 1_000), ("index", "committed-b"))
+CALL = "call"  # the reader `held_for_the_call` mints, whatever its id
+# Each reader form over one or two selections, as steps: a read (its reader: a Task, or None for a
+# read in no Task; its selection; whether it reads the catalog), a release (its reader, and the
+# Task the release runs in), a call (its reads, inside `held_for_the_call`), a connection opened
+# in no Task or call that binds a selection (`held_for_the_connection`) and its close, a read
+# admitted while the last release holds the lock, and a check of every held selection's holders.
+FORMS = {
+    "a Task": [
+        ("read", "task-a", A, True),
+        ("read", "task-a", A, False),
+        ("held", {A: {"task-a"}}),
+        ("release", "task-a", "task-a"),
+        ("held", {}),
+        ("read", "task-a", A, True),  # after its last release, a selection is read again
+        ("release", "task-a", "task-a"),
+    ],
+    "a call inside held_for_the_call": [
+        ("call", [("read", None, A, True), ("read", None, A, False), ("held", {A: {CALL}})]),
+        ("held", {}),
+        ("read", "task-a", A, True),
+        ("call", [("read", None, A, False)]),  # a call while a Task holds it shares its copy
+        ("held", {A: {"task-a"}}),
+        ("release", "task-a", "task-a"),
+    ],
+    "a read outside both": [
+        ("unheld", A),  # a read no one would release is refused
+        ("read", "task-a", A, True),
+        ("open", "first", A, False),  # it takes the Task's copy and holds it while it reads
+        ("release", "task-a", "task-a"),
+        ("held", {A: {"first"}}),
+        ("read", "task-b", A, False),  # a reader after the Task's release shares it, never refills
+        ("release", "task-b", "task-b"),
+        ("open", "second", B, True),  # a miss holds for its connection too
+        ("held", {A: {"first"}, B: {"second"}}),
+        ("close", "first"),
+        ("close", "second"),
+    ],
+    "a Task whose lease ends before its release": [
+        ("read", "task-a", A, True),
+        ("release", "task-a", None),
+    ],
+    "two Tasks on one selection": [
+        ("read", "task-a", A, True),
+        ("read", "task-b", A, False),
+        ("read", "task-b", B, True),
+        ("release", "task-a", "task-a"),
+        ("held", {A: {"task-b"}, B: {"task-b"}}),
+        ("release", "task-b", "task-b"),
+    ],
+    "a release racing an admission": [
+        ("read", "task-a", A, True),
+        ("read", "task-b", A, False),  # admitted before the release: it keeps the projection
+        ("release", "task-a", "task-a"),
+        ("held", {A: {"task-b"}}),
+        ("racing", "task-c", A, "task-b"),  # admitted after the last release: it reads again
+        ("held", {A: {"task-c"}}),
+        ("release", "task-c", "task-c"),
+    ],
+}
+
+
+@pytest.mark.proves("market_data_ops.a_host_reads_its_committed_selection_once")
+@pytest.mark.parametrize("form", FORMS, ids=[form.replace(" ", "-") for form in FORMS])
+def test_each_reader_form_holds_a_selection_while_it_reads_and_drops_it_at_its_last_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    """A selection is read once while any reader holds it and dropped at its last reader's
+    release, whoever reads it, ending with nothing held."""
+    import threading
+
+    root = tmp_path / "data"
+    catalog = _Catalog()
+    task = threading.local()  # the Task each thread runs in, as `market_projection_owner` reads it
+    monkeypatch.setattr(
+        market_snapshots,
+        "market_projection_owner",
+        lambda: getattr(task, "name", None) or database.SELECTION_READER.get(),
+    )
+
+    def read(reader: str | None, selected: object, answers: list[object]) -> None:
+        task.name = reader
+        answers.append(market_snapshots._read_selection(catalog, True, selected, root=root))
+
+    opened: dict[str, _Opened] = {}
+
+    def held() -> dict[object, set[object]]:
+        named = {connection.reader: name for name, connection in opened.items()}
+        return {
+            selected: {
+                named.get(holder, CALL) if isinstance(holder, UUID) else holder
+                for holder in holders
+            }
+            for (_, selected), (_, holders) in list(market_snapshots._READ.items())
+        }
+
+    def replay(steps: list[tuple[Any, ...]]) -> None:
+        for step in steps:
+            kind, *rest = step
+            reads = catalog.reads
+            if kind == "read":
+                reader, selected, fresh = rest
+                read(reader, selected, [])
+                assert (catalog.reads > reads) is fresh, step
+            elif kind == "unheld":
+                (selected,) = rest
+                with pytest.raises(ValueError, match="selection_read_without_a_holder"):
+                    read(None, selected, [])
+            elif kind == "open":
+                name, selected, fresh = rest
+                task.name = None
+                opened[name] = connection = _Opened()
+                with market_snapshots.held_for_the_connection(connection):
+                    read(None, selected, [])
+                assert (catalog.reads > reads) is fresh, step
+            elif kind == "close":
+                (name,) = rest
+                opened[name].close()
+            elif kind == "release":
+                reader, task.name = rest
+                market_snapshots.release_selection_reads(reader)
+            elif kind == "call":
+                (inner,) = rest
+                task.name = None
+                with market_snapshots.held_for_the_call():
+                    replay(inner)
+            elif kind == "racing":
+                reader, selected, last = rest
+                answers: list[object] = []
+                late = threading.Thread(target=read, args=(reader, selected, answers))
+                with market_snapshots._READ_LOCK:
+                    kept = market_snapshots._READ[str(root), selected][0]
+                    late.start()
+                    late.join(0.2)
+                    assert late.is_alive(), step  # held at the lock, never given the dying copy
+                    task.name = last
+                    market_snapshots.release_selection_reads(last)
+                late.join(10)
+                assert answers[0] is not kept and catalog.reads > reads, step
+            else:
+                (expected,) = rest
+                assert held() == expected, step
+
+    try:
+        replay(FORMS[form])
+        assert held() == {}, form
+    finally:
+        market_snapshots._READ.clear()
+
+
 @pytest.fixture
-def owner(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str | None]]:
-    """The Task reading, as `market_projection_owner` answers it; every hold is released after."""
-    current: list[str | None] = ["task-a"]
-
-    def owner_of() -> object:
-        return current[0] if current[0] is not None else database.SELECTION_READER.get()
-
-    monkeypatch.setattr(market_snapshots, "market_projection_owner", owner_of)
-    yield current
+def task_a(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Reads in one Task, task-a; whatever it holds is dropped after."""
+    monkeypatch.setattr(market_snapshots, "market_projection_owner", lambda: "task-a")
+    yield
     market_snapshots._READ.clear()
 
 
 @pytest.mark.proves("market_data_ops.a_host_reads_its_committed_selection_once")
-def test_tasks_share_one_read_of_a_selection_until_its_last_holder_releases_it(
-    tmp_path: Path, owner: list[str | None]
+def test_a_held_selection_is_its_root_anchor_and_sealed_revision(
+    tmp_path: Path, task_a: None
+) -> None:
+    """Another anchor, sealed revision or catalog root never takes a held projection."""
+    root = tmp_path / "data"
+    held = market_snapshots._read_selection(_Catalog(), True, A, root=root)
+    assert market_snapshots._read_of(root, A, "task-a") is held
+    moved = ((8, 1_000), A[1])
+    for other in ((root, moved), (root, B), (tmp_path / "other-root", A)):
+        assert market_snapshots._read_of(*other, "task-a") is None
+
+
+@pytest.mark.proves("market_data_ops.a_host_reads_its_committed_selection_once")
+def test_an_instance_with_no_catalog_takes_a_held_read_without_a_statement(
+    tmp_path: Path, task_a: None
 ) -> None:
     root = tmp_path / "data"
-    selected = ((7, 1_000), ("index", "committed-a"))
-    key = (str(root), selected)
-    catalog = _Catalog()
-    bodies = len(market_snapshots.version_relations(market_snapshots.VERSIONS, "workspace_market"))
-
-    def read() -> object:
-        return market_snapshots._read_selection(catalog, True, selected, root=root)
-
-    first = read()
-    owner[0] = "task-b"
-    assert read() is first
-    assert catalog.reads == bodies  # one read, whichever Tasks hold it
-    for other in (  # another anchor, sealed revision or root never takes it
-        (root, ((8, 1_000), ("index", "committed-a"))),
-        (root, ((7, 1_000), ("index", "committed-b"))),
-        (tmp_path / "other-root", selected),
-    ):
-        assert market_snapshots._read_of(*other) is None
-    copy = _Connection((7, 1_000), (2, 41))  # an instance with no catalog takes the held read
-    assert market_snapshots._read_selection(copy, False, selected, root=root) is first
+    held = market_snapshots._read_selection(_Catalog(), True, A, root=root)
+    copy = _Connection((7, 1_000), (2, 41))
+    assert market_snapshots._read_selection(copy, False, A, root=root) is held
     assert copy.statements == []
-    assert market_snapshots._READ[key][1] == {"task-a", "task-b"}
-
-    owner[0] = "task-a"
-    market_snapshots.release_selection_reads()
-    market_snapshots.release_selection_reads()  # a second release drops nothing more
-    assert market_snapshots._READ[key][0] is first
-    assert market_snapshots._READ[key][1] == {"task-b"}
-    owner[0] = "task-b"
-    market_snapshots.release_selection_reads()
-    assert key not in market_snapshots._READ
-
-    again = read()  # after the last release, the next reader reads the selection again
-    assert again is not first
-    assert catalog.reads == 2 * bodies
-
-
-@pytest.mark.proves("market_data_ops.a_host_reads_its_committed_selection_once")
-def test_a_reader_admitted_against_the_last_release_takes_the_live_copy_or_reads_again(
-    tmp_path: Path, owner: list[str | None]
-) -> None:
-    """The lock orders them: a reader admitted before the last release keeps the copy alive; one
-    admitted after it reads the selection again, never a dropped copy."""
-    import threading
-
-    root = tmp_path / "data"
-    selected = ((7, 1_000), ("index", "committed-a"))
-    catalog = _Catalog()
-    held = market_snapshots._read_selection(catalog, True, selected, root=root)
-    reads = catalog.reads
-    answers: list[object] = []
-
-    def reader(task: str) -> threading.Thread:
-        def run() -> None:
-            answers.append(market_snapshots._read_selection(catalog, True, selected, root=root))
-
-        return threading.Thread(target=run, name=task)
-
-    # Admitted first: the release that follows leaves the copy to it.
-    owner[0] = "task-b"
-    market_snapshots._read_selection(catalog, True, selected, root=root)
-    owner[0] = "task-a"
-    market_snapshots.release_selection_reads()
-    assert market_snapshots._READ[(str(root), selected)][0] is held
-    assert catalog.reads == reads
-
-    # Admitted while the last release holds the lock: it waits, then reads again.
-    with market_snapshots._READ_LOCK:
-        waiting = reader("task-c")
-        waiting.start()
-        waiting.join(0.2)
-        assert waiting.is_alive()  # held at the lock, not given the copy being dropped
-        owner[0] = "task-b"
-        market_snapshots.release_selection_reads()
-        assert (str(root), selected) not in market_snapshots._READ
-    waiting.join(10)
-    (fresh,) = answers
-    assert fresh is not held
-    assert catalog.reads == 2 * reads
-
-
-@pytest.mark.proves("market_data_ops.a_host_reads_its_committed_selection_once")
-def test_a_read_outside_any_task_holds_its_selection_for_its_call_alone(
-    tmp_path: Path, owner: list[str | None]
-) -> None:
-    """The Host's preview of a preparation reads outside a Task: its call holds the selection and
-    releases it at its end, and a call while a Task holds it shares the Task's copy."""
-    root = tmp_path / "data"
-    selected = ((7, 1_000), ("index", "committed-a"))
-    key = (str(root), selected)
-    catalog = _Catalog()
-
-    def read() -> object:
-        return market_snapshots._read_selection(catalog, True, selected, root=root)
-
-    owner[0] = None
-    with market_snapshots.held_for_the_call():
-        first = read()
-        assert read() is first
-        reads = catalog.reads
-    assert key not in market_snapshots._READ
-
-    owner[0] = "task-a"
-    held = read()
-    assert held is not first
-    owner[0] = None
-    with market_snapshots.held_for_the_call():
-        assert read() is held
-    assert market_snapshots._READ[key][0] is held
-    assert market_snapshots._READ[key][1] == {"task-a"}
-    assert catalog.reads == 2 * reads
-
-    owner[0] = "task-a"  # inside a Task, the Task holds what the call reads
-    with market_snapshots.held_for_the_call():
-        assert read() is held
-    assert market_snapshots._READ[key][1] == {"task-a"}
 
 
 @pytest.mark.proves("market_data_ops.an_instance_attaches_the_catalog_only_to_read_it")
-def test_a_selection_no_read_holds_asks_for_the_catalog_and_writes_nothing(tmp_path: Path) -> None:
+def test_a_selection_no_read_holds_asks_for_the_catalog_and_writes_nothing(
+    tmp_path: Path, task_a: None
+) -> None:
     """A copy this process has not read, on an instance with no catalog attached, is refused
     with nothing written, so its owner attaches the catalog and fills it again."""
     moved = _Connection((9, 1_000), (3, 50))

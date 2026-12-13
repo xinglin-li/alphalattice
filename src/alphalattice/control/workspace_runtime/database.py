@@ -269,6 +269,7 @@ class WorkspaceConnection:
 
     __slots__ = (
         "__weakref__",
+        "_at_close",
         "_closed",
         "_ddl",
         "_guarded",
@@ -318,6 +319,7 @@ class WorkspaceConnection:
         self._owner = threading.get_ident()
         self._pinned = False
         self._closed = False
+        self._at_close: list[Callable[[], None]] = []  # `at_close`
         self._task_relations: storage.TaskRelations | None = None
         self._task_resource: TaskResource | None = None
         self._ddl = False  # a schema change since this handle's last revision mark
@@ -852,13 +854,21 @@ class WorkspaceConnection:
         if self._task_resource is not None:
             self._task_resource.check_owner()
 
+    def at_close(self, release: Callable[[], None]) -> None:
+        """Run `release` once, when this handle closes: a hold that lasts as long as its use."""
+        self._at_close.append(release)
+
     def close(self) -> None:
         """Close once and release tracked top-level ownership even if engine close raises."""
         try:
             if self._task_relations is not None:
                 self._task_relations.close()
         finally:
-            self._close()
+            try:
+                self._close()
+            finally:
+                while self._at_close:
+                    self._at_close.pop()()
         if self._task_resource is not None:
             self._task_resource.release()
 
@@ -1173,7 +1183,8 @@ _OUTSIDE_HELD = "workspace_database.outside_access_meets_this_threads_connection
 
 
 SELECTION_READER: ContextVar[UUID | None] = ContextVar("selection_reader", default=None)
-"""A Market read outside any Task: its call's own holder (`market_snapshots.held_for_the_call`)."""
+"""A Market read outside any Task: its call's or its connection's own holder
+(`market_snapshots.held_for_the_call`, `market_snapshots.held_for_the_connection`)."""
 
 
 def market_projection_owner() -> str | UUID | None:
