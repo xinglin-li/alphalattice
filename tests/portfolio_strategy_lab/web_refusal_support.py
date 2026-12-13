@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import closing
@@ -28,6 +29,7 @@ from alphalattice.interface.local_application.cli_contract import (
     CLIENT_HEADER,
     INSTANCE_HEADER,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
+    WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
     command_table,
     refusal_words,
@@ -204,6 +206,7 @@ PUBLIC_SEAMS = frozenset(
     {
         "execute",
         "session_projection",
+        "token_urlsafe",
         "open_html",
         "load_authoring_document",
         "read",
@@ -339,6 +342,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 "PORTFOLIO_READBACK",
             ),
             ("GET", "/api/session"): ({}, "session_projection", None),
+            ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
             ("GET", "/report"): ({"result_hash": HASH}, "open_html", None),
             ("GET", "/api/client/report"): ({"result_hash": HASH}, "open_html", None),
             ("POST", "/api/experiments/declaration"): (
@@ -392,6 +396,8 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
 
 def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
     """Find the public method a route calls, with its owner when one instance is held."""
+    if seam == "token_urlsafe":
+        return secrets, seam, None
     if seam == "publish":
         from alphalattice.investment.sector_research.experiments.service import (
             SectorResearchDevelopmentService,

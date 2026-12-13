@@ -66,8 +66,8 @@ FIRST_USE_ASK_NOW: Final = (
 )
 """What a first use answers at its start: its delegated steps, said in one line, and the one
 question only the person answers; the client adds the relay's commands."""
-WATCH_IN_WORKBENCH: Final = "You can watch this run in the Workbench: {link}"
-"""The first line a first use asks the lead to relay, with its Workbench link."""
+WATCH_IN_WORKBENCH: Final = catalog_words()["first_use.watch_in_workbench"]["en"]
+"""The first line a first use asks the lead to relay, with its Workbench link command."""
 
 _DAILY_REQUESTS: Final = (
     (
@@ -180,13 +180,13 @@ FIRST_USE_LAUNCH: Final = (
 
 
 def first_use_asks(
-    link: str | None,
     prefix: Sequence[str],
     road: Iterable[tuple[str, Sequence[str], str]],
     questions: Iterable[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """Format the first-use road and unchanged notices beside the Host's questions."""
     selected_shell = shell()
+    watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
     codes = {question.get("code") for question in questions}
     relays = (
@@ -206,10 +206,10 @@ def first_use_asks(
             }
             for step, words, does in road
         ],
-        "ask_now": [WATCH_IN_WORKBENCH.format(link=link), *relays]
+        "ask_now": [watch, *relays]
         if relays
         else [
-            WATCH_IN_WORKBENCH.format(link=link),
+            watch,
             "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
             "within the default budget and download the retrieval model needed by its setup.",
         ],

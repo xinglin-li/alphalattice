@@ -75,6 +75,7 @@ from alphalattice.interface.local_application.cli_contract import (
     INSTANCE_HEADER,
     MAXIMUM_REQUEST_BODY_BYTES,
     REQUEST_PROVENANCE,
+    WORKBENCH_LINK_PATH,
     WORKSPACE_HEADER,
     RequestProvenance,
     command_table,
@@ -624,6 +625,27 @@ class LocalWebApplication:
             launch=True,
         )
 
+    def workbench_link(self, _query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        """Answer an authenticated local client with one fresh Workbench offer."""
+        with self._offers:
+            return {"status": "WORKBENCH_LINK", "workbench": self._mint_workbench_offer()}
+
+    def _mint_workbench_offer(self, closing: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Mint the link under the offer lock and bind any sealed Goal's address."""
+        host = next(host for host in self.allowed_hosts if host.startswith(LOOPBACK_HOST))
+        key = secrets.token_urlsafe(32)
+        self.offer_keys.add(key)
+        url = f"http://{host}{LAUNCH_PATH}?key={key}"
+        offer = {
+            "next_action": "OPEN_THE_WORKBENCH",
+            "launch_url": url,
+            "words": OPEN_THE_WORKBENCH,
+        }
+        if closing is not None:
+            offer["launch_url"] += "#" + urlencode({"follow": "goal:" + str(closing["goal_id"])})
+            offer["goal_hash"] = closing["goal_hash"]
+        return offer
+
     def _offer_workbench(
         self, answer: object, provenance: RequestProvenance | None, *, operation: str | None = None
     ) -> object:
@@ -647,18 +669,7 @@ class LocalWebApplication:
             if session in self.offered and not closing:
                 return answer
             self.offered.add((str(session[0]), str(session[1])))
-            key = secrets.token_urlsafe(32)
-            self.offer_keys.add(key)
-        url = f"http://{loopback[0]}{LAUNCH_PATH}?key={key}"
-        if closing:
-            url += "#" + urlencode({"follow": "goal:" + str(answer["goal_id"])})
-        offer = {
-            "next_action": "OPEN_THE_WORKBENCH",
-            "launch_url": url,
-            "words": OPEN_THE_WORKBENCH,
-        }
-        if closing:
-            offer["goal_hash"] = answer["goal_hash"]
+            offer = self._mint_workbench_offer(answer if closing else None)
         return {**answer, "workbench": offer}
 
     def _spent_offer(self, key: str) -> bool:
@@ -760,9 +771,13 @@ class LocalWebApplication:
                 record(admitted.call, admitted.provenance)
             traced = route.traced and not route.otlp and (route.external_client or writes)
             with _step(route, operation, admitted, traced=traced):
-                answer = self._offer_workbench(
-                    with_binding_notice(action()), admitted.provenance, operation=operation
-                )
+                answer = with_binding_notice(action())
+                if not route.otlp and route.path not in {
+                    CALL_PATH,
+                    WORKBENCH_LINK_PATH,
+                    "/api/client/session/event",
+                }:
+                    answer = self._offer_workbench(answer, admitted.provenance, operation=operation)
         except LocalWebError as error:
             return self._refuse(
                 HTTPStatus.BAD_REQUEST,

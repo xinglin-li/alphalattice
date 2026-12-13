@@ -81,7 +81,7 @@ FIRST_USE = {
 
 
 def _cli(
-    live: Any, *arguments: str, session: str = SESSION, traced: bool = False
+    live: Any, *arguments: str, session: str = SESSION, traced: bool = False, envelope: bool = False
 ) -> tuple[int, dict[str, Any]]:
     """One agent session's command, as its CLI sends it; `traced`, under the caller's PASSED."""
     passed = {"TRACEPARENT": f"00-{PASSED[0]}-{PASSED[1]}-01"} if traced else {}
@@ -106,7 +106,8 @@ def _cli(
         timeout=60,
         env={**os.environ, "CLAUDE_CODE_SESSION_ID": session, **passed},
     )
-    return result.returncode, json.loads(result.stdout)["data"]
+    answer = json.loads(result.stdout)
+    return result.returncode, answer if envelope else answer["data"]
 
 
 def _session_commands(
@@ -159,7 +160,7 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(tmp_pa
     set_network_access(tmp_path, enabled=True, relayed=("agent", "Yes", DAILY_NETWORK_ASK), now=now)
     answered = app.operate(request, "HUMAN")
     assert answered["status"] == "REUSED_EXACT" and not answered.get("person_questions")
-    notices = first_use_asks(None, ["alphalattice"], [], [])["ask_now"]
+    notices = first_use_asks(["alphalattice"], [], [])["ask_now"]
     assert DAILY_NETWORK_ASK not in notices
     assert any("default budget" in text and "retrieval model" in text for text in notices)
     assert all("delegation" not in text for text in notices)
@@ -542,9 +543,14 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     """Follow the first use's network and source relays before answering its prepared review."""
     monkeypatch.chdir(live.workspace.parent)  # isolate the Host's project discovery from dogfood
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
-    first = _cli(live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09")[1]
+    _, answer = _cli(
+        live, "first-use", "prepare", "--sentence", "A book.", "--date", "2026-10-09", envelope=True
+    )
+    first = answer["data"]
+    assert answer["workbench"]["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
     assert [q["code"] for q in first["first_use"]["person_questions"]] == ["network.daily_updates"]
-    _watch, _said, _asked, network_on, consent = first["first_use"]["ask_now"]
+    watch, _said, _asked, network_on, consent = first["first_use"]["ask_now"]
+    assert "workbench link" in watch and "http://" not in watch
     code, delegated = _cli(live, *shlex.split(network_on)[1:-6])
     assert code == 0 and "daily_question" in delegated, delegated
     for offered, operation in zip(

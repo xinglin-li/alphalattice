@@ -16,7 +16,6 @@ from shutil import copytree
 from threading import Event, Timer
 from types import SimpleNamespace
 from typing import Any, Literal
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4, uuid5
 
 import pytest
@@ -2091,7 +2090,6 @@ def test_only_a_sealing_answer_offers_experience_with_sendable_owner_reads(live)
 def test_the_case_page_routes_answer_from_goals_and_never_admit_a_task(live):
     """The research case page continues to work over goals."""
 
-    from alphalattice.interface.local_application.client import LocalResearchClient
     from tests.portfolio_strategy_lab.host_requests import _json, _request
 
     tasks = tuple(live.operations.workspace_session.task_control_registry.tasks())
@@ -2125,14 +2123,7 @@ def test_the_case_page_routes_answer_from_goals_and_never_admit_a_task(live):
     goal = live.operations.execute(Request(operation="GOAL_SHOW", goal_hash=saved["case_hash"]))
     assert goal["goal"]["declaration"]["kind"] == "RESEARCH"
     assert tuple(live.operations.workspace_session.task_control_registry.tasks()) == tasks
-    client = object.__new__(LocalResearchClient)
-    client.connection = SimpleNamespace(url=live.url)
-    client.goal = None
-    url = client.selected_url({"operation": "GOAL_SHOW", "goal_hash": saved["case_hash"]}, goal)
-    assert parse_qs(urlsplit(url).fragment)["goal"] == [goal["goal_id"]]
-    assert parse_qs(urlsplit(url).fragment)["follow"] == ["goal:" + goal["goal"]["goal_id"]]
-    assert parse_qs(urlsplit(client.selected_url({}, {})).fragment)["follow"] == ["latest"]
-    assert client.navigation({"operation": "GOAL_SHOW"}, goal)["kind"] == "goal"
+    assert goal["goal_id"] == goal["goal"]["goal_id"]
 
 
 def test_an_open_goal_offers_its_completion_to_fill(goal_app, tmp_path):

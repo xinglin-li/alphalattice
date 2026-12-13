@@ -100,7 +100,9 @@ holds the installation and launch procedure.
    launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.
 
    The [agent guide](../../AGENTS.md) says how the agent opens that link visibly
-   in its coding app's Workbench pane. Reuse a Host already serving this workspace.
+   in its coding app's Workbench pane. For a Host already serving this workspace,
+   run `alphalattice --workspace "workspaces/my-research" workbench link` and open
+   the `workbench.launch_url` in the coding app's pane or in your browser.
 
 6. If the doctor says the configured project has no native Session binding,
    run the offered bind command from that project, in the intended agent session,

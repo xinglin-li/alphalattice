@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.interface.local_application.cli_contract import WORKBENCH_LINK_PATH
 from alphalattice.interface.local_application.client import (
     LocalResearchClientError,
     LocalResearchConnection,
@@ -88,4 +89,7 @@ def workspace_web(workspace: Path, instance: str | None) -> LocalWebApplication:
     )
     if instance is not None:
         web.external_instance = instance
+    web.route("POST", WORKBENCH_LINK_PATH, external_client=True, traced=False, control=True)(
+        web.workbench_link
+    )
     return web

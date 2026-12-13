@@ -1100,12 +1100,6 @@ class _Admitting(_Stub):
         self.sent.append(document)
         return dict(self.admitted), json.dumps(self.admitted).encode("utf-8")
 
-    def selected_url(self, document: dict[str, Any], body: dict[str, Any]) -> str:
-        return ""
-
-    def navigation(self, document: dict[str, Any], body: dict[str, Any]) -> dict[str, str]:
-        return {}
-
 
 def _wait_with_output(
     tmp_path: Any, monkeypatch: Any, answers: list[Any], *, wait: bool = True
@@ -2256,9 +2250,6 @@ class _FirstUseHost:
     """A Host answering a first use's goal, data issues and preparation as their owners do;
     ``stopped`` holds the statuses of a stopped preparation's data issues."""
 
-    workbench = "http://127.0.0.1:1/#follow=latest"
-    selected_url = staticmethod(lambda _document, _body: _FirstUseHost.workbench)
-
     def __init__(self, workspace: Path, *, stopped: tuple[str, ...] = (), prepared: bool = False):
         self.workspace, self.goal, self.prepared = workspace, None, prepared
         self.stopped, self.resumes = list(stopped), 1
@@ -2681,7 +2672,7 @@ def test_one_first_use_call_carries_the_road_to_the_reviews_preparation(
     assert asked["next_requests"]["relay"]["operation"] == "ANALYST_READS_SET"
     assert [q["code"] for q in asked["first_use"]["person_questions"]] == ["network.daily_updates"]
     said = asked["first_use"]["ask_now"]
-    assert said[0].startswith("You can watch this run in the Workbench") and len(said) > 1, said
+    assert "workbench link" in said[0] and len(said) > 1, said
     assert not [line for line in said if "analyst-reads" in line or "Analyst subagent" in line]
     # An unconfirmed data issue stops the call there, with the coded question in both languages.
     stopped = _first_use(_FirstUseHost(tmp_path / "workspace-4"))
@@ -2783,7 +2774,7 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
         assert later["next_action"] == action, later
         assert words in later["next_command"] and "PKG" in later["next_command"]
     watch, asked = answer["first_use"]["ask_now"][:2]
-    assert watch.endswith(_FirstUseHost.workbench) and "Workbench" in watch
+    assert "workbench link" in watch and "http://" not in watch
     assert "default budget" in asked and "retrieval model" in asked
     assert "SEC_USER_AGENT" not in asked
     assert "not recorded" in answer["first_use"]["sentence"]

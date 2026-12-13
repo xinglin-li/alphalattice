@@ -419,9 +419,6 @@ def test_a_captured_preparation_is_reused_after_time_moves_on(
             workspace = service.session.workspace
             goal = None
 
-            def selected_url(self, *_args):
-                return ""
-
             def request(self, document, timeout=None):
                 if document["operation"] == "RESEARCH_UPDATE_READBACK":
                     return {
@@ -730,9 +727,16 @@ def test_external_dossier_submission_is_bound_and_recovers_each_own_answer(
     assert any("EXTERNAL_AUTOMATION" in line for line in projection["review_attribution"])
     reused = client.request(document)
     assert reused["disposition"] == "REUSED_EXACT"
-    selected_url = urllib.parse.urlsplit(client.selected_url(document, reused))
-    expected_history = "review:" + reused["review_publication_hash"]
-    assert urllib.parse.parse_qs(selected_url.query)["history"] == [expected_history]
+    pinned = service.get(
+        "/api/evidence-cro?"
+        + urllib.parse.urlencode(
+            {
+                "result_hash": service.result_hash(),
+                "review_publication_hash": reused["review_publication_hash"],
+            }
+        )
+    )
+    assert pinned["review_publication_hash"] == reused["review_publication_hash"]
     assert len(service.registry.tasks()) == count + 2
 
 

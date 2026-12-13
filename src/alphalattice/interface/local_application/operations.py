@@ -1410,6 +1410,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
         (
             ("workspace", "The workspace: its inputs, recent studies and Tasks, what flows need."),
             ("session", "An agent session's binding to its workspace: bind, unbind, usage."),
+            ("workbench", "Get a fresh single-use link from the serving Host."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("first-use", "The first use from the person's sentence: its goal and its data."),

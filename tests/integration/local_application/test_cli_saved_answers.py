@@ -6,9 +6,7 @@ import argparse
 import json
 import shlex
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -31,160 +29,11 @@ from alphalattice.interface.local_application.cli_contract import (
     request_problem,
     task_state,
 )
-from alphalattice.interface.local_application.client import LocalResearchClient
-from alphalattice.interface.local_application.operations import OPERATIONS
 from tests.portfolio_strategy_lab.cli_support import (
     _cli,
 )
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/run_alphalattice.py"
-
-
-def test_every_exact_answer_link_preserves_its_selector_and_follow_scope() -> None:
-    """Exact answer links preserve their object, revision, collection and follow scope."""
-
-    client = object.__new__(LocalResearchClient)
-    client.connection = SimpleNamespace(url="http://127.0.0.1:12345/")
-    client.goal = None
-    task, right, goal, explicit = (str(uuid4()) for _ in range(4))
-    digest = "a" * 64
-    cases = [
-        (
-            {"operation": "FEATURE_CATALOG_PLAN"},
-            {"plan_hash": digest},
-            {"feature_plan": [digest]},
-            {},
-        ),
-        (
-            {
-                "operation": "EXPERIMENT_ALPHA_COMPARE",
-                "left_task_id": task,
-                "left_candidate_id": "ridge-1",
-                "right_task_id": right,
-                "right_candidate_id": "ridge-2",
-            },
-            {},
-            {},
-            {
-                "page": ["alpha"],
-                "study": [task],
-                "alpha_left_task": [task],
-                "alpha_left_candidate": ["ridge-1"],
-                "alpha_right_task": [right],
-                "alpha_right_candidate": ["ridge-2"],
-            },
-        ),
-        (
-            {"operation": "GOAL_SHOW"},
-            {"goal_hash": digest},
-            {},
-            {"page": ["goal"], "goal": [digest]},
-        ),
-        (
-            {"operation": "STRATEGY_ACTIVATE"},
-            {"activation": {"book_task_id": task}},
-            {},
-            {"page": ["portfolio"], "book": [task]},
-        ),
-        (
-            {"operation": "CRO_REVIEW"},
-            {"review_publication_hash": digest},
-            {"history": [f"review:{digest}"]},
-            {},
-        ),
-        (
-            {
-                "operation": "CRO_READBACK",
-                "experiment_task_id": task,
-                "experiment_receipt_hash": digest,
-                "portfolio_session": "2026-10-08",
-            },
-            {},
-            {"review_experiment": [task], "r": [digest], "d": ["2026-10-08"]},
-            {},
-        ),
-        (
-            {
-                "operation": "CRO_READBACK",
-                "update_task_id": task,
-                "update_publication_hash": digest,
-                "position_basis": "CURRENT",
-            },
-            {},
-            {"review_update": [task], "p": [digest], "b": ["CURRENT"]},
-            {},
-        ),
-        (
-            {"operation": "EXPERIMENT_READBACK"},
-            {"task_id": task, "lifecycle": "SUCCEEDED"},
-            {"history": [f"experiment:{task}"]},
-            {},
-        ),
-        ({"operation": "REPORT", "result_hash": digest}, {}, {"history": [f"result:{digest}"]}, {}),
-        ({"operation": "EXPERIMENT_PLAN"}, {"plan_hash": digest}, {"plan": [digest]}, {}),
-        ({"operation": "DATA_UPDATE_READBACK"}, {}, {"panel": ["workspace"]}, {}),
-    ]
-    for document, body, query, fragment in cases:
-        for attributed in (None, goal):
-            answer = {**body, **({"attributed_goal_id": attributed} if attributed else {})}
-            selected = client.selected_url(document, answer)
-            split = urlsplit(selected)
-            assert parse_qs(split.query) == query
-            assert parse_qs(split.fragment) == {
-                **fragment,
-                "follow": [f"goal:{goal}" if attributed else "latest"],
-            }
-            assert client.navigation(document, answer)["url"] == selected
-            if document["operation"] == "EXPERIMENT_ALPHA_COMPARE":
-                assert client.navigation(document, answer)["kind"] == "alpha_comparison"
-    client.goal = explicit
-    assert parse_qs(urlsplit(client.selected_url({}, {})).fragment)["follow"] == [
-        f"goal:{explicit}"
-    ]
-    assert parse_qs(urlsplit(client.selected_url({}, {"attributed_goal_id": goal})).fragment)[
-        "follow"
-    ] == [f"goal:{goal}"]
-    client.goal = None
-    assert parse_qs(
-        urlsplit(client.selected_url({"operation": "GOAL_SHOW"}, {"goal_id": goal})).fragment
-    ) == {"page": ["goal"], "goal": [goal], "follow": [f"goal:{goal}"]}
-    assert parse_qs(
-        urlsplit(
-            client.selected_url({"operation": "GOAL_NARRATIVE"}, {"goal": {"goal_id": goal}})
-        ).fragment
-    ) == {"page": ["goal"], "goal": [goal], "follow": [f"goal:{goal}"]}
-    for document in ({"operation": "REPORT"}, {"operation": "GOAL_NARRATIVE"}):
-        answer = (
-            {"goal": {"goal_id": goal}} if document["operation"] == "REPORT" else {"goal": goal}
-        )
-        assert parse_qs(urlsplit(client.selected_url(document, answer)).fragment)["follow"] == [
-            "latest"
-        ]
-
-    before, current = "a" * 64, "b" * 64
-    operations = [operation for operation in OPERATIONS if operation.startswith("GOAL_")]
-    assert operations
-    for operation in operations:
-        document = {"operation": operation, "goal_hash": before}
-        answer = {"goal_hash": current}
-        selected = client.navigation(document, answer)
-        assert selected["kind"] == "goal"
-        assert parse_qs(urlsplit(selected["url"]).fragment) == {
-            "page": ["goal"],
-            "goal": [current],
-            "follow": ["latest"],
-        }
-        assert parse_qs(urlsplit(client.selected_url(document, {})).fragment) == {
-            "page": ["goal"],
-            "goal": [before],
-            "follow": ["latest"],
-        }
-        collection = client.navigation({"operation": operation}, {})
-        assert collection["label"] == "Open Goals"
-        assert parse_qs(urlsplit(collection["url"]).fragment) == {
-            "page": ["goals"],
-            "follow": ["latest"],
-        }
 
 
 def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, capsys) -> None:

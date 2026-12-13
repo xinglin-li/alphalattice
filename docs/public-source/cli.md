@@ -77,6 +77,14 @@ releases the history reader, verified-content cache and Evidence review runtime.
 They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.
 
+## Open the Workbench
+
+On a serving Host, run `alphalattice --workspace <workspace> workbench link`.
+Open the answer's `workbench.launch_url` in a browser. Each link opens once.
+Run the command again to get another link. If your Session is already bound,
+you can omit `--workspace`. The offer appears in the displayed answer and
+stays out of the file written by `--output`.
+
 ## MCP over stdio
 
 Configure your MCP client to launch the installed `alphalattice-mcp` command with

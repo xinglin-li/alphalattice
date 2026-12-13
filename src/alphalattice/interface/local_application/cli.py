@@ -61,6 +61,7 @@ from alphalattice.interface.local_application.cli_contract import (
     READ_VIEW,
     SESSION_LAUNCHES,
     SURFACE_USE,
+    WORKBENCH_OFFER,
     WORKSPACE_FROM,
     ClientRefusal,
     Outcome,
@@ -80,6 +81,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     offered_requests,
     operation_schema,
+    outcome_of,
     refusal_words,
     shell,
     terminal_serve_command,
@@ -1691,6 +1693,7 @@ def main(
     """Run one command line and print its envelope; the invocation is one span, ended at the
     Host its requests reached with its exit code (`_command_line` runs the line)."""
     scope = call_span.CALL.set(None)
+    workbench = WORKBENCH_OFFER.set({})
     code = 1  # what Python exits with when the line raises
     try:
         with composing(__name__):
@@ -1709,6 +1712,7 @@ def main(
     finally:
         call_span.end(cli_invocation.environment(), code, reached=code != EXIT_CODES["NO_HOST"])
         call_span.CALL.reset(scope)
+        WORKBENCH_OFFER.reset(workbench)
 
 
 def _command_line(
@@ -2568,6 +2572,22 @@ def _command(
 
     note_loaded(client.__name__)
 
+    if getattr(args, "client_command", None) == ("workbench", "link"):
+        transport = client.LocalResearchClient(Path(args.workspace), timeout=args.request_timeout)
+        answer = transport.workbench_link()
+        outcome = outcome_of(answer)
+        print(
+            answer_json(
+                envelope(
+                    operation="WORKBENCH_LINK",
+                    outcome=outcome,
+                    body=answer,
+                    elapsed_seconds=time.perf_counter() - started,
+                    **_saved(args, answer),
+                )
+            )
+        )
+        return EXIT_CODES[outcome]
     if hasattr(args, "client_command"):
         return client.run(
             argparse.Namespace(**common, format="json", **_client_fields(parser, args))

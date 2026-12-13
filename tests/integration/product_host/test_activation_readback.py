@@ -6,7 +6,6 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -202,13 +201,6 @@ def test_every_activation_surface_reads_the_exact_books_published_review(
         assert book_controls["activation"] == offered
         activate_request = book_controls["activation"]["next_requests"]["activate"]
         assert activate_request == {"operation": "STRATEGY_ACTIVATE", "task_id": task_id}
-        navigation = fresh.navigation(books_request, book_controls)
-        assert navigation["kind"] == "portfolio_book"
-        assert parse_qs(urlsplit(navigation["url"]).fragment) == {
-            "page": ["portfolio"],
-            "book": [task_id],
-            "follow": ["latest"],
-        }
         denied = fresh.request(activate_request)
         assert denied["status"] == "REFUSED"
         assert denied["failure_code"] == "strategy_activation.human_confirmation_required"

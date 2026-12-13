@@ -384,6 +384,10 @@ WORKSPACE_FROM: ContextVar[Literal["OPTION", "BINDING", "BUNDLE"]] = ContextVar(
 """How this command's workspace was chosen, which every answer's `context` names: named
 by `--workspace`, or the session's binding."""
 
+WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
+WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
+"""The Host's transient Workbench offer for this CLI invocation. None means no CLI is running."""
+
 SESSION_LAUNCHES: ContextVar[int | None] = ContextVar("alphalattice_session_launches", default=None)
 """How many CLI launches this agent session has made, this one included: set by
 `cli.main` from `count_launch`, carried by every envelope as `session_launches`."""
@@ -2136,7 +2140,7 @@ def envelope(
         present=worded,
         project_error=error_projection,
         notices=deprecation_notices,
-        extra=extra,
+        extra=extra | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {}),
     )
 
 
@@ -2171,7 +2175,7 @@ def display_answer(
     keys or values: an agent that reads only the head of the line still has its next move.
     The step fields the owner keeps in `data` (a PM's key, a wait's status) lead `data`, and a
     compact display's own `data`, where they live."""
-    leading = (*STEP_FIELDS, "task_id", "operation", "outcome", "output_file")
+    leading = (*STEP_FIELDS, "task_id", "operation", "outcome", "workbench", "output_file")
     fields = {**{name: answer[name] for name in leading if name in answer}, **answer}
     if "data" in fields:
         data = _step_first(fields.pop("data"))

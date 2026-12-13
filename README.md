@@ -226,7 +226,8 @@ historical source availability alongside the performance.
 
 *An earlier run's recorded Evidence review assignments, answers and acceptances.*
 
-- **Workbench.** Use **Goals** for the timeline, conversation and results,
+- **Workbench.** On a running Host, get a fresh, single-use browser link with
+  `alphalattice --workspace <workspace> workbench link`. Use **Goals** for the timeline, conversation and results,
   **History** for saved studies and reviews, and **Team** for sessions and
   usage. Review pages show which checks passed, what remains missing and how
   the result may be used.

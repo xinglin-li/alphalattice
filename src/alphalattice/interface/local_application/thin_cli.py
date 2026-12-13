@@ -1141,7 +1141,6 @@ def connect_current_host(
     timeout: float,
     *,
     mode: Literal["describe", "discover", "observe", "retire", "start", "held"] = "observe",
-    provenance: Mapping[str, str] | None = None,
     root: Path | None = None,
     current_only: bool = False,
 ) -> HostContact:
@@ -1168,7 +1167,7 @@ def connect_current_host(
         named = _observe_named(path, workspace, timeout)
         found = named.serving
         if mode == "discover":
-            return named if found is None else _discover_host(*found, provenance)
+            return named if found is None else _discover_host(*found)
         may_retire = mode in {"retire", "start"} and configured_residency() is not None
         pending = named.record
         if found is None and may_retire:
@@ -1219,7 +1218,6 @@ def connect_current_host(
 def _discover_host(
     record: dict[str, str],
     exchange: http.client.HTTPConnection,
-    provenance: Mapping[str, str] | None,
 ) -> HostContact:
     """Keep the discovery request passive and prove it on the selected endpoint."""
     try:
@@ -1229,7 +1227,8 @@ def _discover_host(
             body=request_bytes(
                 {"operation": "OPERATION_LIST", "schema_operation": "WORKSPACE_SHOW"}
             ),
-            headers={**_headers(record), **(provenance or {})},
+            # This discovery probe displays no answer and cannot spend a Session's first offer.
+            headers=_headers(record),
         )
         response = exchange.getresponse()
         body = json.loads(response.read())

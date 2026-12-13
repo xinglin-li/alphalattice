@@ -34,6 +34,8 @@ _WEAK_OWNER_DIRECTORIES = {
 # Module-level context state that holds a mapping but caches nothing: the scan reads past it.
 _CONTEXT_STATE = {
     "src/alphalattice/interface/local_application/cli_contract.py::BINDING_NOTICE",  # a notice
+    # One in-flight CLI answer's transient launch offer.
+    "src/alphalattice/interface/local_application/cli_contract.py::WORKBENCH_OFFER",
     "src/alphalattice/interface/local_application/cli_contract.py::READ_VIEW",  # a view binding
     "src/alphalattice/interface/local_application/call_span.py::_REPLACED",  # span names
     "src/alphalattice/foundation/market_data_ops/storage/world_reads.py::_UPDATES",  # callbacks

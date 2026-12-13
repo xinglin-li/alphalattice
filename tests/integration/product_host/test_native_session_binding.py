@@ -8,6 +8,7 @@ import re
 import shlex
 import sys
 import threading
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,7 @@ from alphalattice.interface.local_application.native_setup import (
 )
 from alphalattice.interface.local_application.request_offers import join, shell
 from tests.portfolio_strategy_lab.cli_support import _agent_project, _session_cli
-from tests.portfolio_strategy_lab.host_requests import _json
+from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -141,7 +142,7 @@ def _session(monkeypatch, host: str, session: str | None = "fixture-parent") -> 
 
 @pytest.mark.parametrize("host", ("codex", "claude-code"))
 def test_session_bind_uses_the_host_writer_and_never_claims_attachment(
-    live, monkeypatch, capsys, host
+    live, monkeypatch, capsys, host, tmp_path
 ):
     project = _project(live, host)
     _session(monkeypatch, host)
@@ -158,15 +159,31 @@ def test_session_bind_uses_the_host_writer_and_never_claims_attachment(
         return opening(path, mode, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", agent_cannot_write)
+    output = tmp_path / "bind-answer.json"
     assert (
         cli.main(
-            ["--lang", "zh", "--workspace", str(live.workspace), "session", "bind"],
+            [
+                "--lang",
+                "zh",
+                "--workspace",
+                str(live.workspace),
+                "session",
+                "bind",
+                "--output",
+                str(output),
+            ],
             serve=lambda _: 99,
         )
         == 0
     )
     answer = json.loads(capsys.readouterr().out)
     assert answer["status"] == "BOUND"
+    offered = "workbench" in answer
+    assert offered, "Session bind omitted the top-level Workbench offer"
+    launch = answer["workbench"]["launch_url"]
+    assert [_launch_status(launch) for _ in "ab"] == [303, 403]
+    assert "workbench" not in json.loads(output.read_bytes())
+    assert launch.encode() not in output.read_bytes()
     assert answer["detail"]
     assert answer["data"]["project"] == str(project)
     # No hook exists to trust or attach: the answer claims neither.
@@ -973,7 +990,7 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
 
 @pytest.mark.parametrize("host", ("codex", "claude-code"))
 def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
-    live: LocalPortfolioWebSession, monkeypatch, host
+    live: LocalPortfolioWebSession, monkeypatch, capsys, host, tmp_path
 ) -> None:
     """A session that opens a goal here is bound without a separate step."""
     declaration = {
@@ -1019,9 +1036,47 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert closed["workbench"]["goal_hash"] == closed["goal_hash"]
     assert [_launch_status(link) for _ in "ab"] == [303, 403]
     _session(monkeypatch, host, "fixture-other")
-    other = client.request({"operation": "GOAL_LIST"})
+    monkeypatch.chdir(project)
+    path = tmp_path / "goal.json"
+    path.write_text(json.dumps(declaration), encoding="utf-8")
+    assert (
+        cli.main(
+            [
+                "--workspace",
+                str(live.workspace),
+                "--view",
+                "summary",
+                "goal",
+                "open",
+                "--file",
+                str(path),
+            ],
+            serve=lambda _: 99,
+        )
+        == 0
+    )
+    other = json.loads(capsys.readouterr().out)
+    assert other["status"] == "GOAL_SAVED"
     assert other["workbench"]["launch_url"] != offered["launch_url"]
     assert "workbench" not in client.request({"operation": "GOAL_LIST"})
+
+    # A person outside a native Session can ask this same Host again after spending an offer.
+    _session(monkeypatch, host, "")
+    command = ["--workspace", str(live.workspace), "workbench", "link"]
+    seen = set()
+    for _ in range(2):
+        assert cli.main(command, serve=lambda _: 99) == 0
+        link = json.loads(capsys.readouterr().out)["workbench"]["launch_url"]
+        assert link.startswith(live.url.rstrip("/") + "/launch?key=") and link not in seen
+        seen.add(link)
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        with browser.open(link, timeout=10) as opened:
+            assert opened.status == 200
+        with browser.open(live.url.rstrip("/") + "/api/session", timeout=10) as session:
+            assert session.status == 200
+        assert _launch_status(link) == 403
+    for path_ in ("/launch", "/api/session"):
+        assert _request(live, path_, token=None, cookie=None)[0] == 403
 
 
 def _launch_status(url: str) -> int:

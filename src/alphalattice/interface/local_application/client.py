@@ -22,7 +22,7 @@ from itertools import count
 from pathlib import Path
 from threading import Lock, Timer
 from typing import Any, BinaryIO, Final, Literal, Self, TextIO, cast
-from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
@@ -44,6 +44,8 @@ from alphalattice.interface.local_application.cli_contract import (
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
     WAIT_EXITS,
+    WORKBENCH_LINK_PATH,
+    WORKBENCH_OFFER,
     WORKSPACE_FROM,
     WORKSPACE_HEADER,
     Outcome,
@@ -345,6 +347,10 @@ class LocalResearchClient:
         """
         return self.request({"operation": "EVENT_DECLARE", "event": document})
 
+    def workbench_link(self) -> dict[str, Any]:
+        """Read the serving Host's fresh Workbench offer."""
+        return self._exchange(WORKBENCH_LINK_PATH, {})[0]
+
     def bind_native_session(self, project: Path, *, usage: str = "read") -> dict[str, Any]:
         """Ask this workspace's Host to write its exact configured project's binding."""
         return self._exchange(
@@ -498,6 +504,12 @@ class LocalResearchClient:
             raise LocalResearchClientError("local_client.response_not_object")
         if status_code >= 300 and not body.get("refused") and body.get("status") != "REFUSED":
             raise LocalResearchClientError(f"local_client.http_refused:{status_code}")
+        offer = body.get("workbench")
+        if WORKBENCH_OFFER.get() is not None and isinstance(offer, dict):
+            WORKBENCH_OFFER.set(offer)
+            # The CLI prints this separately. Durable answer files get only the owner record.
+            del body["workbench"]
+            raw = json.dumps(body, sort_keys=True).encode("utf-8")
         return body, raw
 
     def report_html(self, result_hash: str) -> tuple[dict[str, Any], bytes]:
@@ -509,173 +521,6 @@ class LocalResearchClient:
             "/api/client/report?" + urlencode({"result_hash": result_hash}), expect_html=True
         )
         return {**body, "result_hash": result_hash}, raw
-
-    def selected_url(self, document: dict[str, Any], body: dict[str, Any]) -> str:
-        """Open the answer's object; prefer a Goal's head to a revision."""
-        owner_goal = None
-        if str(document.get("operation", "")).startswith("GOAL_"):
-            named = body.get("goal")
-            owner_goal = (
-                body.get("goal_id")
-                or (named.get("goal_id") if isinstance(named, Mapping) else None)
-                or document.get("goal_id")
-            )
-            target = owner_goal or body.get("goal_hash") or document.get("goal_hash")
-            url = (
-                self.connection.url.rstrip("/")
-                + "/#"
-                + urlencode({"page": "goal", "goal": target} if target else {"page": "goals"})
-            )
-        else:
-            url = self._selected_url(document, body)
-        selected = urlsplit(url)
-        goal = body.get("attributed_goal_id") or self.goal or owner_goal
-        fragment = parse_qs(selected.fragment)
-        fragment["follow"] = [f"goal:{goal}" if goal is not None else "latest"]
-        return urlunsplit(selected._replace(fragment=urlencode(fragment, doseq=True)))
-
-    def _selected_url(self, document: dict[str, Any], body: dict[str, Any]) -> str:
-        """Only existing public selectors, not an artifact-path or hash guessing rule."""
-        query: dict[str, object] = {}
-        operation = str(document.get("operation", ""))
-        if operation in {"FEATURE_CATALOG_PLAN", "FEATURE_CATALOG_READBACK"}:
-            feature_plan = body.get("plan_hash") or document.get("feature_plan_hash")
-            if feature_plan:
-                return self.connection.url + "?" + urlencode({"feature_plan": feature_plan})
-        if operation == "EXPERIMENT_ALPHA_COMPARE":
-            next_requests = body.get("next_requests")
-            reopen = next_requests.get("reopen", {}) if isinstance(next_requests, dict) else {}
-            if not isinstance(reopen, dict):
-                reopen = {}
-            selection = {
-                field: reopen.get(field, document.get(field))
-                for field in (
-                    "left_task_id",
-                    "left_candidate_id",
-                    "right_task_id",
-                    "right_candidate_id",
-                )
-            }
-            if not all(isinstance(value, str) and value for value in selection.values()):
-                raise LocalResearchClientError("local_client.alpha_comparison_reopen_unavailable")
-            return (
-                self.connection.url.rstrip("/")
-                + "/#"
-                + urlencode(
-                    {
-                        "page": "alpha",
-                        "study": selection["left_task_id"],
-                        "alpha_left_task": selection["left_task_id"],
-                        "alpha_left_candidate": selection["left_candidate_id"],
-                        "alpha_right_task": selection["right_task_id"],
-                        "alpha_right_candidate": selection["right_candidate_id"],
-                    }
-                )
-            )
-        activation = body.get("activation")
-        if isinstance(activation, dict):
-            offered = activation.get("next_requests")
-            activate = offered.get("activate") if isinstance(offered, dict) else None
-            held = activation.get("held")
-            book_task = (
-                activation.get("book_task_id")
-                or (activate.get("task_id") if isinstance(activate, dict) else None)
-                or (held.get("task_id") if isinstance(held, dict) else None)
-            )
-            if book_task:
-                return (
-                    self.connection.url.rstrip("/")
-                    + "/#"
-                    + urlencode({"page": "portfolio", "book": book_task})
-                )
-        review = body.get("review_publication_hash") or document.get("review_publication_hash")
-        if review:
-            query = {"history": f"review:{review}"}
-        elif operation.startswith(("CRO_", "EVIDENCE_")) and document.get("experiment_task_id"):
-            query = {"review_experiment": document["experiment_task_id"]}
-            query.update(
-                {
-                    key: document[field]
-                    for key, field in (("r", "experiment_receipt_hash"), ("d", "portfolio_session"))
-                    if document.get(field)
-                }
-            )
-        elif operation.startswith(("CRO_", "EVIDENCE_")) and document.get("update_task_id"):
-            query = {"review_update": document["update_task_id"]}
-            query.update(
-                {
-                    key: document[field]
-                    for key, field in (("p", "update_publication_hash"), ("b", "position_basis"))
-                    if document.get(field)
-                }
-            )
-        elif operation.startswith(("CRO_", "EVIDENCE_")) and document.get("result_hash"):
-            query = {"review_result": document["result_hash"]}
-        elif operation.startswith(("CRO_", "EVIDENCE_")) and body.get("task_id"):
-            query = {"task": body["task_id"]}
-        elif document.get("experiment_task_id"):
-            query = {"history": f"experiment:{document['experiment_task_id']}"}
-        elif operation in {"EXPERIMENT_PLAN", "EXPERIMENT_PREVIEW_READBACK"} and (
-            body.get("plan_hash") or document.get("experiment_plan_hash")
-        ):
-            query = {"plan": body.get("plan_hash") or document["experiment_plan_hash"]}
-        elif operation.startswith("EXPERIMENT"):
-            task = body.get("publication_task_id") or body.get("task_id") or document.get("task_id")
-            if task:
-                query = (
-                    {"task": task}
-                    if body.get("lifecycle") not in {None, "SUCCEEDED"}
-                    and not body.get("publication_task_id")
-                    else {"history": f"experiment:{task}"}
-                )
-        elif body.get("result_hash") or document.get("result_hash"):
-            query = {"history": f"result:{body.get('result_hash') or document['result_hash']}"}
-        elif document.get("history_entry_id"):
-            query = {"history": document["history_entry_id"]}
-        elif body.get("publication_task_id") or body.get("task_id") or document.get("task_id"):
-            query = {
-                "task": body.get("publication_task_id")
-                or body.get("task_id")
-                or document["task_id"]
-            }
-        elif operation.startswith(("DATA_", "WORKSPACE_", "RESEARCH_INPUT", "STORAGE_")):
-            query = {"panel": "workspace"}
-        if str(query.get("history", "")).startswith(("experiment:", "result:")) and document.get(
-            "portfolio_session"
-        ):
-            query["portfolio_session"] = document["portfolio_session"]
-        # The workbench is the one entry (2026-09-19); every selector here is read at its load.
-        return self.connection.url + ("?" + urlencode(query) if query else "")
-
-    def navigation(self, document: dict[str, Any], body: dict[str, Any]) -> dict[str, str]:
-        """The answer's labelled public address; navigation grants no authority."""
-        url = self.selected_url(document, body)
-        query = parse_qs(urlsplit(url).query)
-        page = parse_qs(urlsplit(url).fragment).get("page", [""])[0]
-        entry = query.get("history", [""])[0]
-        if document.get("operation") == "EXPERIMENT_ALPHA_COMPARE":
-            kind, label = "alpha_comparison", "Open this exact saved Alpha comparison"
-        elif document.get("operation", "").startswith("GOAL_"):
-            kind, label = "goal", "Open Goals" if page == "goals" else "Open the goal"
-        elif page == "portfolio":
-            kind, label = "portfolio_book", "Open this book on Portfolio"
-        elif entry.startswith("review:"):
-            kind, label = "published_cro_review", "Open this published CRO review"
-        elif any(key.startswith("review_") for key in query):
-            kind, label = "book_review_entry", "Open Evidence & CRO for this book"
-        elif entry.startswith("result:"):
-            kind, label = "portfolio_result", "Open this Portfolio result"
-        elif entry.startswith("experiment:"):
-            kind, label = "experiment_result", "Open this experiment result"
-        elif "feature_plan" in query:
-            kind, label = "feature_definition", "Open this exact local formula definition"
-        elif "task" in query:
-            kind, label = "task", "Follow this Task"
-        elif "plan" in query:
-            kind, label = "shared_plan", "Inspect this exact PLAN in Local Web"
-        else:
-            kind, label = "workspace", "Open the research workspace"
-        return {"kind": kind, "label": label, "url": url, "claim": "NAVIGATION_NOT_AUTHORITY"}
 
 
 _STDIN_BYTES = 4 * 1024 * 1024 + 1
@@ -3595,7 +3440,7 @@ def _review_published(
         "receipts": receipts,
         "evidence": {
             key: evidence.get(key)
-            for key in ("state", "detail", "review", "coverage", "local_web_url")
+            for key in ("state", "detail", "review", "coverage")
             if key in evidence
         },
         "steps": chain.steps,
@@ -4009,7 +3854,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         """Expose the opening network question before preparation starts."""
         asks.update(
             first_use_asks(
-                client.selected_url({"operation": "GOAL_SHOW"}, opened),
                 _entry_of(client),
                 _FIRST_USE_ROAD,
                 chain.person_questions,
@@ -4030,7 +3874,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
     prefix = _entry_of(client)
     if not asks:
         asks = first_use_asks(
-            client.selected_url({"operation": "GOAL_SHOW"}, answer),
             prefix,
             _FIRST_USE_ROAD,
             chain.person_questions,
@@ -4926,9 +4769,6 @@ def run(
         listing = {"next_commands": commands, "next_templates": templates} if listed else None
         viewed = selected or listing
         compact = any((display_view == "compact", _is_profile(body)))
-        navigation: dict[str, Any] = (
-            {"navigation": client.navigation(document, body)} if compact and not viewed else {}
-        )
         answer = envelope(
             request=document,
             operation=document.get("operation") or args.command,
@@ -4936,11 +4776,9 @@ def run(
             body=body,
             elapsed_seconds=time.perf_counter() - started,
             display=viewed or ({} if compact else None),
-            local_web_url=client.selected_url(document, body),
             next_commands=commands,
             next_templates=templates,
             context=_context(client.workspace, client.goal, body),
-            **navigation,
             **output_fields(saved_output[0], replaced=replaced_output),
             **(
                 {"declaration_file": str(saved_declaration[0].resolve())}

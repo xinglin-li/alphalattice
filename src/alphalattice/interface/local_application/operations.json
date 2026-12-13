@@ -2787,6 +2787,10 @@
      "An agent session's binding to its workspace: bind, unbind, usage."
     ],
     [
+     "workbench",
+     "Get a fresh single-use link from the serving Host."
+    ],
+    [
      "goal",
      "A goal an agent works for: open or take it, note it, submit it."
     ],

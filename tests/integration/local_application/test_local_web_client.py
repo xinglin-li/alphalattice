@@ -65,9 +65,6 @@ def test_a_controls_template_is_saved_as_its_declaration(tmp_path, monkeypatch, 
             body = next(answers)
             return (body, json.dumps(body).encode("utf-8"))
 
-        def selected_url(self, *_args):
-            return None
-
     monkeypatch.setattr(client, "LocalResearchClient", Host)
 
     def controls(declaration):
@@ -119,9 +116,6 @@ def test_an_operation_command_starts_from_a_saved_answer(tmp_path, monkeypatch, 
         def exchange(self, document):
             sent.append(document)
             return ({"status": "ADMITTED", "task_id": str(uuid4())}, b"{}")
-
-        def selected_url(self, document, body):
-            return ""
 
     monkeypatch.setattr(client, "LocalResearchClient", lambda *args, **kwargs: LocalClient())
     plan = tmp_path / "plan.json"
@@ -408,12 +402,6 @@ def test_failed_output_keeps_compact_feedback_and_the_completed_operation(
             calls.append(document)
             return (payload, json.dumps(payload).encode())
 
-        def selected_url(self, document, body):
-            return None
-
-        def navigation(self, document, body):
-            return None
-
     def refuse_output(*args, **kwargs):
         raise client.LocalResearchClientError("local_client.output_write_refused")
 
@@ -479,12 +467,6 @@ def test_a_wait_that_loses_its_host_keeps_the_admission_in_the_output(
 
         def request(self, document, **_options):
             raise client.LocalResearchClientError("local_client.connection_lost_task_may_still_run")
-
-        def selected_url(self, document, body):
-            return None
-
-        def navigation(self, document, body):
-            return None
 
     monkeypatch.setattr(client, "LocalResearchClient", lambda *args, **kwargs: LocalClient())
     receipt = tmp_path / "run.json"

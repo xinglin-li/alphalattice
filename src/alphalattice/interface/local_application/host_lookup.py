@@ -10,11 +10,9 @@ from typing import Any, Final
 from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
 from alphalattice.interface.local_application.cli_contract import (
     ClientRefusal,
-    agent_provenance_headers,
     client_failure,
     worded,
 )
-from alphalattice.interface.local_application.cli_invocation import environment
 from alphalattice.interface.local_application.thin_cli import connect_current_host
 
 WORKSPACE_SCAN_LIMIT: Final = 64
@@ -51,10 +49,9 @@ def serving_workspaces(project: Path) -> dict[str, Any]:
     if absent == 2:
         return {"status": "ABSENT", "workspaces": [], "unverified": 0}
     found: list[str] = []
-    provenance = agent_provenance_headers(environment())
     for workspace in workspaces[:WORKSPACE_SCAN_LIMIT]:
         try:
-            contact = connect_current_host(workspace, 1, mode="discover", provenance=provenance)
+            contact = connect_current_host(workspace, 1, mode="discover")
             if contact.status == "SERVING":
                 found.append(str(workspace.resolve()))
             else:

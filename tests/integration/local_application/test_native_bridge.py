@@ -789,7 +789,7 @@ def test_doctor_reports_windows_path_and_packaged_shell(tmp_path, monkeypatch, c
         (directory / "research-workspace.json").write_text("{}", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("", encoding="utf-8")  # a file is no workspace
 
-    def contact(workspace, _timeout, *, mode, provenance):
+    def contact(workspace, _timeout, *, mode):
         assert mode == "discover"
         return thin_cli.HostContact("SERVING" if workspace in {good, launched} else "REFUSED")
 
