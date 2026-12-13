@@ -529,6 +529,10 @@ class _TaskCpuAdmission:
     shared: bool
     rank: LeaseRank
     solo: bool
+    reserved: int
+    """The bytes the Host's tree may still add for this Task (`TaskCpuLeases.bind_tree_budget`)."""
+    memory_wait: str | None
+    """Why it waited for a release before its grant, when the tree had no room for it."""
 
 
 LeaseRank = Literal["daily", "ordinary"]
@@ -539,13 +543,14 @@ LeaseRank = Literal["daily", "ordinary"]
 class _Waiter:
     """One Task waiting for its share: its rank, whether it may only run with no one beside it
     (the memory refusal's `alone`, or a live worker inlet), whether it was admitted to share
-    the grant (its memory checked against the Tasks running), and the share it needs beside
-    `others` holders."""
+    the grant (its memory checked against the Tasks running), the share it needs beside
+    `others` holders, and the bytes its tree may add (`reserve`)."""
 
     rank: LeaseRank
     solo: bool
     shared: bool
     wanted: Callable[[int], ResourceAmounts]
+    reserve: int = 0
 
 
 class TaskCpuLeases:
@@ -557,6 +562,10 @@ class TaskCpuLeases:
     its work boundary while the first waiter is the Daily's Task admitted beside it and does
     not fit, and waits right behind it (`yield_at_work_item`); a parked holder still counts
     as running, so a waiter that must run alone waits for it to end.
+
+    Once the Host binds its tree's budget (`bind_tree_budget`), each admitted Task also reserves
+    what its tree may add, and an `ordinary` waiter whose reservation does not fit beside the
+    admitted Tasks' waits for a release (`_room_for`).
     """
 
     def __init__(self) -> None:
@@ -567,6 +576,44 @@ class TaskCpuLeases:
         self._requests: dict[UUID, _TaskCpuAdmission] = {}
         self._policy: tuple[CpuBudget, MachineLoad, str] | None = None
         self._released = 0
+        self._tree: Callable[[], tuple[int, int] | str | None] | None = None
+        self._base = 0
+        """What the tree held when the first of the admitted Tasks took its grant."""
+
+    def bind_tree_budget(self, read: Callable[[], tuple[int, int] | str | None]) -> None:
+        """Bind the one meter's reading of the Host's tree with its budget, as (held, budget)
+        bytes; None while no budget is configured; else why either could not be read, which
+        admits no Task beside the admitted ones. From then on admission keeps each Task's
+        reservation within that budget."""
+        self._tree = read
+
+    def _room_for(self, waiter: _Waiter) -> str | None:
+        """Why the Host's tree has no room for the waiter's reservation beside the admitted
+        Tasks, or None. Those Tasks may not have grown yet, so the tree may still reach what it
+        held when the first of them took its grant plus each one's reservation, or what it holds
+        now if that is more. A Task with none admitted beside it always starts. The Daily's Task
+        keeps its own memory admission (the Host's refusal and `yield_at_work_item`'s reread),
+        so a holder parked behind it never waits on a release that cannot come."""
+        if self._tree is None or not self._requests or waiter.rank == "daily":
+            return None
+        reading = self._tree()
+        if reading is None or isinstance(reading, str):
+            return reading
+        held, budget = reading
+        promised = self._base + sum(admitted.reserved for admitted in self._requests.values())
+        reach = max(held, promised) + waiter.reserve
+        if reach <= budget:
+            return None
+        return (
+            f"the Host's tree may reach {reach} of its {budget} bytes beside "
+            f"{len(self._requests)} admitted Task(s)"
+        )
+
+    def memory_wait(self, task_id: UUID) -> str | None:
+        """Why the admitted Task waited for a release before its grant, or None."""
+        with self._turn:
+            admission = self._requests.get(task_id)
+            return None if admission is None else admission.memory_wait
 
     @property
     def capacity(self) -> int:
@@ -619,8 +666,10 @@ class TaskCpuLeases:
         alone: bool = False,
         live_workers: bool = False,
         rank: LeaseRank = "ordinary",
+        reserve: int = 0,
     ) -> Iterator[int]:
-        """Hold the reader grant and a ceiling for eligible workers until the Task ends."""
+        """Hold the reader grant and a ceiling for eligible workers until the Task ends, and
+        reserve `reserve` bytes of the Host's tree for it while it runs."""
         request = ResourceAmounts(cpu=cores, workers=cores if workers is None else workers)
         with self._turn:
             if not self._leases and not self._waiting:
@@ -636,14 +685,25 @@ class TaskCpuLeases:
                 # Reserve room on the first arrival. A joiner's denominator is the live group.
                 return self._share(request, others + 1 if others else places)
 
-            ticket = _Waiter(rank, alone or live_workers, places > 1, wanted)
+            ticket = _Waiter(rank, alone or live_workers, places > 1, wanted, reserve)
             self._waiting.append(ticket)
+            memory_wait: str | None = None
 
             def own_turn() -> bool:
-                return self._waiting[0] is ticket and self._fits(ticket)
+                nonlocal memory_wait
+                if self._waiting[0] is not ticket or not self._fits(ticket):
+                    return False
+                refused = self._room_for(ticket)
+                if refused is not None and memory_wait is None:
+                    memory_wait = refused
+                    _LOG.info("Task %s waits for a release: %s", task_id, refused)
+                return refused is None
 
             try:
                 self._turn.wait_for(own_turn)
+                if not self._requests and self._tree is not None:
+                    reading = self._tree()
+                    self._base = reading[0] if isinstance(reading, tuple) else 0
                 others = len(self._leases)
                 amount = wanted(others)
                 if not others:
@@ -663,6 +723,8 @@ class TaskCpuLeases:
                     shared=places > 1 or bool(others),
                     rank=rank,
                     solo=ticket.solo,
+                    reserved=reserve,
+                    memory_wait=memory_wait,
                 )
             finally:
                 self._waiting.remove(ticket)

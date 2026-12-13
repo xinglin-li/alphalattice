@@ -14,8 +14,6 @@ from threading import Lock
 from typing import Any, BinaryIO
 from uuid import uuid4
 
-import psutil
-
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.environment import recorded_environment
@@ -28,6 +26,7 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import (
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.composition.resource_estimates import gate_for
+from alphalattice.control.product_host.composition.task_kinds import RESEARCH_EXPERIMENT_TASK_KIND
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.storage.inventory import storage_capacity_scope
 from alphalattice.control.task_control.child import (
@@ -102,7 +101,6 @@ from alphalattice.kernel.resources import (
     worker_width,
     workspace_cpu_ceiling,
 )
-from alphalattice.kernel.telemetry import tree_reading
 
 PORTFOLIO_PUBLIC_RUNTIME_FILENAME = "portfolio-public-task-checkpoints.sqlite"
 
@@ -131,9 +129,11 @@ def _admit_kept_workers(minimum: int = 2) -> KeptWorkerAdmission | None:
 
 def install_task_worker_admission() -> None:
     """Expose admitted Task workers to reusable owners through the execution port, and bind the
-    memory meter that keeps or retires spare ones."""
+    memory meter that keeps or retires spare ones and keeps the Tasks admitted within the Host
+    tree's budget."""
     install_kept_worker_admission(_admit_kept_workers)
     install_memory_check(resident_memory_pressure)
+    TASK_LEASES.bind_tree_budget(_host_tree)
 
 
 def _apply_task_reader_policy() -> int:
@@ -153,18 +153,46 @@ _JOINING_STUDY_BYTES = 2 * 1024**3
 on pc1 the tree held 6.9-7.1 GB of private bytes when the Alpha study would join the Risk study,
 and the pair peaked at 8.1-8.3 GB (1.2-1.4 GB more), the studies in series at 7.6 GB."""
 
+TREE_RESERVATIONS = {RESEARCH_EXPERIMENT_TASK_KIND: _JOINING_STUDY_BYTES}
+"""What a Task of each kind reserves of the Host tree's budget while it runs, where its growth
+was measured (`TASK_LEASES.bind_tree_budget`); another kind reserves none, and what it holds
+counts as the meter reads it."""
+
+
+def _host_tree() -> tuple[int, int] | str | None:
+    """What the Host's tree holds, as the one meter reads it, and its budget; None while no
+    budget is configured; else why the budget or the reading could not be read, which stops
+    the admission it decides and is never taken for an absent budget."""
+    try:
+        budget = spawn.tree_memory("host").budget_bytes
+    except (OSError, LookupError, ValueError) as error:
+        return f"the Host's tree budget could not be read ({error})"
+    if budget is None:
+        return None
+    reading = memory_reading()
+    if reading is None:
+        return f"the Host's tree could not be read against its {budget} bytes"
+    return reading["private_bytes"], budget
+
+
+def _reserve_refusal() -> str | None:
+    """Why the machine admits no Task beside the ones running: available memory below the OS
+    reserve; else None. An ordinary Task's room in the Host's tree is the lease's
+    (`TASK_LEASES.bind_tree_budget`)."""
+    return "available memory is below the OS reserve" if resident_memory_pressure() else None
+
 
 def _memory_refusal() -> str | None:
-    """Why memory admits no Task beside the ones running, or None.
-
-    Available memory must stay above the OS reserve, and the Host's tree must keep room within
-    its budget for what a study beside the running ones adds (`_JOINING_STUDY_BYTES`).
-    """
-    if resident_memory_pressure():
-        return "available memory is below the OS reserve"
-    budget = spawn.tree_memory("host").budget_bytes
-    held = tree_reading(psutil)["private_bytes"]
-    if budget is not None and held + _JOINING_STUDY_BYTES > budget:
+    """Why memory admits the Daily's Task beside the ones running, or None: available memory
+    must stay above the OS reserve, and the Host's tree must keep room within its budget for
+    what a study beside the running ones adds (`_JOINING_STUDY_BYTES`)."""
+    if (refused := _reserve_refusal()) is not None:
+        return refused
+    tree = _host_tree()
+    if tree is None or isinstance(tree, str):
+        return tree
+    held, budget = tree
+    if held + _JOINING_STUDY_BYTES > budget:
         return f"the Host's tree holds {held} of its {budget} bytes"
     return None
 
@@ -450,7 +478,9 @@ class WorkspaceApplicationSession:
         # It joins the Tasks running only when it may take a place beside them; one that may
         # not runs after them, with the whole grant.
         joining = others > 0 and self.task_control_registry.may_start(task.task_id)
-        refused = _memory_refusal() if places > 1 and joining else None
+        # The Daily's Task keeps its own memory admission; an ordinary one's tree is the lease's.
+        refusal = _memory_refusal if lease_rank(task) == "daily" else _reserve_refusal
+        refused = refusal() if places > 1 and joining else None
         shares = (
             places > 1
             and refused is None
@@ -489,6 +519,7 @@ class WorkspaceApplicationSession:
                 live_workers=bool(processor_ids) and not shares,
                 policy=(budget, machine),
                 rank=lease_rank(task),
+                reserve=TREE_RESERVATIONS.get(task.task_kind, 0),
             ) as beside,
             ExitStack() as after_task_resources,
             below_normal_thread() if shares or beside else nullcontext(False) as lowered,
@@ -507,6 +538,8 @@ class WorkspaceApplicationSession:
                 reason += f"; its reader request is {cores} cores"
             if refused is not None:
                 reason += f"; after the Tasks running, as memory admits none beside them: {refused}"
+            if (waited := TASK_LEASES.memory_wait(task.task_id)) is not None:
+                reason += f"; after a release, as {waited}"
             if processor_ids:
                 reason += (
                     f"; independent units share up to {grant.amounts.workers} cores as load changes"

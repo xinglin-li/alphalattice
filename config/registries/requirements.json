@@ -412,6 +412,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.task_leases_reserve_the_host_tree_budget": {
+      "description": "An ordinary Task whose tree reservation does not fit the Host tree's budget beside the admitted Tasks' waits for a release, its wait recorded, though cores are free.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores": {
       "description": "A running ordinary Task gives the waiting Daily's Task its cores at its work boundary unless memory or a stop refuses, and stays counted while parked.",
       "exception": {

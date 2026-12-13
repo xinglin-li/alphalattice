@@ -475,6 +475,61 @@ def test_a_holder_yields_only_to_a_daily_waiter_admitted_beside_it(
     )
 
 
+@pytest.mark.proves("alternative_evidence.task_leases_reserve_the_host_tree_budget")
+@pytest.mark.parametrize(
+    ("held", "rank", "together"),
+    [(6, "ordinary", False), (None, "ordinary", False), (2, "ordinary", True), (6, "daily", True)],
+    ids=[
+        "estimates over the budget",
+        "an unread tree",
+        "estimates within it",
+        "the daily's own admission",
+    ],
+)
+def test_a_task_whose_estimate_does_not_fit_waits_for_a_release(
+    monkeypatch, held: int | None, rank: str, together: bool
+) -> None:
+    """Two Tasks whose reservations together pass the tree's budget run one after the other,
+    though cores are free and the first has not grown yet; within the budget they run together,
+    and the Daily's Task keeps its own memory admission."""
+    from alphalattice.evidence.alternative_evidence.runtime.execution import TaskCpuLeases
+
+    budget, quiet = _quiet_host()
+    leases = TaskCpuLeases()
+    unread = "the Host's tree could not be read against its 10 bytes"
+    leases.bind_tree_budget(lambda: unread if held is None else (held, 10))
+    begun = _waits(monkeypatch, leases)
+    first, second = UUID(int=1), UUID(int=2)
+    order: list[str] = []
+    waits: list[str | None] = []
+
+    def join() -> None:
+        with leases.lease(second, 6, 2, policy=(budget, quiet), rank=rank, reserve=3):
+            waits.append(leases.memory_wait(second))
+            order.append("second starts")
+
+    run = Thread(target=join, name="second")
+    with leases.lease(first, 6, 2, policy=(budget, quiet), reserve=3):
+        assert begun.get(timeout=5) == "MainThread"
+        run.start()
+        assert begun.get(timeout=5) == "second"
+        if together:
+            run.join(5)
+        assert run.is_alive() is not together  # a waiter held for memory never passes its wait
+        order.append("first ends")
+    run.join(5)
+    assert not run.is_alive()
+    assert order == (
+        ["second starts", "first ends"] if together else ["first ends", "second starts"]
+    )
+    held_for = (
+        unread
+        if held is None
+        else "the Host's tree may reach 12 of its 10 bytes beside 1 admitted Task(s)"
+    )
+    assert waits == [None if together else held_for]
+
+
 @pytest.mark.proves("alternative_evidence.the_dailys_task_waits_at_most_one_stage_for_cores")
 def test_a_waiter_that_must_run_alone_waits_for_a_parked_task_to_end(monkeypatch) -> None:
     """A Task parked behind the Daily's Task still counts as running: a later waiter refused

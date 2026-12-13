@@ -252,7 +252,8 @@ _KINDS["alpha"] = "alpha.model-development"
         (("risk", "alpha"), True, ("CANCELLED", "SUCCEEDED"), None),
         (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), "os"),
         (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), 8_200_000_000),
-        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), 6_900_000_000),
+        (("risk", "alpha"), False, ("SUCCEEDED", "SUCCEEDED"), 7_840_000_000),
+        (("risk", "alpha"), True, ("SUCCEEDED", "SUCCEEDED"), 5_500_000_000),
     ],
     ids=[
         "two-beside",
@@ -262,6 +263,7 @@ _KINDS["alpha"] = "alpha.model-development"
         "a-cancel",
         "memory",
         "memory-tree-full",
+        "memory-tree-unreserved-growth",
         "memory-tree-room",
     ],
 )
@@ -291,9 +293,16 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
     expected_fit_threads = {"risk-beside-alpha": 1, "alpha-after-alpha": 4}.get(case)
     if held == "os":
         monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: True)
-    if isinstance(held, int):  # 8.2 GB held leaves no room in 10 GB; pc1's 6.9 GB leaves it
+    if isinstance(held, int):
+        # Each study reserves 2 GiB of the 10 GB tree: 8.2 GB held leaves none; r24's 7.84 GB
+        # left room for one join but not for both studies' growth; 5.5 GB leaves it for both.
         monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: False)
-        monkeypatch.setattr(application_session, "tree_reading", lambda _: {"private_bytes": held})
+        reading = {"private_bytes": held, "kinds": {}, "unlabelled": [], "unread": []}
+        monkeypatch.setattr(application_session, "memory_reading", lambda: reading)
+        # These Tasks are studies to the Host's hooks (`study`), so they reserve a study's bytes;
+        # not raising keeps the case runnable on a source without reservations.
+        reserved = {_Study.command_kind: 2 * 1024**3}
+        monkeypatch.setattr(application_session, "TREE_RESERVATIONS", reserved, raising=False)
         monkeypatch.setattr(
             application_session.spawn,
             "tree_memory",
@@ -411,8 +420,8 @@ def test_the_host_runs_two_studies_at_once_within_the_budget(
         assert ("memory admits none beside them: available memory" in lines[1]["reason"]) == (
             case == "memory"
         )
-        assert ("the Host's tree holds 8200000000" in lines[1]["reason"]) == (
-            case == "memory-tree-full"
+        assert ("after a release, as the Host's tree may reach" in lines[1]["reason"]) == (
+            case.startswith("memory-tree")
         )
         return
     # Either task can observe the other after both have started; the barrier above
@@ -948,20 +957,41 @@ def test_execution_admits_tasks_in_their_lane_within_the_grant(tmp_path: Path, c
 
 
 @pytest.mark.proves("execution.a_running_task_gives_way_to_the_dailys_task_at_its_work_boundary")
-@pytest.mark.parametrize("memory", ["admits", "refuses at the boundary"])
+@pytest.mark.parametrize(
+    "memory",
+    [
+        "admits",
+        "refuses at the boundary",
+        "budget unread when sent",
+        "budget unread at the boundary",
+        "reading unread when sent",
+        "reading unread at the boundary",
+    ],
+)
 def test_a_running_task_gives_its_cores_to_the_dailys_task_at_its_work_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: str
 ) -> None:
     """requirement: a follower submits a Task through the Host and, while it holds the whole
     grant, the Daily's Task: the Daily takes the cores when that Task's running stage ends,
-    not at its end, unless memory reread at that boundary no longer admits the Daily beside it."""
+    not at its end, unless memory, or a Host tree budget or reading it cannot read, refuses."""
     from alphalattice.control.product_host.composition import application_session
 
     # Memory admits the Daily when it is sent; "refuses" turns it away at the holder's boundary.
-    pressure = iter([False] + [memory != "admits"] * 8)
+    pressure = iter([False] + [memory == "refuses at the boundary"] * 8)
     monkeypatch.setattr(application_session, "resident_memory_pressure", lambda: next(pressure))
+    # An unread budget or reading from the start, or from when the Daily waits for its cores.
+    unread = [memory.endswith("when sent")]
+
+    def tree_memory(kind: str) -> SimpleNamespace:
+        if kind == "host" and unread[0] and memory.startswith("budget"):
+            raise ValueError("spawn.tree_memory_budget_invalid: host")
+        budget = 10_000_000_000 if kind == "host" and memory.startswith("reading") else None
+        return SimpleNamespace(budget_bytes=budget)
+
+    reading = {"private_bytes": 1, "kinds": {}, "unlabelled": [], "unread": []}
+    monkeypatch.setattr(application_session.spawn, "tree_memory", tree_memory)
     monkeypatch.setattr(
-        application_session.spawn, "tree_memory", lambda _kind: SimpleNamespace(budget_bytes=None)
+        application_session, "memory_reading", lambda: None if unread[0] else reading
     )
     monkeypatch.setattr(
         application_session,
@@ -987,6 +1017,7 @@ def test_a_running_task_gives_its_cores_to_the_dailys_task_at_its_work_boundary(
 
     def waiting(predicate):
         if any(waiter.rank == "daily" for waiter in TASK_LEASES._waiting):
+            unread[0] = unread[0] or memory.endswith("at the boundary")
             daily_waits.set()
         return wait_for(predicate)
 
