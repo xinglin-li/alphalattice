@@ -1,7 +1,7 @@
 # Current-universe bootstrap
 
-This helper moves the local-first prototype from a 64-symbol Front Desk
-allowlist to the original project's full current-US bootstrap standard:
+This helper builds the research universe to the original project's full
+current-US bootstrap standard:
 
 ```text
 current S&P 500 ∪ NASDAQ-100 ∪ DJIA
@@ -28,7 +28,7 @@ Run an explicit live discovery (the current source pages may legitimately fail
 closed if their expected schemas change):
 
 ```powershell
-uv run --extra data --extra data-live python playpen/scripts/run_full_universe_whitelist.py `
+uv run --extra data --extra data-live python scripts/run_full_universe_whitelist.py `
   --refresh --format json
 ```
 

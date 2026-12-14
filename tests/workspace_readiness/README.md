@@ -1,16 +1,16 @@
 # Workspace readiness
 
-This case proves the deterministic control plane that runs **before** a
-conversational Front Desk receives its effective capability profile for the
-full current-US workspace.
+This case proves the deterministic control plane that runs **before** the
+Host admits research over the full current-US workspace
+(`src/alphalattice/control/data_platform/readiness.py`).
 
 ```text
 workspace missing
   -> host explains initialization and waits for explicit consent
   -> bounded current-universe onboarding
   -> activated frozen research manifest
-  -> active manifest replaces the static dogfood US allow-list in the Front
-     Desk's in-memory capability profile
+  -> active manifest replaces the static US allow-list in the Host's
+     in-memory capability profile
 
 active manifest, source not yet checked for the latest settled session
   -> local assess returns SOURCE_CHECK_REQUIRED, without fetching or writing
@@ -21,13 +21,13 @@ active manifest, source not yet checked for the latest settled session
 ```
 
 It is intentionally neither an Agent nor a generic gate framework. The gate
-owns the current-membership fact, user consent, and transition state. Static
-`capabilities.yaml` supplies only default market/profile shape for dogfood; it
-is never rewritten with live membership facts. At runtime the gate produces an
+owns the current-membership fact, user consent, and transition state. The
+static market profile supplies only the default market shape; it is never
+rewritten with live membership facts. At runtime the gate produces an
 effective in-memory capability profile: an active quality-qualified manifest
 replaces the old US symbols, while every non-ready state exposes an empty US
-allow-list and disables candidate handoff creation. The Front Desk may still
-converse in that state to explain progress, but it cannot admit research. A
+allow-list and disables candidate handoff creation. An agent may still read
+that state to explain progress, but it cannot admit research. A
 source failure blocks new research but never rewrites the prior manifest or
 artifact.
 
@@ -50,8 +50,7 @@ handoffs tied to the old manifest receive a structured re-triage request.
 Run the offline proof:
 
 ```powershell
-uv run --extra agent --extra application --extra data pytest --no-cov `
-  tests/integration/data_platform/test_workspace_readiness.py -q
+.venv\Scripts\python.exe -m pytest --no-cov tests/integration/data_platform/test_workspace_readiness.py -q
 ```
 
 The fixture verifies first-run consent, bounded resumable onboarding, a
