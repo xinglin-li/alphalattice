@@ -6,11 +6,13 @@ records it. The installing agent continues in the same session, and a session
 binds itself when it first works on the workspace. The [agent guide](../../AGENTS.md)
 owns setup, delegation and person decisions. Its
 [Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
-procedures. On Claude Code desktop, the agent can start the Host in the app's Terminal
-panel, and on Codex it can use an available agent-driven Terminal panel. If
-there is no such panel, the agent gives the person the exact offered terminal
-command to run once. That startup act is separate from
-research and network decisions; see [Getting started](getting-started.md).
+procedures. On Claude Code desktop, the agent can start the Host in the app's
+Terminal panel. Without a panel, it gives the person the exact offered terminal
+command. If Codex cannot detach the Host, it follows the offered foreground
+route and requests approval through an available approval-aware command tool.
+When that tool is unavailable, it gives the person the exact offered command to
+run once in their terminal. The startup act is separate from research and network
+decisions. See [Getting started](getting-started.md).
 
 ## Specialists and evidence
 

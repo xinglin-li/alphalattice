@@ -66,25 +66,23 @@ the next section describes.
 
 ## Start with fresh data on 0.2.10
 
-Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. Keep your earlier data root,
-workspace and backups together with the original release. Use that release to
-read the records or restore those backups.
+Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
+0.2.13 from a pre-0.2.10 release, keep the earlier data root, workspace and
+backups together with the original release for reads and restores.
 
 1. Back up your project's `.alphalattice/user/` and record the earlier workspace
-   and data-root paths. Stop your own Host with `alphalattice host stop` and wait
-   for it to release its workspace if you are replacing that installation.
-2. Follow the [installation instructions](install.md) with Python 3.14.
-3. Set `ALPHALATTICE_DATA_ROOT` to the absolute path of a fresh data root in
-   the shell where you launch the Host. You can also give the absolute path
-   through the global `--data-root` option. With that root selected, use a
-   new workspace. From the new project folder, run:
-
-   ```powershell
-   alphalattice --workspace "workspaces/new-research" serve --no-browser --detach
-   ```
-
-   Keep that data-root selection for follow-up commands or use the Host's offered
-   commands. Begin first use in the new workspace.
+   and data-root paths. If replacing a running installation, use its existing
+   launcher and those paths to run `host stop`. Wait for the Host to release
+   its workspace.
+2. Choose a fresh data root and a new workspace. For a wheel, take your shell's
+   pinned 0.2.13 launcher from [Install and start](install.md#start-alphalattice-0213).
+   If its default pair is fresh, run it as shown. Otherwise substitute both
+   fresh absolute paths in that same invocation, using the shell-specific
+   substitutions above. Run the resulting command once and keep its prefix for
+   follow-up commands. For a source checkout, follow the
+   [checkout startup](getting-started.md#first-run-from-a-source-checkout) with
+   the fresh root and new workspace.
+3. Begin first use in the new workspace.
 
 An earlier data root is refused as `data_layer.schema_mismatch`, an earlier
 workspace as `research_workspace.manifest_before_blake3`, and an earlier backup
@@ -108,15 +106,13 @@ cover installation requirements and setup repairs.
 1. Back up your agent project's `.alphalattice/user/` folder to a safe location
    outside the installation. It holds your lessons, corrections and local guide
    additions; releases do not overwrite it.
-2. Write down your research workspace's absolute path. Keep that workspace and
-   its data; a relative path can select a different folder after you change
-   installation directories.
-3. Stop the Host serving that workspace with `alphalattice host stop`. Name the
-   saved workspace path explicitly if your session is not bound to it:
-
-   ```powershell
-   alphalattice --workspace "<existing-workspace-path>" host stop
-   ```
+2. Write down the absolute paths of your research workspace and data root. A
+   relative path can select a different folder after you change installation
+   directories.
+3. Stop the Host through the launcher of the release it is serving. Keep the
+   saved absolute workspace path and data-root selection in the invocation.
+   For an isolated wheel, keep that release's `uvx` prefix, including its wheel,
+   runtime requirements and overrides. Replace `serve` and its options with `host stop`.
 
    The Host stops Tasks at safe points and retains completed work for resumption.
    Task status remains readable while it stops. Wait until it has released the

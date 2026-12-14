@@ -175,9 +175,8 @@ Use `--detach` on Claude Code and Codex. A background Bash task can time out and
 kill serve and its Tasks; never use it for a long-lived Host. STARTED needs a ready,
 authenticated Host proved outside its parent Job. A readiness timeout can leave
 the named process starting: follow the offered log or stop recovery before retrying.
-Never bypass Job containment via broker, service or scheduler. `alphalattice host
-stop` joins running work and stops your Host; its idle and resident policy is in
-[operating](.agents/skills/alphalattice-research/references/operating.md).
+Never bypass Job containment via broker, service or scheduler. See
+[operating](.agents/skills/alphalattice-research/references/operating.md) for shutdown and residency.
 
 A start-capable command reuses a matching serving Host (ALREADY_SERVING) before
 launching another; never start a second writer.
@@ -198,12 +197,11 @@ A Session binds itself on first workspace work. Its first research request opens
 goal if it holds none. A committee member's bundle, message or review answer counts
 toward the floor's or thread's open goal; a committee message never opens one.
 After that goal closes, a member request opens its Session's own goal as usual.
-Usage notices belong to the selected host Session. Unverified-participant counts
-may exceed displayed identifiers. Then omit `--workspace`. When a sandbox (such as
-Codex workspace-write) protects project `.codex`, the Host binds in the workspace
-folder and shows that in each `session_binding`; keep naming `--workspace` on
-each command, with nothing to approve. Use the **alphalattice-research** Skill
-([command contract](.agents/skills/alphalattice-research/references/operating.md)).
+Name `--workspace` until this Session has a project binding. If the sandbox
+protects project `.codex`, `session_binding` shows a workspace-local binding:
+keep naming `--workspace`, with nothing to approve. Usage notices belong to the
+selected Session; unverified counts may exceed displayed identifiers. Use the
+[command contract](.agents/skills/alphalattice-research/references/operating.md).
 
 ## Run the first use from the person's sentence
 
@@ -364,8 +362,9 @@ each command answers at the next one:
   `REFUSED_AT_START` published nothing: send `replan`.
 
 On Claude Code run each in the foreground with `--max-wait 540`, acting on its
-answer; on Codex add `--notify codex-queue` and run the line the Host queues at the next checkpoint.
-Never read the road's Tasks or wait on activity between checkpoints.
+answer. On Codex with an active native Goal, wait on the road call in the turn.
+Otherwise use `--notify codex-queue` and follow the queued read. Never read the
+road's Tasks or wait on activity between checkpoints.
 `review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
 Without `--update` it reviews the whole-support book, when someone asks for that.
 Once the date's review is published, `research-update show` offers its committee.

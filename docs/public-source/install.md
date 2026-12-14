@@ -12,8 +12,10 @@ link printed by the Host. This Host runs in the terminal; Ctrl+C stops it. Once 
 has stopped, a supported workspace command starts a Host in the background
 (help does not, and rerunning this `serve` command runs its Host in the terminal
 again). The background Host outlives the terminal and stops after fifteen idle
-minutes when it has no work due. Use `alphalattice host stop` to shut it down in
-order.
+minutes when it has no work due. To stop it, keep the launcher prefix through
+`--workspace ./alphalattice-workspace` and replace `serve --no-browser` with
+`host stop`. Keep the data-root setting from your launch. Before starting a
+replacement, wait for the [workspace lease to be released](cli.md#background-host-residency).
 
 For follow-up commands in a new session, keep the launcher prefix through
 `--workspace ./alphalattice-workspace`. Starting in AlphaLattice 0.2.10, a new workspace
@@ -31,7 +33,9 @@ prerequisites and [Upgrading](upgrading.md) for existing workspaces.
 `alphalattice-data` 子目录。旧版 Host 可继续使用自己的机器数据根目录。打开 Host
 打印的 Workbench 链接。这个 Host 在终端中运行，按 Ctrl+C 停止它。它停止后，受支持的工作区命令会在后台启动一个 Host
 （帮助命令不会；再次运行本页的 `serve` 命令仍会在终端中运行 Host）。关闭终端后，后台 Host 会继续运行。没有待处理的工作时，空闲十五分钟后会自动停止。
-`alphalattice host stop` 会在正在运行的任务和请求完成后有序关闭它。
+要停止 Host，请沿用截至 `--workspace ./alphalattice-workspace` 的启动命令前缀，
+将 `serve --no-browser` 换成 `host stop`，并保留启动时的数据根设置。
+等到[工作区写入租约释放](cli.md#background-host-residency)后，再启动新的 Host。
 
 在新会话中执行后续命令时，请沿用截至
 `--workspace ./alphalattice-workspace` 的命令前缀。从 AlphaLattice 0.2.10 开始，新建的工作区会记住数据根目录，
