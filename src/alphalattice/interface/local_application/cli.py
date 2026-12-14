@@ -2542,6 +2542,9 @@ def _command(
                     )
                     if getattr(args, switch)
                 ),
+                # the launcher prints in this line's language, in any process it runs in
+                "--lang",
+                ANSWER_LANGUAGE.get(),
             ]
         )
     common = {

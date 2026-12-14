@@ -1741,6 +1741,7 @@
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },
+    "host.open_the_workbench": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your coding app's built-in browser, never a separate system browser: in Claude Code's desktop app, load its browser pane's tools and open it with `preview_start` (url), which shows the person a card in the chat, never `navigate` or a background tab; in Codex, its built-in browser. Then tell the person in one line that the Workbench is open there. A launch link opens once: for the person to open the Workbench elsewhere, run `workbench link` for a fresh one and give them that. Only a host with no built-in browser (a terminal CLI) gives the person the launch link alone, unopened, never the Host's bare address or a page's link.", "zh-CN": "下一步 OPEN_THE_WORKBENCH：在编码应用自带的浏览器中可见地打开工作台的启动链接一次，绝不使用单独的系统浏览器：在 Claude Code 桌面应用中，先加载其浏览器面板的工具，再用 `preview_start` 打开该链接，它会在对话中向对方显示一张卡片，绝不使用 `navigate` 或后台标签页；在 Codex 中，用其自带的浏览器。然后用一行话告诉对方工作台已在那里打开。启动链接只能打开一次：若对方要在别处打开工作台，运行 `workbench link` 取得新的链接再交给对方。只有没有自带浏览器的宿主（终端 CLI）才把未打开过的启动链接单独交给对方，绝不给宿主的裸地址或某个页面的链接。"}},
     "host.serving": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

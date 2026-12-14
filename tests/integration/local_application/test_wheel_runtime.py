@@ -563,6 +563,10 @@ def _resident(
                 assert exit_code == 0, (answer.get("failure_code"), answer.get("cause"))
                 assert answer["status"] == "ALREADY_SERVING"
                 assert answer["host"]["instance"] == "i" * 16
+                # a reuse names no bare address: its fresh-link command, and any offer's launch link
+                assert answer["next_commands"][0].endswith("workbench link")
+                links = [w.strip('",') for w in json.dumps(answer).split() if "://" in w]
+                assert all("/launch?key=" in link for link in links), links
                 seen.append("launch:" + Path(answer["workspace"]).name)
                 continue
             if case == "passive-stop-absent":

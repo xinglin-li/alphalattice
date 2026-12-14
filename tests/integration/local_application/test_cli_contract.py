@@ -242,7 +242,16 @@ def test_serve_forwards_its_own_options_to_the_launcher(tmp_path: Path) -> None:
     command = ["--workspace", str(tmp_path), "serve", "--no-browser", "--stop-on-stdin"]
     assert main(command, serve=launch) == 0
     assert launches == [
-        ["--workspace", str(tmp_path), "--port", "0", "--no-browser", "--stop-on-stdin"]
+        [
+            "--workspace",
+            str(tmp_path),
+            "--port",
+            "0",
+            "--no-browser",
+            "--stop-on-stdin",
+            "--lang",
+            "en",
+        ]
     ]
 
 

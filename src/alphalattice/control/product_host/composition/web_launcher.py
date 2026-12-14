@@ -82,7 +82,6 @@ from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS
 from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
-    OPEN_THE_WORKBENCH,
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, consume_secret, data_root
 from alphalattice.kernel.config import current as process_config
@@ -557,12 +556,18 @@ def stop_command(workspace: Path) -> str:
     return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
 
 
+def link_command(workspace: Path) -> str:
+    """This workspace's `workbench link`, as the person launched this one: a fresh launch link,
+    since each one opens the Workbench once and the Host's address opens no session."""
+    return join([*command_prefix(), "--workspace", str(workspace), "workbench", "link"], shell())
+
+
 def workbench_step(environ: Mapping[str, str]) -> str | None:
     """The step a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
     when an agent session runs it (`agent_session`), none for a person, whose terminal shows the
     link and the stop line; an agent on a Host already serving reads the same step in its
     Session's first answer (`workbench`)."""
-    return OPEN_THE_WORKBENCH if agent_session(environ) is not None else None
+    return str(worded("host.open_the_workbench")) if agent_session(environ) is not None else None
 
 
 def _served(
@@ -571,15 +576,17 @@ def _served(
     host: subprocess.Popen[bytes],
     log_path: Path,
 ) -> HostStartOutcome:
-    """Say plainly that it STARTED, where and at which address; relay the launch line, say how
-    it lives, and name the next step."""
-    address = re.search(r"http://[^/\s?#]+/", launch)
+    """Say plainly that it STARTED and where; relay the launch line, the one link that opens the
+    Workbench (the Host's bare address opens no session); say how it lives, and name the next
+    step."""
     workspace = arguments.workspace.resolve()
     stream = sys.stdout  # noqa: TID251  # bootstrap/lifecycle stream ownership
     if hasattr(stream, "reconfigure"):
         # Lifecycle text is UTF-8 even when Python chose a locale encoding for the pipe.
         stream.reconfigure(encoding="utf-8")
-    print(f"STARTED: a Host now serves {workspace} at {address[0] if address else 'its link'}.")
+    print(
+        f"STARTED: a Host now serves {workspace}; the Workbench opens from the launch link below."
+    )
     print(launch)
     idle = (
         "\n" + str(worded("host.idle")).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)
@@ -705,10 +712,11 @@ def _report_reuse(
         "status": "ALREADY_SERVING",
         "next_action": "USE_THE_SERVING_HOST",
         "workspace": record["workspace"],
-        "address": record["url"],
         "host": profile,
         "message_id": message_id,
         "detail": str(worded(message_id)).format(**profile),
+        # the Host's address stays in its descriptor: it opens no session; a fresh link does
+        "next_commands": [link_command(Path(record["workspace"]))],
     }
     if verified.workbench is not None:
         answer["workbench"] = verified.workbench
@@ -757,7 +765,6 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome
             record = contact.record
             serving = Path(record["workspace"]).resolve()
             answer.update(
-                address=record["url"],
                 workspace=str(serving),
                 stop_command=stop_command(serving),
                 next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
@@ -767,7 +774,8 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome
                 answer.update(
                     status="ALREADY_SERVING",
                     next_action="USE_THE_SERVING_HOST",
-                    detail=f"The Host at {record['url']} already serves this workspace.",
+                    detail="A Host already serves this workspace.",
+                    next_commands=[link_command(serving)],
                 )
     print(json.dumps(answer), flush=True)
     return (
@@ -841,7 +849,15 @@ def main(
         help="Start the Host as its own process, apart from this shell and its Job, and return "
         "once it serves; `alphalattice host stop` stops it.",
     )
+    parser.add_argument(
+        "--lang",
+        choices=("en", "zh"),
+        help="The language of the lines it prints; a launch in its own interpreter receives its "
+        "command line's.",
+    )
     arguments = parser.parse_args(argv)
+    if arguments.lang is not None:
+        ANSWER_LANGUAGE.set(arguments.lang)
     configured = configured_residency()
     if configured is None:
         return refuse_residency_setting()

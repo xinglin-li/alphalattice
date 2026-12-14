@@ -91,6 +91,7 @@ from alphalattice.interface.local_application.failure_codes import (
     owner_failure_code,
     public_failure,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.config import consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
@@ -130,14 +131,7 @@ LAUNCH_PATH = "/launch"
 """The one route that issues the session cookie, with the Host's launch key."""
 REOPEN_FROM_LAUNCH_URL = "REOPEN_FROM_LAUNCH_URL"
 """The way on from a refused session: open the launch URL the Host printed."""
-OPEN_THE_WORKBENCH = (
-    "Next action OPEN_THE_WORKBENCH: open the Workbench's launch link once, visibly, in your "
-    "coding app's built-in browser, never a separate system browser: in Claude Code's desktop "
-    "app, load its browser pane's tools and open it with `preview_start` (url), which shows the "
-    "person a card in the chat, never `navigate` or a background tab; in Codex, its built-in "
-    "browser. Then tell the person in one line that the Workbench is open there, with the link. "
-    "Only a host with no built-in browser (a terminal CLI) gives the person the link alone."
-)
+OPEN_THE_WORKBENCH: Final = catalog_words()["host.open_the_workbench"]["en"]
 """The step after a launch with `--no-browser`, and in each agent Session's first answer
 (`workbench`): the person watches the Workbench."""
 

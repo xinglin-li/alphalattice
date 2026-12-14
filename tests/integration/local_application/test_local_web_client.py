@@ -381,7 +381,7 @@ def _assert_serve_root_ownership(tmp_path, launcher, client, environment):
     assert declined.returncode == 2, declined.stderr
     answer = json.loads(declined.stdout)
     assert answer["failure_code"] == "data_layer.host_running"
-    assert answer["address"] == client.connection.url
+    assert "address" not in answer and "://" not in declined.stdout  # its descriptor holds it
     assert answer["next_action"] == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
 
 

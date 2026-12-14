@@ -185,11 +185,12 @@ launching another; never start a second writer.
 When the ready lines end with OPEN_THE_WORKBENCH, or a Session's first answer
 carries `workbench`, open its launch link visibly once in the coding app's built-in
 browser (Claude Code desktop: `preview_start`; Codex: its own), never a system browser,
-and tell the person in one line with the link; keep `--no-browser` on each serve. Do this
+and tell the person in one line; `workbench link` gives another; keep `--no-browser` on
+each serve. Do this
 every session ([operating](.agents/skills/alphalattice-research/references/operating.md)).
 Without that browser, give the person the launch link once the Host serves, and it alone: the
 `/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
-Other Workbench links, `STARTED`'s address and `ask_now`'s too, open only after it.
+Other Workbench links, a page's too, open only after it.
 On a Host already serving, run `alphalattice --workspace <workspace> workbench link` and give
 the person that launch link alone.
 

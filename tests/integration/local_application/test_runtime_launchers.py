@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import contextvars
 import ctypes
 import json
 import os
@@ -33,8 +34,8 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     publish_research_workspace_manifest,
 )
-from alphalattice.control.product_host.composition.web_launcher import OPEN_THE_WORKBENCH
 from alphalattice.interface.local_application import client as local_client
+from alphalattice.interface.local_application.web import OPEN_THE_WORKBENCH
 from alphalattice.kernel.clock import ReplayClock
 from tests._support.process_starts import observe_starts
 
@@ -122,6 +123,60 @@ def test_product_probe_reopens_a_workspace_and_reads_saved_object_indexes(
     assert (workspace / "research-workspace.json").is_file()
 
 
+def _launched_lines(tmp_path, monkeypatch, capsys, environ, language):
+    """What an attached `--no-browser` serve line prints under `--lang`, until the step after its
+    ready lines is out: the CLI forwards the language, and the launcher's main, begun in English
+    as a new interpreter is, selects it with its own parser."""
+    from alphalattice.control.product_host.composition import web_launcher
+    from alphalattice.control.product_host.composition.local_web_session import (
+        LocalPortfolioWebSession,
+    )
+    from alphalattice.interface.local_application.cli import main
+
+    stepped = threading.Event()
+
+    class Input(StringIO):  # the stop arrives once the step is out
+        def __next__(self):
+            stepped.wait(30)
+            return super().__next__()
+
+    def shown(*text, **options):
+        builtins.print(*text, **options)
+        if text and "OPEN_THE_WORKBENCH" in str(text[0]):
+            stepped.set()
+
+    session = SimpleNamespace(
+        launch_url="http://127.0.0.1:12345/launch?key=k",
+        operations=None,
+        dispatcher=None,
+        stop_requested=bool,
+        seconds_to_trim=lambda: None,
+        start=lambda: "http://127.0.0.1:12345/",
+        stop=lambda **_: None,
+    )
+    monkeypatch.setattr(web_launcher, "print", shown, raising=False)
+    monkeypatch.setattr(LocalPortfolioWebSession, "from_workspace", lambda *_a, **_k: session)
+    monkeypatch.delenv(web_launcher.LAUNCH_KEY_VARIABLE, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "stdin", Input("stop\n"))
+    forwarded = []
+
+    def launcher(argv):
+        forwarded.append(argv)
+
+        def in_a_new_interpreter():
+            web_launcher.ANSWER_LANGUAGE.set("en")
+            return web_launcher.main(argv, native_threads_prepared=True)
+
+        return contextvars.copy_context().run(in_a_new_interpreter)
+
+    line = ["--lang", language, "--workspace", str(tmp_path), "serve", "--no-browser"]
+    assert contextvars.copy_context().run(main, [*line, "--stop-on-stdin"], serve=launcher) == 0
+    assert forwarded[0][-2:] == ["--lang", language]
+    return capsys.readouterr().out.splitlines()
+
+
 @pytest.mark.proves("composition.serve_offers_the_workbench_step_only_to_an_agent")
 @pytest.mark.parametrize(
     ("environ", "step"),
@@ -132,12 +187,21 @@ def test_product_probe_reopens_a_workspace_and_reads_saved_object_indexes(
         pytest.param({"CLAUDE_CODE_SESSION_ID": " "}, None, id="a blank session"),
     ],
 )
-def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(environ, step):
+def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
+    environ, step, tmp_path, monkeypatch, capsys
+):
     """A person who runs `serve` reads the link and the stop line; an agent session reads its
-    next action, OPEN_THE_WORKBENCH, after them."""
+    next action, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
     from alphalattice.control.product_host.composition.web_launcher import workbench_step
 
     assert workbench_step(environ) == step
+    if step is not None:  # a `--lang zh` serve line's launch prints the step in Chinese
+        words = runtime_json("config/registries/messages.json")["entries"]
+        words = words["host.open_the_workbench"]["words"]
+        lines = _launched_lines(tmp_path, monkeypatch, capsys, environ, "zh")
+        assert words["zh-CN"] in lines and words["en"] not in lines
+    # the step names the launch link it follows, never a bare address or a page's link of its own
+    assert "://" not in (step or "") and (step is None or "`workbench link`" in step)
 
 
 _WATCHED_STDIN = """
@@ -242,6 +306,7 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         assert shown == []
     else:
         assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
+        assert [w for line in shown for w in line.split() if "://" in w] == [Session.launch_url]
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
 
 
@@ -836,12 +901,18 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
         args = SimpleNamespace(workspace=tmp_path, no_browser=True, no_resident=True, pid=1)
+        launch = "Portfolio Research workspace: http://127.0.0.1:1/launch?key=k#follow=latest"
         token = web_launcher.ANSWER_LANGUAGE.set("zh")
         try:
             with TextIOWrapper(data, encoding="cp1252") as stream, redirect_stdout(stream):
-                assert web_launcher._served(args, "http://127.0.0.1/", args, tmp_path / "h") == 0
+                assert web_launcher._served(args, launch, args, tmp_path / "h") == 0
                 expected = str(web_launcher.worded("host.idle")).format(seconds=900)
-                assert expected in data.getvalue().decode("utf-8")
+                printed = data.getvalue().decode("utf-8")
+                assert expected in printed
+            # the ready lines name one link, the launch link; STARTED names no bare address
+            lines = printed.splitlines()
+            assert lines[0].startswith("STARTED: a Host now serves ") and "://" not in lines[0]
+            assert [w for line in lines for w in line.split() if "://" in w] == [launch.split()[-1]]
         finally:
             web_launcher.ANSWER_LANGUAGE.reset(token)
         return
@@ -897,8 +968,11 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     assert "Portfolio Research workspace:" in out and "outlives it" in out
     words = runtime_json("config/registries/messages.json")["entries"]["host.idle"]["words"]
     assert words["zh-CN" if lang == "zh" else "en"].format(seconds=900) in out
-    started = out.splitlines()[0]  # plainly STARTED, with the workspace and the address
+    started = out.splitlines()[0]  # plainly STARTED, with the workspace
     assert started.startswith("STARTED") and str(workspace.resolve()) in started
+    # every link a launch prints is its launch link; the Host's bare address opens no session
+    printed = [word for line in out.splitlines() for word in line.split() if "://" in word]
+    assert printed and all("/launch?key=" in word for word in printed), out
     assert OPEN_THE_WORKBENCH not in out  # a person's serve: the agent's step stays in JSON
     key = out.split("key=", 1)[1].split("#", 1)[0]
     logs = list(temp.glob("alphalattice-host-*.log"))
@@ -907,10 +981,11 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     address = reader.connection.url
     query = {"operation": "OPERATION_LIST", "schema_operation": "HOST_STOP"}
     assert "HOST_STOP" in reader.request(query).get("operation_fields", {})
-    assert address in started
+    assert out.splitlines()[1].startswith("Portfolio Research workspace: " + address)
     second = json.loads(_end_turn_after(launch, root, temp))  # plainly ALREADY_SERVING
     assert second["status"] == "ALREADY_SERVING" and second["workspace"] in started
-    assert (second["address"], second["next_action"]) == (address, "USE_THE_SERVING_HOST")
+    assert second["next_action"] == "USE_THE_SERVING_HOST" and "address" not in second
+    assert second["next_commands"][0].endswith("workbench link")
     assert list(temp.glob("alphalattice-host-*.log")) == logs
     tree = psutil.Process(int(out.split("(process ", 1)[1].split(")", 1)[0]))
     tree = [tree, *tree.children(recursive=True)]
@@ -1123,7 +1198,11 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
         else web_launcher.HostStartOutcome.REFUSED
     )
     answer = json.loads(capsys.readouterr().out)
-    assert answer.get("address") == address and answer["workspace"] == str(serving.resolve())
+    # the printed answer names no bare address; this workspace's reuse names its fresh-link command
+    assert "://" not in json.dumps(answer) and answer["workspace"] == str(serving.resolve())
+    assert [c.endswith("workbench link") for c in answer.get("next_commands", [])] == (
+        [True] if same_workspace else []
+    )
     assert answer["next_action"] == (
         "USE_THE_SERVING_HOST"
         if same_workspace
