@@ -294,7 +294,7 @@ const LiveTeam = (() => {
       // Verify the stored revision here; its references are re-verified on opening.
       const body=await Data.read('/api/goals/narrative?'+new URLSearchParams(target.byId ? {goal_id:target.ref} : {goal_hash:target.ref})), hash=body.goal_hash;
       if(!HASH.test(hash || '') || body.goal?.goal_hash!==hash || !UUID.test(body.goal?.goal_id || '') || (target.byId ? body.goal.goal_id!==target.ref : hash!==target.ref))return keep('discovered','Goal',t('The owner answered for another goal.'),{open:null});
-      return keep('verified','Goal',t('Goal revision verified; its evidence is re-verified on opening; a note is not scientific approval.'),{open:['goal-open',hash],reference:'case:'+hash,question:body.goal.declaration?.objective || '',title:body.goal.declaration?.title || '',goalId:body.goal.goal_id,revision:body.goal.revision});
+      return keep('verified','Goal',t('Goal revision verified; its evidence is re-verified on opening; a note is not scientific approval.'),{open:['goal-open',hash],reference:'case:'+hash,question:goalWords(body.goal, body.goal.declaration).objective || '',title:goalWords(body.goal, body.goal.declaration).title || '',goalId:body.goal.goal_id,revision:body.goal.revision});
     }
     if (target.kind === 'result') {
       const report = await Data.read('/api/report?' + new URLSearchParams({result_hash: target.ref}));
@@ -1054,7 +1054,7 @@ const LiveTeam = (() => {
     if (!o.rows.length) return panel(t('Goals'), '', refused.length ? html`${refused}${olderOf('goals',o,'Older goals of this session are not read yet')}` : o.busy ? skeleton('rows') : emptyState(t('No goal names this session')));
     const rows = o.rows.map((g) => {
       const delivered = (g.deliverables || []).map((d) => html`<span class="owner-text">${d.description || d.deliverable_id}</span><span class="sub-cell">${codeWords(d.kind)} · ${countText(d.reference_count, '{n} reference', '{n} references')}</span>`);
-      return tr([html`${link(html`<span class="owner-text">${g.title}</span>`, 'goal', 'text-btn', {goal: g.goal_id})}${g.outcome ? html`<span class="sub-cell">${LiveGoals.outcomeWord(g.outcome)}</span>` : ''}`, LiveGoals.checkLine(g), html`${delivered}`, g.completion?.checked_at ? when(g.completion.checked_at) : '']);
+      return tr([html`${link(html`<span class="owner-text">${goalWords(g).title}</span>`, 'goal', 'text-btn', {goal: g.goal_id})}${g.outcome ? html`<span class="sub-cell">${LiveGoals.outcomeWord(g.outcome)}</span>` : ''}`, LiveGoals.checkLine(g), html`${delivered}`, g.completion?.checked_at ? when(g.completion.checked_at) : '']);
     });
     const {shown, page, pages} = pageOf(rows, o.page);
     return html`${refused}${panel(t('Goals'), t('The Host checks a goal\'s record, not whether its objective was met; a goal holds deliverables once its record is complete.'), html`${table([{label: t('Goal'), type: 'text', absorb: true}, {label: t('Check'), type: 'status'}, {label: t('Deliverables'), type: 'text'}, {label: t('Checked'), type: 'date'}], shown, '', {report: true, countLine: false, classes: 'compact team-output-goals'})}${pager({page, pages, prev: ['team-outputs-page', 'goals:prev'], next: ['team-outputs-page', 'goals:next']})}${olderOf('goals', o, 'Older goals of this session are not read yet')}`, '', 'data-box="table"')}`;

@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
     resolve_playpen_root,
@@ -538,6 +539,9 @@ def refusal_words(
     }
     if found.get("message_id"):
         words["detail"] = worded(found["message_id"])
+        if "{version}" in str(words["detail"]):  # the installed release, from its one owner
+            ((_, version),) = package_versions(("alphalattice",))
+            words["detail"] = str(words["detail"]).replace("{version}", version)
     if "next_requests" in found:
         words["next_requests"] = {
             name: dict(request) for name, request in found["next_requests"].items()

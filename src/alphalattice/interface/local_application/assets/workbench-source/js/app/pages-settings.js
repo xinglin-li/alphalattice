@@ -278,7 +278,7 @@ const Settings = (() => {
    * with its progress, and each backup the Host keeps (an existing verified generation) or writes (its
    * repository, about how much, and the space left after). Its refusal says why nothing moves. */
   const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], waiting: ['metadata', 'Waiting']};
-  const FAMILY_WORDS = {'execution-outcomes': 'upgrade.first_start.family.execution_outcomes'}; // a family this release declares; another says its name
+  const FAMILY_WORDS = {'market-data': 'upgrade.first_start.family.market_data', 'execution-outcomes': 'upgrade.first_start.family.execution_outcomes', 'strategy-lab-lanes': 'upgrade.first_start.family.strategy_lab_lanes', 'alpha-arrays': 'upgrade.first_start.family.alpha_arrays', 'protected-validation': 'upgrade.first_start.family.protected_validation', 'risk-covariance': 'upgrade.first_start.family.risk_covariance', 'sector-results': 'upgrade.first_start.family.sector_results', 'portfolio-benchmark': 'upgrade.first_start.family.portfolio_benchmark', 'portfolio-results': 'upgrade.first_start.family.portfolio_results', 'panel-closure': 'upgrade.first_start.family.panel_closure', 'research-inputs': 'upgrade.first_start.family.research_inputs', 'research-input-copies': 'upgrade.first_start.family.research_input_copies'}; // every family first_start_families declares; an undeclared one says its name
   const folder = (path) => String(path || '').split(/[/\\]/).filter(Boolean).pop() || String(path || ''); // the row names the folder; its why holds the whole path
   function firstStartBody(f) {
     const done = new Set(f.families_done || []);

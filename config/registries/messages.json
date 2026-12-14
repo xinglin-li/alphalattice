@@ -438,10 +438,10 @@
     "upgrade.in_progress": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
-      "arguments": [],
+      "arguments": ["version"],
       "words": {
-        "en": "The Host is upgrading this machine's data to 0.2.8 and serves only the upgrade until it completes. Read the plan and its progress with alphalattice upgrade show (or on /api/upgrade), and acknowledge it with alphalattice upgrade acknowledge if it waits for you.",
-        "zh-CN": "主机正在将本机数据升级到 0.2.8，升级完成前只提供升级相关的服务。请用 alphalattice upgrade show（或在 /api/upgrade）查看升级计划和进度；如计划在等待确认，请用 alphalattice upgrade acknowledge 确认。"
+        "en": "The Host is upgrading this machine's data to {version} and serves only the upgrade until it finishes. Open the Upgrade page in the Workbench to read its plan and progress, and acknowledge the plan there when it waits for you.",
+        "zh-CN": "主机正在将本机数据升级到 {version}，完成前只提供升级。请在工作台打开“升级”页面查看计划和进度；计划等待确认时，请在该页面确认。"
       }
     },
     "upgrade.acknowledged": {
@@ -472,12 +472,25 @@
       }
     },
     "upgrade.first_start.lede": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This version moves each workspace's old data to its new store once. Nothing moves until you acknowledge this plan; the Host then writes each backup named here and runs it.", "zh-CN": "此版本会将每个工作区的旧数据一次性迁移到新存储。在你确认此计划之前不会迁移任何内容；确认后，主机会写入此处列出的每份备份，然后执行迁移。"}},
+    "goal.session_work.title": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "Session work: {work}", "zh-CN": "会话工作：{work}"}},
+    "goal.session_work.objective": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "The work an agent session began with: {work}. The Host opened this goal at the session's first research request.", "zh-CN": "代理会话开始时的工作：{work}。主机在该会话的第一个研究请求时打开了这个目标。"}},
     "upgrade.first_start.workspaces": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspaces", "zh-CN": "工作区"}},
     "upgrade.first_start.families": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Families", "zh-CN": "数据族"}},
     "upgrade.first_start.machine_backup": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The data root", "zh-CN": "数据根目录"}},
     "upgrade.first_start.backup_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["generation"], "words": {"en": "An existing verified backup is kept · {generation}", "zh-CN": "保留一份已验证的现有备份 · {generation}"}},
     "upgrade.first_start.backup_written": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["repository", "size", "free"], "words": {"en": "About {size}, leaving {free} free · written to {repository}", "zh-CN": "约 {size}，写入后剩余 {free} · 写入到 {repository}"}},
     "upgrade.first_start.family.execution_outcomes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Execution outcomes", "zh-CN": "执行结果"}},
+    "upgrade.first_start.family.market_data": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Market data", "zh-CN": "市场数据"}},
+    "upgrade.first_start.family.strategy_lab_lanes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy Lab records", "zh-CN": "策略实验室记录"}},
+    "upgrade.first_start.family.alpha_arrays": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Alpha study results", "zh-CN": "Alpha 研究结果"}},
+    "upgrade.first_start.family.protected_validation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Model validation receipts", "zh-CN": "模型验证凭证"}},
+    "upgrade.first_start.family.risk_covariance": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk covariance results", "zh-CN": "风险协方差结果"}},
+    "upgrade.first_start.family.sector_results": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sector results", "zh-CN": "行业结果"}},
+    "upgrade.first_start.family.portfolio_benchmark": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Portfolio benchmarks", "zh-CN": "投资组合基准"}},
+    "upgrade.first_start.family.portfolio_results": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Portfolio results", "zh-CN": "投资组合结果"}},
+    "upgrade.first_start.family.panel_closure": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Feature panel records", "zh-CN": "特征面板记录"}},
+    "upgrade.first_start.family.research_inputs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research inputs", "zh-CN": "研究输入"}},
+    "upgrade.first_start.family.research_input_copies": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Old copies of research inputs", "zh-CN": "研究输入的旧副本"}},
     "upgrade.first_start.not_moving": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The upgrade does not move", "zh-CN": "升级没有进行"}},
     "upgrade.first_start.running": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Upgrading", "zh-CN": "正在升级"}},
     "upgrade.first_start.completed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Upgraded", "zh-CN": "已升级"}},

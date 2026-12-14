@@ -171,6 +171,8 @@ def test_workspace_context_is_opt_in_and_one_unreadable_section_stays_explicit(l
     before = len(live.session.task_control_registry.tasks())
     client = LocalResearchClient(live.workspace)
     assert "research_context" not in client.request()
+    # The page names the workspace by the folder a person chose, beside its id.
+    assert client.request()["workspace_name"] == live.workspace.name
     context = client.request(include_context=True)["research_context"]
     assert context["inputs"] == {
         "status": "REFUSED",

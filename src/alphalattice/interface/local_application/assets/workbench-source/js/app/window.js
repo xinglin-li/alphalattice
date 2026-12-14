@@ -261,7 +261,7 @@ const Window = (() => {
   const newRows = () => html`<p class="menu-section">${t('New')}</p>${NEW_KINDS.map(([kind, page]) => menuRow({ic: KIND_MARKS[kind]?.[0] || 'lab', word: t(pageWord(page)), href: routeUrl('lab', {experiment_kind: kind})}))}`;
   const newMenu = () => html`<span class="side-group-new">${btnAttrs(icon('plus'), 'side-new', '', 'icon-btn side-new-btn', html`aria-haspopup="menu" aria-expanded="false" aria-label="${t('New in Studies')}" data-tip="${t('New in Studies')}"`)}<div class="menu" role="menu" aria-label="${t('New in Studies')}" hidden>${newRows()}</div></span>`;
   function sideMarkup() {
-    const name = Data.workspace();
+    const name = Data.workspaceName();
     const shown = name.length <= 24 ? name : name.slice(0, 13) + '…' + name.slice(-7);
     if (railed()) {
       const items = SIDEBAR.map((item) => {

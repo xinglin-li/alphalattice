@@ -985,6 +985,7 @@ const Data = (() => {
     // Reloading a book repeats the same open: book, shown date, page and comparison member.
     load, reload: () => workspaceStatus === 'error' ? connect() : opened ? openPortfolio(opened.task, source?.subject?.task_id === opened.task ? source.subject.session : opened.session, app.page, app.compareOther || null, null, opened.performanceMode || 'historical') : (loader ? load(loader) : undefined),
     workspace: () => workspace?.workspace_id || '',
+    workspaceName: () => workspace?.workspace_name || workspace?.workspace_id || '', // its folder, as a person named it
     /* the objects the viewer opened last (the router keeps their keys), then the newest
      * recorded ones — the Home's third group and the command menu's Recent. Local, not a record. */
     recent: (n = 8) => { const opened = readPreference('objects.recent'), ids = Array.isArray(opened) ? opened.map((k) => String(k).split(':').slice(1).join(':')) : []; const rows = historyRows(); const first = ids.map((id) => rows.find((r) => r.task_id === id || r.id.endsWith(':' + id))).filter(Boolean); return groupTaskSuccessors([...new Set([...first, ...rows])]).slice(0, n); },

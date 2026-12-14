@@ -983,6 +983,7 @@ class LocalPortfolioWebSession:
         def _session(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
             return {
                 "workspace_id": self.workspace_id,
+                "workspace_name": self.workspace.name,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "UPGRADE",
                 "session_token": web.session_token,

@@ -36,7 +36,7 @@ function makeContext({hash='#page=overview', body=null, catalog=[],historyRows=[
   const setAddress = address => {if(typeof address==='string'){location.hash=address.includes('#') ? '#'+address.split('#')[1] : address; location.href='http://127.0.0.1/workbench.html'+location.hash;}};
   const dataMethods = {
     workspaceStatus:'ready', workspaceError:'', manifest:{}, status:'ready', ready:false, mode:'local',
-    workspace:()=> 'Routing fixture', clocks:()=>({data:'2026-08-03',feature:'2026-08-03'}), inputs:()=>[], sessions:()=>[], experiments:()=>catalog, history:()=>historyRows,
+    workspace:()=> 'Routing fixture', workspaceName:()=> 'Routing fixture', clocks:()=>({data:'2026-08-03',feature:'2026-08-03'}), inputs:()=>[], sessions:()=>[], experiments:()=>catalog, history:()=>historyRows,
     portfolioEntries:()=>historyRows.map(row=>row.raw).filter(entry=>entry && ['portfolio.policy-development','INSTALLED_RESULT'].includes(entry.kind) && entry.status==='SUCCEEDED'),
     inputVersion:()=>({available:true,date:'2026-08-03',cutoff:'2026-08-03'}), subject:()=>null, notice:()=>'',
     actionableTasks:()=>[], unrecoverableTasks:()=>[], tasks:()=>[], runs:()=>[], runsOf:()=>[], updates:()=>[], decisions:()=>[], versions:()=>[],

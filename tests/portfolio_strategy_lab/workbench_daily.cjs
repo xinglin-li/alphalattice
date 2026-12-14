@@ -81,6 +81,11 @@ const settle=(ms=20)=>new Promise(r=>setTimeout(r,ms));
   bodies['/api/data-update']=readback({receipt});await w.refresh('data');markup=w.page();
   assert.ok(markup.includes(c.t('data.update.last'))&&markup.includes('2026-08-03')&&!markup.includes('EMPTY(No update recorded yet)'),'the receipt is the last data update, never no update');
   bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
+  // Features one session behind the market data: the tile says the market data's date, as Home's Data through does,
+  // and its words name the Features' session beside it.
+  bodies['/api/data-update']=readback({inputs:inputs('2026-12-09','2026-12-08')});await w.refresh('data');markup=w.page();
+  assert.ok(markup.includes('FIG(As of:2026-12-09'),'the Data page names the market data\'s date first: '+markup.slice(0,400));
+  bodies['/api/data-update']=readback();await w.refresh('data');markup=w.page();
   draft={input_id:'factor-development',input_binding_hash:OLD}; // the draft's version is marked on Research inputs (below), never an overview figure
   // ---- preview: the owner's plan in its own terms; commit admits; the scene is this page ----
   await w.preview('update');

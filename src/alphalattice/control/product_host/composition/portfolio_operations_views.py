@@ -152,6 +152,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             return {
                 **context,
                 "workspace_id": self.workspace_manifest.workspace_id,
+                "workspace_name": self.workspace_session.workspace.name,
                 "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
                 "execution_mode": "RESEARCH_PREPARATION",
                 "session_token": session_token,
@@ -168,6 +169,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         return {
             **context,
             "workspace_id": self.service.workspace_id,
+            "workspace_name": self.workspace_session.workspace.name,
             "workspace_manifest_hash": self.workspace_manifest.manifest_hash,
             "execution_mode": "DEVELOPMENT_REPLAY",
             "session_token": session_token,

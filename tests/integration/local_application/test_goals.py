@@ -2302,6 +2302,13 @@ def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app
     assert latest["goals"][0]["goal_id"] == automatic["goal_id"]
     assert latest["current_goal"]["goal_id"] == authored["goal_id"]
     assert latest["current_goal"]["question"] == "Another question?"
+    # A page says an automatic goal in its operation's words; its record keeps the declaration.
+    listed = app.operate(Request(operation="GOAL_LIST", history_limit=10), "HUMAN")["goals"]
+    work = {row["goal_id"]: row["session_work"] for row in listed}
+    assert (work[automatic["goal_id"]], work[authored["goal_id"]]) == ("COMMITTEE_SUBMIT", None)
+    read = app.operate(Request(operation="GOAL_NARRATIVE", goal_id=auto_goal.goal_id), "HUMAN")
+    assert read["goal"]["session_work"] == "COMMITTEE_SUBMIT"
+    assert read["goal"]["declaration"]["title"] == "Session work: committee submit"
     assert (
         app.operate(Request(operation="GOAL_NARRATIVE", goal_id=auto_goal.goal_id), "HUMAN")[
             "record"

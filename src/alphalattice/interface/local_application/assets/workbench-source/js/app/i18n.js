@@ -266,7 +266,8 @@ const I18N = (() => {
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',
       'goal.reference_operation_not_admitted.detail', 'research_workspace.data_root_conflict.detail',
-      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail']) {
+      'host.start.breakaway_denied', 'host.start.breakaway_denied.panel', 'committee.agenda.detail',
+      'upgrade.in_progress']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value.

@@ -56,6 +56,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
+    session_work_operation,
     sessions_of,
 )
 from alphalattice.foundation.data_layer.log import uuid7
@@ -2274,7 +2275,10 @@ class GoalApplication:
         return {
             "goal_id": str(goal.goal_id),
             "goal_hash": goal.goal_hash,
-            "goal": goal.model_dump(mode="json"),
+            "goal": {
+                **goal.model_dump(mode="json"),
+                "session_work": session_work_operation(goal.declaration),
+            },
             "statement_context": statement_context,
             "head_hash": head.goal_hash if head else None,
             "head": {

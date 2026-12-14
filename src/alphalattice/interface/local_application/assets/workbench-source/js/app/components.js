@@ -2381,6 +2381,10 @@ const codeWords = (code) => {
   const word = declaredCodeWord(code);
   return word ? t(word) : typeof code === 'string' && /\s/.test(code) ? said(code) : t('Word not declared');
 };
+/* A goal's title and objective: a session goal (the Host's automatic declaration; `session_work` names its
+ * operation) reads in that operation's words in the page's language, never its command; any other goal as written. */
+const goalWords = (g, d = g) => { const work = g?.session_work ? codeWords(g.session_work) : '';
+  return work ? {title: t('goal.session_work.title', {work}), objective: t('goal.session_work.objective', {work})} : {title: d?.title ?? '', objective: d?.objective ?? ''}; };
 /* A feature by its name (WD2; the user, 2026-09-26: `RELATIVE_STOCK_CROSS_SECTION::dist_52w_high::current` read as
  * code): an id `family::name::variant` reads as its name in mono, a variant other than the current one after it,
  * the whole id on hover; a list shows its first `n` and how many more. */
