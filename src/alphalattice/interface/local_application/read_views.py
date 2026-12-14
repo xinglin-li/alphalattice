@@ -144,7 +144,9 @@ def summary_display(
             )
             # What leads keeps the answer's own order; the rest goes smallest first, so the most
             # parts fit whole and those left out are the largest, each named in omitted_sections.
-            return (*leads, part_size(item[1]) if all(leads) else 0)
+            # The step's own parts keep the step's order (`client.STEP_PAYLOAD`).
+            order = first.index(key) if key in first else len(first)
+            return (leads[0], order, *leads[1:], part_size(item[1]) if all(leads) else 0)
 
         shown["data"] = {}
         for key, value in sorted(items.items(), key=rank):
@@ -160,7 +162,8 @@ def summary_display(
     # What the next move reads leads, whole (`client.step_payload`); the rest fills after it.
     # The floor's original messages stay where they fit beside the other selected parts; their
     # reduced drawing only where they do not.
-    payload, marks = client.step_payload(data, budget)
+    # The step's parts are drawn in the bytes the envelope above leaves.
+    payload, marks = client.step_payload(data, budget - size(shown))
     # The omission names' room, held back from the fill so naming a part never costs one it kept:
     # the names of every part that may be left out, within their eighth of the bound, and a count.
     held = min(size([*data, *marks]), budget // 8)

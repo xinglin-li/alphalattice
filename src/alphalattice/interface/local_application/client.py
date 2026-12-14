@@ -1803,11 +1803,14 @@ STEP_PAYLOAD: Final = (
     "messages",
     "facts",
     "points",
+    "activation",
+    "report",
 )
 """What an answer's next move reads (`step_payload`): items a Goal submission lacks, a road's
 checkpoint (its next action, each Analyst bundle and its route), the PM's route, the owner's own
 digest (a report's positions and the committee's verdict), the floor messages addressed to the
-reader, the floor's citable facts and its points, each with the holdings it targets."""
+reader, the floor's citable facts and its points, each with the holdings it targets, a book's
+activation (its request and standing) and a completed Goal's report (its proof)."""
 
 
 def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], list[str]]:
@@ -1819,21 +1822,36 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
     names whole but one past half that room, which is left out by its read, so the parts after
     them keep theirs; the room left then gives them back their
     other fields, every field where the originals fit (`_addressed`). A keyed member's wait
-    reads exactly the messages shown whole as delivered (`_delivered`)."""
+    reads exactly the messages shown whole as delivered (`_delivered`).
+
+    A part too large whole draws its members (`_members`), so its next request and proof read
+    beside the step and its evidence stays at its full answer."""
     drawn: dict[str, list[tuple[Any, list[str], int]]] = {}
     room = budget * 3 // 4
     for key in STEP_PAYLOAD:
         if key not in body:
             continue
-        drawings: list[tuple[Any, list[str]]] = [(body[key], [])]
+        part = body[key]
+        sized: list[tuple[Any, list[str], int]]
         if key == "messages":
             addressed = set(body.get("for_you") or ())
-            if not addressed or not isinstance(body[key], list):
+            if not addressed and body.get("settled") is True and isinstance(part, list):
+                # A settled floor's verdict reads the whole debate, each message addressed.
+                addressed = {m.get("id") for m in part if isinstance(m, dict)}
+            if not addressed or not isinstance(part, list):
                 continue
-            drawings = [
-                _addressed(body[key], addressed, cut, over=room // 2) for cut in (4, 3, 2, 1, 0)
-            ]
-        sized = [(value, marks, _size(value) + _size(marks)) for value, marks in drawings]
+            drawings = [_addressed(part, addressed, cut, over=room // 2) for cut in (4, 3, 2, 1, 0)]
+            sized = [(value, marks, _size(value) + _size(marks)) for value, marks in drawings]
+        elif isinstance(part, Mapping):
+            # Each member measured once; a part past its room draws its members from those counts.
+            whole, members = _measured(part, 2)
+            if whole <= room:
+                sized = [(part, [], whole)]
+            else:
+                shown, marks, spent = _members(part, key, room, members or {})
+                sized = [(shown, marks, spent + _size(marks))]
+        else:
+            sized = [(part, [], _size(part))]
         if sized[0][2] <= room:
             drawn[key], room = sized, room - sized[0][2]
     if len(messages := drawn.get("messages", [])) > 1:
@@ -1842,6 +1860,47 @@ def step_payload(body: Mapping[str, Any], budget: int) -> tuple[dict[str, Any], 
         drawn["messages"] = [fits[-1]]
     kept = {key: drawings[0][0] for key, drawings in drawn.items()}
     return kept, [mark for drawings in drawn.values() for mark in drawings[0][1]]
+
+
+def _measured(value: Any, depth: int) -> tuple[int, dict[str, Any] | None]:
+    """``value``'s printed bytes (`_size`) and, for a mapping ``depth`` levels down, each member's
+    own: every leaf serialized once, the mapping's bytes summed from its members'."""
+    if depth > 0 and isinstance(value, Mapping) and value:
+        members = {key: _measured(item, depth - 1) for key, item in value.items()}
+        entries = sum(_size(key) + 2 + size for key, (size, _inner) in members.items())
+        return 2 + entries + 2 * (len(members) - 1), members
+    return _size(value), None
+
+
+def _members(
+    part: Mapping[str, Any], path: str, room: int, members: dict[str, Any]
+) -> tuple[dict[str, Any], list[str], int]:
+    """A part too large whole, within ``room`` bytes, from its members' counts (`_measured`):
+    what a compact view always keeps whole first (its status, next requests and proof), then its
+    other members smallest first, each whole while it fits; a mapping member too large whole drawn
+    the same way; the section paths of the members left out, which its full answer holds; and the
+    bytes the drawing prints."""
+    order = sorted(part, key=lambda key: (key not in _IMPORTANT, members[key][0]))
+    shown: dict[str, Any] = {}
+    marks: list[str] = []
+    spent = marked = 2  # each one's brackets
+    for key in order:
+        (size, inner), at = members[key], f"{path}.{key}"
+        head = _size(key) + 2 + (2 if shown else 0)
+        mark = _size(at) + 2
+        if spent + head + size + marked + mark <= room:
+            shown[key], spent = part[key], spent + head + size
+            continue
+        if inner is not None:
+            drawn, more, used = _members(part[key], at, room - spent - head - marked, inner)
+            if drawn:
+                shown[key], spent = drawn, spent + head + used
+                marks.extend(more)
+                marked += sum(_size(m) + 2 for m in more)
+                continue
+        marks.append(at)
+        marked += mark
+    return shown, marks, spent
 
 
 def _addressed(
@@ -4858,7 +4917,8 @@ def run(
             display_view == "summary"
             and document.get("operation") == "ANALYST_READS_SET"
             and body.get("next_action") == "DISPATCH_ANALYSTS"
-            and "checkpoint" not in shown["data"]
+            # The checkpoint, or a part of it, left to its full answer: saved, so its pointer reads.
+            and any(part.startswith("checkpoint") for part in shown.get("omitted_sections", ()))
             and saved_output[0] is None
             and "local_failure" not in extra
         ):

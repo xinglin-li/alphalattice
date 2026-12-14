@@ -841,6 +841,42 @@ def test_a_compact_answer_is_one_read_and_names_each_part_it_left_out() -> None:
         assert {key: view["data"].get(key) for key in payload} == payload
     # ...within the room its caller gives (an MCP answer's or what a CLI envelope leaves).
     assert len(json.dumps(compact_display(stepped, budget=7 * 1024))) <= 7 * 1024
+    # A step part too large whole shows its next requests and proof, its evidence named by path
+    # for its full answer: a completed Goal's report, a book's activation, a road's checkpoint and
+    # its packs; a settled floor's verdict reads the debate.
+    proof = {"status": "COMPLETE", "export_hash": "blake3:e", "open_choices": []}
+    report = {**proof, "html": "h" * 60_000, "record": {"tasks": [1], "conversation": "c" * 40_000}}
+    activation = {"next_requests": {"activate": {"task_id": "t"}}, "dates": "d" * 40_000}
+    checkpoint = {"next_action": "DISPATCH_ANALYSTS", "analyst_packs": [["a"]]}
+    folders = {"analyst_bundles": [{"bundle_directory": "b" * 300}] * 120}
+    debate = [{"id": f"M{i}", "role": "CRO", "text": "s" * 3_500} for i in range(1, 5)]
+    for answer in (
+        {"report": report},
+        {"activation": activation},
+        {"checkpoint": {**checkpoint, **folders}},
+        {  # the sizes of a measured settled floor: its holdings, facts and tensions beside it
+            **{"settled": True, "for_you": [], "messages": debate, "holdings": "h" * 25_000},
+            **{"facts": ["f" * 6_700], "tension_points": ["t" * 3_600]},
+        },
+    ):
+        reading = READ_VIEW.set(("summary", (), summary_display))
+        try:
+            printed = summary_display({"data": answer})
+        finally:
+            READ_VIEW.reset(reading)
+        shown = printed["data"]
+        assert len(json.dumps(printed)) <= 29_000
+        if "report" in answer:
+            assert {k: shown["report"][k] for k in proof} == proof
+            assert shown["report"]["record"]["tasks"] == [1]
+            assert {"report.html", "report.record.conversation"} <= set(printed["omitted_sections"])
+        if "activation" in answer:
+            assert shown["activation"]["next_requests"] == activation["next_requests"]
+        if "checkpoint" in answer:
+            assert {k: shown["checkpoint"][k] for k in checkpoint} == checkpoint
+            assert "checkpoint.analyst_bundles" in printed["omitted_sections"]
+        if "messages" in answer:
+            assert shown["messages"] == debate
     refusal = {"refused": True, "failure_code": "x.y", "allowed": [f"OP_{i}" for i in range(20)]}
     assert compact_display(refusal, whole=True)["data"] == refusal
     # Registered refusal metadata too large whole keeps its head and whole leading field paths in

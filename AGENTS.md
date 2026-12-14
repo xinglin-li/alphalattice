@@ -1,11 +1,12 @@
 # AlphaLattice: guide for your research agent
 Last checked: 2026-11-29 against 0.2.13
 
-**Before any answer in every session:** run `Get-Content
+**Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
-then open each memory the request touches. Missing files mean no personal
-instructions yet. Claude Code imports those two files; still open each relevant
-memory.
+then open each memory the request touches; Claude Code imports both files.
+Missing files mean no personal instructions yet. Reopen a file only after it
+changes; a checkpoint opens only its new role's instructions. On Codex give a
+command `max_output_tokens` 8000: a print cut short is read again.
 
 AlphaLattice computes and records local quantitative research. State the question,
 follow its `next_action` and `next_requests`, and explain the evidence. A nested

@@ -240,6 +240,11 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     assert "@.alphalattice/user/guide.md" in claude
     first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[1]  # its first step
     assert ".alphalattice/user/memory/MEMORY.md" in first and "Get-Content" in first
+    # Read once a session, kept; a checkpoint opens only its new role's instructions, and a
+    # print has room to arrive whole, so nothing already read is read again.
+    once = " ".join(first.split())
+    assert "Once" in once.partition(":**")[0] and "every session" not in once
+    assert "`max_output_tokens` 8000" in once
     for skill in (ROOT / ".agents" / "skills").iterdir():
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
         assert f"`.alphalattice/user/skills/{skill.name}.md`" in text
