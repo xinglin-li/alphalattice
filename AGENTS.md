@@ -144,9 +144,6 @@ scanner load, follow the refusal: `uv sync --locked --extra data` in a checkout,
 the same launch with `--reinstall` after `uvx`, or `uv tool install --reinstall`
 for the same wheel with its locked requirements.
 
-Off PATH, use the shared guides' binding block and give every specialist the matching
-absolute prefix ([operating](.agents/skills/alphalattice-research/references/operating.md)).
-
 After installing, continue here: read the guide and research Skill by the paths
 in `configure`'s `continue_here`, and tell the person its `disclosure` in one line
 ([setup](.agents/skills/alphalattice-research/references/operating.md)).
@@ -193,6 +190,8 @@ every session ([operating](.agents/skills/alphalattice-research/references/opera
 Without that browser, give the person the launch link once the Host serves, and it alone: the
 `/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
 Other Workbench links, `STARTED`'s address and `ask_now`'s too, open only after it.
+On a Host already serving, run `alphalattice --workspace <workspace> workbench link` and give
+the person that launch link alone.
 
 A Session binds itself on first workspace work. Its first research request opens a
 goal if it holds none. A committee member's bundle, message or review answer counts

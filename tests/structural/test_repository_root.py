@@ -111,7 +111,8 @@ GUIDE_RESERVE_BYTES = 2 * 1024
 GUIDE_KEPT_BYTES = CODEX_PROJECT_DOC_MAX_BYTES - 2 * GUIDE_RESERVE_BYTES
 """Even a cut twice the reserve keeps these whole: what only a person decides, how to ask for a
 strategy's activation, the first use, where a workspace goes, and which Workbench link the person
-gets and by what form it is known. A heading protects its section; other words, their paragraph."""
+gets on a first use and a Daily, and by what form it is known. A heading protects its section;
+other words, their paragraph."""
 PROTECTED = (
     b"### What only a person decides",
     b"Outside the first use, activation is the person's",
@@ -120,6 +121,7 @@ PROTECTED = (
     b"Without that browser, give the person the launch link once the Host serves",
     b"`/launch?key=` link on serve's `Portfolio Research workspace:` line or "
     b"`workbench.launch_url`",
+    b"On a Host already serving, run `alphalattice --workspace <workspace> workbench link`",
 )
 
 
