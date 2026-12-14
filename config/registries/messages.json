@@ -1108,6 +1108,15 @@
         "zh-CN": "原始任务状态未被记录；请读取任务以查看当前状态。"
       }
     },
+    "native_bridge.bind_on_first_research_request": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Start research with --workspace. The served Host binds this Codex Session in the workspace when it receives the first authenticated research request.",
+        "zh-CN": "请用 --workspace 开始研究。Host 收到首个已认证的研究请求后，会在工作区中绑定此 Codex 会话。"
+      }
+    },
     "native_bridge.bound_in_workspace": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -1740,8 +1749,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The Windows Job refused the detached start. Request approval for the offered foreground command through your host's approval-aware tool, if available. Otherwise give the command to the person for their terminal. Apply terminal_environment if present. When the offered Host is ready, retry any operation that triggered an implicit start for this workspace. For an explicit serve, the offered Host's readiness result completes startup.",
-        "zh-CN": "Windows Job 拒绝了独立启动。若当前宿主提供支持审批的命令工具，请通过该工具申请批准所给的前台命令。否则请把命令交给本人在自己的终端执行。若答复包含 terminal_environment，请先设置其中的环境变量。所给命令启动的宿主就绪后，仅重试本工作区中触发了隐式启动的操作。若原命令是显式 serve，则以该宿主的就绪结果完成启动。"
+        "en": "The Windows Job refused detach. Apply terminal_environment if offered and run terminal_command in a long-lived sandboxed command session with stdin open. With exec_command, set tty to true and keep the returned session ID. After the Host serves, retry the operation that needed it. To stop, send stop on stdin or run alphalattice host stop and read the Host's exit.",
+        "zh-CN": "Windows Job 拒绝了独立启动。若答复提供 terminal_environment，请先设置其中的变量，再在长时间运行且保持标准输入打开的沙盒命令会话中运行 terminal_command。使用 exec_command 时，请将 tty 设为 true，并保留返回的会话 ID。Host 就绪后，重试需要它的操作。停止时，请通过标准输入发送 stop，或运行 alphalattice host stop 并读取 Host 的退出结果。"
       }
     },
     "host.start.breakaway_denied.panel": {
@@ -2006,6 +2015,16 @@
       },
       "description": "The bounded contact wait expired while the Host writer lease was still held."
     },
+    "host.contact.codex_loopback_denied": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Codex blocked the connection to the local Host. Ask the person once to approve network access for this Codex session, then retry the same command.",
+        "zh-CN": "Codex 阻止了与本地 Host 的连接。请向本人请求一次此 Codex 会话的网络访问许可，然后重试同一命令。"
+      },
+      "description": "Names the network decision after Windows refuses a Codex loopback connection."
+    },
     "host.contact.nonlocal": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -2021,8 +2040,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. In Codex, request approval through a declared tool that can run the foreground command outside the sandbox. Only without such a tool, offer the command for the person's terminal. If the person declines, stop. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.",
-        "zh-CN": "在 Claude Code 桌面应用中，使用 run_in_terminal。独立启动遭拒后，按 terminal_routes 的指引处理。在 Codex 中，请通过已声明且可在沙盒外运行前台命令的工具申请批准。只有没有此类工具时，才把命令交给本人在自己的终端运行。若本人拒绝，请停止。若答复包含 terminal_environment，请先设置其中的变量，再运行 terminal_command。宿主就绪后，仅重试触发了隐式启动的操作。若是显式 serve，就绪即表示启动完成。若需要选择数据根目录，请转达 offered_data_root（若有），再使用 --data-root 和本人选定目录的绝对路径重试。"
+        "en": "On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. Only without a Terminal panel route should Claude Code offer the command for the person's terminal. On Windows Codex, run the attached command in a long-lived command session with stdin open. Keep its handle while you work. Use `alphalattice host stop` before releasing it. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.",
+        "zh-CN": "在 Claude Code 桌面应用中，使用 run_in_terminal。独立启动遭拒后，按 terminal_routes 的指引处理。只有没有终端面板路线时，Claude Code 才把命令交给本人在自己的终端运行。在 Windows Codex 中，请在长期开启的命令会话内运行附着命令，并保持标准输入打开。工作期间保留会话句柄，释放前运行 alphalattice host stop。若答复包含 terminal_environment，请先设置其中的变量，再运行 terminal_command。宿主就绪后，仅重试触发了隐式启动的操作。若是显式 serve，就绪即表示启动完成。若需要选择数据根目录，请转达 offered_data_root（若有），再使用 --data-root 和本人选定目录的绝对路径重试。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },

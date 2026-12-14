@@ -11,11 +11,13 @@ in place of `ALPHALATTICE_DATA_ROOT`. The last `--data-root` wins if repeated.
 Give an absolute folder without leading or trailing whitespace. Empty, padded
 or relative values are refused before the command runs. An existing workspace
 supplies its recorded data root when you use `--workspace` alone. If an explicit
-`--data-root` conflicts, remove it and retry. For an unbound Windows workspace whose
-profile is redirected into a sandbox package, the CLI asks for an explicit root before
-starting. It offers the ordinary user location when the profile identifies it. In Codex,
-a refused detached start returns the same foreground terminal offer from both explicit
-and implicit launches. Once the offered Host is ready, retry the operation that
+`--data-root` conflicts, remove it and retry. On Windows Codex, when you start a new
+workspace such as `workspaces/my-research` under the folder opened in Codex, the CLI
+defaults to `alphalattice-data` in that folder. An explicit data root takes
+precedence. Other unbound Windows launches with a redirected sandbox profile ask
+for an explicit root and offer the ordinary user location if it can be identified.
+In Codex, both explicit and implicit detached starts offer the same attached
+command when detach is refused. Once the offered Host is ready, retry the operation that
 triggered an implicit start. For an explicit `serve`, the readiness result completes
 startup. Offered commands use your safe launch prefix.
 A uvx line that carries a

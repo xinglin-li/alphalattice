@@ -722,14 +722,18 @@ def loopback_connection(
 
 
 def _connect(record: Mapping[str, str], timeout: float) -> http.client.HTTPConnection | None:
-    """A connection to the record's Host, or None when nothing answers at its port."""
+    """Connect to the record's Host, preserving a Windows Codex permission refusal."""
     port = urlsplit(record["url"]).port
     exchange = loopback_connection(port, timeout, monotonic() + timeout)
     exchange.auto_open = 0  # a closed connection never reopens, to whatever holds the port then
     try:
         exchange.connect()
-    except OSError:
+    except OSError as error:
         exchange.close()
+        if sys.platform == "win32" and getattr(error, "winerror", None) == 10013:
+            sessions = agent_session_values(process_config().public)
+            if sessions["codex"].strip() and not sessions["claude-code"].strip():
+                raise ValueError("local_client.codex_loopback_denied") from error
         return None
     return exchange
 
@@ -1040,6 +1044,7 @@ def _wait_for_handover(
 
 HostContactFailure = Literal[
     "data_layer.host_running",
+    "local_client.codex_loopback_denied",
     "local_client.connection_not_local",
     "local_client.connection_path_escapes_workspace",
     "local_client.connection_unreadable",
@@ -1207,7 +1212,8 @@ def connect_current_host(
     except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
         match str(error):
             case (
-                "local_client.connection_path_escapes_workspace"
+                "local_client.codex_loopback_denied"
+                | "local_client.connection_path_escapes_workspace"
                 | "local_client.connection_not_local"
                 | "local_client.workspace_mismatch"
             ) as code:

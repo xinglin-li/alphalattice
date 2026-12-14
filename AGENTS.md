@@ -149,17 +149,20 @@ in `configure`'s `continue_here`, and tell the person its `disclosure` in one li
 ([setup](.agents/skills/alphalattice-research/references/operating.md)).
 Before each specialist, check the host's subagent tool. If the tool lists the role
 (for example, `alphalattice_alpha`), start that shipped role with its assignment.
-On Codex, pass `fork_turns="none"` to `spawn_agent`. If the tool does not list the role,
-open a fresh session headlessly in the configured project with `continue_here.open_session`,
-then resume its session ID with the research handoff. If still absent, stop and report it.
+On Codex, pass `fork_turns="none"` to `spawn_agent`.
+If the tool does not list the role or it cannot start, stop at the checkpoint without
+filing its answer. On Claude Code, if the tool does not list the role, open a fresh session
+with `continue_here.open_session` in the configured project and resume its session ID
+with the research handoff. If still absent, stop and report it.
 
 Claude Code startup and network permission are separate. Declare a Terminal panel only as
 [operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
 
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
-`terminal_routes`. In Codex, ask approval through a declared tool that runs the foreground
-command outside the sandbox. Only without one, offer the command for the person's terminal;
-if they decline, stop.
+`terminal_routes`. Only without a Terminal panel route should Claude Code offer the
+command for the person's terminal. On Windows Codex, run the attached command in a long-lived
+command session and keep its stdin open. Apply `terminal_environment` first if offered.
+Keep the session handle and run `alphalattice host stop` before releasing it.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
@@ -197,11 +200,11 @@ A Session binds itself on first workspace work. Its first research request opens
 goal if it holds none. A committee member's bundle, message or review answer counts
 toward the floor's or thread's open goal; a committee message never opens one.
 After that goal closes, a member request opens its Session's own goal as usual.
-Name `--workspace` until this Session has a project binding. If the sandbox
-protects project `.codex`, `session_binding` shows a workspace-local binding:
-keep naming `--workspace`, with nothing to approve. Usage notices belong to the
-selected Session; unverified counts may exceed displayed identifiers. Use the
-[command contract](.agents/skills/alphalattice-research/references/operating.md).
+Name `--workspace` until this Session has a project binding. On Codex the first
+authenticated research request can bind in the workspace without a project declaration.
+If `session_binding` says `BOUND_IN_WORKSPACE`, keep naming `--workspace`. Usage notices
+belong to the selected Session; unverified counts may exceed displayed identifiers.
+Use the [command contract](.agents/skills/alphalattice-research/references/operating.md).
 
 ## Run the first use from the person's sentence
 
@@ -237,12 +240,9 @@ alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "
 ```
 
 First use opens nothing before setup: it checks the specialist command in fresh
-shells (absolute uv launcher off PATH) and the retrieval environment. On Codex it
-also checks trust. An untrusted project loads neither `.codex/config.toml` nor the
-specialists and Codex warns. `project_trust` is the person's item: relay its `words`
-and `codex exec --trust` in the project in one line. Never edit their Codex settings.
-Null `present` means the named configuration is unreadable; first use continues
-and you relay its `words`.
+shells (absolute uv launcher off PATH) and the retrieval environment. Codex can
+start and bind in an untrusted project. Check its live tool for each required role
+when that role's work is offered. Never edit the person's Codex settings.
 
 For `local_client.first_use_setup_missing`, read this installation's refusal
 (checkout, uvx or wheel). Run each `missing` item's `commands` and disclose them;

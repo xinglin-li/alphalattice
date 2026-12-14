@@ -183,8 +183,10 @@ def first_use_asks(
     prefix: Sequence[str],
     road: Iterable[tuple[str, Sequence[str], str]],
     questions: Iterable[dict[str, Any]] = (),
+    *,
+    roles: Mapping[str, tuple[str, ...]] | None = None,
 ) -> dict[str, Any]:
-    """Format the first-use road and unchanged notices beside the Host's questions."""
+    """Format the first-use road and the Host's questions, with any native role checks."""
     selected_shell = shell()
     watch = WATCH_IN_WORKBENCH.format(command=join([*prefix, "workbench", "link"], selected_shell))
     questions = list(questions)
@@ -203,6 +205,21 @@ def first_use_asks(
                 "step": step,
                 "command": join([*prefix, *words], selected_shell),
                 "does": f"{does} {FIRST_USE_LAUNCH}" if step == "prepare" else does,
+                **(
+                    {
+                        "role_checkpoint": {
+                            "required_roles": list(roles[step]),
+                            "on_unavailable": "STOP_BEFORE_ROLE",
+                            "detail": (
+                                "Before dispatching a required role, check that spawn_agent "
+                                'offers it and start it with fork_turns="none". If it is missing '
+                                "or cannot start, stop here without filing its answer."
+                            ),
+                        }
+                    }
+                    if roles and step in roles
+                    else {}
+                ),
             }
             for step, words, does in road
         ],

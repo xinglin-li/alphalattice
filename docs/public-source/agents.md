@@ -8,11 +8,12 @@ owns setup, delegation and person decisions. Its
 [Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
 procedures. On Claude Code desktop, the agent can start the Host in the app's
 Terminal panel. Without a panel, it gives the person the exact offered terminal
-command. If Codex cannot detach the Host, it follows the offered foreground
-route and requests approval through an available approval-aware command tool.
-When that tool is unavailable, it gives the person the exact offered command to
-run once in their terminal. The startup act is separate from research and network
-decisions. See [Getting started](getting-started.md).
+command. On Windows, if Codex cannot detach the Host, the agent runs the offered
+attached command in its own sandboxed command session with stdin held open.
+With network access already approved, startup and binding need no person step.
+The first authenticated research request binds the Codex session. If Codex denies
+the local Host connection, the agent asks once for network approval. See
+[Getting started](getting-started.md).
 
 ## Specialists and evidence
 

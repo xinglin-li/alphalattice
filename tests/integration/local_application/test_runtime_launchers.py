@@ -1622,6 +1622,13 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 assert explicit["workspace"] == str(fresh.resolve())
                 assert explicit["data_root"] == str(selected.resolve())
                 assert "--detach" not in explicit["terminal_command"]
+                assert explicit["terminal_command"][-1] == "--stop-on-stdin"
+                assert explicit["next_action"] == "SERVE_IN_CODEX_COMMAND_SESSION"
+                (route,) = explicit["terminal_routes"]
+                assert (route["who_decides"], route["next_action"]) == (
+                    "AGENT",
+                    explicit["next_action"],
+                )
 
                 assert (
                     entry.main([*address, "serve", "--detach", "--no-browser", "--no-resident"])
@@ -1632,6 +1639,54 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                     *explicit["terminal_command"],
                     "--no-resident",
                 ]
+                codex_start.chdir(tmp_path)
+                codex_start.delenv(DATA_ROOT_ENV, raising=False)
+                new_workspace = tmp_path / "workspaces" / "new"
+                with override(Change("codex-fixture", {DATA_ROOT_ENV: None})):
+                    assert (
+                        entry.main(
+                            ["--workspace", str(new_workspace), "serve", "--detach", "--no-browser"]
+                        )
+                        == 2
+                    )
+                fresh_start = json.loads(capsys.readouterr().out)
+                assert fresh_start["terminal_environment"] == {
+                    DATA_ROOT_ENV: str(tmp_path.resolve() / "alphalattice-data")
+                }
+
+                from alphalattice.interface.local_application import cli, thin_cli
+
+                codex_start.setattr(
+                    thin_cli,
+                    "read_host_endpoint",
+                    lambda *_: {"url": "http://127.0.0.1:43210", "workspace": str(fresh.resolve())},
+                )
+                for winerror, status in ((10013, "REFUSED"), (10061, "ABSENT")):
+
+                    def connect(error=winerror):
+                        raise OSError(13, "private detail", None, error)
+
+                    closed = []
+                    exchange = SimpleNamespace(
+                        connect=connect, close=lambda calls=closed: calls.append(True)
+                    )
+                    codex_start.setattr(
+                        thin_cli, "loopback_connection", lambda *_, active=exchange: active
+                    )
+                    contact = thin_cli.connect_current_host(fresh, 1)
+                    assert contact.status == status and closed == [True]
+                    if status == "REFUSED":
+                        assert cli.refuse_host_contact(request_line, contact) == 2
+                        refused = json.loads(capsys.readouterr().out)
+                        assert refused["failure_code"] == "local_client.codex_loopback_denied"
+                        assert refused["next_action"] == "ASK_FOR_CODEX_NETWORK_ACCESS"
+                        messages = runtime_json("config/registries/messages.json")["entries"]
+                        assert (
+                            refused["detail"]
+                            == messages["host.contact.codex_loopback_denied"]["words"]["en"]
+                        )
+                        assert not refused.get("next_commands")
+                        assert "private detail" not in json.dumps(refused)
         assert not list(tmp_path.glob("alphalattice-host-*.log"))
     assert spawns.fault_handlers and all(value == "1" for value in spawns.fault_handlers)
     assert spawns.spawned and all(child.poll() is not None for child in spawns.spawned)

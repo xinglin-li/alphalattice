@@ -1590,11 +1590,6 @@ def session_setup(project: Path, session: tuple[str, str] | None) -> dict[str, A
             binding = None
         answer = attachment_preflight(project, binding, session[0])
     answer.update({k: item for k, item in agent_setup().items() if item["present"] is False})
-    if session is not None and session[0] == "codex":
-        trust = codex_project_trust(
-            project, cli_invocation.environment()
-        )  # missing gates; unknown never does
-        answer.update({} if trust["present"] is True else {"project_trust": trust})
     return answer
 
 
@@ -1723,9 +1718,8 @@ def session_binding(
     return None if held is None else (root, held)
 
 
-SETUP_GATE: Final = ("installed_leg", "retrieval_runtime", "project_trust")
-"""The setup a first use opens nothing without: the command its specialists run, the runtime,
-and on Codex the project's trust, without which Codex loads none of its specialists."""
+SETUP_GATE: Final = ("installed_leg", "retrieval_runtime")
+"""The setup a first use opens nothing without: the specialists' command and runtime."""
 
 
 def setup_missing_words() -> str:
@@ -1764,8 +1758,16 @@ def setup_reading(
     missing project binding.
     """
     answer = session_setup(project, session)
-    if answer.get("failure_code") and session and session_binding(None, workspace, session):
+    if session is None or not (failure := answer.get("failure_code")):
+        return answer
+    if session_binding(None, workspace, session):
         notice = binding_notice("BOUND_IN_WORKSPACE")
-        kept = {k: v for k, v in answer.items() if k in SETUP_GATE}
-        answer = {"status": notice["status"], **notice, **kept, "session_binding": notice}
-    return answer
+    elif session[0] == "codex" and failure == "native_bridge.project_declaration_missing":
+        notice = {
+            "status": "BIND_ON_FIRST_RESEARCH_REQUEST",
+            "detail": str(worded("native_bridge.bind_on_first_research_request")),
+        }
+    else:
+        return answer
+    kept = {k: v for k, v in answer.items() if k in SETUP_GATE}
+    return {**notice, **kept, "session_binding": notice}

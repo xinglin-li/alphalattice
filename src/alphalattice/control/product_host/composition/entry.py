@@ -257,6 +257,26 @@ def _require_data_root_log_schema(root: Path) -> None:
 def _bind_workspace_data_root(workspace: Path, *, require_matching_override: bool) -> None:
     """Bind the same root for the caller, endpoint lookup and the Host it starts."""
     recorded = recorded_data_root(workspace)
+    environ = process_config().public
+    if recorded is None and os.name == "nt" and DATA_ROOT_ENV not in environ:
+        # The normal root read stays on the thin client path.
+        from alphalattice.interface.local_application.cli_contract import (  # lazy: fresh Codex
+            agent_session,
+        )
+
+        session = agent_session(environ)
+        if session is not None and session[0] == "codex":
+            project = Path.cwd().resolve()
+            target = workspace.resolve()
+            local = project / "alphalattice-data"
+            if (
+                target != project
+                and target.is_relative_to(project)
+                and not target.is_relative_to(local)
+                and local.resolve() == local
+            ):
+                declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
+                return
     chosen, relocate = resolve_workspace_data_root(
         recorded, require_matching_override=require_matching_override
     )

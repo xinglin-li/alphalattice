@@ -1238,6 +1238,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "local_client.codex_loopback_denied",
+        ClientRefusal(
+            "REFUSED",
+            "ASK_FOR_CODEX_NETWORK_ACCESS",
+            "host.contact.codex_loopback_denied",
+        ),
+    ),
+    (
         "local_client.connection_not_local",
         ClientRefusal(
             "REFUSED",

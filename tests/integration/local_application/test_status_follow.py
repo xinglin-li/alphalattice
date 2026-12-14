@@ -2254,6 +2254,7 @@ class _FirstUseHost:
         self.workspace, self.goal, self.prepared = workspace, None, prepared
         self.stopped, self.resumes = list(stopped), 1
         self.sent: list[dict[str, Any]] = []
+        self.binding: dict[str, Any] | None = None
         self.forward: dict[str, Any] = {"status": "NO_RESEARCH_STRATEGY_INSTALLED"}
         self.forwards: list[dict[str, Any]] = []  # one per installed package, when set
         self.goals = GoalApplication(
@@ -2271,11 +2272,12 @@ class _FirstUseHost:
         match document["operation"]:
             case "GOAL_OPEN":
                 try:
-                    return self.goals.operate(
+                    opened = self.goals.operate(
                         PortfolioResearchOperationRequest(**document), "EXTERNAL_AUTOMATION"
                     )
                 except ValueError as error:
-                    return {"status": "REFUSED", "failure_code": str(error)}
+                    opened = {"status": "REFUSED", "failure_code": str(error)}
+                return {**opened, "session_binding": self.binding} if self.binding else opened
             case "DATA_ISSUES":
                 resume = {"operation": "WORKSPACE_PREPARE_PLAN"}
                 offers = {
@@ -2778,20 +2780,29 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
     assert "default budget" in asked and "retrieval model" in asked
     assert "SEC_USER_AGENT" not in asked
     assert "not recorded" in answer["first_use"]["sentence"]
-    assert "project_declaration" in answer["first_use"]["setup"]["missing"]
+    setup = answer["first_use"]["setup"]
+    assert setup["session_binding"]["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
+    assert "commands" not in setup
+
+    # A Host can bind the Session even when this workspace already has a first use.
+    host.binding = native_bridge.binding_notice(
+        "BOUND_IN_WORKSPACE", "native_bridge.project_declaration_missing"
+    )
+    bound = _first_use(host)["first_use"]
+    assert "not recorded" in bound["sentence"]
+    assert bound["setup"]["session_binding"] == host.binding
+    assert bound["setup"]["status"] == "BOUND_IN_WORKSPACE"
 
 
 def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Setup failures retry in this session; the off-PATH command is found in uv's tool folder,
-    read from its settings without starting uv; Codex's trust of the project is the person's
-    item, named with its one step."""
+    """The installed command and runtime gate first use; native role availability gates work."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", "off-path-first-use")
     codex = Path(os.environ["CODEX_HOME"])  # this test's own Codex, which trusts no project yet
-    (tmp_path / ".git").mkdir()  # the project root Codex trusts
+    (tmp_path / ".git").mkdir()  # an untrusted project still opens first use
     monkeypatch.setattr(retrieval_environment, "load", lambda: False)
     host, bare, held = _FirstUseHost(tmp_path / "w"), tmp_path / "a", tmp_path / "b"
     bare.mkdir()
@@ -2808,12 +2819,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
     assert (refused["failure_code"], refused["next_action"]) == (code, words.next_action)
     named = native_bridge.setup_missing_words()  # the installation's own kind, never "checkout"
     assert refused["detail"] == named and host.goals.first_use() is None
-    assert set(refused["missing"]) == {"installed_leg", "retrieval_runtime", "project_trust"}
-    trust = refused["missing"]["project_trust"]
-    (step,) = trust["commands"]
-    assert trust["who_decides"] == "PERSON" and step.startswith("codex exec --trust")
-    key = json.dumps(trust["project_root"])  # the person runs the step; Codex records it so
-    (codex / "config.toml").write_text(f'[projects.{key}]\ntrust_level = "trusted"\n')
+    assert set(refused["missing"]) == {"installed_leg", "retrieval_runtime"}
     tool, runtime = refused["missing"]["installed_leg"], refused["missing"]["retrieval_runtime"]
     assert (tool["who_decides"], runtime["who_decides"]) == ("AGENT", "AGENT")
     assert tool["commands"][0].endswith("install-tool") and "--bin" in tool["words"]
@@ -2833,9 +2839,27 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
         (held / name).write_text("", encoding="utf-8")
         (held / name).chmod(0o755)
     monkeypatch.setattr(retrieval_environment, "load", lambda: True)
+    host.binding = native_bridge.binding_notice(
+        "BOUND_IN_WORKSPACE", "native_bridge.project_declaration_missing"
+    )
     continued = _first_use(host, setup_ready=False)
+    assert continued["first_use"]["setup"]["session_binding"] == host.binding
     assert "installed_leg" not in continued.get("missing", {})
-    assert host.goals.first_use() is not None and continued["first_use"]["road"]
+    assert host.goals.first_use() is not None
+    road = {step["step"]: step for step in continued["first_use"]["road"]}
+    assert "role_checkpoint" not in road["prepare"]
+    for checkpoint, roles in (
+        ("review", ("alphalattice_evidence_analyst",)),
+        ("cro", ("alphalattice_cro",)),
+        ("committee", ("alphalattice_alpha", "alphalattice_risk", "alphalattice_cro")),
+    ):
+        gate = road[checkpoint]["role_checkpoint"]
+        assert (tuple(gate["required_roles"]), gate["on_unavailable"]) == (
+            roles,
+            "STOP_BEFORE_ROLE",
+        )
+    assert not (codex / "config.toml").exists()
+    assert not (tmp_path / ".codex").exists()
     program, *rooted = command_prefix()
     assert program == shutil.which("alphalattice", path=str(held))
     assert rooted == []

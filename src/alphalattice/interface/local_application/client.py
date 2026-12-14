@@ -3811,6 +3811,13 @@ _FIRST_USE_ROAD: Final = (
 )
 """The first use in order: each step's command and what it leaves the agent."""
 
+_CODEX_FIRST_USE_ROLES: Final = {
+    "review": ("alphalattice_evidence_analyst",),
+    "cro": ("alphalattice_cro",),
+    "committee": ("alphalattice_alpha", "alphalattice_risk", "alphalattice_cro"),
+}
+
+
 _NOT_RECORDED: Final = (
     "This workspace was prepared before, so its first use came then: this sentence is not "
     "recorded as a goal, and no step is delegated under it."
@@ -3843,20 +3850,31 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             "next_action": refusal.next_action,
             chain.name: {"steps": chain.steps},
         }
-    from alphalattice.interface.local_application.native_bridge import first_use_setup
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: first use
+        first_use_setup,
+    )
 
     setup, refused = first_use_setup(client.workspace)  # setup first
     if refused:
         return {**refused, chain.name: {"steps": chain.steps}}
     asks: dict[str, Any] = {}
+    session = agent_session(cli_invocation.environment())
+    roles = _CODEX_FIRST_USE_ROLES if session is not None and session[0] == "codex" else {}
 
-    def ask(opened: dict[str, Any]) -> None:
-        """Expose the opening network question before preparation starts."""
+    def read_opening(opened: dict[str, Any]) -> None:
+        """Carry the Host's binding notice and expose an opened Goal's network question."""
+        if setup.get("status") == "BIND_ON_FIRST_RESEARCH_REQUEST" and isinstance(
+            notice := opened.get("session_binding"), dict
+        ):
+            setup.update(notice, session_binding=notice)
+        if not opened.get("goal_id"):
+            return
         asks.update(
             first_use_asks(
                 _entry_of(client),
                 _FIRST_USE_ROAD,
                 chain.person_questions,
+                roles=roles,
             )
         )
         _write_progress(
@@ -3868,7 +3886,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             }
         )
 
-    answer, note = _prepared(chain, str(args.objective), named, args, ask)
+    answer, note = _prepared(chain, str(args.objective), named, args, read_opening)
     if answer.get("failure_code") == "local_client.first_use_completed":
         return answer
     prefix = _entry_of(client)
@@ -3877,6 +3895,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             prefix,
             _FIRST_USE_ROAD,
             chain.person_questions,
+            roles=roles,
         )
     road = asks["road"]
 
@@ -3942,10 +3961,9 @@ def _prepared(
     sentence: str,
     named: dict[str, object],
     args: argparse.Namespace,
-    opened_goal: Callable[[dict[str, Any]], None],
+    read_opening: Callable[[dict[str, Any]], None],
 ) -> tuple[dict[str, Any], str | None]:
-    """The first use's goal and data: the ALREADY_PREPARED plan or the first stop, beside the
-    sentence's note when it was not recorded. `opened_goal` hears the goal once it opens."""
+    """Read the Goal's opening reply, then prepare data or return the first stop."""
     from alphalattice.interface.local_application.goals import (  # lazy: first use
         NEW_RESEARCH_SCOPE,
         delegated_network,
@@ -3963,14 +3981,15 @@ def _prepared(
     }
     opened = chain.send("goal", {"operation": "GOAL_OPEN", "goal_declaration": declaration})
     chain.person_questions = opened.get("person_questions", [])
+    goal_id = opened.get("goal_id")
+    if goal_id:
+        chain.client.goal = str(goal_id)
+    read_opening(opened)
     note = None
-    if opened.get("goal_id"):
-        chain.client.goal = str(opened["goal_id"])
-        opened_goal(opened)
-    elif opened.get("failure_code") == "goal.first_use_after_preparation":
+    if not goal_id:
+        if opened.get("failure_code") != "goal.first_use_after_preparation":
+            return chain.stop("goal", opened), None
         note = _NOT_RECORDED
-    else:
-        return chain.stop("goal", opened), None
     issues = chain.send("issues", {"operation": "DATA_ISSUES"})
     resumes = [
         request

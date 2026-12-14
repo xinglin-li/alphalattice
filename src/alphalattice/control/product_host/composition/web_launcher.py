@@ -462,11 +462,18 @@ def _detach(
             arguments.workspace, port=arguments.port, new_research=new_research, foreground=codex
         )
         if codex:
-            terminal.extend(residency)
+            terminal.extend(("--stop-on-stdin", *residency))
+        terminal_routes = routes["codex_terminal_routes" if codex else "terminal_routes"]
         return _refusal(
             DETACHED_BREAKAWAY_DENIED,
             str(worded(message_id)),
-            "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
+            (
+                "SERVE_IN_CODEX_COMMAND_SESSION"
+                if codex
+                else "SERVE_FROM_THE_HOST_TERMINAL_PANEL"
+                if panel
+                else "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
+            ),
             message_id=message_id,
             launch_context={
                 "win32_error": win32_error,
@@ -474,7 +481,7 @@ def _detach(
                 if sys.platform == "win32"
                 else None,
             },
-            terminal_routes=routes["codex_terminal_routes" if codex else "terminal_routes"],
+            terminal_routes=terminal_routes,
             terminal_command=terminal,
             terminal_environment=terminal_environment,
             launch_binding={"workspace": str(arguments.workspace.resolve()), "data_root": root}

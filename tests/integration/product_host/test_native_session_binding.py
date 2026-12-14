@@ -25,6 +25,8 @@ from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
     NativeBridgeError,
     NativeResearchBinding,
+    autobind_root,
+    setup_reading,
 )
 from alphalattice.interface.local_application.native_setup import (
     PROJECT_DECLARATION_NAME,
@@ -988,11 +990,14 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
     assert (large["analyst_reads"], large["answered_for"]) == ("IN_SESSION", 4)
 
 
-@pytest.mark.parametrize("host", ("codex", "claude-code"))
+@pytest.mark.parametrize(
+    ("host", "declared"),
+    [("codex", True), ("claude-code", True), pytest.param("codex", False, id="codex-undeclared")],
+)
 def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
-    live: LocalPortfolioWebSession, monkeypatch, capsys, host, tmp_path
+    live: LocalPortfolioWebSession, monkeypatch, capsys, host, tmp_path, declared
 ) -> None:
-    """A session that opens a goal here is bound without a separate step."""
+    """An authenticated request binds to the project or the active workspace."""
     declaration = {
         "title": "A study",
         "objective": "Does the signal survive costs?",
@@ -1001,20 +1006,30 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
         "deliverables": [{"deliverable_id": "result", "kind": "RESULT", "description": "It"}],
     }
 
-    project = _project(live, host)
+    project = _project(live, host) if declared else live.workspace.parent
+    root = project if declared else autobind_root(live.workspace)
     _session(monkeypatch, host)
-    assert NativeResearchBinding.read(project, session=(host, "fixture-parent")) is None
+    session = (host, "fixture-parent")
+    if not declared:
+        monkeypatch.chdir(project)
+        offered = setup_reading(project, live.workspace, session)
+        assert offered["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
+        assert "commands" not in offered
+    assert NativeResearchBinding.read(root, session=session) is None
     client = LocalResearchClient(live.workspace)
     opening = {"operation": "GOAL_OPEN", "goal_declaration": declaration}
     opened = client.request(opening)
     assert opened["status"] == "GOAL_SAVED", opened
-    binding = NativeResearchBinding.read(project, session=(host, "fixture-parent"))
+    binding = NativeResearchBinding.read(root, session=session)
     assert binding is not None and binding.workspace == live.workspace.resolve()
     assert binding.usage == "READ"
-    record = binding.record_path(project).read_bytes()
+    if not declared:
+        assert setup_reading(project, live.workspace, session)["status"] == "BOUND_IN_WORKSPACE"
+        assert not (project / ".codex").exists()
+    record = binding.record_path(root).read_bytes()
     again = client.request({**opening, "goal_declaration": {**declaration, "title": "Another"}})
     assert again["status"] == "GOAL_SAVED", again
-    assert binding.record_path(project).read_bytes() == record
+    assert binding.record_path(root).read_bytes() == record
     # Startup opens once; ordinary repeats offer none; a sealed Goal opens its own view.
     offered = opened["workbench"]
     assert offered["next_action"] == "OPEN_THE_WORKBENCH" and "workbench" not in again
