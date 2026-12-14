@@ -1355,8 +1355,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The sandbox protects the project configuration. Run the offered serve command yourself in this shell; if it is refused, follow its terminal route.",
-        "zh-CN": "沙箱保护项目的配置目录；请自己先在当前终端运行提供的启动命令，只有被拒绝时才按其终端方案操作。"
+        "en": "The sandbox protects the project configuration. Run the offered serve command yourself in this shell; if it is refused, follow the route its answer names.",
+        "zh-CN": "沙箱保护项目的配置目录；请自己先在当前终端运行提供的启动命令，只有被拒绝时才按其答复所给的方案操作。"
       }
     },
     "network.daily_updates": {
@@ -1744,14 +1744,15 @@
       },
       "description": "Names why serve refused a folder before any launch, with the workspaces that recover it."
     },
-    "host.start.breakaway_denied.codex": {
+    "host.start.codex_mcp": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The Windows Job refused detach. Apply terminal_environment if offered and run terminal_command in a long-lived sandboxed command session with stdin open. With exec_command, set tty to true and keep the returned session ID. After the Host serves, retry the operation that needed it. To stop, send stop on stdin or run alphalattice host stop and read the Host's exit.",
-        "zh-CN": "Windows Job 拒绝了独立启动。若答复提供 terminal_environment，请先设置其中的变量，再在长时间运行且保持标准输入打开的沙盒命令会话中运行 terminal_command。使用 exec_command 时，请将 tty 设为 true，并保留返回的会话 ID。Host 就绪后，重试需要它的操作。停止时，请通过标准输入发送 stop，或运行 alphalattice host stop 并读取 Host 的退出结果。"
-      }
+        "en": "On Windows Codex no command a turn runs starts the Host: it would hold the turn's sandbox token, which is denied the data root's writes. Call the alphalattice MCP tool serve_workspace with mcp_tool's arguments; it starts the Host with the person's own token and answers with its launch line. Then retry the operation that needed the Host. If Codex lists no serve_workspace tool, tell the person in one line that Codex loads the alphalattice MCP server only in a trusted project, and stop.",
+        "zh-CN": "在 Windows Codex 中，回合运行的命令都不会启动 Host：它会带着该回合的沙箱令牌，而该令牌无权写入数据根目录。请用 mcp_tool 中的参数调用 alphalattice MCP 工具 serve_workspace；它以本人自己的令牌启动 Host，并返回启动行。然后重试需要 Host 的操作。若 Codex 未列出 serve_workspace 工具，请用一句话告诉本人：Codex 只在受信任的项目中加载 alphalattice MCP 服务器，然后停止。"
+      },
+      "description": "Names the MCP start that replaces a Windows Codex turn's own serve, and the stop when that tool is absent."
     },
     "host.start.breakaway_denied.panel": {
       "owner": "alphalattice.control.product_host.composition",
@@ -1843,6 +1844,50 @@
       "words": {
         "en": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",
         "zh-CN": "工作区的数据根目录 {root} 不存在。请创建该目录，或使用 {option} 指定新的绝对路径。"
+      }
+    },
+    "local_client.installation_inside_project.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "installation",
+        "project"
+      ],
+      "words": {
+        "en": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
+        "zh-CN": "alphalattice 安装位于 {installation}，在代理打开的文件夹 {project} 之内，因此本服务器不启动 Host：代理的回合可以改写这些代码，而 Host 会以你自己的令牌运行它们。请按指南把产品安装在项目之外；开发者从自己的终端启动检出版本的 Host。"
+      }
+    },
+    "local_client.workspace_outside_project.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "project"
+      ],
+      "words": {
+        "en": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
+        "zh-CN": "所指的工作区不是 {project}（代理打开的文件夹）中的文件夹，因此本服务器不为它启动 Host。请指定该文件夹内的工作区，例如 workspaces/my-research。"
+      }
+    },
+    "research_workspace.data_root_among_workspaces.detail": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root",
+        "option"
+      ],
+      "words": {
+        "en": "The workspace's data root {root} was not moved: the root named would sit inside a research workspace or the folder that holds them, and a data root is kept apart from every workspace. Use {option} with an absolute folder outside both.",
+        "zh-CN": "工作区的数据根目录 {root} 没有移动：所指的根目录会位于某个研究工作区或容纳这些工作区的文件夹之内，而数据根目录须与每个工作区分开。请用 {option} 指定一个位于这两者之外的绝对路径文件夹。"
+      }
+    },
+    "workspace_runtime.write_denied.detail": {
+      "owner": "alphalattice.control.task_control",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The operating system refused a write this work makes, so the work stopped there; the block's cause names the refused operation and the whole path. Restore the Host's write access to that folder, then continue the same work from its readback.",
+        "zh-CN": "操作系统拒绝了这项工作的一次写入，因此工作在那里停止；该阻塞的原因写明了被拒绝的操作和完整路径。请恢复 Host 对该文件夹的写入权限，然后从其回读继续同一项工作。"
       }
     },
     "research_workspace.data_root_relocated.detail": {
@@ -2040,8 +2085,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. Only without a Terminal panel route should Claude Code offer the command for the person's terminal. On Windows Codex, run the attached command in a long-lived command session with stdin open. Keep its handle while you work. Use `alphalattice host stop` before releasing it. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.",
-        "zh-CN": "在 Claude Code 桌面应用中，使用 run_in_terminal。独立启动遭拒后，按 terminal_routes 的指引处理。只有没有终端面板路线时，Claude Code 才把命令交给本人在自己的终端运行。在 Windows Codex 中，请在长期开启的命令会话内运行附着命令，并保持标准输入打开。工作期间保留会话句柄，释放前运行 alphalattice host stop。若答复包含 terminal_environment，请先设置其中的变量，再运行 terminal_command。宿主就绪后，仅重试触发了隐式启动的操作。若是显式 serve，就绪即表示启动完成。若需要选择数据根目录，请转达 offered_data_root（若有），再使用 --data-root 和本人选定目录的绝对路径重试。"
+        "en": "On Claude Code desktop, use `run_in_terminal`. After a refused detach, follow `terminal_routes`. Only without a Terminal panel route should Claude Code offer the command for the person's terminal. On Windows Codex, start the Host only with the alphalattice MCP tool `serve_workspace`, called with the `mcp_tool` arguments a refused serve names. Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and the person's chosen absolute folder.",
+        "zh-CN": "在 Claude Code 桌面应用中，使用 run_in_terminal。独立启动遭拒后，按 terminal_routes 的指引处理。只有没有终端面板路线时，Claude Code 才把命令交给本人在自己的终端运行。在 Windows Codex 中，只用 alphalattice MCP 工具 `serve_workspace` 启动 Host，参数取自被拒绝的 serve 所给的 `mcp_tool`。若答复包含 terminal_environment，请先设置其中的变量，再运行 terminal_command。宿主就绪后，仅重试触发了隐式启动的操作。若是显式 serve，就绪即表示启动完成。若需要选择数据根目录，请转达 offered_data_root（若有），再使用 --data-root 和本人选定目录的绝对路径重试。"
       },
       "description": "Explains the ordered agent-panel and person-terminal recovery routes without claiming the Host can inspect agent tools."
     },

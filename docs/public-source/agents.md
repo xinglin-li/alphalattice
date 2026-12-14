@@ -8,8 +8,10 @@ owns setup, delegation and person decisions. Its
 [Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
 procedures. On Claude Code desktop, the agent can start the Host in the app's
 Terminal panel. Without a panel, it gives the person the exact offered terminal
-command. On Windows, if Codex cannot detach the Host, the agent runs the offered
-attached command in its own sandboxed command session with stdin held open.
+command. On Windows Codex, a command the agent runs cannot start the Host: the
+agent calls the alphalattice MCP tool `serve_workspace`, which starts it outside
+the turn's sandbox. If Codex lists no such tool, the agent tells the person that Codex
+loads that server only in a trusted project, and stops.
 With network access already approved, startup and binding need no person step.
 The first authenticated research request binds the Codex session. If Codex denies
 the local Host connection, the agent asks once for network approval. See

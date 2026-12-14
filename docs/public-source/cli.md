@@ -16,9 +16,9 @@ workspace such as `workspaces/my-research` under the folder opened in Codex, the
 defaults to `alphalattice-data` in that folder. An explicit data root takes
 precedence. Other unbound Windows launches with a redirected sandbox profile ask
 for an explicit root and offer the ordinary user location if it can be identified.
-In Codex, both explicit and implicit detached starts offer the same attached
-command when detach is refused. Once the offered Host is ready, retry the operation that
-triggered an implicit start. For an explicit `serve`, the readiness result completes
+On Windows Codex, an explicit or implicit start is refused before launch and
+names the MCP tool `serve_workspace` and its arguments, described below. Once its
+Host is ready, retry the operation that triggered an implicit start. For an explicit `serve`, the readiness result completes
 startup. Offered commands use your safe launch prefix.
 A uvx line that carries a
 credential, such as a signed package URL, is never repeated: its offers name
@@ -117,6 +117,15 @@ cancelled Task can still be read. The server's stdout carries MCP messages,
 and diagnostics appear on stderr. Closing the client's input ends the stdio
 session and releases any pending Host read connection. Task state stays with
 the Host.
+
+On Windows, the server offers Codex one more tool. `serve_workspace` starts or
+reuses the Host of a workspace inside the folder Codex opened and returns the
+launch line. Codex runs its MCP servers outside a turn's sandbox and each command
+a turn runs inside it, so a Codex session's own `serve` is refused before launch
+and names this tool and its arguments. The server chooses the data root as the
+CLI does, and a Host it starts ends with the Codex session. If Codex lists no
+`serve_workspace`, it has not loaded the server, which it does only in a trusted
+project: tell the person so, and stop.
 
 To run Portfolio research through ordinary MCP tools:
 

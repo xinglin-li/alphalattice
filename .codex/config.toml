@@ -36,5 +36,5 @@ config_file = "agents/alphalattice_maintainer.toml"
 
 [mcp_servers.alphalattice]
 command = "alphalattice-mcp"
-enabled_tools = ["wait_task"]
+enabled_tools = ["wait_task", "serve_workspace"]
 tool_timeout_sec = 540

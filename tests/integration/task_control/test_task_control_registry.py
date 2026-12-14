@@ -1628,22 +1628,25 @@ def test_runner_checkpoints_stages_and_recovers_from_verified_prefix(
 class _RaisingAdapter(_FixtureTaskAdapter):
     """A stage that raises the fixture's error on every attempt."""
 
-    def __init__(self, error_type: type[Exception], detail: str) -> None:
+    def __init__(self, error_type: type[Exception], *arguments: object) -> None:
         super().__init__()
         self.error_type = error_type
-        self.detail = detail
+        self.arguments = arguments
 
     def execute_stage(self, *, task, execution, work_item):
         del task, execution
         self.executed.append(work_item.stage_id)
-        raise self.error_type(self.detail)
+        raise self.error_type(*self.arguments)
 
 
-@pytest.mark.parametrize("allocation_refused", [False, True], ids=["unnamed", "arrow-allocation"])
+@pytest.mark.parametrize(
+    "kind", ["unnamed", "arrow-allocation", "write-denied"], ids=lambda kind: kind
+)
 def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_again(
-    tmp_path: Path, allocation_refused: bool
+    tmp_path: Path, kind: str
 ) -> None:
-    """A named allocation refusal blocks immediately. An unnamed raise retains its retry bound."""
+    """A named allocation refusal blocks immediately. An unnamed raise retains its retry bound;
+    a write the operating system refused blocks by its code, naming the refused path whole."""
 
     from pyarrow import ArrowMemoryError
 
@@ -1655,13 +1658,18 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     )
     envelope, goal, plan = task_contract(salt="raising")
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
-    error_type = ArrowMemoryError if allocation_refused else KeyError
-    detail = (
-        "the allocator refused the request"
-        if allocation_refused
-        else ("a database error the owner does not classify")
-    )
-    adapter = _RaisingAdapter(error_type, detail)
+    allocation_refused = kind == "arrow-allocation"
+    # A refused replacement names its source and target, together past the detail's bound.
+    denied = tuple(tmp_path.joinpath(*["a-long-workspace-folder"] * 8, name) for name in "ab")
+    error_type, arguments = {
+        "unnamed": (KeyError, ("a database error the owner does not classify",)),
+        "arrow-allocation": (ArrowMemoryError, ("the allocator refused the request",)),
+        "write-denied": (
+            PermissionError,
+            (13, "Access is denied", str(denied[0]), None, str(denied[1])),
+        ),
+    }[kind]
+    adapter = _RaisingAdapter(error_type, *arguments)
     runner = TaskControlRunner(
         registry=registry,
         adapters={adapter.task_kind: adapter},
@@ -1676,20 +1684,23 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
             except MemoryError as error:
                 raise AssertionError("the allocation refusal escaped the Task runner") from error
         else:
-            with pytest.raises(KeyError):
+            with pytest.raises(error_type):
                 runner.run_next()
             for _ in range(REPEATED_STAGE_RAISES - 2):
                 assert registry.task(task.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
-                with pytest.raises(KeyError):
+                with pytest.raises(error_type):
                     runner.recover(task.task_id)
             stopped = runner.recover(task.task_id)
     finally:
         runner.close()
     assert stopped is not None and stopped.lifecycle is TaskLifecycle.BLOCKED
-    assert stopped.failure_code == (
-        "execution.memory_allocation_refused"
-        if allocation_refused
-        else "TASK_STAGE_RAISED:KeyError"
+    assert (
+        stopped.failure_code
+        == {
+            "unnamed": "TASK_STAGE_RAISED:KeyError",
+            "arrow-allocation": "execution.memory_allocation_refused",
+            "write-denied": "workspace_runtime.write_denied",
+        }[kind]
     )
     assert adapter.executed == ["resolve_inputs"] * (
         1 if allocation_refused else REPEATED_STAGE_RAISES
@@ -1702,8 +1713,14 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     ]
     assert item.failure_cause is not None
     assert item.failure_cause.exception_type == error_type.__name__
-    if not allocation_refused:
-        assert detail in item.failure_cause.detail
+    if kind == "unnamed":
+        assert arguments[0] in item.failure_cause.detail
+    if kind == "write-denied":
+        assert item.failure_cause.paths == tuple(map(str, denied))
+        assert sum(map(len, item.failure_cause.paths)) > 400
+        detail = item.failure_cause.detail
+        assert len(detail) == 400 and detail.endswith(str(denied[1]))
+        assert detail.partition(": ")[0].endswith("_RaisingAdapter.execute_stage")
     assert item.failure_cause.step is not None
     file, _, line = item.failure_cause.step.rpartition(":")
     assert file == Path(__file__).name and line.isdecimal()

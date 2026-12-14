@@ -300,6 +300,24 @@ def _refuse_redirected_appdata() -> None:
     )
 
 
+def project_data_root(workspace: Path, project: Path) -> Path | None:
+    """The data root a Windows Codex start gives a workspace not yet bound to one: the opened
+    project's own `alphalattice-data`, when the workspace sits inside the project (neither the
+    project itself nor inside that root) and the root is reached through no link; else None,
+    and the ordinary default applies."""
+    project = project.resolve()
+    target = workspace.resolve()
+    local = project / "alphalattice-data"
+    if (
+        target != project
+        and target.is_relative_to(project)
+        and not target.is_relative_to(local)
+        and local.resolve() == local
+    ):
+        return local
+    return None
+
+
 def resolve_workspace_data_root(
     recorded: str | None, *, require_matching_override: bool = True
 ) -> tuple[Path, bool]:

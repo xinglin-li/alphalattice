@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 from contextlib import redirect_stdout
@@ -198,7 +199,10 @@ def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
     if step is not None:  # a `--lang zh` serve line's launch prints the step in Chinese
         words = runtime_json("config/registries/messages.json")["entries"]
         words = words["host.open_the_workbench"]["words"]
-        lines = _launched_lines(tmp_path, monkeypatch, capsys, environ, "zh")
+        # On Windows a Codex session's serve runs only as the MCP server's held start.
+        held = os.name == "nt" and "CODEX_THREAD_ID" in environ
+        launch = {**environ, "ALPHALATTICE_HOST_HELD": "1"} if held else environ
+        lines = _launched_lines(tmp_path, monkeypatch, capsys, launch, "zh")
         assert words["zh-CN"] in lines and words["en"] not in lines
     # the step names the launch link it follows, never a bare address or a page's link of its own
     assert "://" not in (step or "") and (step is None or "`workbench link`" in step)
@@ -426,7 +430,16 @@ retrieval_environment.interpreter_path = lambda: Path(sys.executable)
 raise SystemExit(entry.main(sys.argv[1:]))
 """.replace("__SELF_TEST_MODULE__", __spec__.name if __spec__ else __name__)
     sources = (str(root), str(root / "src"), str(Path(sys.prefix) / "Lib/site-packages"))
-    environment = dict(os.environ, PYTHONPATH=os.pathsep.join(sources))
+    # The bare interpreter stands in for a dependency-only retrieval environment: it reaches
+    # the dependencies through its user site, since the Host's import path is the
+    # installation's source alone and no inherited path reaches it.
+    userbase = tmp_path / "userbase"
+    user_site = Path(sysconfig.get_path("purelib", "nt_user", vars={"userbase": str(userbase)}))
+    user_site.mkdir(parents=True)
+    (user_site / "dependencies.pth").write_text(sources[2] + "\n", encoding="utf-8")
+    environment = dict(
+        os.environ, PYTHONPATH=os.pathsep.join(sources), PYTHONUSERBASE=str(userbase)
+    )
     arguments = ["--workspace", str(workspace), "serve", "--no-browser", "--stop-on-stdin"]
     output = (tmp_path / "host-output.log").open("w", encoding="utf-8")
     with spawn.InteractiveSession(timeout=120, stop_scope="tree") as process_owner:
@@ -1299,6 +1312,10 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
     monkeypatch.setattr(
         retrieval_environment, "declared_environment", lambda: tmp_path / "retrieval-runtime"
     )
+    # Every Windows start reads its own token; this holder's Windows calls are fakes, so the
+    # token reads clean here unless a case says otherwise (the real reading is the spawn
+    # contract's).
+    monkeypatch.setattr(web_launcher.spawn, "sandboxed_token", lambda: False)
     monkeypatch.setenv("ALPHALATTICE_TERMINAL_PANEL_HOST", panel_host or "")
     for name in ("TEMP", "TMP", "TMPDIR"):
         monkeypatch.setenv(name, str(tmp_path))
@@ -1407,6 +1424,17 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
         saved = publish_research_workspace_manifest(relocating, workspace_manifest)
         original = saved.read_bytes()
         location = ["--workspace", str(relocating)]
+
+        # A root moved in among the workspaces, as the guide lays them out, is refused by name.
+        among = tmp_path / "workspaces" / "my-research"
+        listed = publish_research_workspace_manifest(among, workspace_manifest)
+        kept = listed.read_bytes()
+        with history.own_root(among.parent / ".alphalattice-data"):
+            assert entry.main(["--workspace", str(among), "schema", "show", "WORKSPACE_SHOW"]) == 2
+        refused = json.loads(capsys.readouterr().out)
+        assert refused["failure_code"] == "research_workspace.data_root_among_workspaces"
+        assert refused["recorded_data_root"] == str(gone)
+        assert listed.read_bytes() == kept
 
         with history.own_root(data):
             assert entry.main([*location, "serve", "--no-browser"]) == 2
@@ -1592,16 +1620,19 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
 
             from alphalattice.kernel.config import Change, override
 
+            implicit = []
+
             def implicit_launch(command, **settings):
-                diagnostics = StringIO()
+                implicit.append((command, settings.get("env") or {}))
+                printed, diagnostics = StringIO(), StringIO()
                 with (
                     override(Change("implicit-launch", settings.get("env") or {})),
-                    redirect_stdout(StringIO()),
+                    redirect_stdout(printed),
                     contextlib.redirect_stderr(diagnostics),
                 ):
-                    status = entry.main(command[3:])
+                    status = entry.main(command[command.index("-m") + 2 :])
                 return subprocess.CompletedProcess(
-                    command, status, stderr=diagnostics.getvalue().encode()
+                    command, status, printed.getvalue().encode(), diagnostics.getvalue().encode()
                 )
 
             with monkeypatch.context() as codex_start:
@@ -1613,32 +1644,83 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                 address = ["--workspace", str(fresh)]
                 assert entry.main([*address, "serve", "--detach", "--no-browser"]) == 2
                 explicit = json.loads(capsys.readouterr().out)
+                assert explicit["failure_code"] == "local_web.host_start_in_agent_sandbox"
+                assert explicit["next_action"] == "SERVE_WITH_THE_MCP_TOOL"
+                # A workspace that records its root names no other.
+                assert explicit["mcp_tool"] == {
+                    "server": "alphalattice",
+                    "name": "serve_workspace",
+                    "arguments": {"workspace": str(fresh.resolve())},
+                }
+                assert explicit["data_root"] == str(selected.resolve())
+                assert "terminal_command" not in explicit
+                messages = runtime_json("config/registries/messages.json")["entries"]
+                assert explicit["detail"] == messages["host.start.codex_mcp"]["words"]["en"]
+                # An attached serve, and a request's implicit start, are refused alike.
+                assert entry.main([*address, "serve", "--no-browser"]) == 2
+                assert json.loads(capsys.readouterr().out) == explicit
                 request_line = [*address, "activity", "list"]
                 assert entry.main(request_line) == 2
                 assert json.loads(capsys.readouterr().out) == explicit
                 codex_start.setattr(sys, "argv", ["alphalattice", *request_line])
                 assert entry.main() == 2
                 assert json.loads(capsys.readouterr().out) == explicit
-                assert explicit["workspace"] == str(fresh.resolve())
-                assert explicit["data_root"] == str(selected.resolve())
-                assert "--detach" not in explicit["terminal_command"]
-                assert explicit["terminal_command"][-1] == "--stop-on-stdin"
-                assert explicit["next_action"] == "SERVE_IN_CODEX_COMMAND_SESSION"
-                (route,) = explicit["terminal_routes"]
-                assert (route["who_decides"], route["next_action"]) == (
-                    "AGENT",
-                    explicit["next_action"],
-                )
+                # The MCP server's start passes the gate and launches its Host held.
+                launches = []
 
+                def launch(command, *_args, held, env, **_settings):
+                    launches.append((held, command, env))
+                    raise PermissionError("local_web.detached_breakaway_denied")
+
+                from alphalattice.interface.local_application.thin_cli import serve_held
+
+                with monkeypatch.context() as held_start:
+                    held_start.setattr(web_launcher.spawn, "detached", launch)
+                    implicit.clear()
+                    serve_held(fresh, port=8123, resident=True)
+                    # A held start whose own process token reads as a sandbox's is refused
+                    # before any launch, whatever its caller set.
+                    held_start.setattr(web_launcher.spawn, "sandboxed_token", lambda: True)
+                    status, printed = serve_held(fresh)
+                ((held, command, environment),) = launches
+                # Both interpreters run isolated, on no inherited PYTHON* or data-root variable;
+                # the Host's import path is the installation's own source root alone.
+                source = Path(web_launcher.__file__).resolve().parents[4]
+                assert held and command[1:5] == ["-I", "-X", "faulthandler", "-c"]
+                assert f"sys.path.insert(0, {str(source)!r})" in command[5]
+                for started, given in (*implicit, (command, environment)):
+                    assert "-I" in started and "-P" not in started
+                    assert not [name for name in given if name.upper().startswith("PYTHON")]
+                assert all(DATA_ROOT_ENV not in given for _, given in implicit)
+                assert command[command.index("--port") + 1] == "8123" and "--resident" in command
+                assert json.loads(printed)["failure_code"] == explicit["failure_code"]
+                # A serving entry reads its own token too, whatever its launch key says.
+                with monkeypatch.context() as serving_entry:
+                    serving_entry.setattr(web_launcher.spawn, "sandboxed_token", lambda: True)
+                    # The Host's instance is drawn just before it serves.
+                    serving_entry.setattr(
+                        web_launcher.secrets,
+                        "token_hex",
+                        lambda *_a: pytest.fail("a sandbox's Host served"),
+                    )
+                    with override(Change("serving", {web_launcher.LAUNCH_KEY_VARIABLE: "key"})):
+                        assert web_launcher.main([*address, "--no-browser"]) == 2
                 assert (
-                    entry.main([*address, "serve", "--detach", "--no-browser", "--no-resident"])
-                    == 2
+                    json.loads(capsys.readouterr().out)["failure_code"]
+                    == (explicit["failure_code"])
                 )
-                no_resident = json.loads(capsys.readouterr().out)
-                assert no_resident["terminal_command"] == [
-                    *explicit["terminal_command"],
-                    "--no-resident",
-                ]
+                # The refusal keeps the launch's own settings for the retry, residency both ways.
+                for settings, named in (
+                    (["--no-resident", "--port", "8123"], {"port": 8123, "no_resident": True}),
+                    (["--resident"], {"resident": True}),
+                ):
+                    assert (
+                        entry.main([*address, "serve", "--detach", "--no-browser", *settings]) == 2
+                    )
+                    assert json.loads(capsys.readouterr().out)["mcp_tool"]["arguments"] == {
+                        "workspace": str(fresh.resolve()),
+                        **named,
+                    }
                 codex_start.chdir(tmp_path)
                 codex_start.delenv(DATA_ROOT_ENV, raising=False)
                 new_workspace = tmp_path / "workspaces" / "new"
@@ -1650,9 +1732,11 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                         == 2
                     )
                 fresh_start = json.loads(capsys.readouterr().out)
-                assert fresh_start["terminal_environment"] == {
-                    DATA_ROOT_ENV: str(tmp_path.resolve() / "alphalattice-data")
+                # The MCP server chooses a new workspace's root as the CLI does.
+                assert fresh_start["mcp_tool"]["arguments"] == {
+                    "workspace": str(new_workspace.resolve())
                 }
+                assert fresh_start["data_root"] == str(tmp_path.resolve() / "alphalattice-data")
 
                 from alphalattice.interface.local_application import cli, thin_cli
 

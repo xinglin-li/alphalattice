@@ -81,7 +81,8 @@ _JOURNEY = command_table()["journey"]
 _TOOLS = {
     tool_name(line) for line, ops in command_table()["commands"].items() if set(ops) & set(_JOURNEY)
 } | {"wait_task", "resolve_data_issue"}
-"""The registry's journey, each operation's command as a tool, and the two composed tools."""
+"""The registry's journey, each operation's command as a tool, and the two composed tools every
+client is offered; a Windows Codex client is also offered `serve_workspace`."""
 
 
 class _Wire:
@@ -170,7 +171,11 @@ async def _connected(command, workspace, diagnostic, **launch):
 
 async def _read_workspace(wire, live):
     tools = (await wire.call("tools/list"))["result"]["tools"]
-    assert {tool["name"] for tool in tools} == _TOOLS
+    # The wire is a Codex client's: only on Windows does it run turns in a sandbox the Host
+    # must not share, and only there is it offered the start.
+    assert {tool["name"] for tool in tools} == _TOOLS | (
+        {"serve_workspace"} if os.name == "nt" else set()
+    )
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
     assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
         "wait_task"

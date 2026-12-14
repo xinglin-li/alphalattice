@@ -1214,6 +1214,21 @@
    "detail": "Windows redirected this workspace's default data root into the sandbox package. Ask the person where to store their data, then repeat the same command with --data-root followed by the absolute folder they choose.",
    "next_action": "CHOOSE_AN_ABSOLUTE_DATA_ROOT"
  },
+ "local_client.installation_inside_project": {
+  "message_id": "local_client.installation_inside_project.detail",
+  "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
+  "next_action": "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
+ },
+ "local_client.workspace_outside_project": {
+  "message_id": "local_client.workspace_outside_project.detail",
+  "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",
+  "next_action": "NAME_A_WORKSPACE_INSIDE_THE_OPENED_FOLDER"
+ },
+ "research_workspace.data_root_among_workspaces": {
+  "message_id": "research_workspace.data_root_among_workspaces.detail",
+  "detail": "The workspace's data root {root} was not moved: the root named would sit inside a research workspace or the folder that holds them, and a data root is kept apart from every workspace. Use {option} with an absolute folder outside both.",
+  "next_action": "NAME_A_DATA_ROOT_OUTSIDE_THE_WORKSPACES"
+ },
  "research_workspace.data_root_missing": {
    "message_id": "research_workspace.data_root_missing.detail",
    "detail": "The workspace's data root {root} is missing. Create that folder or use {option} to supply a new absolute data root.",
@@ -1424,6 +1439,11 @@
  "workspace_runtime.lock_path_invalid": {
   "detail": "The lock filename must end in .lock; retry with a name ending in .lock.",
   "next_action": "USE_A_LOCK_FILENAME"
+ },
+ "workspace_runtime.write_denied": {
+  "message_id": "workspace_runtime.write_denied.detail",
+  "detail": "The operating system refused a write this work makes, so the work stopped there; the block's cause names the refused operation and the whole path. Restore the Host's write access to that folder, then continue the same work from its readback.",
+  "next_action": "RESTORE_WRITE_ACCESS_THEN_CONTINUE"
  },
  "workspace_data_update.archive_failed": {
   "detail": "The last data update's backup could not be taken, neither while the Host was idle after it nor again when this update started; nothing was changed. Read `alphalattice backup list`, whose last automatic attempt names the cause, resolve it, then run this update again. What the last update published stands.",

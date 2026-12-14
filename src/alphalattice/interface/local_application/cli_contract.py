@@ -1960,7 +1960,6 @@ def terminal_serve_command(
     *,
     port: int = 0,
     new_research: bool = False,
-    foreground: bool = False,
 ) -> list[str]:
     """The same documented serve action for configure and a Host's terminal refusal."""
     prefix = command_prefix()
@@ -1980,7 +1979,7 @@ def terminal_serve_command(
         "--port",
         str(port),
         "--no-browser",
-        *([] if foreground else ["--detach"]),
+        "--detach",
         *(["--new-research"] if new_research else []),
     ]
 

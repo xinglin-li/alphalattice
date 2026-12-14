@@ -1,5 +1,9 @@
 """The MCP argument boundary prepares only declared workspace operations."""
 
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -78,6 +82,20 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         ),
         ("resolve_data_issue", _ISSUE, None),
         ("resolve_data_issue", {**_ISSUE, "task_id": _PREPARATION_TASK, "approve": True}, None),
+        ("serve_workspace", {"workspace": "w"}, {"operation": "SERVE", "workspace": "w"}),
+        (
+            "serve_workspace",
+            {"workspace": "w", "port": 8080, "no_resident": True},
+            {"operation": "SERVE", "workspace": "w", "port": 8080, "no_resident": True},
+        ),
+        ("serve_workspace", {"workspace": "w", "data_root": "/root"}, None),
+        ("serve_workspace", {"workspace": "w", "new_research": True}, None),
+        (
+            "serve_workspace",
+            {"workspace": "w", "resident": True},
+            {"operation": "SERVE", "workspace": "w", "resident": True},
+        ),
+        ("serve_workspace", {"workspace": "w", "resident": True, "no_resident": True}, None),
     ],
     ids=[
         "activity-default",
@@ -104,6 +122,12 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         "grant-refuses-a-competing-task",
         "missing-preparation-id",
         "tool-approval-cannot-grant",
+        "serve-a-workspace",
+        "serve-keeps-its-launch-settings",
+        "serve-takes-no-data-root",
+        "serve-takes-no-consent",
+        "serve-keeps-its-residency",
+        "serve-takes-one-residency",
     ],
 )
 def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected):
@@ -141,11 +165,17 @@ less `bundle prepare`, whose client writes the folder it names."""
 
 
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
-def test_the_tools_are_the_registrys_journey_each_named_by_its_command() -> None:
+def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Each journey operation the registry names is one tool, named by its command."""
     table = command_table()
     named = {op: tool_name(line) for line, ops in table["commands"].items() for op in ops}
-    composed = {"wait_task": "STATUS", "resolve_data_issue": "DATA_ISSUE_CONFIRM"}
+    composed = {
+        "wait_task": "STATUS",
+        "resolve_data_issue": "DATA_ISSUE_CONFIRM",
+        "serve_workspace": "SERVE",
+    }
     served = {name: operation for name, (operation, _, _) in TOOLS.items()}
     assert served == {named[op]: op for op in table["journey"]} | composed
     assert set(table["journey"]) >= _FIRST_USE, _FIRST_USE - set(table["journey"])
@@ -166,3 +196,64 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command() -> None
             tool_request("book_export", arguments)
     whole = {**study, "portfolio_session": "2026-12-04"}
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
+
+    # The start is offered to a Windows Codex client alone, and declares itself additive and
+    # local, so Codex admits it with no approval of its own.
+    start = mcp_stdio._ANNOTATIONS["serve_workspace"]
+    assert (start.destructiveHint, start.openWorldHint) == (False, False)
+    windows = os.name == "nt"
+    assert mcp_stdio.serves_from_here("codex-mcp-client") is windows
+    assert not any(mcp_stdio.serves_from_here(client) for client in ("claude-code", None))
+    monkeypatch.setattr(mcp_stdio, "os", SimpleNamespace(name="posix"))
+    assert not mcp_stdio.serves_from_here("codex-mcp-client")
+
+    # It serves only a workspace inside the opened folder, with the root the data-root owner
+    # gives a new one; a bound one keeps its own.
+    project = tmp_path / "project"
+    project.mkdir()
+    workspace = project.resolve() / "workspaces" / "w"
+    target = mcp_stdio.serve_target({"workspace": "workspaces/w"}, cwd=project)
+    assert target == (workspace, project.resolve() / "alphalattice-data")
+    for elsewhere in (str(tmp_path / "elsewhere"), ".", "../project-copy"):
+        refused = mcp_stdio.serve_target({"workspace": elsewhere}, cwd=project)
+        assert isinstance(refused, dict)
+        assert refused["failure_code"] == "local_client.workspace_outside_project"
+        assert str(project.resolve()) in refused["detail"]
+    # An installation inside the opened folder is refused, since the turn can write its code;
+    # one beside it, as a real-use leg's uv tools sit beside its release folder, serves.
+    leg = tmp_path / "leg"
+    release = leg / "alphalattice-release"
+    beside = leg / "uv-tools" / "alphalattice" / "Lib" / "site-packages" / "alphalattice"
+    inside = release / ".venv" / "Lib" / "site-packages" / "alphalattice"
+    named = {"workspace": "workspaces/w"}
+    served = mcp_stdio.serve_target(named, cwd=release, installation=beside)
+    workspaces = release.resolve()
+    assert served == (workspaces / "workspaces" / "w", workspaces / "alphalattice-data")
+    refused = mcp_stdio.serve_target(named, cwd=release, installation=inside)
+    assert isinstance(refused, dict)
+    assert refused["failure_code"] == "local_client.installation_inside_project"
+    assert refused["next_action"] == "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
+    assert str(inside) in refused["detail"]
+
+    # A bound workspace keeps its recorded root, named to the start, and a missing one is
+    # refused before the serve, whose resolution would relocate it to an inherited override.
+    recorded = tmp_path / "recorded"
+    monkeypatch.setattr(mcp_stdio, "recorded_data_root", lambda _workspace: str(recorded))
+    missing = mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=project)
+    assert isinstance(missing, dict)
+    assert missing["failure_code"] == "research_workspace.data_root_missing"
+    assert missing["recorded_data_root"] == str(recorded)
+    recorded.mkdir()
+    assert mcp_stdio.serve_target({"workspace": str(workspace)}, cwd=project) == (
+        workspace,
+        recorded,
+    )
+
+    # Its answer is the launch line and the Workbench step, or the launch's own answer.
+    printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"
+    answer = mcp_stdio.served_answer(workspace, 0, printed)
+    assert answer["status"] == "STARTED" and answer["next_action"] == "OPEN_THE_WORKBENCH"
+    assert answer["lines"][1].endswith("launch?key=k")
+    own = {"status": "REFUSED", "failure_code": "local_web.service_not_started"}
+    assert mcp_stdio.served_answer(workspace, 2, json.dumps(own)) == own
+    assert mcp_stdio.served_answer(workspace, 2, "")["next_action"] == "READ_THE_HOST_LOG"

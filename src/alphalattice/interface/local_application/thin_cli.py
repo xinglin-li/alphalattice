@@ -51,7 +51,7 @@ from alphalattice.capabilities.domain_contracts.waits import (
     wait_until,
 )
 from alphalattice.kernel.clock import wall_time_ns
-from alphalattice.kernel.config import HOST_RESIDENT_ENV, data_root
+from alphalattice.kernel.config import DATA_ROOT_ENV, HOST_RESIDENT_ENV, data_root
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import (
     CLI_OPERATION as CLI_OPERATION,
@@ -124,8 +124,14 @@ TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
 HOST_ABORTED: Final = "spawn.host_aborted"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
 DETACHED_BREAKAWAY_DENIED: Final = "local_web.detached_breakaway_denied"
+HOST_IN_AGENT_SANDBOX: Final = "local_web.host_start_in_agent_sandbox"
+"""A Windows Codex session's own Host start, refused before launch: the MCP server starts it."""
 HOST_START_REPLY_VARIABLE: Final = "ALPHALATTICE_HOST_START_REPLY"
 HOST_START_REPLY_PREFIX: Final = b"alphalattice-host-start: "
+HOST_HELD_VARIABLE: Final = "ALPHALATTICE_HOST_HELD"
+"""Set by a start that holds its Host: the alphalattice MCP server's. A Windows Host it starts
+stays in that server's Job (`spawn.detached`). It chooses only how the Host is spawned: whether a
+start may run at all is the launcher's reading of its own process token."""
 
 
 class HostStartOutcome(IntEnum):
@@ -788,7 +794,7 @@ def _read_host_start_refusal(diagnostics: bytes, workspace: Path, root: Path) ->
     if (
         isinstance(answer, dict)
         and answer.get("status") == HostStartOutcome.REFUSED.name
-        and answer.get("failure_code") == DETACHED_BREAKAWAY_DENIED
+        and answer.get("failure_code") == HOST_IN_AGENT_SANDBOX
         and answer.get("workspace") == str(workspace)
         and answer.get("data_root") == str(root)
     ):
@@ -848,6 +854,68 @@ def start_host(workspace: Path) -> HostStartOutcome:
     if started.returncode == HostStartOutcome.REUSED:
         return HostStartOutcome.REUSED
     return HostStartOutcome.REFUSED
+
+
+def serve_held(
+    workspace: Path,
+    data_root_named: Path | None = None,
+    *,
+    port: int = 0,
+    resident: bool = False,
+    no_resident: bool = False,
+) -> tuple[int, str]:
+    """Start or reuse `workspace`'s Host as this process's own: the alphalattice MCP server's
+    start, which runs outside its agent's sandbox, so the Host never takes a turn's token.
+
+    It runs the CLI's own `serve --detach --no-browser` with `HOST_HELD_VARIABLE`, so on Windows
+    the Host stays in this server's Job and ends with it, and returns that launch's exit status
+    and what it printed: the launch line with its key, a reuse, or a typed refusal; a launch
+    past `START_SECONDS` is a refusal with nothing printed.
+    ``data_root_named`` is the workspace's recorded root, or the one the data-root owner chose
+    for an unbound workspace; ``port``, ``resident`` and ``no_resident`` are the launch's own
+    settings.
+
+    These interpreters run with the person's own token, so they import only from the
+    installation: each runs isolated (`-I`: no working directory, user site or `PYTHON*`
+    variable), its environment carries no `PYTHON*` variable, and the Host's own spawn names
+    the installation's source root alone (`web_launcher._detach`). Nor does an inherited data
+    root reach it: the root is the one named here, or the CLI's own default.
+    """
+    environment = process_config().child_environment()
+    for name in [name for name in environment if name.upper().startswith("PYTHON")]:
+        del environment[name]
+    environment.pop(DATA_ROOT_ENV, None)
+    environment[HOST_HELD_VARIABLE] = "1"
+    if data_root_named is not None:
+        environment[DATA_ROOT_ENV] = str(data_root_named)
+    try:
+        started = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-m",
+                "alphalattice.control.product_host.composition.entry",
+                "serve",
+                "--workspace",
+                str(workspace),
+                "--port",
+                str(port),
+                "--detach",
+                "--no-browser",
+                *(["--resident"] if resident else []),
+                *(["--no-resident"] if no_resident else []),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=environment,
+            timeout=START_SECONDS,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        return HostStartOutcome.REFUSED, ""
+    return started.returncode, started.stdout.decode("utf-8", "replace")
 
 
 def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConnection] | None:

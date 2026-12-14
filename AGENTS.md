@@ -161,9 +161,9 @@ Claude Code startup and network permission are separate. Declare a Terminal pane
 
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. Only without a Terminal panel route should Claude Code offer the
-command for the person's terminal. On Windows Codex, run the attached command in a long-lived
-command session and keep its stdin open. Apply `terminal_environment` first if offered.
-Keep the session handle and run `alphalattice host stop` before releasing it.
+command for the person's terminal. On Windows Codex, a turn's serve is refused before launch:
+call the alphalattice MCP tool `serve_workspace` with its `mcp_tool` arguments, which starts
+the Host outside the turn's sandbox, then retry. Without that tool, tell the person and stop.
 
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.

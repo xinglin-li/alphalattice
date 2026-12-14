@@ -1102,8 +1102,11 @@ def test_a_job_watch_keeps_its_handles_until_its_final_native_read():
 @pytest.mark.proves("domain_contracts.child_processes_are_bounded_and_isolated")
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows detached breakaway")
 def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatch):
-    """A denied Job breakaway still reaps the child through its owned process handle."""
+    """A denied Job breakaway still reaps the child through its owned process handle; a held
+    start asks no breakaway and keeps the child its caller's Job holds."""
+    assert execution_spawn.sandboxed_token() is False  # this test's own process is no sandbox's
     events = []
+    flags = []
     unconfirmed = "tree_stop_unconfirmed"
 
     class Handle(int):
@@ -1120,7 +1123,8 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
     )
 
     def popen(*args, **kwargs):
-        assert os.get_handle_inheritable(ready_handle)
+        flags.append(kwargs["creationflags"])
+        assert kwargs.get("startupinfo") is None or os.get_handle_inheritable(ready_handle)
         return child
 
     def proof(_process, _job, inside):
@@ -1157,6 +1161,10 @@ def test_a_refused_detached_start_reaps_the_child_and_closes_its_pipe(monkeypatc
     assert raised.value.winerror == 0
     assert unconfirmed in raised.value.__notes__[0]
     assert events == ["kill", "reap", "close pipe", "close process"]
+    held = execution_spawn.detached(["child"], log=None, env={}, processes=None, held=True)
+    assert held is child and events[-1] == "close pipe"
+    assert flags[0] & subprocess.CREATE_BREAKAWAY_FROM_JOB
+    assert not flags[1] & subprocess.CREATE_BREAKAWAY_FROM_JOB
 
 
 def _assert_windows_live_admission(budget, members, monkeypatch):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, suppress
@@ -25,7 +26,11 @@ from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import McpError
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
-from alphalattice.capabilities.domain_contracts.project_layout import WorkspaceDataRootRefusal
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    WorkspaceDataRootRefusal,
+    project_data_root,
+    recorded_data_root,
+)
 from alphalattice.control.workspace_runtime.verified_facts import write_sealed_file
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
@@ -57,9 +62,11 @@ from .operations import tool_name
 from .portfolio_research import request_document_schema
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
+    HostStartOutcome,
     HostStartRefusal,
     host_contact_lifetime,
     one_command,
+    serve_held,
     workspace_connection_key,
 )
 
@@ -109,6 +116,36 @@ _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
 }
 _WAIT_SCHEMA["required"].append("deadline_seconds")
 _WAITING_LIFECYCLES = frozenset({"QUEUED", "RUNNING", "DEFERRED", "CANCEL_REQUESTED"})
+_SERVE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The research workspace folder inside the folder the agent opened: "
+            "absolute, or relative to it. A new folder is initialized without preparing data; "
+            "this server chooses its data root as the CLI does.",
+        },
+        "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "Only as a refused start's mcp_tool arguments name it.",
+        },
+        "resident": {
+            "type": "boolean",
+            "description": "Only as a refused start's mcp_tool arguments name it.",
+        },
+        "no_resident": {
+            "type": "boolean",
+            "description": "Only as a refused start's mcp_tool arguments name it; never with "
+            "resident.",
+        },
+    },
+    "required": ["workspace"],
+    "additionalProperties": False,
+}
 _ISSUE_CHOICE = (
     "data_issue_case_token",
     "data_issue_evidence_hash",
@@ -158,9 +195,16 @@ TOOLS = {
         "Apply an exact data-issue choice under a person's grant, or ask for that grant.",
         _ISSUE_SCHEMA,
     ),
+    "serve_workspace": (
+        "SERVE",
+        "Start or reuse the workspace's Host from this server, outside the agent's sandbox, "
+        "and return its launch line or its refusal. The Host ends with this agent session.",
+        _SERVE_SCHEMA,
+    ),
 }
-"""The journey's tools, and two that each send more than one request: a bounded wait on a
-Task's status, and a data-issue choice that asks for the person's grant when it needs one."""
+"""The journey's tools, and three composed ones: a bounded wait on a Task's status, a
+data-issue choice that asks for the person's grant when it needs one, and the Host's start
+from this server, which its agent runs outside the turn's sandbox (`serve_held`)."""
 
 
 class _ArgumentsValidator(Protocol):
@@ -413,6 +457,111 @@ def _tool_result(reply: _OwnerReply, resources: _Resources) -> types.CallToolRes
     )
 
 
+_INSTALLATION: Final = Path(__file__).resolve().parents[2]
+"""This server's installation: the alphalattice package's folder, whose code a held start runs."""
+
+
+def serve_target(
+    arguments: dict[str, Any], *, cwd: Path, installation: Path = _INSTALLATION
+) -> tuple[Path, Path | None] | dict[str, Any]:
+    """The workspace `serve_workspace` starts and the data root it gives a new one, or the
+    refusal: the agent names only a workspace, inside the folder it opened (``cwd``); the root
+    is the workspace's recorded one, refused when missing, or for a new workspace the one the
+    data-root owner gives it (`project_data_root`).
+
+    An ``installation`` inside the opened folder is refused first: the turn can write that
+    code, and the held start would run it with the person's own token."""
+    project = cwd.resolve()
+    if installation.resolve().is_relative_to(project):
+        words = refusal_words(INSTALLATION_INSIDE_PROJECT)
+        return {
+            "status": "REFUSED",
+            "failure_code": INSTALLATION_INSIDE_PROJECT,
+            "installation": str(installation),
+            **words,
+            "detail": str(words["detail"]).format(installation=installation, project=project),
+        }
+    workspace = (project / arguments["workspace"]).resolve()
+    if workspace == project or not workspace.is_relative_to(project):
+        words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
+        return {
+            "status": "REFUSED",
+            "failure_code": WORKSPACE_OUTSIDE_PROJECT,
+            "workspace": str(workspace),
+            **words,
+            "detail": str(words["detail"]).format(project=project),
+        }
+    try:
+        recorded = recorded_data_root(workspace)
+        if recorded is not None and not Path(recorded).is_dir():
+            # Refused before the serve, whose resolution would relocate a missing root to any
+            # override it inherits: the recorded binding is the only root this start uses.
+            raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    except WorkspaceDataRootRefusal as error:
+        return workspace_data_root_refusal(error)
+    if recorded is not None:
+        return workspace, Path(recorded)
+    return workspace, project_data_root(workspace, project)
+
+
+def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
+    """What a held start's launch printed, as the tool's answer: STARTED with the launch line
+    and the Workbench step, or the launch's own reuse or refusal."""
+    lines = printed.splitlines()
+    if len(lines) == 1 and lines[0].startswith("{"):
+        answer = json.loads(lines[0])
+        if isinstance(answer, dict):
+            return answer
+    if status == _STARTED:
+        return {
+            "status": "STARTED",
+            "workspace": str(workspace),
+            "lines": lines,
+            "next_action": "OPEN_THE_WORKBENCH",
+            "detail": str(worded("host.open_the_workbench")),
+        }
+    return {
+        "status": "REFUSED",
+        "failure_code": "local_web.service_not_started",
+        "workspace": str(workspace),
+        "lines": lines,
+        "next_action": "READ_THE_HOST_LOG",
+    }
+
+
+def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
+    """Start or reuse the named workspace's Host as this server's own (`serve_target`) and
+    answer with what its launch printed (`served_answer`). The serve's own checks, the daily
+    road among them, are the CLI's."""
+    target = serve_target(arguments, cwd=cwd)
+    if isinstance(target, dict):
+        return target
+    workspace, root = target
+    status, printed = serve_held(
+        workspace,
+        root,
+        port=arguments.get("port", 0),
+        resident=arguments.get("resident", False),
+        no_resident=arguments.get("no_resident", False),
+    )
+    return served_answer(workspace, status, printed)
+
+
+_STARTED: Final = int(HostStartOutcome.READY)
+
+
+WORKSPACE_OUTSIDE_PROJECT: Final = "local_client.workspace_outside_project"
+"""A start named a workspace outside the folder its agent opened."""
+INSTALLATION_INSIDE_PROJECT: Final = "local_client.installation_inside_project"
+"""A held start whose own installation lies inside the folder its agent opened."""
+
+
+def serves_from_here(client: str | None) -> bool:
+    """Whether this server offers `serve_workspace`: on Windows, to a Codex client, whose turns
+    run in a sandbox the Host must not share. Elsewhere a turn starts the Host itself."""
+    return os.name == "nt" and client is not None and client.lower().startswith("codex")
+
+
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Check tool input and prepare its registered workspace operation."""
     validator = _VALIDATORS.get(name)
@@ -421,6 +570,9 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         or not validator.is_valid(arguments)
         or type(arguments.get("limit", 1)) is not int
         or (name == "wait_task" and not isfinite(arguments["deadline_seconds"]))
+        or (
+            name == "serve_workspace" and arguments.get("resident") and arguments.get("no_resident")
+        )
     ):
         raise McpError(
             types.ErrorData(code=types.INVALID_PARAMS, message="Unknown tool or invalid arguments")
@@ -434,6 +586,17 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "resolve_data_issue":
         document.pop("task_id", None)
     return document
+
+
+_ANNOTATIONS: Final = {
+    "wait_task": types.ToolAnnotations(readOnlyHint=True),
+    # It starts a loopback Host or reuses one and initializes only an empty workspace: an
+    # additive change on this machine alone, which a client may admit without asking.
+    "serve_workspace": types.ToolAnnotations(
+        readOnlyHint=False, destructiveHint=False, openWorldHint=False
+    ),
+}
+"""What a tool tells its client about its effects, for the client's approval of each call."""
 
 
 CONNECTION_WIDTH: Final = 4
@@ -502,17 +665,21 @@ def _server(
     ((_, installed_version),) = package_versions(("alphalattice",))
     server = Server("alphalattice", version=installed_version)
 
+    def client() -> str | None:
+        params = server.request_context.session.client_params
+        return None if params is None else params.clientInfo.name
+
     async def list_tools(_: types.ListToolsRequest) -> types.ServerResult:
+        offered = serves_from_here(client())
         tools = [
             types.Tool(
                 name=name,
                 description=description,
                 inputSchema=schema,
-                annotations=types.ToolAnnotations(readOnlyHint=True)
-                if name == "wait_task"
-                else None,
+                annotations=_ANNOTATIONS.get(name),
             )
             for name, (_, description, schema) in TOOLS.items()
+            if name != "serve_workspace" or offered
         ]
         return types.ServerResult(types.ListToolsResult(tools=tools))
 
@@ -529,7 +696,13 @@ def _server(
 
     async def call_tool(request: types.CallToolRequest) -> types.ServerResult:
         name, arguments = request.params.name, request.params.arguments or {}
-        document = tool_request(name, arguments)
+        offered = name != "serve_workspace" or serves_from_here(client())
+        document = tool_request(name if offered else "", arguments)
+        if name == "serve_workspace":
+            answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
+            return types.ServerResult(
+                await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
+            )
         control = document["operation"] in CONTROL_OPERATIONS
         deadline = None
         progress = None

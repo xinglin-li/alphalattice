@@ -101,6 +101,7 @@ class StageFailureCause(ContractModel):
         row_count: The source's recorded row count, or its recorded unknown marker.
         sanitizer_code: The source sanitizer's recorded subcode, when supplied.
         traceback: The raising stack's file names, line numbers and function names.
+        paths: The paths a refused operating-system call named, each whole.
     """
 
     exception_type: str = Field(min_length=1, max_length=120)
@@ -112,12 +113,13 @@ class StageFailureCause(ContractModel):
     row_count: Annotated[int, Field(ge=0, strict=True)] | Literal["UNKNOWN"] | None = None
     sanitizer_code: str | None = Field(default=None, max_length=120)
     traceback: tuple[str, ...] | None = Field(default=None, max_length=16)
+    paths: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=2)
 
     @model_serializer(mode="wrap")
     def serialize_recorded_facts(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         """Omit facts absent from earlier causes so their recorded hashes still verify."""
         fields = handler(self)
-        for key in ("row_count", "sanitizer_code", "traceback"):
+        for key in ("row_count", "sanitizer_code", "traceback", "paths"):
             if fields.get(key) is None:
                 fields.pop(key, None)
         return fields

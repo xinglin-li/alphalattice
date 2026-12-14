@@ -503,6 +503,75 @@ def ambient_job_probe(
     )
 
 
+_TOKEN_QUERY = 0x0008
+_TOKEN_INTEGRITY_LEVEL = 25
+_TOKEN_IS_APP_CONTAINER = 29
+_MEDIUM_INTEGRITY = 0x2000
+
+
+def sandboxed_token() -> bool:
+    """Whether this Windows process holds an agent sandbox's token: a restricted token, an
+    AppContainer, or an integrity level below medium; False on any other platform.
+
+    It reads the process's own token, so it judges what the process can write, not what its
+    caller says it is. A token it cannot read counts as sandboxed: the start it gates fails
+    closed.
+    """
+    if sys.platform != "win32":
+        return False
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.IsTokenRestricted.argtypes = [wintypes.HANDLE]
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)
+    ):
+        return True
+    try:
+        container = wintypes.DWORD()
+        size = wintypes.DWORD()
+        if not advapi32.GetTokenInformation(
+            token,
+            _TOKEN_IS_APP_CONTAINER,
+            ctypes.byref(container),
+            ctypes.sizeof(container),
+            ctypes.byref(size),
+        ):
+            return True
+        label = ctypes.create_string_buffer(64)
+        if not advapi32.GetTokenInformation(
+            token, _TOKEN_INTEGRITY_LEVEL, label, len(label), ctypes.byref(size)
+        ):
+            return True
+        sid = ctypes.cast(label, ctypes.POINTER(ctypes.c_void_p))[0]
+        integrity = advapi32.GetSidSubAuthority(sid, advapi32.GetSidSubAuthorityCount(sid)[0] - 1)
+        return (
+            bool(advapi32.IsTokenRestricted(token))
+            or bool(container.value)
+            or integrity[0] < _MEDIUM_INTEGRITY
+        )
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def descriptor_name(descriptor: int) -> str:
     """How a child started with ``inherit=descriptor`` names it: its handle on Windows, where a
     child inherits handles, and its number elsewhere."""
@@ -529,9 +598,14 @@ def detached(
     env: dict[str, str],
     processes: ProcessObservations,
     inherit: int | None = None,
+    held: bool = False,
 ) -> subprocess.Popen[bytes]:
     """Start a workspace-owned Host outside the launching turn's process group; it inherits the
-    one descriptor ``inherit`` names besides its standard streams."""
+    one descriptor ``inherit`` names besides its standard streams.
+
+    On Windows a ``held`` start asks no Job breakaway: the Host stays in its caller's Job and
+    ends with it, as a Host started by a process its agent runs outside the turn's sandbox,
+    whose own Job admits no breakaway, does. Any other start must prove it left every Job."""
     args = _command(args)
     common: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
@@ -554,11 +628,9 @@ def detached(
         ctypes.POINTER(ctypes.c_int),
     ]
     in_job = ctypes.c_int()
-    flags = (
-        subprocess.CREATE_NO_WINDOW
-        | subprocess.CREATE_NEW_PROCESS_GROUP
-        | subprocess.CREATE_BREAKAWAY_FROM_JOB
-    )
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    if not held:
+        flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
     common["stdin"] = subprocess.PIPE
     handle = None if inherit is None else int(descriptor_name(inherit))
     inheritable = False if handle is None else os.get_handle_inheritable(handle)
@@ -580,10 +652,10 @@ def detached(
         if handle is not None and not inheritable:
             os.set_handle_inheritable(handle, False)
         native: Any = child
-        proved = kernel32.IsProcessInJob(
+        proved = held or kernel32.IsProcessInJob(
             ctypes.c_void_p(int(native._handle)), None, ctypes.byref(in_job)
         )
-        if not proved or in_job.value:
+        if not proved or (in_job.value and not held):
             denied = PermissionError("local_web.detached_breakaway_denied")
             denied.winerror = ctypes.get_last_error() if not proved else 0
             raise denied

@@ -67,6 +67,8 @@ from alphalattice.interface.local_application.failure_codes import OccupiedHost,
 from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
+    HOST_HELD_VARIABLE,
+    HOST_IN_AGENT_SANDBOX,
     HOST_RESIDENT_INVALID,
     HOST_START_REPLY_PREFIX,
     HOST_START_REPLY_VARIABLE,
@@ -224,6 +226,7 @@ def _refusal(
     workspaces: list[str] | None = None,
     launch_binding: dict[str, str] | None = None,
     reply_to_parent: bool = False,
+    mcp_tool: dict[str, object] | None = None,
 ) -> HostStartOutcome:
     """Print a launch's refusal as an answer: its code, its words and its way on."""
     answer: dict[str, object] = {
@@ -248,6 +251,8 @@ def _refusal(
         answer["host_log"] = host_log
     if workspaces is not None:
         answer["workspaces"] = workspaces
+    if mcp_tool is not None:
+        answer["mcp_tool"] = mcp_tool
     line = json.dumps(answer | (launch_binding or {}) | (occupied_host or {}))
     if reply_to_parent:
         # The implicit launcher reserves this diagnostic line for the typed refusal.
@@ -287,26 +292,34 @@ def attached_child(command: list[str], *, env: dict[str, str]) -> int:
 
 
 def _spawn_detached(
-    command: list[str], log: Any, key: str, ready: int | None = None
+    command: list[str], log: Any, key: str, ready: int | None = None, *, held: bool = False
 ) -> subprocess.Popen[bytes]:
     """Start the Host apart from this process: its own process group (session), no console
     window and no standard input, and out of this process's Job where the Job allows it (a
     Codex turn ends its shell's children, by its tree or its Job).
 
     Denied Job breakaway raises; no still-held child is started. ``ready``, a pipe's write
-    end, is the one descriptor the Host inherits: it writes there once it serves.
+    end, is the one descriptor the Host inherits: it writes there once it serves. A ``held``
+    start asks no breakaway: its Host ends with its holder's Job.
     """
-    # The new interpreter imports this same source, as `entry.serve` gives its child.
+    # The new interpreter imports this same source, as `entry.serve` gives its child; a held
+    # Host names it on its command line instead and takes no `PYTHON*` variable (`_held_launch`).
     source = str(Path(__file__).resolve().parents[4])
     environment = process_config().child_environment()
-    inherited = environment.get("PYTHONPATH")
+    if held:
+        for name in [name for name in environment if name.upper().startswith("PYTHON")]:
+            del environment[name]
+    else:
+        inherited = environment.get("PYTHONPATH")
+        environment |= {
+            "PYTHONPATH": source + os.pathsep + inherited if inherited else source,
+            "PYTHONFAULTHANDLER": "1",
+        }
     environment |= {
-        "PYTHONPATH": source + os.pathsep + inherited if inherited else source,
-        "PYTHONFAULTHANDLER": "1",
         LAUNCH_KEY_VARIABLE: key,
         **({} if ready is None else {READY_VARIABLE: spawn.descriptor_name(ready)}),
     }
-    return spawn.detached(command, log=log, env=environment, inherit=ready)
+    return spawn.detached(command, log=log, env=environment, inherit=ready, held=held)
 
 
 def _names_a_host(workspace: Path) -> bool:
@@ -398,7 +411,7 @@ def _detach(
     host_interpreter: Path | None = None,
     new_research: bool = False,
     *,
-    reply_to_parent: bool = False,
+    held: bool = False,
 ) -> HostStartOutcome:
     """Start a detached Host and return once it serves, as a daemon's start does.
 
@@ -416,10 +429,10 @@ def _detach(
     residency = ["--resident"] if getattr(arguments, "resident", False) else []
     if getattr(arguments, "no_resident", False):
         residency.append("--no-resident")
+    module = "alphalattice.control.product_host.composition.web_launcher"
     command = [
         str(host_interpreter) if host_interpreter is not None else sys.executable,
-        "-m",
-        "alphalattice.control.product_host.composition.web_launcher",
+        *(_held_launch(module) if held else ["-m", module]),
         "--workspace",
         str(arguments.workspace),
         "--port",
@@ -430,7 +443,7 @@ def _detach(
     reader, writer = os.pipe()
     try:
         with _open_launch_log(log_path) as log:
-            host = _spawn_detached(command, log, key, writer)
+            host = _spawn_detached(command, log, key, writer, held=held)
     except PermissionError as error:
         os.close(reader)
         raced = connect_current_host(arguments.workspace, READY_SECONDS)
@@ -442,38 +455,19 @@ def _detach(
             f"{panel_host}.product-host.terminal-panel", {}
         )
         panel = os.name == "nt" and capability.get("availability") == "probed"
-        session = agent_session(process_config().public)
-        codex = session is not None and session[0] == "codex"
-        message_id = "host.start.breakaway_denied"
-        if codex:
-            message_id += ".codex"
-        elif panel:
-            message_id += ".panel"
+        message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
         win32_error = error.winerror if sys.platform == "win32" else None
-        root = str(data_root().resolve())
         terminal_environment = None
         with suppress(WorkspaceDataRootRefusal):  # an unreadable manifest must decide on retry
             if recorded_data_root(arguments.workspace) is None:
-                terminal_environment = {DATA_ROOT_ENV: root}
+                terminal_environment = {DATA_ROOT_ENV: str(data_root().resolve())}
         routes = runtime_json("config/registries/refusals.json")["entries"][
             DETACHED_BREAKAWAY_DENIED
         ]
-        terminal = terminal_serve_command(
-            arguments.workspace, port=arguments.port, new_research=new_research, foreground=codex
-        )
-        if codex:
-            terminal.extend(("--stop-on-stdin", *residency))
-        terminal_routes = routes["codex_terminal_routes" if codex else "terminal_routes"]
         return _refusal(
             DETACHED_BREAKAWAY_DENIED,
             str(worded(message_id)),
-            (
-                "SERVE_IN_CODEX_COMMAND_SESSION"
-                if codex
-                else "SERVE_FROM_THE_HOST_TERMINAL_PANEL"
-                if panel
-                else "SERVE_FROM_A_PERSON_OWNED_TERMINAL"
-            ),
+            "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
             message_id=message_id,
             launch_context={
                 "win32_error": win32_error,
@@ -481,20 +475,73 @@ def _detach(
                 if sys.platform == "win32"
                 else None,
             },
-            terminal_routes=terminal_routes,
-            terminal_command=terminal,
+            terminal_routes=routes["terminal_routes"],
+            terminal_command=terminal_serve_command(
+                arguments.workspace, port=arguments.port, new_research=new_research
+            ),
             terminal_environment=terminal_environment,
-            launch_binding={"workspace": str(arguments.workspace.resolve()), "data_root": root}
-            if codex
-            else None,
-            reply_to_parent=reply_to_parent and codex,
         )
     except BaseException:
         os.close(reader)
         raise
     finally:
         os.close(writer)  # the Host holds the one write end left, so its end closes the pipe
-    return _heard_from(arguments, host, reader, log_path, key)
+    return _heard_from(arguments, host, reader, log_path, key, held=held)
+
+
+def _held_launch(module: str) -> list[str]:
+    """How a held Host's interpreter runs `module`: isolated (`-I`: no working directory, user
+    site or `PYTHON*` variable), its import path the installation's own source root alone, for a
+    checkout's retrieval interpreter that does not install it; faulthandler by option, as no
+    variable may carry it (`serve_held`)."""
+    source = str(Path(__file__).resolve().parents[4])
+    run = (
+        f"import runpy, sys; sys.path.insert(0, {source!r}); "
+        f"runpy.run_module({module!r}, run_name='__main__', alter_sys=True)"
+    )
+    return ["-I", "-X", "faulthandler", "-c", run]
+
+
+def _sandboxed_start(
+    arguments: argparse.Namespace, held: bool, serving: bool, *, reply_to_parent: bool
+) -> HostStartOutcome | None:
+    """Refuse a Windows Host start that would run under an agent sandbox's token, before any
+    launch: every start whose own process token reads as a sandbox's (`spawn.sandboxed_token`),
+    the held launch and the serving entry alike, whatever a launch key or the held marker says,
+    and a Codex session's own start, attached or detached.
+
+    A command a Codex turn runs holds that turn's sandbox token, which its children keep
+    whatever Job they leave, and that token is denied the data root's writes. The Host starts
+    from the alphalattice MCP server instead, which Codex runs with the person's own token
+    (`serve_held`); the answer names that tool and its arguments, with the launch's own port and
+    residency. The server chooses the data root itself, as the data-root owner does.
+    """
+    if os.name != "nt":
+        return None
+    session = agent_session(process_config().public)
+    codex = session is not None and session[0] == "codex"
+    # Every Windows start reads its own token, whatever a launch key or the held marker says;
+    # a Codex session's own start is refused even with a token that reads clean.
+    if not spawn.sandboxed_token() and (not codex or held or serving):
+        return None
+    workspace, root = str(arguments.workspace.resolve()), str(data_root().resolve())
+    tool_arguments: dict[str, object] = {"workspace": workspace}
+    if arguments.port:
+        tool_arguments["port"] = arguments.port
+    if arguments.resident_named:
+        tool_arguments["resident"] = True
+    if arguments.no_resident:
+        tool_arguments["no_resident"] = True
+    message_id = "host.start.codex_mcp"
+    return _refusal(
+        HOST_IN_AGENT_SANDBOX,
+        str(worded(message_id)),
+        "SERVE_WITH_THE_MCP_TOOL",
+        message_id=message_id,
+        launch_binding={"workspace": workspace, "data_root": root},
+        reply_to_parent=reply_to_parent,
+        mcp_tool={"server": "alphalattice", "name": "serve_workspace", "arguments": tool_arguments},
+    )
 
 
 def _heard_from(
@@ -503,6 +550,8 @@ def _heard_from(
     reader: int,
     log_path: Path,
     key: str,
+    *,
+    held: bool = False,
 ) -> HostStartOutcome:
     """The detached start's answer from its Host: served once its ready byte came and it serves
     `HOST_STOP`; its own refusal, read from the log it left, once it ended; else stopped as not
@@ -531,7 +580,9 @@ def _heard_from(
             if "HOST_STOP" in answered.get("operation_fields", {}):
                 observed = [line for line in text.splitlines() if line.startswith(_OBSERVED)]
                 launch = launch.replace(HANDED_KEY, f"key={key}")
-                return _served(arguments, "\n".join([launch, *observed[:1]]), host, log_path)
+                return _served(
+                    arguments, "\n".join([launch, *observed[:1]]), host, log_path, held=held
+                )
     spawn.stop_tree(host.pid)
     return _refusal(
         "local_web.detached_host_not_ready",
@@ -582,6 +633,8 @@ def _served(
     launch: str,
     host: subprocess.Popen[bytes],
     log_path: Path,
+    *,
+    held: bool = False,
 ) -> HostStartOutcome:
     """Say plainly that it STARTED and where; relay the launch line, the one link that opens the
     Workbench (the Host's bare address opens no session); say how it lives, and name the next
@@ -600,9 +653,14 @@ def _served(
         if not getattr(arguments, "resident", False)
         else ""
     )
+    lives = (
+        "runs with the alphalattice MCP server that started it and ends with its agent session"
+        if held and sys.platform == "win32"
+        else "runs apart from the shell that started it and outlives it"
+    )
     print(
-        f"Loopback only. This Host (process {host.pid}) runs apart from the shell that "
-        f"started it and outlives it; `{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
+        f"Loopback only. This Host (process {host.pid}) {lives}; "
+        f"`{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
         flush=True,
     )
     step = workbench_step(process_config().public) if arguments.no_browser else None
@@ -868,7 +926,15 @@ def main(
     configured = configured_residency()
     if configured is None:
         return refuse_residency_setting()
+    arguments.resident_named = arguments.resident  # the launch's own choice, before the default
     arguments.resident = not arguments.no_resident and (arguments.resident or configured)
+    held = consume_secret(HOST_HELD_VARIABLE) is not None
+    reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
+    serving = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
+    if (
+        sandboxed := _sandboxed_start(arguments, held, serving, reply_to_parent=reply_to_parent)
+    ) is not None:
+        return sandboxed if reply_to_parent else _public_start_exit(sandboxed)
     if not native_threads_prepared:
         if (
             arguments.detach
@@ -882,10 +948,7 @@ def main(
             return refusal
         prepare_native_threads(arguments.workspace)
     if arguments.detach:
-        reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
-        outcome = _detach(
-            arguments, host_interpreter, new_research, reply_to_parent=reply_to_parent
-        )
+        outcome = _detach(arguments, host_interpreter, new_research, held=held)
         return outcome if reply_to_parent else _public_start_exit(outcome)
     if (
         process_config().secret(LAUNCH_KEY_VARIABLE) is None

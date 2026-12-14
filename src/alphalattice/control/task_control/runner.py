@@ -8,6 +8,7 @@ second store (a graph checkpoint) holds a Task's progress.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -197,6 +198,45 @@ def _untyped_stage_cause(error: BaseException, *, detail: str = "") -> StageFail
     )
 
 
+WRITE_DENIED: Final = "workspace_runtime.write_denied"
+"""A stage's write the operating system refused (`denied_write`)."""
+
+
+def denied_write(error: BaseException) -> StageExecutionResult | None:
+    """Block a stage whose write the operating system refused, by its typed code, with the
+    refused operation and every path the refusal named, whole; None for any other error.
+
+    The operation is the function that made the refused call, read from the raising frame, and
+    the paths are the error's own, so the block says which write was refused where rather than
+    a message cut to a code's length. The cause keeps each path whole in its ``paths``; its
+    400-character ``detail`` always opens with the operation, and shows the paths' end when
+    they are longer than the rest of it.
+    """
+    if not isinstance(error, PermissionError) or error.filename is None:
+        return None
+    trace = error.__traceback__
+    while trace is not None and trace.tb_next is not None:
+        trace = trace.tb_next
+    named = ("unknown",)
+    if trace is not None:
+        module = trace.tb_frame.f_globals.get("__name__", "")
+        code = trace.tb_frame.f_code
+        named = (f"{module}.{code.co_qualname}".lstrip("."), code.co_name)
+    paths = tuple(
+        os.fsdecode(name) if isinstance(name, (str, bytes)) else str(name)
+        for name in (error.filename, error.filename2)
+        if name is not None
+    )
+    operation = named[0] if len(named[0]) <= 200 else named[1][:200]
+    detail = f"{operation}: {' -> '.join(paths)}"
+    if len(detail) > 400:
+        detail = f"{operation}: ...{' -> '.join(paths)[len(detail) - 397 :]}"
+    cause = _untyped_stage_cause(error).model_copy(update={"detail": detail, "paths": paths})
+    return StageExecutionResult(
+        StageDisposition.BLOCKED, failure_code=WRITE_DENIED, failure_cause=cause
+    )
+
+
 type _StageScope = Callable[[], AbstractContextManager[object]]
 
 
@@ -229,6 +269,8 @@ def _bounded_raise(
             raise
         if getattr(error, "failure_class", None) or attempt < REPEATED_STAGE_RAISES:
             raise
+        if (denied := denied_write(error)) is not None:
+            return denied
         _LOG.exception("a stage raised on attempt %s; it is blocked, not resumed", attempt)
         return StageExecutionResult(
             StageDisposition.BLOCKED,
@@ -1203,6 +1245,7 @@ class _LogHeartbeatStore:
 
 
 __all__ = [
+    "WRITE_DENIED",
     "StageDisposition",
     "StageExecutionResult",
     "TaskControlRunner",
@@ -1210,6 +1253,7 @@ __all__ = [
     "TaskHeartbeatReader",
     "TaskHeartbeatReadout",
     "TaskLastSeen",
+    "denied_write",
     "heartbeat_store_path",
     "task_last_seen",
 ]

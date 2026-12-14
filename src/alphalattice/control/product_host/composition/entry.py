@@ -17,6 +17,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     apply_data_root_option,
     hand_on_launch,
+    project_data_root,
     recorded_data_root,
     resolve_playpen_root,
     resolve_workspace_data_root,
@@ -144,12 +145,9 @@ def serve(arguments: list[str]) -> int:
         # The checkout shim's sys.path bootstrap does not reach a new interpreter.
         # Give that child the same checkout source, even when its environment has
         # dependencies installed without an editable package installation.
+        # Its import path is the installation's own source alone, never an inherited one.
         environment = process_config().child_environment()
-        source = str(root / "src")
-        inherited_path = environment.get("PYTHONPATH")
-        environment["PYTHONPATH"] = (
-            source + os.pathsep + inherited_path if inherited_path else source
-        )
+        environment["PYTHONPATH"] = str(root / "src")
         return attached_child(
             [
                 str(interpreter),
@@ -266,15 +264,8 @@ def _bind_workspace_data_root(workspace: Path, *, require_matching_override: boo
 
         session = agent_session(environ)
         if session is not None and session[0] == "codex":
-            project = Path.cwd().resolve()
-            target = workspace.resolve()
-            local = project / "alphalattice-data"
-            if (
-                target != project
-                and target.is_relative_to(project)
-                and not target.is_relative_to(local)
-                and local.resolve() == local
-            ):
+            local = project_data_root(workspace, Path.cwd())
+            if local is not None:
                 declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
                 return
     chosen, relocate = resolve_workspace_data_root(

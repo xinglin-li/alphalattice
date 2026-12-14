@@ -266,11 +266,25 @@ def ambient_job_probe(args: list[str], *, creationflags: int) -> subprocess.Comp
 
 
 def detached(
-    args: list[str], *, log: Any, env: dict[str, str], inherit: int | None = None
+    args: list[str],
+    *,
+    log: Any,
+    env: dict[str, str],
+    inherit: int | None = None,
+    held: bool = False,
 ) -> subprocess.Popen[bytes]:
     """Start a workspace-owned Host outside the launching turn's process group; it inherits the
-    one descriptor ``inherit`` names (`descriptor_name`) besides its standard streams."""
-    return child_process.detached(args, log=log, env=env, processes=psutil, inherit=inherit)
+    one descriptor ``inherit`` names (`descriptor_name`) besides its standard streams. A
+    ``held`` start stays in its caller's Windows Job (`child_process.detached`)."""
+    return child_process.detached(
+        args, log=log, env=env, processes=psutil, inherit=inherit, held=held
+    )
+
+
+def sandboxed_token() -> bool:
+    """Whether this Windows process holds an agent sandbox's token
+    (`child_process.sandboxed_token`)."""
+    return child_process.sandboxed_token()
 
 
 def descriptor_name(descriptor: int) -> str:
