@@ -1,17 +1,14 @@
-"""The operation registry: every typed operation, its CLI name and its fields.
+"""The registry of typed operations, their fields and their public CLI commands.
 
-The operations are the ``PortfolioResearchOperation`` literal; their fields are the request's
-own field contract; which only read is the activity ledger's ``READ_OPERATIONS``. This module
-reads those owners rather than copying them, and derives from them the one thing nobody kept:
-each operation's name in the CLI grammar, ``alphalattice <noun> <verb>``. The gate
-(``devtools.architecture.operation_registry``) checks that the owners agree with each other and
-with the Host's routes, so a new operation cannot be registered in one place and missed in
-another.
+``PortfolioResearchOperation`` names the operations, the request contracts define
+their fields, and the activity ledger's ``READ_OPERATIONS`` identifies reads. Public
+operations have CLI names in the form ``alphalattice <noun> <verb>``. Internal
+operations may be called by Host routes and have no installed CLI name.
+The registry guard checks that those owners agree with the Host's routes.
 
-The CLI does not import this module: it reads the table this module writes beside itself,
-``operations.json`` (each command's operation, each operation's fields, each field's JSON
-types), with the standard library, so a command costs a process start and nothing more (K1).
-The gate refuses a table that is not ``table()``.
+The CLI reads the generated ``operations.json`` table with the standard library.
+It contains command names, operation fields and their JSON types. The guard
+checks the table against ``table_text()``'s generated output.
 """
 
 from __future__ import annotations

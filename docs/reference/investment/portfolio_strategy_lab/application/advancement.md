@@ -1,6 +1,6 @@
 # alphalattice.investment.portfolio_strategy_lab.application.advancement
 Date: 2026-09-26
 
-What `ADVANCE_TO_WATERMARK` produces: lane coverage, domain receipts, one intersection.
+Portfolio advancement collects lane coverage and receipts and intersects their session axes.
 
 ::: alphalattice.investment.portfolio_strategy_lab.application.advancement

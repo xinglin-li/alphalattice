@@ -1,6 +1,6 @@
 # alphalattice.investment.portfolio_strategy_lab
 Date: 2026-09-26
 
-Development-only Portfolio Strategy Lab.
+Portfolio application contracts and development research studies.
 
 ::: alphalattice.investment.portfolio_strategy_lab

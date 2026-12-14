@@ -1,4 +1,7 @@
-"""Configure, bind and inspect a project's native Session for research; no hooks."""
+"""Configure, bind and inspect a project's native Session for research.
+
+Setup removes retired product hooks. The Host reads Session observations after binding.
+"""
 
 from __future__ import annotations
 

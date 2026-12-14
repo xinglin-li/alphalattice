@@ -1,4 +1,4 @@
-"""The durable authority of a workspace's research Tasks, on the machine's log."""
+"""Workspace research Tasks on the machine log, with workspace-scoped log.sqlite reads."""
 
 from __future__ import annotations
 

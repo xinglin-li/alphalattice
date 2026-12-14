@@ -1,7 +1,7 @@
 """The governed pre-Factor product workspace's paths and its Data-truth preflight.
 
-This is application composition, not another workflow framework: the preflight resolves its
-scope and every authority itself and submits only a request.
+The preflight resolves its scope and authorities and submits the request. Local Web
+session composition owns the serving Host lifecycle.
 """
 
 from __future__ import annotations

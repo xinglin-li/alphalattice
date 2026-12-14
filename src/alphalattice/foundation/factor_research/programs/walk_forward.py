@@ -1,4 +1,8 @@
-"""Compile Factor Research splits with label-availability checks."""
+"""Compile Factor Research splits with label-availability checks.
+
+The policy uses one purge session for a one-session horizon and the horizon
+plus one for longer holding periods.
+"""
 
 from __future__ import annotations
 

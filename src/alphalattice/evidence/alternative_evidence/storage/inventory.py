@@ -3,7 +3,7 @@
 The store keeps its bytes by kind: source blobs and objects (evidence), sealed artifacts and
 commitments (small), staging, and the vector and index payloads earlier builds left; the
 Host's retrieval store keeps no per-generation files, so those are counted, never planned
-for release. A source object no sealed source set names is reported, never released.
+for release. The inventory reports source objects without a sealed-set or commit reference.
 """
 
 from __future__ import annotations

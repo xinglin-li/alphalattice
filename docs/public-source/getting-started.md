@@ -131,11 +131,13 @@ configure with the installed tool's own interpreter, naming your agent folder:
 
 ```powershell
 $toolDir = uv tool dir
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project <agent-project> doctor --host claude-code
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project <agent-project> configure --host claude-code
+& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" doctor --host claude-code
+& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" configure --host claude-code
 ```
 
-On macOS and Linux that interpreter is `bin/python`. Run the doctor again.
+On macOS and Linux that interpreter is `bin/python`. Use `--host codex` in both
+commands for Codex. After configuration, read the files named in
+`continue_here` and run the doctor again.
 Start the Host with a fresh data root and a new workspace from the configured
 agent project. In PowerShell:
 

@@ -1,7 +1,9 @@
 """The retrieval recipes and model packs an installed Evidence authority names.
 
-The model store installs and binds these packs, and a workspace's manifest names its recipe; the
-Host's retrieval store reads its own packs (`model_store.RETRIEVAL_STORE_PACKS`)."""
+The model store installs and binds these packs. A new Evidence authority uses
+`hybrid-v3-minilm-int8`. An existing authority keeps its manifest recipe, including
+`hybrid-v2-minilm`. The Host reads the packs named by `model_store.RETRIEVAL_STORE_PACKS`.
+"""
 
 from __future__ import annotations
 

@@ -126,76 +126,28 @@ From your existing checkout's root, get the new source:
 git pull
 ```
 
-To select a particular release instead, use `git checkout <release-tag>`, replacing
-the placeholder with that release's published tag. Then install its locked
-dependencies and run the doctor:
-
-```powershell
-uv sync --locked --all-extras
-uv run python -m alphalattice.interface.local_application.native_setup doctor
-```
-
-Follow the doctor's missing setup items and the repair commands it returns.
-This can include rebuilding the Workbench and refreshing the installed command's
-locked runtime. [Getting started](getting-started.md#first-run-from-a-source-checkout)
-explains those repairs and their permissions.
-
-If the doctor calls for agent-project configuration, run it from the same root:
-
-```powershell
-uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code
-```
-
-Use `--host codex` for Codex. In a shell outside an agent session,
-give the doctor the same host choice; otherwise its fallback is Codex. Read the
-files named in `continue_here` to continue in the same session. Configuration
-refuses to overwrite different files; follow its answer if it refuses.
-Run the doctor again after repairs or configuration.
+To select a particular release, use `git checkout <release-tag>` with its
+published tag. Then follow the locked sync, doctor, and configuration steps in
+[First run from a source checkout](getting-started.md#first-run-from-a-source-checkout)
+through step 4. Continue with your saved workspace below.
 
 ## Release wheel
 
-Download the new release's wheel to a separate installation directory. Extract
-the locked requirements and resolver overrides from that same wheel, as in the
-[operating reference](../../.agents/skills/alphalattice-research/references/operating.md#setup-and-launch).
-To build the wheel from a checkout, run these commands in its root:
-
-```powershell
-uv run python scripts/build_local_web_ui.py --product
-uv build --wheel
-```
-
-The installation commands below apply to that wheel or a release that declares
-Python 3.14. Replace `<version>` with the wheel's version in both commands.
-For the published 0.2.9 wheel, use its declared Python series, `--python 3.12`.
-The wheel must contain both runtime files:
+Download the replacement wheel to a separate installation directory. Replace
+`<version>` with its version. Use the Python series declared by the wheel, such
+as `--python 3.12` for the published 0.2.9 wheel. Extract the requirements and
+resolver overrides from that same wheel. The replacement command uses
+`--force` to replace the existing tool installation.
 
 ```powershell
 python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-<version>-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
 uv tool install --force --compile-bytecode --python 3.14 ./alphalattice-<version>-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt
 ```
 
-`--force` replaces the previous tool installation. To switch between the wheel
-and source-checkout installation methods, first run `uv tool uninstall alphalattice`,
-as the operating reference describes.
-
-Run the new tool's doctor against your existing agent project. Replace
-`<agent-project>` with that folder's path:
-
-```powershell
-$toolDir = uv tool dir
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" doctor --host claude-code
-```
-
-If the doctor calls for configuration, use the same interpreter and project:
-
-```powershell
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" configure --host claude-code
-```
-
-Use `--host codex` for Codex. On macOS and Linux the interpreter is
-`bin/python` rather than `Scripts/python.exe`; see [Getting started](getting-started.md#release-wheel)
-for platform requirements. Follow any setup repairs, read `continue_here` after
-configuration and run the doctor again.
+To switch between the wheel and checkout methods, first run
+`uv tool uninstall alphalattice`. Follow the doctor and configuration steps
+under [Release wheel](getting-started.md#release-wheel) with your existing
+agent project, then continue with your saved workspace below.
 
 ## Continue your daily update
 

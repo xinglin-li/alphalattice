@@ -6,11 +6,10 @@ and the daily data update. Both keep the latest report beside the Task, bound to
 Task, its execution and the stage that produced it, and read it back for that Task only
 -- nothing is inferred from the workspace-wide file, which is the latest report of
 whatever ran last. This module owns the typed readback, log delivery and this process's
-delivery accounting and last valid observation. Old telemetry files are compared with their
-spans before being set aside. The replace_json utility still serves durable stage evidence;
-neither its writer nor its read path moves with the optional observations. It is
-telemetry, never authority: a lost write is a staler age, never a wrong stage or a
-completion; the durable stage and evidence records keep their own fail-closed writes.
+delivery accounting and last valid observation. The reader can still open a legacy sidecar
+and compare it with the logged span. The `replace_json` utility writes durable stage evidence
+separately. A missed telemetry write leaves an older observation. Durable stage
+and completion records keep their own fail-closed writes.
 """
 
 from __future__ import annotations

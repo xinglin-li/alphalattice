@@ -1,4 +1,6 @@
-"""One background dispatcher for every local application command.
+"""Background dispatch for commands that run on the Host.
+
+Client-only model scaffold, check and sandbox commands run through their CLI owners.
 
 `PortfolioResearchApplication.run()` blocks through a whole Task. That is right
 for a script and wrong for a service: a browser asking for a run has to be told
@@ -8,11 +10,9 @@ told that without a second lifecycle appearing behind the answer.
 So this owns exactly one thing -- when the work happens -- and delegates
 everything else:
 
-- **Task Control still admits.** Admission runs on the calling thread, because
-  the caller has to be handed a real task id and because the workspace's
-  one-active/one-queued rule is enforced there. A full queue refuses here for
-  the same reason it refuses anywhere: it is the registry's answer, surfaced,
-  not a capacity this dispatcher invented.
+- **Task Control still admits.** Admission runs on the calling thread so the caller
+  gets the task ID. Task Control enforces the workspace's waiting and running limits
+  and returns the refusal if the queue is full.
 - **Task Control still executes.** The worker calls the command's own
   `execute`, which builds the same `TaskControlRunner` over the same checkpoint
   namespace and the same workspace lease.

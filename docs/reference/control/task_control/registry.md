@@ -1,6 +1,6 @@
 # alphalattice.control.task_control.registry
 Date: 2026-09-26
 
-DuckDB business authority for durable workspace research tasks.
+Workspace research Tasks on the machine log, with workspace-scoped log.sqlite reads.
 
 ::: alphalattice.control.task_control.registry

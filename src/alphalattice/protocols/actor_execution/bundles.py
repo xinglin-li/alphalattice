@@ -1,8 +1,9 @@
 """What an agent reads: one Markdown file the Host prepared.
 
-The task comes before the material. Sections are packed in order, keeping a
-filing together when it fits. A short bundle is one whole read. A long bundle
-lists its exact, bounded line ranges at the top of the same file.
+The required `README.md` puts the task before the material. A short bundle is one
+whole read. A long bundle lists its exact, bounded line ranges at the top of the
+same file. Optional Analyst excerpts can be supplied in `more.md`.
+Sections keep their order and a filing stays together when it fits.
 
 What a bundle says is the owning domain's; this module only packs it. What
 the Host keeps about a bundle it wrote -- the directory, the role and the exact

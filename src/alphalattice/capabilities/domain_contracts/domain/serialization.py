@@ -1,4 +1,8 @@
-"""Normalize and validate JSON values at the domain boundary."""
+"""Normalize and validate JSON values at the domain boundary.
+
+Load strict JSON and validate it against domain models. The kernel identity
+module owns canonical JSON encoding and hashing.
+"""
 
 from __future__ import annotations
 

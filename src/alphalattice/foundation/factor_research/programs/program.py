@@ -1,4 +1,8 @@
-"""Deterministic Factor Research program composition."""
+"""Deterministic Factor Research program composition.
+
+Target, walk-forward and evidence policies share one prediction horizon.
+The supported horizons are 1, 5 and 21 sessions.
+"""
 
 from __future__ import annotations
 
