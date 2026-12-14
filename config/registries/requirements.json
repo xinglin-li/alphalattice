@@ -783,6 +783,13 @@
       "layer": "integration",
       "seconds": 30
     },
+    "composition.no_task_left_releases_parsed_trees": {
+      "description": "Once no Task remains, the Host lets go of its parsed source trees beside its idle readers, so a Host that ran first use does not carry them into its Daily.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The release is called by the Host's composition module, which the layer contract keeps out of unit tests; the test calls its policy in process with the readers faked."
+    },
     "composition.observation_writes_do_not_wait_for_workspace_mutations": {
       "description": "A held workspace mutation does not prevent the independent observation owner from recording request entry and a counted refusal.",
       "owner": "alphalattice.control.product_host.composition",
@@ -2097,6 +2104,12 @@
     },
     "domain_contracts.offered_commands_start_with_the_persons_launch": {
       "description": "Every offered command starts with the person's own launch, their uvx line or the installed command, and names a set data root with --data-root.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.parsed_trees_released_with_their_digests_kept": {
+      "description": "Releasing the parsed source trees leaves no tree held, and a digest read after the release needs no parse.",
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "unit",
       "seconds": 1

@@ -1034,6 +1034,15 @@ _TREES: BoundedMemo[bytes, ast.Module] = BoundedMemo()
 _TREE_LOCK = Lock()
 
 
+def release_parsed_trees() -> None:
+    """Let go of every parsed tree once no work needs one: a walk's syntax and canonical reads of
+    one closure share them, and what each read derives stays in ``_PARSED`` and the canonical
+    memo, so a later miss parses its source again. A tree holds about 30 times its source's
+    bytes, so trees kept past their walk hold hundreds of MB in a Host that ran first use."""
+    with _TREE_LOCK:
+        _TREES.clear()
+
+
 def _mutable_tree(payload: bytes, filename: str) -> ast.Module:
     """Return a private tree of these exact bytes.
 
@@ -1827,6 +1836,7 @@ __all__ = [
     "number_deciding_closure",
     "number_deciding_rule",
     "observe_source_closures",
+    "release_parsed_trees",
     "source_bytes_syntax_digest",
     "source_component_id",
     "source_component_id_from_tracked_path",
