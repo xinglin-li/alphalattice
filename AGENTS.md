@@ -230,8 +230,7 @@ asks for separate research in one line.
 Start first use with the exact sentence and date (today if omitted). On Claude Code, run
 its launch, continuations and waits in the foreground with `--max-wait 540` (Bash `timeout`
 600000); an answer at its cap offers the same command again.
-On Codex, add `--notify codex-queue` if no goal is active. With a goal, start with a short
-shell yield and keep the session for the result.
+On Codex, add `--notify codex-queue` if no goal is active. With a goal, use the Codex wait below.
 
 ```powershell
 alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "Positions for 2026-10-09, reviewed." --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
@@ -285,8 +284,8 @@ when an answer refuses for them. Never restart the Host or serve a second one fo
 network access, and never ask the person to.
 
 Follow the wait and first-use wake procedure in [operating](.agents/skills/alphalattice-research/references/operating.md).
-On Codex, if registration is refused, run `alphalattice activity wait --task <task-id>`
-in the foreground or start the Host from the thread's Codex home.
+On Codex, if registration is refused, use the Codex Task wait in operating or start
+the Host from the thread's Codex home.
 
 While the goal is open, for 24 hours from opening, it delegates to you: opening
 the preparation's network, confirming the preparation and its resumes, deciding
@@ -362,9 +361,9 @@ each command answers at the next one:
   `REFUSED_AT_START` published nothing: send `replan`.
 
 On Claude Code run each in the foreground with `--max-wait 540`, acting on its
-answer. On Codex with an active native Goal, wait on the road call in the turn.
-Otherwise use `--notify codex-queue` and follow the queued read. Never read the
-road's Tasks or wait on activity between checkpoints.
+answer. On Codex use the wait above for an active native Goal. Otherwise use
+`--notify codex-queue` and follow the queued read. Never read the road's Tasks
+or wait on activity between checkpoints.
 `review continue --dir "<workspace>/output/<session>/analysts"` sends unsent answers.
 Without `--update` it reviews the whole-support book, when someone asks for that.
 Once the date's review is published, `research-update show` offers its committee.

@@ -1,10 +1,12 @@
 """The MCP argument boundary prepares only declared workspace operations."""
 
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 from mcp.shared.exceptions import McpError
 
+from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
 from alphalattice.interface.local_application.operations import tool_name
@@ -43,9 +45,10 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         ("strategy_book_run", {"spec": {}, "operation": "CANCEL"}, None),
         (
             "wait_task",
-            {"task_id": "12345678-abc", "deadline_seconds": 3},
+            {"task_id": "12345678-abc", "deadline_seconds": 540},
             {"operation": "STATUS", "task_id": "12345678-abc"},
         ),
+        ("wait_task", {"task_id": "12345678-abc", "deadline_seconds": 541}, None),
         ("wait_task", {"task_id": "12345678-abc"}, None),
         ("wait_task", {"task_id": "12345678-abc", "deadline_seconds": 0}, None),
         (
@@ -91,6 +94,7 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
         "start-portfolio",
         "start-operation-override",
         "wait-bound-stays-at-adapter",
+        "wait-deadline-capped",
         "wait-deadline-required",
         "wait-deadline-positive",
         "cancel-registered-operation",
@@ -105,6 +109,16 @@ _PREPARATION_TASK = str(UUID(int=1, version=4))
 def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected):
     if expected is not None:
         assert tool_request(name, arguments) == expected
+        if name == "wait_task":
+            host = Mock()
+            host.exchange.side_effect = [
+                ({"lifecycle": state}, b"") for state in ("RUNNING", "SUCCEEDED")
+            ]
+            mcp_stdio._wait_task(host, expected, mcp_stdio.monotonic() + 432, None)
+            reads = host.exchange.call_args_list
+            assert len(reads) == 2
+            assert all(read.kwargs["timeout"] <= 120 for read in reads)
+            assert all(read.args[0]["task_id"] == expected["task_id"] for read in reads)
         return
 
     with pytest.raises(McpError) as refused:

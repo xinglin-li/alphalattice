@@ -104,7 +104,7 @@ _WAIT_SCHEMA = _schema(("task_id",), required=frozenset({"task_id"}))
 _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
     "type": "number",
     "exclusiveMinimum": 0,
-    "maximum": DEFAULT_HTTP_WAIT_SECONDS,
+    "maximum": 540,
     "description": "The caller's remaining tool deadline in seconds. The wait returns before it.",
 }
 _WAIT_SCHEMA["required"].append("deadline_seconds")
@@ -216,14 +216,16 @@ def _wait_task(
     began = monotonic()
     # Reserve a single allowance for the Host to project and send its last STATUS.
     wait_until = began + (deadline - began) * 0.75
-    answer, raw = client.exchange(document, timeout=deadline - began)
+    answer, raw = client.exchange(
+        document, timeout=min(DEFAULT_HTTP_WAIT_SECONDS, deadline - began)
+    )
     verified = answer.get("verified_stage_count", 0)
     lifecycle = answer.get("lifecycle")
     reported = False
     while lifecycle in _WAITING_LIFECYCLES and (now := monotonic()) < wait_until:
         answer, raw = client.exchange(
             {**document, "wait_seconds": min(20.0, wait_until - now)},
-            timeout=deadline - now,
+            timeout=min(DEFAULT_HTTP_WAIT_SECONDS, deadline - now),
         )
         current = answer.get("lifecycle")
         count = answer.get("verified_stage_count", 0)
@@ -292,11 +294,7 @@ def _request(
                     # A bounded observation uses the current endpoint. The attaching tools
                     # have the launcher's own readiness allowance.
                     answer, raw = _wait_task(
-                        LocalResearchClient(
-                            workspace,
-                            timeout=max(0.0, deadline - monotonic()),
-                            require_current_build=True,
-                        ),
+                        LocalResearchClient(workspace, require_current_build=True),
                         document,
                         deadline,
                         progress,
@@ -506,7 +504,14 @@ def _server(
 
     async def list_tools(_: types.ListToolsRequest) -> types.ServerResult:
         tools = [
-            types.Tool(name=name, description=description, inputSchema=schema)
+            types.Tool(
+                name=name,
+                description=description,
+                inputSchema=schema,
+                annotations=types.ToolAnnotations(readOnlyHint=True)
+                if name == "wait_task"
+                else None,
+            )
             for name, (_, description, schema) in TOOLS.items()
         ]
         return types.ServerResult(types.ListToolsResult(tools=tools))

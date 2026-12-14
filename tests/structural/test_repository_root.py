@@ -122,6 +122,7 @@ PROTECTED = (
     b"`/launch?key=` link on serve's `Portfolio Research workspace:` line or "
     b"`workbench.launch_url`",
     b"On a Host already serving, run `alphalattice --workspace <workspace> workbench link`",
+    b"With a goal, use the Codex wait below.",
 )
 
 

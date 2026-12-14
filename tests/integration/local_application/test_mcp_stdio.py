@@ -172,6 +172,9 @@ async def _read_workspace(wire, live):
     tools = (await wire.call("tools/list"))["result"]["tools"]
     assert {tool["name"] for tool in tools} == _TOOLS
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
+    assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
+        "wait_task"
+    }
     malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602
     cursor = await wire.call("tools/call", name="activity_list", arguments={"after": "a" * 257})
@@ -262,7 +265,11 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
         await wire.send(
             "tools/call",
             number=number,
-            params={"name": "wait_task", "arguments": {**task, "deadline_seconds": 60}, **metadata},
+            params={
+                "name": "wait_task",
+                "arguments": {**task, "deadline_seconds": 540},
+                **metadata,
+            },
         )
 
     with monkeypatch.context() as patched:

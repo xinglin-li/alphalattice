@@ -1153,25 +1153,38 @@ def _install_declarations(host: str) -> None:
 
 
 def _merge_installed_declaration(source: bytes, existing: bytes, host: str) -> bytes:
-    """Admit product roles without replacing unrelated configuration or existing hooks."""
+    """Admit product roles and MCP without replacing unrelated configuration."""
     if host == "claude-code":
         if not isinstance(json.loads(existing), dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         return existing
-    expected = tomllib.loads(source.decode()).get("agents", {})
-    current = tomllib.loads(existing.decode()).get("agents", {})
-    if not isinstance(current, dict):
-        raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    for name, profile in expected.items():
-        if name in current and current[name] != profile:
-            raise _ConfigurationDiffers("roles", ".codex/config.toml", profile=name)
-    additions = []
-    for section in re.split(r"(?=^\[agents\.)", source.decode(), flags=re.MULTILINE):
-        if section.startswith("[agents."):
-            name = section.split("]", 1)[0].removeprefix("[agents.")
-            if name not in current:
-                additions.append(section)
-    return existing if not additions else existing + b"\n" + "".join(additions).encode()
+    shipped, existing_text = source.decode(), existing.decode()
+    expected = tomllib.loads(shipped)
+    existing_config = tomllib.loads(existing_text)
+    roles: list[str] = []
+    servers: list[str] = []
+    for section in re.split(r"(?=^\[(?:agents|mcp_servers)\.)", shipped, flags=re.MULTILINE):
+        if not section.startswith(("[agents.", "[mcp_servers.")):
+            continue
+        family, name = section[1:].split("]", 1)[0].split(".", 1)
+        declared = existing_config.get(family, {})
+        if not isinstance(declared, dict):
+            raise NativeBridgeError("native_bridge.configuration_path_invalid")
+        if name in declared:
+            if family == "agents" and declared[name] != expected[family][name]:
+                raise _ConfigurationDiffers("roles", ".codex/config.toml", profile=name)
+            continue
+        (roles if family == "agents" else servers).append(section)
+    updated = existing + b"\n" + "".join(roles).encode() if roles else existing
+    if not servers:
+        return updated
+    with_server = updated + b"\n" + "".join(servers).encode()
+    try:
+        tomllib.loads(with_server.decode())
+    except tomllib.TOMLDecodeError:
+        # An inline TOML table cannot acquire a child table outside its own declaration.
+        return updated
+    return with_server
 
 
 def strip_product_hooks(project: Path, host: str) -> int:

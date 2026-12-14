@@ -1422,6 +1422,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         source = Path(sys.executable) if name.startswith(".venv/") else ROOT / name
         destination.write_bytes(source.read_bytes())
     project = installed if off_path == "source" else tmp_path / "agent-project"
+    if host == "codex" and off_path is False:
+        existing = project / ".codex/config.toml"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b'[mcp_servers.other]\ncommand = "other-mcp"\n')
     monkeypatch.setattr(native_setup, "INSTALLED", off_path != "source")
     monkeypatch.setattr(native_setup, "RESOURCE_ROOT", installed)
     monkeypatch.setattr(native_setup, "ROOT", project)
@@ -1450,9 +1454,11 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     _assert_guidance_links_resolve(project, configured_guidance)
     _assert_guidance_links_resolve(project, ["AGENTS.md"], public_pages=True)
     if host == "codex":
-        hooks = tomllib.loads((project / ".codex/config.toml").read_text(encoding="utf-8")).get(
-            "hooks", {}
-        )
+        config = tomllib.loads((project / ".codex/config.toml").read_text(encoding="utf-8"))
+        hooks = config.get("hooks", {})
+        assert config["mcp_servers"]["alphalattice"]["tool_timeout_sec"] == 540
+        if off_path is False:
+            assert config["mcp_servers"]["other"] == {"command": "other-mcp"}
     else:
         assert (project / "CLAUDE.md").read_bytes() == (ROOT / "CLAUDE.md").read_bytes()
         hooks = json.loads((project / ".claude/settings.json").read_text(encoding="utf-8")).get(
@@ -1489,6 +1495,21 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert json.loads(capsys.readouterr().out)["retired_hook_groups_removed"] == 0
     assert declaration.read_bytes() == foreign_bytes
     if host == "codex" and off_path is False:
+        supplied = (
+            b'[mcp_servers.alphalattice]\ncommand = "alphalattice-mcp"\n'
+            b'args = ["--workspace", "other-workspace"]\n',
+            b'mcp_servers = {other = {command = "other-mcp"}}\n',
+        )
+        for existing in supplied:
+            declaration.write_bytes(existing)
+            assert native_setup.main() == 0, capsys.readouterr().out
+            capsys.readouterr()
+            configured = declaration.read_bytes()
+            assert configured.startswith(existing)
+            assert (
+                tomllib.loads(configured.decode())["mcp_servers"]
+                == tomllib.loads(existing.decode())["mcp_servers"]
+            )
         table = b"[agents.alphalattice_factor]\n"
         assert table in foreign_bytes
         conflict = foreign_bytes.replace(table, table + b'custom_setting = "kept"\n', 1)

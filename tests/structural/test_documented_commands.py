@@ -531,6 +531,10 @@ def test_every_documented_command_line_parses(
         repository / ".agents/skills/alphalattice-research/references/operating.md"
     ).read_text(encoding="utf-8")
     assert "if it is not listed, open a fresh session" in operating.lower()
+    assert "`wait_task`" in operating and "`deadline_seconds` to 540" in operating
+    assert '`chars: ""` and `yield_time_ms: 300000`' in operating
+    assert "workspace-local binding" in operating and "local_client.workspace_unbound" in operating
+    assert "--workspace <workspace> activity wait --task <task-id>" in operating
     assert (repository / ".claude/skills/alphalattice-research/references/operating.md").read_text(
         encoding="utf-8"
     ) == operating

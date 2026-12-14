@@ -33,3 +33,8 @@ config_file = "agents/alphalattice_evidence_analyst.toml"
 [agents.alphalattice_maintainer]
 description = "Keep the person's AlphaLattice user layer: record verified lessons and corrections, clean them within bounds and fold them into the local guide and card additions; never research, shipped files or authority."
 config_file = "agents/alphalattice_maintainer.toml"
+
+[mcp_servers.alphalattice]
+command = "alphalattice-mcp"
+enabled_tools = ["wait_task"]
+tool_timeout_sec = 540

@@ -120,7 +120,7 @@ To run Portfolio research through ordinary MCP tools:
 
 1. Call `strategy_book_run` with a `spec`. Save the returned `task_id` when
    the Host admits work. An exactly reused result returns its `result_hash`.
-2. Call `wait_task` with that ID and `deadline_seconds`, the time remaining
+2. Call `wait_task` with that ID and `deadline_seconds` (up to 540), the time remaining
    before your client's tool timeout. The tool bounds its wait below that
    deadline and returns the latest Host status. Clients that send an MCP
    progress token receive progress as the Host starts and verifies work.
