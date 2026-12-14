@@ -1054,6 +1054,7 @@ class _Heard:
         "observed",
         "held-same",
         "held-other",
+        "occupied-other",
         "extension-path",
     ],
 )
@@ -1066,8 +1067,8 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     # A served start also relays its Host's line saying it observes its memory budget, and why.
     from alphalattice.control.product_host.composition import web_launcher
 
-    if end in {"held-same", "held-other"}:
-        _assert_held_root_reply(tmp_path, monkeypatch, capsys, end == "held-same")
+    if end in {"held-same", "held-other", "occupied-other"}:
+        _assert_held_root_reply(tmp_path, monkeypatch, capsys, end)
         return
 
     if end == "extension-path":
@@ -1170,27 +1171,34 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     assert elapsed < 10 and (end != "silence" or elapsed >= 0.6 - tick), elapsed
 
 
-def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
-    """A held root names the authenticated Host even when it serves another workspace."""
+def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
+    """A held root names the authenticated Host even when it serves another workspace, whichever
+    refusal the timing gives the losing start: the data-root lock's or the writer lease's."""
     from alphalattice.control.product_host.composition import web_launcher
 
+    same_workspace = end == "held-same"
     serving = tmp_path / "serving"
     requested = serving if same_workspace else tmp_path / "requested"
     address = "http://127.0.0.1:41871/"
     closed = []
 
-    def contact(workspace, _seconds, *, mode):
-        assert mode == "held"
+    def contact(workspace, _seconds, *, mode=None):
+        assert mode == ("held" if end.startswith("held") else None)
         return web_launcher.HostContact(
             "SERVING" if workspace == serving else "OCCUPIED",
             {"workspace": str(serving), "url": address},
             SimpleNamespace(close=lambda: closed.append(True)) if workspace == serving else None,
+            None if workspace == serving else "data_layer.host_running",
         )
 
     monkeypatch.setattr(web_launcher, "connect_current_host", contact)
     log = tmp_path / "host.log"
     refused = {"failure_code": "data_layer.host_running", "detail": "another Host holds this root"}
-    host = _Heard(log, json.dumps(refused), exit_code=2)
+    host = (
+        _Heard(log, json.dumps(refused), exit_code=2)
+        if end.startswith("held")
+        else _Heard(log, "workspace_runtime.writer_already_owned\n")
+    )
     host.wait()
     assert web_launcher._failed_start(requested, host, host.words, log) is (
         web_launcher.HostStartOutcome.REUSED
@@ -1199,7 +1207,8 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, same_workspace):
     )
     answer = json.loads(capsys.readouterr().out)
     # the printed answer names no bare address; this workspace's reuse names its fresh-link command
-    assert "://" not in json.dumps(answer) and answer["workspace"] == str(serving.resolve())
+    assert "://" not in json.dumps(answer)
+    assert Path(answer["workspace"]).resolve() == serving.resolve()
     assert [c.endswith("workbench link") for c in answer.get("next_commands", [])] == (
         [True] if same_workspace else []
     )

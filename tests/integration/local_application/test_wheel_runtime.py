@@ -605,7 +605,7 @@ def _resident(
                         == "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
                     )
                     assert answer["workspace"] == str(workspaces["other"])
-                    assert answer["address"] == "http://127.0.0.1:40001"
+                    assert "address" not in answer and "://" not in output
                     assert "t" * 32 not in output
                 seen.append(None)
                 continue
