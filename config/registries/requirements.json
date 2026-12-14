@@ -3773,7 +3773,7 @@
       "seconds": 1
     },
     "pipeline.agent_guide_loads_whole_in_codex": {
-      "description": "If the agent guide filled Codex's 32 KiB project instruction budget, a person's own AGENTS.md at their repository's root would cut its tail, the person-owned activation rule with it.",
+      "description": "A guide that fills Codex's 32 KiB budget loses its tail to a person's own AGENTS.md, and a trimmed guide must still keep activation, the workspace's place and the Workbench launch link.",
       "owner": "devtools.pipeline",
       "layer": "integration",
       "lower_layer": "It proves the shipped AGENTS.md's own bytes, a checkout file the unit layer contract refuses to open outside a temporary directory.",

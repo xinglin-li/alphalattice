@@ -145,9 +145,7 @@ the same launch with `--reinstall` after `uvx`, or `uv tool install --reinstall`
 for the same wheel with its locked requirements.
 
 Off PATH, use the shared guides' binding block and give every specialist the matching
-absolute prefix. No shell update or restart is needed. Examples use `alphalattice` as
-a placeholder. Printed bundle and committee member commands run in Bash and
-PowerShell. Use `ALPHALATTICE_SHELL` (`posix` or `powershell`) for your own offered commands.
+absolute prefix ([operating](.agents/skills/alphalattice-research/references/operating.md)).
 
 After installing, continue here: read the guide and research Skill by the paths
 in `configure`'s `continue_here`, and tell the person its `disclosure` in one line
@@ -158,10 +156,8 @@ On Codex, pass `fork_turns="none"` to `spawn_agent`. If the tool does not list t
 open a fresh session headlessly in the configured project with `continue_here.open_session`,
 then resume its session ID with the research handoff. If still absent, stop and report it.
 
-Claude Code startup and network permission are separate. Set
-`ALPHALATTICE_TERMINAL_PANEL_HOST=claude-code` for one serve only after the operating
-guide's `run_in_terminal` probe proves the panel outside every Job. Codex's panel is
-undeclared; never infer a panel from the host name.
+Claude Code startup and network permission are separate. Declare a Terminal panel only as
+[operating](.agents/skills/alphalattice-research/references/operating.md) proves it, never from the host name.
 
 On Claude Code desktop, use `run_in_terminal`; after a refused detach, follow
 `terminal_routes`. In Codex, ask approval through a declared tool that runs the foreground
@@ -171,7 +167,8 @@ if they decline, stop.
 Use a new workspace for new research. Read or restore a store this release refuses in its
 original release.
 
-For a new workspace under the current data root, run:
+Create each workspace inside the folder the person opened, as `workspaces/<name>`, never
+outside it. From that folder, run:
 
 ```powershell
 alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
@@ -189,10 +186,13 @@ A start-capable command reuses a matching serving Host (ALREADY_SERVING) before
 launching another; never start a second writer.
 
 When the ready lines end with OPEN_THE_WORKBENCH, or a Session's first answer
-carries `workbench`, open its link visibly once in the coding app's built-in browser
-(Claude Code desktop: `preview_start`; Codex: its own), never a system browser, and
-tell the person in one line with the link; keep `--no-browser` on each serve. Do this
+carries `workbench`, open its launch link visibly once in the coding app's built-in
+browser (Claude Code desktop: `preview_start`; Codex: its own), never a system browser,
+and tell the person in one line with the link; keep `--no-browser` on each serve. Do this
 every session ([operating](.agents/skills/alphalattice-research/references/operating.md)).
+Without that browser, give the person the launch link once the Host serves, and it alone: the
+`/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
+Other Workbench links, `STARTED`'s address and `ask_now`'s too, open only after it.
 
 A Session binds itself on first workspace work. Its first research request opens a
 goal if it holds none. A committee member's bundle, message or review answer counts
