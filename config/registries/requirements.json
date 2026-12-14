@@ -2269,7 +2269,7 @@
       "seconds": 1
     },
     "evaluation.codex_real_use_takes_queued_wakes_before_its_script": {
-      "description": "With wakes queued, a Codex-host real-use turn sends no prompt of its own, so Codex delivers each once in queue order and the script waits; with none, it sends the script.",
+      "description": "A Codex-host real-use resume carries the day's scripted prompt alongside queued Host wakes, and the report counts that scripted turn once.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
