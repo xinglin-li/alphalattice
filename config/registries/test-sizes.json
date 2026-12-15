@@ -2378,8 +2378,8 @@
     },
     {
       "budget": "pyramid:evaluation",
-      "value": "32/121 -> 33/122",
-      "admitted": "2026-12-15: admitted, evaluation's integration share moving 32/121 -> 33/122: retired code's tests removed, and one unchanged test moved by the layout rule."
+      "value": "33/123 -> 35/127",
+      "admitted": "2026-12-15: admitted, evaluation's integration share moving 33/123 -> 35/127: the fault walk's one nightly Large journey, which the test manager admitted, and its refusal of a checkout Git cannot read, which needs a real repository; every other form is a unit case."
     },
     {
       "budget": "pyramid:data_layer",

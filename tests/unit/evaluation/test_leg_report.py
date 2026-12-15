@@ -21,11 +21,14 @@ def leg(
     budget="COMPLETE",
     upgrade="ALL EQUAL",
     cancel=True,
+    walked=True,
+    research=True,
 ):
     grades = {}
-    for name in (*GRADES, "fresh/budget.json"):
+    for name in (*GRADES, "fresh/budget.json", "fresh/fault-walk.json"):
         (run / name).parent.mkdir(parents=True, exist_ok=True)
-        (run / name).write_text(json.dumps(dict(held=True, status=budget)), encoding="utf-8")
+        held = walked if name == "fresh/fault-walk.json" else research if name in GRADES else True
+        (run / name).write_text(json.dumps(dict(held=held, status=budget)), encoding="utf-8")
         grades[name] = hashlib.sha256((run / name).read_bytes()).hexdigest()
     row = dict(state=state, source=SHA, host=host, stop=None, previous=previous, grades=grades)
     (run / "leg.json").write_text(json.dumps(row), encoding="utf-8")
@@ -59,11 +62,30 @@ def leg(
             {"cancel": False},
             {"native-claude-code": True, "resource-budget": True, "upgrade-axis": False},
         ),
+        (  # the fault walk's Host stop did not hold: that gate alone fails
+            {"walked": False},
+            {"native-claude-code": True, "resource-budget": True, "upgrade-axis": True},
+        ),
+        (  # a red research grade is native's alone: the held walk keeps its own gate
+            {"research": False},
+            {"native-claude-code": False, "resource-budget": False, "upgrade-axis": True},
+        ),
+    ],
+    ids=[
+        "held",
+        "codex",
+        "stopped",
+        "budget-incomplete",
+        "upgrade-differs",
+        "cancel-failed",
+        "walk-red",
+        "research-red-walk-held",
     ],
 )
 def test_each_gate_reads_its_own_result_from_the_leg(tmp_path, change, verdicts):
     leg(tmp_path, **change)
-    assert gate_verdicts(tmp_path, SHA) == verdicts
+    walked = change.get("walked", True) and change.get("state", "DONE") == "DONE"
+    assert gate_verdicts(tmp_path, SHA) == {**verdicts, "fault-walk": walked}
 
 
 @pytest.mark.parametrize("fault", ["ungraded", "absent", "other-source"])

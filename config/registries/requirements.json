@@ -2222,6 +2222,40 @@
       "seconds": 2,
       "lower_layer": "The installed client's redirect implementation must call the guard before each native transport request, which a unit test of the guard cannot show."
     },
+    "evaluation.a_fault_walk_grades_a_stop_by_its_bound_and_its_resume": {
+      "description": "The fault walk passes a Host stop only inside a running stage, ended by its own stop within the bound, with the Task resumed by a second execution.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_fault_walk_refuses_a_checkout_git_cannot_read": {
+      "description": "The fault walk refuses by name, before it runs, a checkout whose Git status exits nonzero or writes only an error.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Only a real Git repository with an index Git cannot read gives the status exit and error that the refusal reads."
+    },
+    "evaluation.a_fault_walk_runs_only_on_its_candidates_checkout": {
+      "description": "The fault walk refuses before it runs when its served checkout is not the leg's candidate commit exactly or holds tracked changes.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_host_stopped_mid_task_exits_in_its_bound_and_resumes_the_task": {
+      "description": "Through the live runner, a Host stopped inside a data update's write stage exits within its stop bound and the next Host resumes the Task to success.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 600,
+      "lower_layer": "No lower layer has a served Host's own process stopped inside a stage, its exit timed against the stop bound, and its Task resumed by a second Host.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "One offline first use on the sufficient set, a served Host stopped inside its write stage and a second Host resuming the Task: about five minutes.",
+        "decided": "2026-12-15: the test manager admitted it as one Large nightly-only journey beside the Home read journey."
+      }
+    },
     "evaluation.a_native_real_use_owns_an_external_person_folder": {
       "description": "The native runner prepares the allocation-derived person folder outside any repository, keeps tool evidence in the run, confines both hosts' product roots and refuses a repository before export.",
       "owner": "devtools.evaluation",
