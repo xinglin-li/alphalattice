@@ -30,6 +30,7 @@ import os
 import re
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
@@ -535,7 +536,7 @@ def cost(readings: Sequence[tuple[str, Any]], start: float, end: float) -> dict[
         "price_source": PRICE_SOURCE,
         "by_role": roles,
         "usd_total": round(sum(r["usd"] for m in roles.values() for r in m.values()), 4),
-        "subagent_transcripts": len(readings) - 1,
+        "subagent_transcripts": max(0, len(readings) - 1),
         "unpriced_models": sorted(unpriced),
         "incomplete_usage_records": incomplete,
     }
@@ -878,10 +879,43 @@ def _host_memory(
     }
 
 
+@dataclass(frozen=True)
+class SeededReview:
+    """The paid leg's start and the exact publication read before grading."""
+
+    started_at: str
+    published_at: str | None
+    selection: dict[str, str] | None
+    graded: bool
+
+    def outcome(self, stop: float) -> dict[str, Any]:
+        started = _t(self.started_at)
+        published = _t(self.published_at) if self.published_at else None
+        missing, minutes, completed = None, None, None
+        if (
+            published is None
+            or not self.selection
+            or not all(self.selection.get(field) for field in _REVIEW_SUBJECT)
+            or not started <= published <= stop
+        ):
+            missing = "seeded review publication proved within the leg"
+        elif not self.graded:
+            missing = "seeded review graded"
+        else:
+            completed = self.selection
+            minutes = round((published - started) / 60, 1)
+        return {
+            "journey_status": "INCOMPLETE" if missing else "COMPLETE",
+            "first_missing_transition": missing,
+            "completed_review": completed,
+            "minutes_to_report": minutes,
+        }
+
+
 def report(
     *,
-    transcript: Path,
-    tasks: Path,
+    transcript: Path | None,
+    tasks: Path | None,
     report_turn: int,
     end: str | None = None,
     samples: Path | None = None,
@@ -893,15 +927,27 @@ def report(
     process_samples: Sequence[Path] | None = None,
     host_logs: Path | None = None,
     release_resident: Mapping[str, Any] | None = None,
+    seeded: SeededReview | None = None,
 ) -> dict[str, Any]:
     """The real use's report.json from its kept files and each role's usage reading, the lead's
     first; `storage`, the day's storage audit, is carried as read, or None when not audited."""
+    if transcript is None:
+        if seeded is None or end is None:
+            raise ValueError("the lead session transcript is required")
+        stop = _t(end)
+        return seeded.outcome(stop) | {
+            "usage_unmeasured": "The lead transcript was not retained in this leg",
+            "cost": cost((), _t(seeded.started_at), stop)
+            | {"usd_total": None, "subagents_spawned": None, "incomplete_usage_records": 1},
+        }
     rows = _rows(transcript)
     task_rows = []
-    for line in tasks.open(encoding="utf-8"):
-        if line.strip():
-            a, b, kind = line.rstrip("\n").split("\t")
-            task_rows.append((_t(a), _t(b), kind))
+    if tasks is not None:
+        with tasks.open(encoding="utf-8") as stream:
+            for line in stream:
+                if line.strip():
+                    a, b, kind = line.rstrip("\n").split("\t")
+                    task_rows.append((_t(a), _t(b), kind))
     ended = [
         r
         for r in rows
@@ -945,15 +991,34 @@ def report(
         if samples is not None
         else []
     )
-    missing, completed_at, selection = journey_completion(records, start, stop, daily=daily)
-    minutes = None
-    if completed_at is not None:
-        report_end = max((e for e in ends if begun < e < after and e <= stop), default=0)
-        if completed_at > report_end:
-            report_end = next((e for e in sorted(ends) if completed_at <= e <= stop), completed_at)
-        minutes = round((report_end - start) / 60, 1)
+    cost_start = start
+    if seeded is not None:
+        cost_start = _t(seeded.started_at)
+        outcome = seeded.outcome(stop)
+    else:
+        missing, completed_at, selection = journey_completion(records, start, stop, daily=daily)
+        minutes = None
+        if completed_at is not None:
+            report_end = max((e for e in ends if begun < e < after and e <= stop), default=0)
+            if completed_at > report_end:
+                report_end = next(
+                    (e for e in sorted(ends) if completed_at <= e <= stop), completed_at
+                )
+            minutes = round((report_end - start) / 60, 1)
+        outcome = {
+            "journey_status": "INCOMPLETE" if missing else "COMPLETE",
+            "first_missing_transition": missing,
+            "completed_review": dict(zip(_REVIEW_SUBJECT, selection, strict=True))
+            if selection
+            else None,
+            "minutes_to_report": minutes,
+        }
     log_folders: tuple[Path, ...] = () if host_logs is None else (host_logs,)
-    if tasks.parent.parent.name == "real-use" and tasks.parent.parent.parent.name == "leg":
+    if (
+        tasks is not None
+        and tasks.parent.parent.name == "real-use"
+        and tasks.parent.parent.parent.name == "leg"
+    ):
         kept_turns, kept_logs = _memory_inputs(tasks.parent)
         if process_samples is None:
             process_samples = kept_turns
@@ -962,12 +1027,7 @@ def report(
     load_row = load(sample_rows, start, stop)
     return {
         "span": {"start": stages["start"], "end": stages["end"], "turns": turns},
-        "journey_status": "COMPLETE" if missing is None else "INCOMPLETE",
-        "first_missing_transition": missing,
-        "completed_review": (
-            dict(zip(_REVIEW_SUBJECT, selection, strict=True)) if selection else None
-        ),
-        "minutes_to_report": minutes,
+        **outcome,
         "wall_minutes": round(stages["wall_s"] / 60, 1),
         "alphalattice_minutes": round((quad["host_only"] + quad["host_and_agent"]) / 60, 1),
         "agent_only_minutes": round(quad["agent_only"] / 60, 1),
@@ -979,7 +1039,7 @@ def report(
         "model_calls": stages["model_calls"],
         "final_report": said[-1] if said else None,
         "cost": {
-            **cost(readings, start, stop),
+            **cost(readings, cost_start, stop),
             "subagents_spawned": stages["subagents_spawned"],
         },
         "defects": {
@@ -1095,16 +1155,19 @@ def storage_lines(audit: dict[str, Any] | None) -> list[str]:
 
 def readme(result: dict[str, Any]) -> str:
     """The report in words, for the person reading the run."""
-    r, cost_row, defects = result, result["cost"], result["defects"]
-    span, idle, load_row = r["span"], r["idle_minutes"], r["load"]
-    unpriced = cost_row["unpriced_models"]
-    kept = f"{cost_row['subagent_transcripts']} of {cost_row['subagents_spawned']}"
-    interventions = defects["interventions"]
+    r = result
     headline = (
         f"- Journey **INCOMPLETE**. First missing transition: {r['first_missing_transition']}."
         if r["journey_status"] == "INCOMPLETE"
         else f"- Journey **COMPLETE**. Minutes to the report: **{r['minutes_to_report']}**."
     )
+    if reason := r.get("usage_unmeasured"):
+        return f"# Real use report\n\n{headline}\n- Usage unmeasured. {reason}.\n"
+    cost_row, defects = r["cost"], r["defects"]
+    span, idle, load_row = r["span"], r["idle_minutes"], r["load"]
+    unpriced = cost_row["unpriced_models"]
+    kept = f"{cost_row['subagent_transcripts']} of {cost_row['subagents_spawned']}"
+    interventions = defects["interventions"]
     lines = [
         "# Real use report",
         "",
