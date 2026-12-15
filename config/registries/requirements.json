@@ -2249,6 +2249,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_seeded_follower_stops_at_the_analyst_dispatch": {
+      "description": "The scripted follower sends the review and follows each offered run request to the Analyst dispatch, deciding only from its own invocation's answers.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_seeded_key_names_each_served_plant": {
+      "description": "A seeded scenario reads one delivery for each of P-A, P-C and P-M, refusing a missing label, a repeated plant id or a key unlike its served plants.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_seeding_target_is_a_runs_qa_copy": {
+      "description": "Binding and serving take only the run's active QA copy, under the run's release guard, with the product roots its run pinned.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_stand_in_member_reads_its_printed_route_back": {
       "description": "A scripted review member reads the submit route its bundle prints, in the one form Bash and PowerShell both read, back as the exact arguments the Host rendered, spaced and quoted paths included.",
       "owner": "devtools.evaluation",
