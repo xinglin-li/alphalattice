@@ -183,6 +183,15 @@ def as_a_person(env: Mapping[str, str]) -> dict[str, str]:
     }
 
 
+def own_home(env: Mapping[str, str]) -> dict[str, str]:
+    """The environment with the home its local data folder sits in, the leg's own. Codex hands
+    the release's MCP boot only the home and PATH, so the Host it starts looks for its launcher
+    in the home's .local/bin: the leg's holds none, and its routes name the release's on PATH,
+    never a stale one in the person's own home (1215-T1-1)."""
+    home = str(Path(env[LOCAL_DATA]).parents[1])
+    return {**env, "HOME": home} | ({"USERPROFILE": home} if os.name == "nt" else {})
+
+
 def unconfined(env: Mapping[str, str], journey: Path, persons: Iterable[Path]) -> list[str]:
     """Name each unset root, root outside the journey, or root overlapping the person's data."""
     held = [Path(p).resolve() for p in persons]
