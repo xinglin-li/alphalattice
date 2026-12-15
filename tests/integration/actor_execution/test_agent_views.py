@@ -67,6 +67,9 @@ HEX64 = re.compile(r"\b[0-9a-f]{64}\b")
 CODEX_TOOL_OUTPUT_BYTES = 40_000
 """What Codex hands the model of one tool call's output: 10,000 tokens at four bytes a token,
 the middle of the rest cut (measured 2026-09-27)."""
+CODEX_READ_ROOM = 4_000
+"""What a read's output holds besides the file: Codex's exec header and the shell's own lines
+(a PowerShell profile printed 650 bytes on every read in the 12-14 Luna real use)."""
 
 
 @pytest.mark.parametrize(
@@ -225,7 +228,7 @@ def _within_bounds(bundle: AgentBundle) -> list[str]:
         reads = ["".join(lines[start - 1 : end]) for start, end in bounds]
         assert table in reads[0]
     for read in reads:
-        assert len(read.encode("utf-8")) <= CODEX_TOOL_OUTPUT_BYTES
+        assert len(read.encode("utf-8")) <= CODEX_TOOL_OUTPUT_BYTES - CODEX_READ_ROOM
         assert estimate_cl100k_proxy_tokens(read) <= 10_000
         assert read.count("\n") <= 2_000
     return reads
@@ -382,6 +385,22 @@ def test_the_analyst_bundle_is_clean_packed_and_merges_near_identical_excerpts(
     for alias, span in span_aliases(dense, packet.request.ordered_entity_ids).items():
         (cited_read,) = [read for read in reads if f"#### {alias}\n" in read]
         assert span.excerpt.split()[-1] in cited_read
+    # One multibyte excerpt that a bare 40,000-byte read holds but a read beside its command's
+    # own lines does not: it is split across ranges, never left whole to come back cut (the 12-14
+    # Luna Analysts reread such ranges in 90-line slices), and the rule names the read's budget.
+    near = base.model_copy(
+        update={
+            "span_handle": "SPAN-NEAR-Lake",
+            "excerpt": "Excerpt Lake" + " réservoir" * 3_350 + " ends at Lake.",
+            "table_view": None,
+        }
+    )
+    single = render_analyst_bundle(replace(packet, spans=(near,)), task_procedure="Cite.")
+    assert 36_000 < len(near.excerpt.encode("utf-8")) < 40_000
+    reads = _within_bounds(single)
+    assert sum(read.count("réservoir") for read in reads) == 3_350
+    assert "ends at Lake." in reads[-1]
+    assert "`max_output_tokens` 10000" in single.text("README.md")
 
     issuers = packet.request.ordered_entity_ids
     parts = split_analyst_bundle(

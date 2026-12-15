@@ -276,6 +276,14 @@ def test_host_bind_refuses_unadmitted_paths_and_session_fields(live, monkeypatch
         _session(monkeypatch, host, None)
         expected = "local_client.session_unnamed"
     answer, _ = LocalResearchClient(live.workspace)._exchange("/api/client/session/bind", payload)
+    if (host, problem) == ("codex", "marker_missing"):
+        # A Codex project its sandbox keeps from declaring: the bind is kept in the workspace's
+        # own folder, where its first research request would bind it, never the named path.
+        assert answer["session_binding"]["status"] == "BOUND_IN_WORKSPACE", answer
+        kept = autobind_root(live.workspace)
+        assert NativeResearchBinding.read(kept, session=(host, "fixture-parent")) is not None
+        assert not (project / ".codex" / BINDING_NAME).exists()
+        return
     assert answer["status"] == "REFUSED"
     assert answer["failure_code"] == expected
     assert answer.get("error_info", {}).get("reason") == expected
@@ -781,12 +789,18 @@ def test_a_fresh_clone_binds_a_workspace_kept_outside_it_after_the_documented_co
     asked = client.request({"operation": "SESSION_USAGE_READ"})
     assert asked["status"] == "READ"
     assert [session["host"] for session in asked["sessions"]] == [host]
-    # A project that declares nothing is not admitted for an outside workspace.
+    # A project that declares nothing is not admitted for an outside workspace: a Codex Session,
+    # whose sandbox keeps it from declaring, is kept in the workspace's own folder instead.
     plain = tmp_path / "undeclared"
     (plain / ".codex").mkdir(parents=True)
     _session(monkeypatch, host, "fixture-other")
-    refused = client.bind_native_session(plain)
-    assert refused["failure_code"] == "native_bridge.project_declaration_missing"
+    answered = client.bind_native_session(plain)
+    if host == "codex":
+        assert answered["session_binding"]["status"] == "BOUND_IN_WORKSPACE", answered
+        kept = autobind_root(live.workspace)
+        assert NativeResearchBinding.read(kept, session=(host, "fixture-other")) is not None
+    else:
+        assert answered["failure_code"] == "native_bridge.project_declaration_missing"
     assert not (plain / ".codex" / BINDING_NAME).exists()
 
 
@@ -1015,14 +1029,25 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
         offered = setup_reading(project, live.workspace, session)
         assert offered["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
         assert "commands" not in offered
-    assert NativeResearchBinding.read(root, session=session) is None
+        # Its explicit bind is kept where its first research request would bind it, with its
+        # usage choice, never refused to configure first (the 12-14 Luna lead met that refusal
+        # on both days and configured a folder of its own); the opt-out holds from then on.
+        line = ["--workspace", str(live.workspace), "session", "bind", "--usage", "off"]
+        assert cli.main(line, serve=lambda _: 99) == 0
+        asked = json.loads(capsys.readouterr().out)
+        assert asked["status"] == "BOUND" and asked["failure_code"] is None, asked
+        assert asked["next_action"] == "NAME_THE_WORKSPACE_ON_EACH_COMMAND", asked
+        chosen = NativeResearchBinding.read(root, session=session)
+        assert chosen is not None and chosen.usage == "OFF"
+    else:
+        assert NativeResearchBinding.read(root, session=session) is None
     client = LocalResearchClient(live.workspace)
     opening = {"operation": "GOAL_OPEN", "goal_declaration": declaration}
     opened = client.request(opening)
     assert opened["status"] == "GOAL_SAVED", opened
     binding = NativeResearchBinding.read(root, session=session)
     assert binding is not None and binding.workspace == live.workspace.resolve()
-    assert binding.usage == "READ"
+    assert binding.usage == ("READ" if declared else "OFF")
     if not declared:
         assert setup_reading(project, live.workspace, session)["status"] == "BOUND_IN_WORKSPACE"
         assert not (project / ".codex").exists()
@@ -1030,9 +1055,11 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     again = client.request({**opening, "goal_declaration": {**declaration, "title": "Another"}})
     assert again["status"] == "GOAL_SAVED", again
     assert binding.record_path(root).read_bytes() == record
-    # Startup opens once; ordinary repeats offer none; a sealed Goal opens its own view.
-    offered = opened["workbench"]
+    # Startup opens once, on the Session's first answer (an explicit bind's, where it bound
+    # first); ordinary repeats offer none; a sealed Goal opens its own view.
+    offered = (opened if declared else asked)["workbench"]
     assert offered["next_action"] == "OPEN_THE_WORKBENCH" and "workbench" not in again
+    assert declared or "workbench" not in opened
     assert offered["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
     assert [_launch_status(offered["launch_url"]) for _ in "ab"] == [303, 403]
     done = dict(again["next_requests"]["submit"])

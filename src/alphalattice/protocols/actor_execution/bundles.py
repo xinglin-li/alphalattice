@@ -46,12 +46,19 @@ BUNDLE_MATERIAL = "## Material"
 NATIVE_READ_BYTES = 40_000
 NATIVE_READ_LINES = 2_000
 NATIVE_READ_TOKENS = 10_000
+READ_COMMAND_BYTES = 4_000
+"""What one read's output holds besides its range: Codex's exec header and the shell's own
+lines (a person's PowerShell profile printed 650 bytes on each read in the 12-14 Luna real
+use). Codex 0.177.4 counts a read at four bytes a token against the budget the call names, so
+a range at the whole 40,000 bytes came back cut, and its Analyst reread it in 90-line slices."""
+READ_RANGE_BYTES = NATIVE_READ_BYTES - READ_COMMAND_BYTES
 PACKING_RULE = (
     "One Markdown file holds the task and the material; an Analyst's routine excerpts wait in "
     "more.md, each listed in it where it stands."
 )
 READING_RULE = (
     "Read this file in full before you answer. When it gives line ranges, read each range once."
+    f" On Codex give each read `max_output_tokens` {NATIVE_READ_TOKENS}: it then arrives whole."
 )
 ANALYST_CONTEXT = 200_000
 """The Analyst's working context: its shipped model's context window (Haiku, 200k tokens)."""
@@ -550,9 +557,11 @@ def single_file_bundle(task: str, materials: Sequence[str]) -> AgentBundle:
 
 
 def _native_read_fits(text: str) -> bool:
+    """Whether one native read returns `text` whole beside the command's own lines: every read
+    range, and so every material part, which a range never divides, leaves `READ_COMMAND_BYTES`."""
     return (
         text.count("\n") <= NATIVE_READ_LINES
-        and len(text.encode("utf-8")) <= NATIVE_READ_BYTES
+        and len(text.encode("utf-8")) <= READ_RANGE_BYTES
         and estimate_cl100k_proxy_tokens(text) <= NATIVE_READ_TOKENS
     )
 

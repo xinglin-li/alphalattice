@@ -1763,11 +1763,30 @@ def setup_reading(
     if session_binding(None, workspace, session):
         notice = binding_notice("BOUND_IN_WORKSPACE")
     elif session[0] == "codex" and failure == "native_bridge.project_declaration_missing":
-        notice = {
-            "status": "BIND_ON_FIRST_RESEARCH_REQUEST",
-            "detail": str(worded("native_bridge.bind_on_first_research_request")),
-        }
+        notice = first_request_binding()
     else:
         return answer
     kept = {k: v for k, v in answer.items() if k in SETUP_GATE}
     return {**notice, **kept, "session_binding": notice}
+
+
+def first_request_binding() -> dict[str, str]:
+    """A Codex Session whose project holds no declaration (its sandbox protects `.codex`): the
+    served Host binds it in the workspace on its first research request, so its one step is
+    research naming its workspace. The configure, detached serve and bind its sandbox refuses are
+    not offered; the 12-14 Luna lead ran each and met each refusal on both days."""
+    return {
+        "status": "BIND_ON_FIRST_RESEARCH_REQUEST",
+        "detail": str(worded("native_bridge.bind_on_first_research_request")),
+    }
+
+
+def codex_preflight(preflight: dict[str, Any]) -> dict[str, Any]:
+    """A Codex Session's preflight (`attachment_preflight`): with no project declaration, the
+    `first_request_binding` notice in place of the refusal and its setup steps, so no reader
+    counts the refusal it replaces; any other failure keeps its own refusal."""
+    if preflight.get("failure_code") != "native_bridge.project_declaration_missing":
+        return preflight
+    refusal = {"failure_code", "commands", "next_action", "detail"}
+    kept = {k: v for k, v in preflight.items() if k not in refusal}
+    return {**kept, **first_request_binding()}

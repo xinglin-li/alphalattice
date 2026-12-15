@@ -1711,7 +1711,7 @@
   "next_action": "USE_THE_WORKSPACE_HOST_OR_CHECK_THE_NAMED_LOCAL_PATH"
  },
  "native_bridge.bound_in_workspace": {
-  "detail": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row, usage and deliveries are recorded as usual.",
+  "detail": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
   "next_action": "NAME_THE_WORKSPACE_ON_EACH_COMMAND"
  },
  "native_bridge.session_not_bound": {

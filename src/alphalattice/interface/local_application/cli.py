@@ -2356,7 +2356,7 @@ def _bind(args: argparse.Namespace, started: float) -> int:
     bridge reads and every later command of the session, or of its own specialists,
     finds from any folder of its project."""
     from alphalattice.interface.local_application import client  # lazy: bind through the Host
-    from alphalattice.interface.local_application.native_bridge import (
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: its own bridge
         NativeBridgeError,
         session_project,
     )
@@ -2379,7 +2379,14 @@ def _bind(args: argparse.Namespace, started: float) -> int:
         return _refused("local_client.session_unnamed", started)
     host, _session_id = session
     try:
-        project = session_project(cli_invocation.cwd(), host)
+        try:
+            project = session_project(cli_invocation.cwd(), host)
+        except NativeBridgeError as error:
+            if host != "codex" or str(error) != "native_bridge.project_declaration_missing":
+                raise
+            # Its sandbox protects `.codex`: the Host keeps this bind, and its usage choice, in
+            # the workspace's own folder, where its first research request would bind it.
+            project = cli_invocation.cwd()
         bound = transport.bind_native_session(project, usage=args.usage)
     except NativeBridgeError as error:
         return _refused(f"local_client.session_bind_refused:{error}", started)

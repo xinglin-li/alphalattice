@@ -95,6 +95,8 @@ POSIX, from the workspace Host when a Session is bound.
 In a fresh plugin folder the doctor reports `native_bridge.project_declaration_missing`
 until you configure a project for Session binding. It still reports readiness.
 For workspace commands, keep the explicit `--workspace` from the launch guide.
+Inside a Codex session it reports `BIND_ON_FIRST_RESEARCH_REQUEST` instead: the served
+Host binds the session on its first research request, so no configure or bind step is needed.
 
 ### 首次使用检查
 
@@ -106,6 +108,8 @@ wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪�
 首次使用插件时，在为会话绑定配置项目之前，doctor 会报告
 `native_bridge.project_declaration_missing`，同时提供环境就绪报告。执行工作区命令时，
 请沿用启动命令中的显式 `--workspace` 参数。
+在 Codex 会话中，doctor 改为报告 `BIND_ON_FIRST_RESEARCH_REQUEST`：已启动的 Host 会在首个研究请求时
+绑定该会话，无需配置或绑定步骤。
 
 ```powershell
 if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from https://github.com/xinglin-li/alphalattice/releases/download/v0.2.13/alphalattice-0.2.13-py3-none-any.whl --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.2.13/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.2.13/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }

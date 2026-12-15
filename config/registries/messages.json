@@ -1122,8 +1122,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row, usage and deliveries are recorded as usual.",
-        "zh-CN": "此会话绑定在工作区自己的文件夹中，请在每条命令上指定 `--workspace`；会话行、用量和交付照常记录。"
+        "en": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
+        "zh-CN": "此会话绑定在工作区自己的文件夹中，请在每条命令上指定 `--workspace`；会话行和交付照常记录，用量照常读取，除非绑定时关闭了用量读取。"
       }
     },
     "test_size.required_selection_invalid": {

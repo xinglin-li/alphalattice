@@ -506,6 +506,16 @@ def test_ordinary_project_setup_validates_local_declarations_without_trust(
     configure, serve, bind = preflight["commands"]  # a bind is sent to a serving Host
     assert configure.endswith("configure --host codex") and str(project.resolve()) in configure
     assert serve.endswith("serve --no-browser --detach") and bind.endswith("session bind")
+    if git_checkout is False:
+        # Inside a Codex Session, whose sandbox refuses those three steps, the one step is the
+        # Host's own binding on the first research request (the 12-14 Luna lead ran all three).
+        monkeypatch.setenv("CODEX_THREAD_ID", "fixture-codex-thread")
+        entry.main()
+        answer = json.loads(capsys.readouterr().out)
+        for inside in (answer, answer["attachment_preflight"]):  # the notice, never the refusal
+            assert inside["status"] == "BIND_ON_FIRST_RESEARCH_REQUEST"
+            assert not {"failure_code", "commands", "next_action"} & inside.keys()
+        monkeypatch.delenv("CODEX_THREAD_ID")
     if isinstance(git_checkout, str):
         marker = project / ".codex" / native_bridge.PROJECT_DECLARATION_NAME
         opening = Path.open

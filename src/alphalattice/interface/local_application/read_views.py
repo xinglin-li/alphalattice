@@ -222,6 +222,15 @@ def _name_omissions(
     it counted in `omitted_left`; the fill held back their room within ``budget``."""
     kept: dict[str, Any] = shown["data"]
     left = [key for key in data if key not in kept]
+    section = data.get("section")
+    if isinstance(section, str) and "snapshot" in data and "value" in left:
+        # A saved answer's part (`answer show --section`) is left out under the paths --section
+        # reads, its own parts when it has them, never the reading's "value": the 12-14 Luna
+        # lead asked for `report.value` and was refused.
+        value = data["value"]
+        parts = [f"{section}.{key}" for key in value] if isinstance(value, dict) else [section]
+        at = left.index("value")
+        left[at : at + 1] = parts or [section]
     # A part shown in its reduced drawing (the floor's messages) names what that drawing omits.
     left += [
         mark

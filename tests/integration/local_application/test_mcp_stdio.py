@@ -15,6 +15,7 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,6 +27,7 @@ from alphalattice.control.product_host.composition import committee, mcp_entry
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioRunCommand,
 )
+from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import (
     BUNDLE_WORKSPACE,
     command_table,
@@ -34,7 +36,11 @@ from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
     LocalResearchClient,
 )
-from alphalattice.interface.local_application.mcp_stdio import CONNECTION_WIDTH, ConnectionGrant
+from alphalattice.interface.local_application.mcp_stdio import (
+    CONNECTION_WIDTH,
+    ConnectionGrant,
+    tool_request,
+)
 from alphalattice.interface.local_application.native_bridge import BINDING_NAME
 from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
@@ -789,9 +795,12 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
 
 
 @pytest.mark.proves("local_application.stdio_exchanges_run_on_the_connection_grant")
-def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchange() -> None:
+def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchange(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Long waits fill the connection's width: a cancel still runs, a waiting exchange is
-    cancelled before it starts, and the waits finish once released."""
+    cancelled before it starts, and the waits finish once released. A wait whose Session holds
+    no binding runs in the workspace this server served; a named one keeps its own."""
     work = execution_port().open_threads("mcp-stdio-holder", workers=CONNECTION_WIDTH + 1)
     release, started = Event(), []
 
@@ -857,3 +866,25 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         release.set()
         work.close()
     assert {99, 101}.isdisjoint(started), "a cancelled exchange never took a worker"
+
+    # A serve's workspace is a bounded wait's fallback only where its Session holds no binding (a
+    # Codex turn's sandbox keeps it from binding, and the 12-14 Luna lead's waits were refused
+    # unbound); a named workspace, as a binding, stays the one the wait goes to.
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    served, named, reached = tmp_path / "served", tmp_path / "named", []
+
+    class Reached(Exception):
+        """The workspace an exchange opened its Host contact in; no Host serves here."""
+
+    @contextmanager
+    def bind(chosen: Path):
+        reached.append(chosen)
+        raise Reached
+        yield
+
+    wait = tool_request("wait_task", {"task_id": str(uuid4()), "deadline_seconds": 5})
+    for chosen in (None, named):
+        with pytest.raises(Reached):
+            mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=served)
+    assert reached == [served, named]

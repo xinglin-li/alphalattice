@@ -2803,6 +2803,13 @@ def _native_session_routes(
                 usage=request.usage,
             )
         except NativeBridgeError as error:
+            if (
+                provenance.vendor == "codex"
+                and str(error) == "native_bridge.project_declaration_missing"
+            ):
+                # Its sandbox keeps a declaration from being written: the bind, and its usage
+                # choice, is kept where its first research request would bind it.
+                return native_setup.workspace_binding(workspace, request)
             return _native_session_refusal(str(error))
         except OSError as error:
             if owner_failure_code(error) is not None:

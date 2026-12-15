@@ -87,6 +87,7 @@ from alphalattice.interface.local_application.native_bridge import (
     attachment_preflight,
     autobind_root,
     binding_notice,
+    codex_preflight,
     codex_queue_readiness,
     command_readiness,
     declares_product,
@@ -1593,6 +1594,26 @@ def bound_in_workspace(
     project = project or workspace
     if not _sandboxed_binding(error, project):
         return files_unavailable(error, project=project, workspace=workspace)
+    return workspace_binding(workspace, request, project=project)
+
+
+def workspace_binding(
+    workspace: Path, request: NativeSessionBindRequest, *, project: Path | None = None
+) -> dict[str, Any]:
+    """Keep the requesting Session's explicit bind, with its usage choice, in the workspace's own
+    folder: where its sandbox denies the project's binding (`bound_in_workspace`), or where a
+    Codex Session's project declares nothing, since its sandbox protects `.codex`. The binding
+    its first research request would make is then this one, never one with usage reading on.
+
+    Args:
+        workspace: The served workspace.
+        request: The bind request, whose provenance names its host and Session.
+        project: The admitted project a refused write named, if one.
+
+    Returns:
+        The workspace binding with its `session_binding` notice, or the refusal.
+    """
+    project = project or workspace
     session = REQUEST_PROVENANCE.get()
     assert session is not None and session.vendor is not None and session.session is not None
     host, roles, root = session.vendor, tuple(_roles(session.vendor)), autobind_root(workspace)
@@ -2002,6 +2023,8 @@ def main() -> int:
                 binding.host if binding is not None else session[0] if session else "codex"
             )
             preflight = attachment_preflight(ROOT, binding, host)
+            if binding is None and session is not None and session[0] == "codex":
+                preflight = codex_preflight(preflight)
             result = {
                 **preflight,
                 "session_bound": binding is not None,

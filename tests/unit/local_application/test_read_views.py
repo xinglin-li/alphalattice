@@ -57,6 +57,14 @@ def test_a_summary_keeps_a_readbacks_rows_and_the_most_parts_and_names_the_rest(
     assert "omitted_sections" in shown["summary_detail"]
     whole = _summary({"status": "OK", "data": {"status": "PLANNED", "update_plan_hash": "h"}})
     assert whole["omitted_sections"] == [] and whole["data"]["update_plan_hash"] == "h"
+    # A saved answer's part (`answer show --section`) names what it leaves out by the paths
+    # --section reads: the 12-14 Luna lead was told `value`, and `report.value` was refused.
+    report = {"html": "m" * 40_000, "yaml": "kind: REPORT", "gaps": []}
+    reading = {"snapshot": {"file": "f.json"}, "section": "report", "value": report}
+    part = _summary({"status": "READ_SAVED_SNAPSHOT", "data": reading})
+    assert part["omitted_sections"] == ["report.html", "report.yaml", "report.gaps"]
+    for name in part["omitted_sections"]:
+        assert answer_part({"report": report}, name)["value"] == report[name.split(".")[1]]
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")

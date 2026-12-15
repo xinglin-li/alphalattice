@@ -324,14 +324,25 @@ def _request(
     deadline: float | None = None,
     progress: Callable[[int, int], None] | None = None,
     approval_task_id: str | None = None,
+    served: Path | None = None,
 ) -> _OwnerReply:
-    """Open this invocation's Host contact and send its operation or bounded status reads."""
+    """Open this invocation's Host contact and send its operation or bounded status reads.
+
+    `served` is the workspace this server's own `serve_workspace` started or reused. A bounded
+    wait whose Session has no binding at all waits there: a Codex turn's sandbox keeps its
+    Session from binding, and the 12-14 Luna lead's `wait_task` was refused unbound on both days
+    and polled a CLI wait instead. Every other selection is the workspace owner's own."""
     workspace: Path | None = None
     with one_command():
         try:
             # A specialist's submit is routed by its bundle, as the CLI routes it: the bundle's
             # workspace when no binding names one, and a binding that names another is refused.
-            workspace, _, _ = _workspace(named, _bundle_directory(document))
+            try:
+                workspace, _, _ = _workspace(named, _bundle_directory(document))
+            except LocalResearchClientError as error:
+                if served is None or deadline is None or str(error) != _UNBOUND:
+                    raise
+                workspace = served
             raw: bytes | None
             with bind(workspace):
                 if deadline is not None:
@@ -548,6 +559,8 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
 
 
 _STARTED: Final = int(HostStartOutcome.READY)
+_SERVING: Final = frozenset({"STARTED", "ALREADY_SERVING"})
+_UNBOUND: Final = "local_client.workspace_unbound"
 
 
 WORKSPACE_OUTSIDE_PROJECT: Final = "local_client.workspace_outside_project"
@@ -664,6 +677,7 @@ def _server(
 ) -> Server:
     ((_, installed_version),) = package_versions(("alphalattice",))
     server = Server("alphalattice", version=installed_version)
+    served: Path | None = None
 
     def client() -> str | None:
         params = server.request_context.session.client_params
@@ -695,11 +709,14 @@ def _server(
         return types.ServerResult(types.ReadResourceResult(contents=[content]))
 
     async def call_tool(request: types.CallToolRequest) -> types.ServerResult:
+        nonlocal served
         name, arguments = request.params.name, request.params.arguments or {}
         offered = name != "serve_workspace" or serves_from_here(client())
         document = tool_request(name if offered else "", arguments)
         if name == "serve_workspace":
             answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
+            if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
+                served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
             return types.ServerResult(
                 await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
             )
@@ -747,6 +764,7 @@ def _server(
                         approval_task_id=(
                             arguments.get("task_id") if name == "resolve_data_issue" else None
                         ),
+                        served=served,
                     )
                 finally:
                     active = False
