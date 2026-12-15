@@ -550,11 +550,13 @@ def test_a_waiter_that_must_run_alone_waits_for_a_parked_task_to_end(monkeypatch
     parked, sibling, daily, solo = (UUID(int=n) for n in range(1, 5))
     order: list[str] = []
     gates = {name: Event() for name in ("sibling ends", "daily ends", "parked ends")}
-    daily_waits, resumed = Event(), Event()
+    daily_waits, resumed, daily_holds = Event(), Event(), Event()
 
     def hold(task: UUID, name: str, **kwargs) -> None:
         with leases.lease(task, 13, 2, policy=(budget, quiet), **kwargs):
             order.append(f"{name} runs")
+            if name == "daily":
+                daily_holds.set()
             if name == "parked":
                 assert daily_waits.wait(5)
                 order.append(f"parked yields: {leases.yield_at_work_item()}")
@@ -578,6 +580,9 @@ def test_a_waiter_that_must_run_alone_waits_for_a_parked_task_to_end(monkeypatch
     assert begun.get(timeout=5) == "daily"
     daily_waits.set()
     assert begun.get(timeout=5) == "parked"  # it gave way and waits behind the Daily
+    # A waiter's begun signal shows only that it began to wait: the Daily, woken by the yield,
+    # holds the parked Task's cores before the solo waiter arrives and holders() is read.
+    assert daily_holds.wait(5)
     runs["solo"] = Thread(
         target=hold, args=(solo, "solo"), kwargs={"rank": "daily", "alone": True}, name="solo"
     )
