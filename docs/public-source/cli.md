@@ -59,12 +59,15 @@ Set `ALPHALATTICE_HOST_RESIDENT=1` in the environment for future launches,
 including Hosts started on demand. Set it to `0` to use idle shutdown, or pass
 `--no-resident` to use idle shutdown for one launch. Any other value is refused
 when the Host starts. These choices apply when a new Host starts. Use
-`alphalattice host stop` to stop a running Host. While the Host stops, its
-reply names the Tasks that are still settling. The Host starts a 30-second
-shutdown window. If work is still running when the Host needs to exit, it logs
-what is still running, tries to stop its child processes and exits. The log
-says if it could not confirm they stopped. The next Host resumes Tasks it can
-recover. Use `recovery show` to check any Task that still needs attention.
+`alphalattice host stop` to start a 30-second shutdown window. A reply that the
+Host is stopping lists any Tasks still settling. If the Host cannot get that list
+in time, the command can refuse and say the Host still owns work in the workspace.
+
+If the Host forces a shutdown, it tries to stop its child processes and exits.
+The Host log records what is still running, any Tasks it could not read, and
+whether it could confirm that the child processes stopped. The next Host resumes
+Tasks it can recover. Use `recovery show` to check any Task that still needs
+attention.
 
 A start-capable command reuses the Host already serving this workspace on the
 current build. If a previous build's Host refuses to stop, the command reports

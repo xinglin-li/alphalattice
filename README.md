@@ -110,12 +110,13 @@ research intent.
   **33.5 minutes** with Claude Code (Claude Haiku), AlphaLattice's own share 22.5 minutes,
   and in **64.8 minutes** with Codex (GPT-6 Luna). The next-day Daily took **10.1 minutes**
   with Claude Code. These are single runs, not guarantees.
-- **Disk and memory:** In 0.2.11's release run the Host's processes peaked at **5.17 GB**,
-  within its **10 GB** budget. After first use the data root held **8.0 GB** and
-  the workspace **1.25 GB**; the installed tool and its package cache took
-  **1.4 to 2.2 GB**. Allow headroom for the operating system and coding app. The
-  [release notes](docs/public-source/release-notes.md#0211) give the run's
-  workload and limits; MB and GB use decimal units.
+- **Disk and memory:** The 0.2.13 Claude Code run peaked at **4.71 GB** of resident
+  memory. The Host has a **10 GB** memory budget. In a 0.2.12 run, the data root
+  held **5.8 GB** and the workspace **0.95 GB** after first use. Allow space
+  for the installed tool and room for the operating system and coding app.
+  The [0.2.13 notes](docs/public-source/release-notes.md#0213) and
+  [0.2.12 notes](docs/public-source/release-notes.md#0212) describe the runs.
+  MB and GB are decimal.
 - **Package downloads:** Locked retrieval packages install under the first use's
   network consent, including on a machine with an empty package cache. That
   consent covers installation without a separate download question.
@@ -286,9 +287,9 @@ inputs, sealed results and your authority.
 The next 0.2.x patches, in order. Each holds one theme, and each publishes its
 measured time, disk and memory against a stated budget:
 
-- **0.2.14: an evaluation flywheel.** One runner and fixed gates check each patch from the product's own records.
+- **0.2.14: measuring research quality.** Check reviews on cases with known evidence and report quality scores alongside time and cost.
 - **0.2.15: history you can query by date.** Ask what was known, tried and decided on a past date, with nothing learned after it.
-- **0.2.16: ground for daily supervision.** What 0.3's daily supervision needs, including a store for the forward record of positions.
+- **0.2.16: groundwork for 0.3.** Prepare for daily supervision by recording each day's positions and review, then adding the outcomes as they become known.
 
 Later minor versions:
 
