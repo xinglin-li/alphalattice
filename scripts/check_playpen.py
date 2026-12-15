@@ -1394,10 +1394,9 @@ GATE_TOOLS = (
     "pre-commit",
     "pre-commit-hooks",
     "ruff",
-    "semgrep",
     "shellcheck-py",
 )
-"""The Python packages the gate's checks run; each must be the version uv.lock pins."""
+"""The gate's packages in the product environment. The Semgrep gate uses its own uv.lock."""
 
 
 def tool_version_drift(lock: str, installed: Callable[[str], str | None]) -> list[str]:

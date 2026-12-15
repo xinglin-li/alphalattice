@@ -48,7 +48,7 @@ dependencies = [
     # Already locked; the Host checks a plugin's staged output against its declared schema.
     "jsonschema>=4.25,<5",
     "anyio>=4.5,<5",
-    "mcp>=1.30.0,<2",
+    "mcp>=2.2.0",
     # Already locked with jsonschema; an empty registry keeps a schema's references local.
     "referencing>=0.37,<1",
 ]
@@ -192,7 +192,6 @@ dev = [
     "pytest-xdist==3.8.0",
     "ruff>=0.14,<1",
     "vulture>=2.16,<3",
-    "semgrep==1.187.0",
     "shellcheck-py==0.11.0.1",
     "actionlint-py==1.7.12.25",
 ]
@@ -237,18 +236,16 @@ DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packagin
 package = true
 default-groups = ["dev"]
 conflicts = [[{ group = "docs" }, { group = "dev" }]]
-# semgrep 1.185.0 pins packages with known vulnerabilities, and nothing else here needs them. Each
-# override lifts one pin to its lowest fixed release; drop it once a semgrep release pins a fixed version itself.
+# Keep each vulnerability floor aligned with the directly declared runtime dependencies.
 # The opentelemetry family moves together: its other members follow these through their own exact pins.
 override-dependencies = [
     "hf-xet; python_version < '0'",  # the product's pack fetcher uses direct HTTPS
-    "mcp>=1.30.0,<2",  # CVE-2026-59951, CVE-2026-116684, CVE-2026-116685, CVE-2026-116686
+    "mcp>=2.2.0",  # CVE-2026-59951, CVE-2026-116684, CVE-2026-116685, CVE-2026-116686
     "opentelemetry-api>=1.45.2,<2",  # CVE-2026-114603, CVE-2026-126360
     "opentelemetry-sdk>=1.45.2,<2",  # moves with opentelemetry-api, which it pins exactly
     "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2",  # moves with opentelemetry-sdk, which it pins
     "opentelemetry-instrumentation-requests>=0.66b2,<1",  # the 1.45.2 train's instrumentation
     "opentelemetry-instrumentation-threading>=0.66b2,<1",  # the 1.45.2 train's instrumentation
-    "wcmatch==11.2",  # CVE-2026-132276
 ]
 
 [tool.ruff]

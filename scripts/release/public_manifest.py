@@ -538,6 +538,8 @@ RULES = [
             "scripts/check_*.py",
             "scripts/test-shape-tools/package.json",
             "scripts/test-shape-tools/package-lock.json",
+            "third_party/semgrep/pyproject.toml",
+            "third_party/semgrep/uv.lock",
             "scripts/antipattern_rules.yml",
             "scripts/antipattern_examples.py.txt",
             "scripts/test_antipattern_rules.yml",

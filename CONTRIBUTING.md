@@ -23,13 +23,15 @@ Install the locked environment and build Local Web before public verification:
 
 ```powershell
 uv sync --locked --all-extras
+uv sync --locked --project third_party/semgrep
 npm ci --prefix scripts/test-shape-tools --ignore-scripts --no-audit --no-fund
 uv run python scripts/build_local_web_ui.py --product
 uv run python scripts/check_playpen.py --all-python --fast
 uv run python scripts/build_local_web_ui.py --product --check
 ```
 
-The clone check verifies its installed npm packages against the locked archives
+The source scanner uses the separate Semgrep lock and runs offline. The clone
+check verifies its installed npm packages against the locked archives
 in npm's cache. If the installation or cache is missing or changed, rerun the
 `npm ci` command above before running the check.
 

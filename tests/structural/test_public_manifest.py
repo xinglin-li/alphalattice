@@ -106,6 +106,8 @@ def test_the_copied_scanner_imports_the_callers_product_source(tmp_path):
         ("src/devtools/evaluation/forms.py", "PUBLIC", "PUBLIC_VERIFICATION"),
         ("scripts/test-shape-tools/package.json", "PUBLIC", "PUBLIC_VERIFICATION"),
         ("scripts/test-shape-tools/package-lock.json", "PUBLIC", "PUBLIC_VERIFICATION"),
+        ("third_party/semgrep/pyproject.toml", "PUBLIC", "PUBLIC_VERIFICATION"),
+        ("third_party/semgrep/uv.lock", "PUBLIC", "PUBLIC_VERIFICATION"),
         ("scripts/test-shape-tools/node_modules/jscpd/run-jscpd.js", "UNSETTLED", None),
         ("tests/integration/evaluation/test_forms.py", "PUBLIC", "PUBLIC_TEST"),
         (
@@ -1188,6 +1190,16 @@ def test_every_test_path_the_public_ci_runs_exists_and_is_public(tmp_path):
     assert not jobs["public-tests-shard"].get("continue-on-error", False)
     assert not jobs["public-tests"].get("continue-on-error", False)
     supply = yaml.safe_load((root / ".github/workflows/supply-chain.yml").read_text("utf-8"))
+    audit = next(
+        step["run"]
+        for step in supply["jobs"]["vulnerabilities"]["steps"]
+        if step.get("name") == "Audit every locked package an install takes"
+    )
+    assert "uv export --locked --project third_party/semgrep" in audit
+    assert (
+        "pip-audit --disable-pip --strict --progress-spinner off "
+        '--requirement "$RUNNER_TEMP/semgrep-requirements.txt"' in audit
+    )
     sbom = supply["jobs"]["sbom"]
     upload = supply["jobs"]["sbom-release"]
     assert sbom.get("permissions", {}).get("contents", "read") == "read"
@@ -1198,6 +1210,10 @@ def test_every_test_path_the_public_ci_runs_exists_and_is_public(tmp_path):
     for name in ("checkout", "public-tests-shard"):
         job = jobs[name]
         assert "npm_config_cache" not in job.get("env", {})
+        scanner = next(
+            step for step in job["steps"] if step.get("name") == "Install the locked source scanner"
+        )
+        assert scanner["run"] == "uv sync --locked --project third_party/semgrep"
         install = next(
             step for step in job["steps"] if step.get("name") == "Install the locked clone detector"
         )

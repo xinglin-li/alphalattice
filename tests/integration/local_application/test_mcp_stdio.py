@@ -19,6 +19,7 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
+from mcp.types import CONNECTION_CLOSED
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
@@ -128,6 +129,20 @@ class _Wire:
         result = reply["result"]
         assert result["isError"] is False, result["structuredContent"]
         return result["structuredContent"]
+
+    async def close_pending(self, requests):
+        self.process.stdin.close()
+        expected = set(requests)
+        async with asyncio.timeout(4):
+            for _ in requests:
+                reply = await self.receive()
+                expected.remove(reply["id"])
+                assert reply["error"] == {
+                    "code": CONNECTION_CLOSED,
+                    "message": "Connection closed",
+                }
+            assert not expected
+            assert await self.process.wait() == 0
 
     async def initialize(self, name, version, capabilities):
         hello = (
@@ -320,17 +335,20 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
             await wire.send(
                 "notifications/cancelled", params={"requestId": 101, "reason": "Tool timeout"}
             )
-            cancelled_call = await wire.receive()
-            assert cancelled_call["id"] == 101 and "error" in cancelled_call, cancelled_call
+            # SDK v2 sends no reply to the cancelled request. The next call reads the same Task.
             still_queued = await wire.tool("task_show", **held_task)
             assert still_queued["task_id"] == held_task["task_id"]
             assert still_queued["lifecycle"] == "QUEUED"
 
-            queued_wait.clear()
-            await follow(held_task, 102)
-            await asyncio.wait_for(queued_wait.wait(), timeout=8)
-            wire.process.stdin.close()
-            assert await asyncio.wait_for(wire.process.wait(), timeout=4) == 0
+            # Every observer can reach the Host before the first read's timeout only if the
+            # cancelled MCP exchange released its place.
+            observers = range(102, 102 + CONNECTION_WIDTH)
+            async with asyncio.timeout(8):
+                for number in observers:
+                    queued_wait.clear()
+                    await follow(held_task, number)
+                    await queued_wait.wait()
+            await wire.close_pending(observers)
 
             async with reconnect() as resumed:
                 await resumed.initialize("codex", "2025-11-25", {})
@@ -565,11 +583,16 @@ async def _large_saved_result(wire, live, monkeypatch):
     assert summary["status"] == "GOAL_SHOW" == full["status"]
     assert len(json.dumps(summary, ensure_ascii=False).encode("utf-8")) <= 8192
     uri = summary["resource_uri"]
-    reply = await wire.call("resources/read", uri=uri)
-    assert "result" in reply, reply
-    (resource,) = reply["result"]["contents"]
-    assert resource["mimeType"] == "application/json"
-    assert resource["text"].encode("utf-8") == expected
+    scheme, remainder = uri.split(":", 1)
+    for requested_uri in (uri, f"{scheme.upper()}:{remainder}"):
+        reply = await wire.call("resources/read", uri=requested_uri)
+        assert "result" in reply, reply
+        (resource,) = reply["result"]["contents"]
+        assert resource["uri"] == uri
+        assert resource["mimeType"] == "application/json"
+        assert resource["text"].encode("utf-8") == expected
+    invalid = await wire.call("resources/read", uri="relative/path")
+    assert invalid["error"]["code"] == -32602, invalid
     return uri
 
 
@@ -591,8 +614,7 @@ async def _end_pending_read(wire, live, monkeypatch):
         try:
             await wire.send("tools/call", number=100, params={"name": "workspace_show"})
             await asyncio.wait_for(entered.wait(), timeout=8)
-            wire.process.stdin.close()
-            assert await asyncio.wait_for(wire.process.wait(), timeout=4) == 0
+            await wire.close_pending((100,))
         finally:
             release.set()
 
