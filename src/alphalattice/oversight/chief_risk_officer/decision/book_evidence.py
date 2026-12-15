@@ -145,6 +145,37 @@ def _executed(states: dict[str, str]) -> set[str]:
     return {entity for entity, value in states.items() if value == "UNSTATED" or value in executed}
 
 
+def _coverage_gaps(
+    scope: PortfolioIssuerScope,
+    states: Mapping[str, str],
+    executed: set[str],
+    unreviewed: tuple[tuple[str, tuple[str, ...], str], ...] = (),
+) -> tuple[str, ...]:
+    """Keep evidence gaps for exits out of the current-holding list."""
+    exits = {
+        issuer.entity_id
+        for issuer in scope.selected_issuers
+        if issuer.ending_weight <= POSITION_EPSILON
+    }
+    gaps = list(scope.unavailable_reasons)
+    exit_context: list[str] = []
+    for unit_id, entities, reason in unreviewed:
+        held = ", ".join(entity for entity in entities if entity not in exits)
+        exited = ", ".join(entity for entity in entities if entity in exits)
+        if held or not entities:
+            gaps.append(f"unit {unit_id} ({held}) is not reviewed: {reason}")
+        if exited:
+            exit_context.append(f"unit {unit_id} ({exited}) is not reviewed: {reason}")
+    for entity, state in states.items():
+        if entity in executed:
+            continue
+        if entity in exits:
+            exit_context.append(f"{entity} is not reviewed: {state}")
+        else:
+            gaps.append(f"{entity} is not reviewed: {state}")
+    return (*gaps, *(f"Exit context (not held): {entry}" for entry in exit_context))
+
+
 def _completion_schema(states: dict[str, str]) -> str:
     """Which rule the dossier's coverage followed, for its readers."""
     unstated = sum(1 for value in states.values() if value == "UNSTATED")
@@ -960,11 +991,6 @@ def compile_portfolio_review_dossier(
         )
         for issuer in scope.selected_issuers
     )
-    unexecuted = tuple(
-        f"{issuer.entity_id} is not reviewed: {states[issuer.entity_id]}"
-        for issuer in scope.selected_issuers
-        if issuer.entity_id not in executed
-    )
     executed_listings = {
         listing
         for issuer in scope.selected_issuers
@@ -997,7 +1023,7 @@ def compile_portfolio_review_dossier(
         if versioned
         else scope.selected_issuer_coverage,
         missing_evidence=package.missing_evidence,
-        unavailable_reasons=(*scope.unavailable_reasons, *unexecuted),
+        unavailable_reasons=_coverage_gaps(scope, states, executed),
     )
     return seal_contract(
         PortfolioReviewDossier,
@@ -1437,21 +1463,14 @@ def compile_portfolio_coverage_dossier(
                 recommendation=state.issue.recommendation,
             )
         )
-    unavailable = list(scope.unavailable_reasons)
-    for unit_id, entities, reason in unreviewed:
+    for _unit_id, entities, _reason in unreviewed:
         if any(entity in reviewed for entity in entities):
             raise PortfolioEvidenceReviewError("product_host.evidence_review_scope_mismatch")
-        unavailable.append(f"unit {unit_id} ({', '.join(entities)}) is not reviewed: {reason}")
     reviewed_set = set(reviewed)
     if len(reviewed_set) != len(reviewed):
         raise PortfolioEvidenceReviewError("product_host.evidence_review_scope_mismatch")
     completion_schema = _completion_schema(states)
     executed = _executed(states)
-    unavailable.extend(
-        f"{entity} is not reviewed: {states[entity]}"
-        for entity in reviewed
-        if entity not in executed
-    )
     reviewed_set = reviewed_set & executed
     if any(entity not in positions or entity in reviewed for entity in nothing_filed):
         raise PortfolioEvidenceReviewError("product_host.evidence_review_scope_mismatch")
@@ -1547,7 +1566,7 @@ def compile_portfolio_coverage_dossier(
         mapping_coverage=scope.mapping_coverage,
         selected_issuer_coverage=_ratio(float(len(reviewed_set)), float(scope.mapped_issuer_count)),
         missing_evidence=tuple(dict.fromkeys(missing)),
-        unavailable_reasons=tuple(unavailable),
+        unavailable_reasons=_coverage_gaps(scope, states, executed, unreviewed),
         **weight_parts,
     )
     children_sorted = tuple(sorted(child_records, key=lambda value: value.unit_id))
